@@ -231,7 +231,7 @@ export function CrmMisoTopBar({
         />
       ) : null}
       {guideOpen ? <CrmMisoSetupGuideModal current={setupStep} onClose={() => setGuideOpen(false)} /> : null}
-      {bridgeUp && !sizeWrong && !setupMode && note ? (
+      {bridgeUp && !sizeWrong && !setupMode && note && !automationActive && !busyLabel && !note.includes('동작 중') ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">{note}</p>
       ) : null}
       {automationActive ? (
