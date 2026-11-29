@@ -195,3 +195,13 @@ export type MisoSendSequenceResult = {
   error?: string;
   code?: string;
 };
+
+/** 0.7.0~: LD플레이어를 CRM 오른쪽에 붙인 결과 */
+export type MisoArrangeLayoutResult = {
+  ok: boolean;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  error?: string;
+};

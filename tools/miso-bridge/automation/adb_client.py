@@ -19,19 +19,29 @@ def _run(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
     adb = resolve_adb()
     if not adb.is_file():
         return 127, '', f'adb not found: {adb}'
+    proc = subprocess.Popen(
+        [str(adb), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+    )
     try:
-        proc = subprocess.run(
-            [str(adb), *args],
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        subprocess.run(
+            ['taskkill', '/F', '/T', '/PID', str(proc.pid)],
             capture_output=True,
-            text=True,
-            timeout=timeout,
-            encoding='utf-8',
-            errors='replace',
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-    except subprocess.TimeoutExpired:
+        try:
+            proc.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
         return 124, '', f'adb timeout after {timeout}s'
-    return proc.returncode, proc.stdout or '', proc.stderr or ''
+    return proc.returncode or 0, out or '', err or ''
 
 
 def run_adb(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:

@@ -1,15 +1,15 @@
 """Send a chat message in Miso partner app."""
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
+logger = logging.getLogger('miso-bridge')
+
 from automation.adb_client import first_online_emulator
-from automation.chat_extract import _ensure_chat_detail, is_chat_detail, open_room_chat_id
+from automation.chat_extract import is_chat_detail, open_room_chat_id
 from automation.chat_list import (
-    CHAT_NOT_FOUND_MESSAGE,
-    CHAT_REQUIRED_MESSAGE,
-    MisoChatError,
     _adb_lock,
     _now_iso,
 )
@@ -44,13 +44,35 @@ def find_send_button(root):
     return find_clickable_by_desc_contains(root, 'send')
 
 
+def _same_open_room(requested: str, current: str, root) -> bool:
+    """목록 번호와 머리글 번호가 달라도, 그 이름 방이 하나면 같은 방으로 본다."""
+    if requested and requested == current:
+        return True
+    from automation.chat_extract import parse_customer_name
+    from automation.chat_list import list_ids_for_name
+
+    ids = list_ids_for_name(parse_customer_name(root))
+    return bool(requested) and requested in ids and len(ids) == 1
+
+
+def _current_room(serial: str | None):
+    """지금 화면이 채팅방이면 그 루트와 구분값을 준다. 다른 방은 열지 않는다."""
+    root = dump_ui(serial, 'miso-current-room')
+    if not is_chat_detail(root):
+        return None, '', {
+            'ok': False,
+            'error': '미소 채팅방을 먼저 여세요.',
+            'code': 'NOT_IN_ROOM',
+        }
+    current = open_room_chat_id(root)
+    return root, current, None
+
+
 def send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, Any]:
     text = message.strip()
     if not text:
         return {'ok': False, 'error': 'message 필드가 필요합니다.', 'code': 'BAD_REQUEST'}
     target = (chat_id or '').strip()
-    if not target:
-        return {'ok': False, 'error': CHAT_REQUIRED_MESSAGE, 'code': 'CHAT_REQUIRED'}
 
     with _adb_lock:
         device = first_online_emulator()
@@ -63,22 +85,28 @@ def send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, 
 
         serial = device.serial
         try:
-            _resolved, chat_root = _ensure_chat_detail(serial, target, allow_current=False)
-        except MisoChatError as e:
-            return {'ok': False, 'error': str(e), 'code': e.code}
+            chat_root, current, blocked = _current_room(serial)
         except ScreenReadError as e:
             return {'ok': False, 'error': str(e), 'code': e.code}
         except RuntimeError as e:
             return {'ok': False, 'error': str(e), 'code': 'UI_CHANGED'}
-
-        if chat_root is None or open_room_chat_id(chat_root) != target:
+        if blocked:
+            return blocked
+        if target and not _same_open_room(target, current, chat_root):
             return {
                 'ok': False,
-                'error': CHAT_NOT_FOUND_MESSAGE,
-                'code': 'CHAT_NOT_FOUND',
+                'error': '지금 열린 방이 아닙니다.',
+                'code': 'ROOM_MISMATCH',
+                'chatId': current or None,
             }
 
         root = chat_root
+        target = current
+        sent = _deliver_text(serial, root, text, target)
+        return sent
+
+
+def _deliver_text(serial: str | None, root, text: str, target: str) -> dict[str, Any]:
         input_node = find_message_input(root)
         if not input_node:
             root = dump_ui(serial, 'miso-send-check')
@@ -93,11 +121,13 @@ def send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, 
         tap_node(serial, input_node)
         time.sleep(0.4)
         confirm = dump_ui(serial, 'miso-send-precheck')
-        if open_room_chat_id(confirm) != target:
+        confirmed = open_room_chat_id(confirm)
+        if confirmed and confirmed != target:
             return {
                 'ok': False,
-                'error': CHAT_NOT_FOUND_MESSAGE,
-                'code': 'CHAT_NOT_FOUND',
+                'error': '지금 열린 방이 아닙니다.',
+                'code': 'ROOM_MISMATCH',
+                'chatId': confirmed,
             }
         try:
             type_into_field(serial, text)
@@ -137,3 +167,256 @@ def shell_enter(serial: str | None) -> None:
     from automation.adb_client import shell
 
     shell(serial, 'input keyevent 66')
+
+
+_ATTACH_WORDS = ('사진', '갤러리', '앨범', '이미지', '첨부', '사진첩', 'photo', 'gallery', 'album')
+_PICK_WORDS = ('갤러리', '앨범', '사진첩', '사진 보관함', '라이브러리')
+
+
+def send_sequence(*, steps: list[dict[str, Any]], chat_id: str | None = None, gap_ms: int | None = None) -> dict[str, Any]:
+    from automation.chat_list import hold_screen
+
+    if not isinstance(steps, list) or not steps:
+        return {'ok': False, 'sent': 0, 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
+    gap = 0.8 if gap_ms is None else max(0, int(gap_ms)) / 1000
+    hold_screen(True)
+    sent = 0
+    try:
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                return {'ok': False, 'sent': sent, 'failedAt': index, 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
+            kind = str(step.get('type') or '')
+            if kind == 'text':
+                result = send_chat_message(message=str(step.get('text') or ''), chat_id=chat_id)
+            elif kind == 'image':
+                result = send_chat_image(url=str(step.get('url') or ''), chat_id=chat_id)
+            else:
+                result = {'ok': False, 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
+            if not result.get('ok'):
+                return {
+                    'ok': False,
+                    'sent': sent,
+                    'failedAt': index,
+                    'error': result.get('error') or '보내지 못했습니다.',
+                    'code': result.get('code'),
+                }
+            sent += 1
+            if index + 1 < len(steps):
+                time.sleep(gap)
+        return {'ok': True, 'sent': sent}
+    finally:
+        hold_screen(False)
+
+
+def send_chat_image(*, url: str, chat_id: str | None = None) -> dict[str, Any]:
+    target = (chat_id or '').strip()
+    with _adb_lock:
+        device = first_online_emulator()
+        if not device:
+            return {'ok': False, 'error': '에뮬레이터(adb)가 연결되지 않았습니다.', 'code': 'BRIDGE_NOT_READY'}
+        serial = device.serial
+        logger.info('image begin')
+        try:
+            _root, current, blocked = _current_room(serial)
+        except ScreenReadError as exc:
+            logger.info('image failed SCREEN_READ_FAILED')
+            return {'ok': False, 'error': str(exc), 'code': exc.code}
+        if blocked:
+            logger.info('image refused %s', blocked.get('code'))
+            return blocked
+        if target and not _same_open_room(target, current, _root):
+            logger.info('image refused ROOM_MISMATCH')
+            return {'ok': False, 'error': '지금 열린 방이 아닙니다.', 'code': 'ROOM_MISMATCH', 'chatId': current or None}
+        try:
+            sent = _deliver_image(serial, url, current)
+            logger.info('image sent ok')
+            return sent
+        except RuntimeError as exc:
+            logger.info('image failed %s', getattr(exc, 'code', 'UI_CHANGED'))
+            return {'ok': False, 'error': str(exc), 'code': 'UI_CHANGED', 'chatId': current}
+
+
+def _deliver_image(serial: str | None, url: str, target: str) -> dict[str, Any]:
+    import os
+    import tempfile
+    import urllib.request
+    from pathlib import Path
+
+    from automation.adb_client import run_adb, shell
+    from automation.chat_extract import looks_like_live_call
+    from automation.uiautomator import parse_bounds, press_back, tap
+
+    local = _download_image(url, urllib.request, tempfile, os)
+    try:
+        remote = '/sdcard/DCIM/Camera/cbiseo-bridge-send.png'
+        code, _out, err = run_adb(['-s', serial or '', 'push', str(local), remote], timeout=40)
+        if code != 0:
+            raise RuntimeError(err.strip() or '사진을 넣지 못했습니다.')
+        try:
+            shell(serial, f'am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{remote}', timeout=12)
+        except RuntimeError:
+            pass
+        root = dump_ui(serial, 'miso-image-room')
+        button = _find_attach_button(root)
+        logger.info('image button %s', button is not None)
+        if button is None:
+            raise RuntimeError('사진 버튼을 찾지 못했습니다.')
+        tap_node(serial, button)
+        time.sleep(1.0)
+        root = dump_ui(serial, 'miso-image-picker')
+        if looks_like_live_call(root):
+            press_back(serial, 2)
+            raise RuntimeError('통화 화면이 떠서 닫았습니다.')
+        tile = _find_photo_tile(root)
+        if tile is None and not _picker_open(root):
+            choice = _find_labeled(root, _PICK_WORDS, bottom=False)
+            if choice is not None:
+                tap_node(serial, choice)
+                time.sleep(0.8)
+                root = dump_ui(serial, 'miso-image-grid')
+        for _ in range(3):
+            if tile is not None:
+                break
+            time.sleep(0.6)
+            root = dump_ui(serial, 'miso-image-grid')
+            if looks_like_live_call(root):
+                press_back(serial, 2)
+                raise RuntimeError('통화 화면이 떠서 닫았습니다.')
+            tile = _find_photo_tile(root)
+        logger.info('image tile %s picker %s', tile is not None, _picker_open(root))
+        if tile is None:
+            if _picker_open(root):
+                press_back(serial, 1)
+            raise RuntimeError('사진첩에서 사진을 고르지 못했습니다.')
+        x1, y1, x2, y2 = tile
+        tap(serial, (x1 + x2) // 2, (y1 + y2) // 2)
+        time.sleep(0.6)
+        root = dump_ui(serial, 'miso-image-chosen')
+        confirm = None
+        for _ in range(4):
+            confirm = _find_add_button(root)
+            if confirm is not None:
+                break
+            time.sleep(0.5)
+            root = dump_ui(serial, 'miso-image-chosen')
+        if confirm is None:
+            if _picker_open(root):
+                press_back(serial, 1)
+            raise RuntimeError('사진을 보내지 못했습니다.')
+        tap_node(serial, confirm)
+        after = root
+        for _ in range(5):
+            time.sleep(0.7)
+            after = dump_ui(serial, 'miso-image-after')
+            if looks_like_live_call(after):
+                press_back(serial, 2)
+                raise RuntimeError('통화 화면이 떠서 닫았습니다.')
+            if is_chat_detail(after):
+                return {'ok': True, 'sentAt': _now_iso(), 'chatId': target}
+        if _picker_open(after):
+            press_back(serial, 1)
+        raise RuntimeError('사진을 보낸 뒤 채팅방이 아닙니다.')
+    finally:
+        Path(local).unlink(missing_ok=True)
+
+
+def _download_image(url: str, urllib_request, tempfile, os) -> str:
+    if not (url.startswith('http://') or url.startswith('https://')):
+        raise RuntimeError('사진 주소가 없습니다.')
+    request = urllib_request.Request(url, headers={'User-Agent': 'CbiseoMisoBridge'})
+    with urllib_request.urlopen(request, timeout=30) as response:
+        data = response.read(8 * 1024 * 1024 + 1)
+    if len(data) < 32 or len(data) > 8 * 1024 * 1024:
+        raise RuntimeError('사진을 받지 못했습니다.')
+    handle, name = tempfile.mkstemp(suffix='.png')
+    os.write(handle, data)
+    os.close(handle)
+    return name
+
+
+def _find_add_button(root):
+    """고른 사진을 대화에 넣는 단추."""
+    for node in collect_nodes(root):
+        if node.clickable and node.resource_id.endswith('button_add'):
+            return node
+    return find_send_button(root) or _find_labeled(root, ('완료', '선택', '확인', '보내기', '추가'), bottom=False)
+
+
+def _find_attach_button(root):
+    """입력칸 왼쪽 사진 단추. 글자가 없고 아이디만 있는 경우가 있다."""
+    for node in collect_nodes(root):
+        if not node.clickable:
+            continue
+        if node.resource_id.endswith('chat-image-button'):
+            return node
+    return _find_labeled(root, _ATTACH_WORDS, bottom=True)
+
+
+def _find_labeled(root, words: tuple[str, ...], *, bottom: bool):
+    found = []
+    for node in collect_nodes(root):
+        if not node.clickable:
+            continue
+        blob = f'{node.text} {node.content_desc}'.strip()
+        if '전화' in blob or '통화' in blob:
+            continue
+        if not any(word.lower() in blob.lower() for word in words):
+            continue
+        bounds = node.center
+        if bottom and bounds and bounds[1] < 1100:
+            continue
+        found.append(node)
+    return found[0] if found else None
+
+
+def _picker_grid(root):
+    for node in root.iter('node'):
+        rid = node.get('resource-id') or ''
+        if 'picker_tab_recyclerview' in rid or rid.endswith('picker_tab_viewpager'):
+            return node
+    return None
+
+
+def _picker_open(root) -> bool:
+    if _picker_grid(root) is not None:
+        return True
+    for node in root.iter('node'):
+        rid = node.get('resource-id') or ''
+        if rid.endswith('bottom_sheet'):
+            return True
+    return False
+
+
+def _find_photo_tile(root):
+    """사진 고르기 칸의 맨 위 칸. 대화 안 사진은 고르지 않는다."""
+    from automation.chat_extract import is_chat_detail
+    from automation.uiautomator import parse_bounds
+
+    grid = _picker_grid(root)
+    if grid is None and is_chat_detail(root):
+        return None
+    scope = grid if grid is not None else root
+    best = None
+    for node in scope.iter('node'):
+        if node is scope:
+            continue
+        kind = node.get('class') or ''
+        clickable = node.get('clickable') == 'true'
+        image = 'Image' in kind and 'ImageButton' not in kind
+        cell = clickable and kind.endswith(('FrameLayout', 'View', 'ViewGroup'))
+        if not image and not cell:
+            continue
+        bounds = parse_bounds(node.get('bounds') or '')
+        if not bounds:
+            continue
+        x1, y1, x2, y2 = bounds
+        if y1 < 300 or (x2 - x1) < 80 or (y2 - y1) < 80 or (x2 - x1) > 420:
+            continue
+        if y1 > 1450:
+            continue
+        blob = f"{node.get('text') or ''} {node.get('content-desc') or ''}".strip()
+        if blob in ('카메라', '촬영', '카메라 촬영', '사진 촬영'):
+            continue
+        if best is None or y1 < best[1] or (y1 == best[1] and x1 < best[0]):
+            best = bounds
+    return best

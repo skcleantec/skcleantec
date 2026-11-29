@@ -44,23 +44,19 @@ def open_named_chat(
     if not chosen:
         if not (title or '').strip():
             return {'ok': False, 'error': '이름 또는 채팅 번호가 필요합니다.', 'code': 'BAD_REQUEST'}
-        listed = open_chats(limit=200)
+        def _is_title(row: dict[str, Any]) -> bool:
+            return bool(
+                matching_chat_ids(
+                    [row],
+                    title=title or '',
+                    service_summary=service_summary,
+                )
+            )
+
+        listed = open_chats(match=_is_title)
         if not listed.get('ok'):
             return listed
-        matches = matching_chat_ids(
-            list(listed.get('items') or []),
-            title=title or '',
-            service_summary=service_summary,
-        )
-        if len(matches) > 1:
-            return {
-                'ok': False,
-                'error': '같은 이름 채팅이 여러 개',
-                'code': 'DUPLICATE_CHAT',
-            }
-        if not matches:
-            return {'ok': False, 'error': '채팅방을 찾지 못했습니다.', 'code': 'CHAT_NOT_FOUND'}
-        chosen = matches[0]
+        return {'ok': True, 'chatId': listed.get('chatId')}
     from automation.emulator_launcher import our_emulator_serial
 
     try:

@@ -313,7 +313,23 @@ def parse_list_rows(root) -> list[dict[str, Any]]:
         by_id[row['chatId']] = by_id.get(row['chatId'], 0) + 1
     if any(count > 1 for count in by_id.values()):
         raise MisoChatError(DUPLICATE_CHAT_MESSAGE, 'DUPLICATE_CHAT')
+    remember_list_rows(rows)
     return rows
+
+
+_ids_by_name: dict[str, set[str]] = {}
+
+
+def remember_list_rows(rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        name = normalize_customer_name(str(row.get('title') or ''))
+        chat_id = str(row.get('chatId') or '')
+        if name and chat_id:
+            _ids_by_name.setdefault(name, set()).add(chat_id)
+
+
+def list_ids_for_name(name: str) -> set[str]:
+    return set(_ids_by_name.get(normalize_customer_name(name), set()))
 
 
 def _looks_like_login_screen(root) -> bool:
@@ -482,8 +498,19 @@ def _reload_chat_error(serial: str | None, root, tag: str):
     return dump_ui(serial, f'{tag}-retry')
 
 
+_hold_screen = threading.Event()
+
+
+def hold_screen(active: bool) -> None:
+    """순서 보내기 사이에 목록 감시가 화면을 나가지 않게 한다."""
+    if active:
+        _hold_screen.set()
+    else:
+        _hold_screen.clear()
+
+
 def is_automation_active() -> bool:
-    return _adb_lock.locked()
+    return _adb_lock.locked() or _hold_screen.is_set()
 
 
 def _open_chats_body(
@@ -494,6 +521,7 @@ def _open_chats_body(
     limit: int = 30,
     seek_id: str | None = None,
     known_root=None,
+    match=None,
 ) -> dict[str, Any]:
     root = None
     if known_root is not None and seek_id:
@@ -503,7 +531,7 @@ def _open_chats_body(
         except MisoChatError as e:
             return {'ok': False, 'error': str(e), 'code': e.code, 'items': [], 'hasMore': False}
     if root is not None:
-        return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id)
+        return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id, match=match)
     dismiss_blocking_dialogs(serial)
     foreground = get_foreground_package(serial)
     if foreground is None:
@@ -530,6 +558,21 @@ def _open_chats_body(
         }
 
     if classify_miso_screen(root) == 'chat_room':
+        if match is not None:
+            from automation.chat_extract import open_room_chat_id, parse_customer_name
+
+            current_title = parse_customer_name(root)
+            current_id = open_room_chat_id(root)
+            if current_title and match({'title': current_title, 'chatId': current_id, 'serviceSummary': ''}):
+                return {
+                    'ok': True,
+                    'items': [{'chatId': current_id, 'title': current_title}],
+                    'count': 1,
+                    'hasMore': False,
+                    'chatId': current_id,
+                    'openedAt': _now_iso(),
+                    'screen': 'chat_room',
+                }
         root, leave_error = _exit_open_chat_room(serial, root)
         if leave_error == DRAFT_IN_CHAT_MESSAGE:
             return {'ok': False, 'error': leave_error, 'code': 'CHAT_DRAFT', 'items': []}
@@ -604,11 +647,50 @@ def _open_chats_body(
             'hasMore': False,
         }
 
-    return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id)
+    return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id, match=match)
 
 
-def _finish_open_chats(serial: str, root, *, limit: int, seek_id: str | None) -> dict[str, Any]:
+def _finish_open_chats(
+    serial: str,
+    root,
+    *,
+    limit: int,
+    seek_id: str | None,
+    match=None,
+) -> dict[str, Any]:
     try:
+        if match is not None:
+            from automation.chat_list_scroll import ListMatchError, seek_matching_row
+
+            try:
+                found = seek_matching_row(serial, root, parse_list_rows, match)
+            except ListMatchError as exc:
+                return {
+                    'ok': False,
+                    'error': DUPLICATE_CHAT_MESSAGE,
+                    'code': exc.code,
+                    'items': [],
+                    'hasMore': False,
+                }
+            if not found:
+                return {
+                    'ok': False,
+                    'error': CHAT_NOT_FOUND_MESSAGE,
+                    'code': 'CHAT_NOT_FOUND',
+                    'items': [],
+                    'hasMore': False,
+                }
+            tap_chat_row(serial, found)
+            time.sleep(1.0)
+            return {
+                'ok': True,
+                'items': [found],
+                'count': 1,
+                'hasMore': False,
+                'chatId': found.get('chatId'),
+                'openedAt': _now_iso(),
+                'screen': 'chat_room',
+            }
         if seek_id:
             found = seek_chat_row(serial, root, parse_list_rows, seek_id)
             if not found:
@@ -683,7 +765,26 @@ def open_chat_by_id(serial: str | None, chat_id: str, known_root=None, *, trust_
     return row
 
 
-def open_chats(*, force_launch: bool = False, limit: Any = None) -> dict[str, Any]:
+def return_to_chat_list() -> dict[str, Any]:
+    """채팅 목록으로 나온다. 입력칸에 글이 있으면 나가지 않는다."""
+    with _adb_lock:
+        from automation.adb_client import first_online_emulator
+        from automation.uiautomator import dump_ui
+
+        device = first_online_emulator()
+        if not device:
+            return {'ok': False, 'error': '에뮬레이터(adb)가 연결되지 않았습니다.', 'code': 'BRIDGE_NOT_READY'}
+        serial = device.serial
+        root = dump_ui(serial, 'miso-return-list')
+        if classify_miso_screen(root) != 'chat_room':
+            return {'ok': True}
+        _root, blocked = _exit_open_chat_room(serial, root)
+        if blocked:
+            return {'ok': False, 'error': blocked, 'code': 'DRAFT_IN_CHAT'}
+        return {'ok': True}
+
+
+def open_chats(*, force_launch: bool = False, limit: Any = None, match=None) -> dict[str, Any]:
     """Navigate to chat list and return parsed rows."""
     with _adb_lock:
         device = first_online_emulator()
@@ -712,4 +813,5 @@ def open_chats(*, force_launch: bool = False, limit: Any = None) -> dict[str, An
             force_launch=force_launch,
             gentle=True,
             limit=clamp_chat_limit(limit),
+            match=match,
         )

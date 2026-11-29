@@ -6,8 +6,8 @@ import time
 from typing import Any
 
 _lock = threading.Lock()
-_enabled = False
-_interval = 60
+_enabled = True
+_interval = 20
 _alerts: list[dict[str, Any]] = []
 _baseline: dict[str, tuple[str, str, bool]] = {}
 _seen_once = False
@@ -121,27 +121,60 @@ def _uptime_ms(text: str) -> int | None:
 
 
 def poll_once() -> int:
-    """다른 작업 중이거나 사람이 만지는 중이면 0. 목록이 아니면 나가지 않는다."""
+    """첫 화면만 본다. 채팅방이면 나갔다가 그 방으로만 돌아온다. 지금 방은 알림에서 뺀다."""
     global _seen_once, _baseline
     with _lock:
         if not _enabled:
             return 0
+    from automation.chat_extract import open_room_chat_id
+    from automation.chat_list import (
+        MisoChatError,
+        _adb_lock,
+        _press_room_back,
+        classify_miso_screen,
+        composer_draft_text,
+        find_row_by_chat_id,
+        is_automation_active,
+        open_chat_by_id,
+        parse_list_rows,
+        tap_chat_row,
+    )
     from automation.emulator_launcher import our_emulator_serial
-    from automation.chat_list import MisoChatError, is_automation_active, parse_list_rows
     from automation.uiautomator import dump_ui
 
     if is_automation_active():
-        return 0
+        return None
     serial = our_emulator_serial()
     if user_recently_touched(serial):
-        return 0
+        return None
+    opened_id = ''
+    rows: list[dict[str, Any]] = []
     try:
-        root = dump_ui(serial, 'miso-watch')
-        rows = parse_list_rows(root)
-    except MisoChatError:
-        return 0
+        with _adb_lock:
+            root = dump_ui(serial, 'miso-watch')
+            if classify_miso_screen(root) == 'chat_room':
+                if composer_draft_text(root):
+                    return None
+                opened_id = open_room_chat_id(root)
+                _press_room_back(serial, root)
+                time.sleep(0.6)
+                root = dump_ui(serial, 'miso-watch-list')
+            try:
+                rows = parse_list_rows(root)
+            except MisoChatError:
+                rows = []
+            if opened_id:
+                row = find_row_by_chat_id(rows, opened_id)
+                if row:
+                    tap_chat_row(serial, row)
+                    time.sleep(0.8)
+                else:
+                    try:
+                        open_chat_by_id(serial, opened_id, known_root=root)
+                    except MisoChatError:
+                        pass
     except Exception:
-        return 0
+        return None
     if not rows:
         return 0
     with _lock:
@@ -151,6 +184,8 @@ def poll_once() -> int:
         known = {(row.get('chatId'), row.get('kind'), row.get('preview')) for row in _alerts}
         added = 0
         for row in alerts:
+            if opened_id and row.get('chatId') == opened_id:
+                continue
             key = (row.get('chatId'), row.get('kind'), row.get('preview'))
             if key in known:
                 continue
@@ -179,8 +214,9 @@ def _loop() -> None:
             enabled = _enabled
         if enabled and time.monotonic() >= next_poll:
             try:
-                poll_once()
+                read = poll_once()
             except Exception:
-                pass
-            next_poll = time.monotonic() + interval
+                read = None
+            if read is not None:
+                next_poll = time.monotonic() + interval
         _stop.wait(1)

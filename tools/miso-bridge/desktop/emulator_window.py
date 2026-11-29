@@ -226,15 +226,33 @@ def _find_titled_hwnd(needle: str) -> int | None:
     return found[0] if found else None
 
 
-def bring_emulator_to_front(anchor=None) -> tuple[bool, str]:
-    """LD플레이어 창을 앞으로만 가져온다. 크기는 바꾸지 않는다."""
-    del anchor
-    return _bring_ldplayer_to_front()
+def arrange_player_window(bounds: dict) -> dict:
+    """CRM 오른쪽에 LD플레이어를 붙인다. 최소화돼 있으면 풀고 앞으로 가져온다."""
+    from automation.window_layout import player_window_rect
 
-
-def _bring_ldplayer_to_front() -> tuple[bool, str]:
     if sys.platform != 'win32':
-        return False, 'LD플레이어 창은 Windows에서만 앞으로 띄울 수 있습니다.'
+        return {'ok': False, 'error': 'LD플레이어 창은 Windows에서만 옮길 수 있습니다.'}
+    hwnd = _player_hwnd()
+    if not hwnd:
+        return {'ok': False, 'error': 'LD플레이어 창을 찾지 못했습니다.'}
+    user32 = ctypes.windll.user32
+    if _is_iconic(hwnd):
+        user32.ShowWindow(hwnd, SW_RESTORE)
+    rect = player_window_rect(bounds, side_menu_px=_side_menu_px(hwnd))
+    user32.SetWindowPos(hwnd, HWND_TOP, rect['x'], rect['y'], rect['width'], rect['height'], SWP_SHOWWINDOW)
+    _focus_without_resize(hwnd)
+    placed = _Rect()
+    user32.GetWindowRect(hwnd, ctypes.byref(placed))
+    return {
+        'ok': True,
+        'x': int(placed.left),
+        'y': int(placed.top),
+        'width': int(placed.right - placed.left),
+        'height': int(placed.bottom - placed.top),
+    }
+
+
+def _player_hwnd() -> int:
     from automation.ldplayer import instance_by_index
     from automation.phone_source import ldplayer_index, ldplayer_install
 
@@ -248,6 +266,35 @@ def _bring_ldplayer_to_front() -> tuple[bool, str]:
             title = row.name or title
     if not _window_alive(hwnd):
         hwnd = _find_titled_hwnd(title) or _find_titled_hwnd('LDPlayer') or 0
+    return int(hwnd or 0)
+
+
+def _side_menu_px(hwnd: int) -> int:
+    from automation.window_layout import DEFAULT_SIDE_MENU_PX, PHONE_HEIGHT, PHONE_WIDTH
+
+    rect = _Rect()
+    if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return DEFAULT_SIDE_MENU_PX
+    width = rect.right - rect.left
+    height = rect.bottom - rect.top
+    if height < 400 or width < 200:
+        return DEFAULT_SIDE_MENU_PX
+    extra = int(width - round(height * PHONE_WIDTH / PHONE_HEIGHT))
+    if 20 <= extra <= 120:
+        return extra
+    return DEFAULT_SIDE_MENU_PX
+
+
+def bring_emulator_to_front(anchor=None) -> tuple[bool, str]:
+    """LD플레이어 창을 앞으로만 가져온다. 크기는 바꾸지 않는다."""
+    del anchor
+    return _bring_ldplayer_to_front()
+
+
+def _bring_ldplayer_to_front() -> tuple[bool, str]:
+    if sys.platform != 'win32':
+        return False, 'LD플레이어 창은 Windows에서만 앞으로 띄울 수 있습니다.'
+    hwnd = _player_hwnd()
     if not hwnd:
         return False, 'LD플레이어 창을 찾지 못했습니다. 잠시 후 다시 눌러 주세요.'
     mark_user_opened()

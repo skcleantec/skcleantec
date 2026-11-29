@@ -587,8 +587,9 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
                 }
             return {
                 'ok': False,
-                'error': '열린 채팅방이 없습니다. 채팅 목록에서 방을 고른 뒤 다시 시도해 주세요.',
-                'code': 'NO_CHAT_SELECTED',
+                'error': '미소 채팅방을 먼저 여세요.',
+                'code': 'NOT_IN_ROOM',
+                'chatId': None,
             }
 
         customer = parse_customer_name(chat_root)

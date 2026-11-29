@@ -333,6 +333,64 @@ def _seek_remembered(
     return found
 
 
+class ListMatchError(RuntimeError):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def seek_matching_row(
+    serial: str | None,
+    root,
+    read_rows: ReadRows,
+    predicate,
+) -> dict[str, Any] | None:
+    """맨 위부터 조건에 맞는 첫 줄을 찾는다. 같은 화면에 두 줄이면 더 내리지 않는다."""
+    size = _screen_size(serial)
+    try:
+        root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-seek')
+    except Exception as exc:
+        if getattr(exc, 'code', '') == 'DUPLICATE_CHAT':
+            raise ListMatchError('DUPLICATE_CHAT') from exc
+        raise
+    hits = [row for row in page if predicate(row)]
+    if len(hits) > 1:
+        raise ListMatchError('DUPLICATE_CHAT')
+    if len(hits) == 1:
+        return hits[0]
+    root = ensure_list_top(serial, root, read_rows)
+    deadline = time.monotonic() + LIST_BUDGET_SEC
+    previous: tuple[str, ...] | None = None
+    scrolls = 0
+    stalls = 0
+    found: dict[str, Any] | None = None
+    try:
+        while time.monotonic() < deadline:
+            root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-seek')
+            hits = [row for row in page if predicate(row)]
+            if len(hits) > 1:
+                raise ListMatchError('DUPLICATE_CHAT')
+            if len(hits) == 1:
+                found = hits[0]
+                return found
+            ids = _page_ids(page)
+            if previous is not None and ids == previous:
+                stalls += 1
+                if stalls > 2:
+                    return None
+            else:
+                stalls = 0
+            previous = ids
+            _swipe(serial, toward='older', size=size)
+            scrolls += 1
+            time.sleep(_AFTER_SWIPE_SEC if stalls == 0 else 0.35)
+            root = dump_ui(serial, 'miso-chat-list-seek')
+        return None
+    finally:
+        if found is None:
+            _restore_top(serial, scrolls + 2, size)
+
+
 def seek_chat_row(
     serial: str | None,
     root,

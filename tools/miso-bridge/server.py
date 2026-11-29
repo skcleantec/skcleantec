@@ -35,6 +35,17 @@ KST = timezone(timedelta(hours=9))
 _crm_status_at = 0.0
 
 
+def _action_status(payload: dict) -> int:
+    code = str(payload.get('code') or '')
+    if code in ('NOT_IN_ROOM', 'ROOM_MISMATCH', 'DRAFT_IN_CHAT'):
+        return 409
+    if payload.get('ok'):
+        return 200
+    if code == 'BAD_REQUEST':
+        return 400
+    return 503
+
+
 def _exception_code(exc: BaseException, default: str = 'UI_CHANGED') -> str:
     code = getattr(exc, 'code', None)
     if isinstance(code, str) and code:
@@ -117,6 +128,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 from automation.chat_watch import watch_view
 
                 payload['chatAlerts'] = watch_view()['chatAlerts']
+                from automation.room_watch import room_view
+
+                payload['room'] = room_view()
                 _json_response(self, 200, payload)
             except Exception as e:
                 logger.exception('status failed')
@@ -164,8 +178,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             try:
                 chat_id = str(body.get('chatId') or body.get('chat_id') or '').strip() or None
                 payload = extract_current_chat(chat_id=chat_id)
-                status = 200 if payload.get('ok') else 503
-                _json_response(self, status, payload)
+                _json_response(self, _action_status(payload), payload)
             except Exception as e:
                 logger.exception('extract failed')
                 err_name = type(e).__name__
@@ -190,8 +203,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if path == '/send-message':
-            message = str(body.get('message') or '').strip()
-            if not message:
+            text = str(body.get('text') or body.get('message') or '').strip()
+            if not text:
                 _json_response(
                     self,
                     400,
@@ -199,17 +212,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
                 return
             chat_id = str(body.get('chatId') or body.get('chat_id') or '').strip() or None
-            if not chat_id:
-                _json_response(
-                    self,
-                    400,
-                    {'ok': False, 'error': CHAT_REQUIRED_MESSAGE, 'code': 'CHAT_REQUIRED'},
-                )
-                return
             try:
-                payload = send_chat_message(message=message, chat_id=chat_id)
-                status = 200 if payload.get('ok') else 503
-                _json_response(self, status, payload)
+                payload = send_chat_message(message=text, chat_id=chat_id)
+                _json_response(self, _action_status(payload), payload)
             except Exception as e:
                 logger.exception('send-message failed')
                 _json_response(
@@ -283,6 +288,34 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 _json_response(self, 200, {'ok': True, 'message': detail})
             else:
                 _json_response(self, 503, {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'})
+            return
+
+        if path == '/arrange-layout':
+            from desktop.emulator_window import arrange_player_window
+
+            screen = body.get('screen') if isinstance(body.get('screen'), dict) else body
+            payload = arrange_player_window(screen)
+            _json_response(self, 200 if payload.get('ok') else 503, payload)
+            return
+
+        if path == '/return-list':
+            from automation.chat_list import return_to_chat_list
+
+            payload = return_to_chat_list()
+            _json_response(self, _action_status(payload), payload)
+            return
+
+        if path == '/send-sequence':
+            from automation.chat_send import send_sequence
+
+            steps = body.get('steps') if isinstance(body.get('steps'), list) else []
+            chat_id = str(body.get('chatId') or '').strip() or None
+            try:
+                gap = int(body['gapMs']) if body.get('gapMs') is not None else None
+            except (TypeError, ValueError):
+                gap = None
+            payload = send_sequence(steps=steps, chat_id=chat_id, gap_ms=gap)
+            _json_response(self, _action_status(payload), payload)
             return
 
         if path == '/watch/chat-list':
@@ -367,9 +400,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), BridgeHandler)
-    from automation.chat_watch import ensure_started
+    from automation.chat_watch import ensure_started, set_watch
+    from automation.room_watch import ensure_started as ensure_room_started
 
+    set_watch(enabled=True, interval_sec=20)
     ensure_started()
+    ensure_room_started()
     logger.info(
         'Miso bridge v%s (API %s) listening on http://%s:%s',
         APP_VERSION,
