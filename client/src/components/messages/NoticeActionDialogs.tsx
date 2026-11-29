@@ -345,7 +345,7 @@ export function NoticeResendFlow({
               onChange={(e) => setQ(e.target.value)}
               placeholder="이름 찾기"
               aria-label="이름 찾기"
-              className="order-first h-9 w-full min-w-0 basis-full rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-violet-500 md:order-none md:ml-auto md:h-7 md:w-[150px] md:basis-auto md:text-[12.5px]"
+              className="order-first h-9 w-full min-w-0 basis-full rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-violet-500 md:h-8 md:text-[12.5px]"
             />
           </div>
           <div className="mt-2 flex items-center gap-2 border-b border-slate-200 py-2">
