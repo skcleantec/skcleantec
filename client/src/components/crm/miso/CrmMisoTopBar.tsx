@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import type { MisoBridgeStatus, MisoChatListItem } from '@shared/misoBridge';
 import { josa, misoPhoneName } from '../../../api/misoBridge';
 import { CrmIconMiso } from '../crmUi';
+import { CrmMisoSetupGuideModal, CrmMisoSetupPanel } from './CrmMisoSetupGuide';
+import { MISO_SETUP_STEPS, misoSetupStep } from './misoSetupSteps';
 
 export function CrmMisoTopBar({
   open,
@@ -15,6 +18,8 @@ export function CrmMisoTopBar({
   onStartEmulator,
   onShowPhone,
   onFixResolution,
+  onInstallLd,
+  onRunSetup,
   onOpenInstall,
   onOpenMisoApp,
   downloadUrl,
@@ -34,6 +39,8 @@ export function CrmMisoTopBar({
   onStartEmulator?: () => void;
   onShowPhone?: () => void;
   onFixResolution?: () => void;
+  onInstallLd?: () => void;
+  onRunSetup?: () => void;
   onOpenInstall?: () => void;
   onOpenMisoApp?: () => void;
   downloadUrl?: string | null;
@@ -41,6 +48,7 @@ export function CrmMisoTopBar({
   onExtractChat?: (chatId: string) => void;
   extractBusy?: boolean;
 }) {
+  const [guideOpen, setGuideOpen] = useState(false);
   if (!open) return null;
 
   const listCount = chatItems.length;
@@ -51,7 +59,11 @@ export function CrmMisoTopBar({
   const sizeWrong = bridgeUp && status?.resolutionOk === false;
   const note = status?.notes?.find((n) => n.trim()) ?? null;
   const ready = bridgeUp && !sizeWrong && (stage === 'ready' || stage == null);
-  const stageText = sizeWrong
+  const setupStep = misoSetupStep(status, bridgeUp);
+  const setupMode = !sizeWrong && setupStep < 5;
+  const stageText = setupMode
+    ? `처음 설정 ${setupStep}/5 — ${MISO_SETUP_STEPS[setupStep - 1].short}`
+    : sizeWrong
     ? (note ?? `${phone} 창 크기를 모바일(900×1600)로 바꿔야 합니다. 「크기 맞추고 다시 켜기」를 누르세요.`)
     : !bridgeUp
     ? 'PC에서 「청소비서 미소 연동」을 켠 뒤 「다시 확인」을 눌러 주세요.'
@@ -138,6 +150,8 @@ export function CrmMisoTopBar({
         </p>
 
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
+          {setupMode ? null : (
+            <>
           {!bridgeUp && downloadUrl ? (
             <a
               href={downloadUrl}
@@ -175,6 +189,15 @@ export function CrmMisoTopBar({
               {phone} 화면
             </button>
           ) : null}
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-slate-700 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
+          >
+            {setupMode ? '전체 안내 보기' : '안내'}
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -186,7 +209,24 @@ export function CrmMisoTopBar({
         </div>
       </div>
 
-      {bridgeUp && !sizeWrong && note ? (
+      {setupMode ? (
+        <CrmMisoSetupPanel
+          step={setupStep}
+          status={status}
+          actions={{
+            downloadUrl,
+            onRefresh,
+            onInstallLd,
+            onRunSetup,
+            onStartPhone: onStartEmulator,
+            onOpenInstall,
+            onOpenMisoApp,
+            onShowPhone,
+          }}
+        />
+      ) : null}
+      {guideOpen ? <CrmMisoSetupGuideModal current={setupStep} onClose={() => setGuideOpen(false)} /> : null}
+      {bridgeUp && !sizeWrong && !setupMode && note ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">{note}</p>
       ) : null}
       {automationActive ? (

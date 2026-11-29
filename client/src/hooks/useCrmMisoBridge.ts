@@ -12,6 +12,8 @@ import {
   openMisoInstallScreen,
   showMisoEmulatorWindow,
   fixMisoPhoneResolution,
+  installMisoLdPlayer,
+  runMisoLdPlayerSetup,
   misoPhoneName,
   openMisoPartnerApp,
   sendMisoBridgeMessage,
@@ -40,6 +42,14 @@ export function useCrmMisoBridge({
   const [error, setError] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [fixingSize, setFixingSize] = useState(false);
+  const stageNow = status?.setupStage ?? null;
+  const setupActive =
+    stageNow === 'ldplayer_installing' ||
+    stageNow === 'ldplayer_setup' ||
+    stageNow === 'booting' ||
+    stageNow === 'phone_busy' ||
+    status?.install?.phase === 'downloading' ||
+    status?.install?.phase === 'installer_open';
   const busyActionRef = useRef(busyAction);
   busyActionRef.current = busyAction;
   const misoBarOpenRef = useRef(misoBarOpen);
@@ -74,15 +84,16 @@ export function useCrmMisoBridge({
     if (!misoBarOpen) return;
     let cancelled = false;
     void refreshStatus({ lite: true });
+    // 처음 설정(설치·자동 설정·켜는 중) 동안은 자주 확인해 단계가 바로 넘어가게 한다
     const timer = window.setInterval(() => {
       if (cancelled || busyActionRef.current) return;
       void refreshStatus({ lite: true });
-    }, 12000);
+    }, setupActive ? 3000 : 12000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [misoBarOpen, pollEnabled, refreshStatus]);
+  }, [misoBarOpen, pollEnabled, refreshStatus, setupActive]);
 
   const openMiso = useCallback(async () => {
     setBusyAction('open');
@@ -230,6 +241,34 @@ export function useCrmMisoBridge({
     return res.ok;
   }, [notify, status]);
 
+  const installLdPlayer = useCallback(async () => {
+    setError(null);
+    const res = await installMisoLdPlayer();
+    if (!res.ok) {
+      const msg = res.error ?? 'LD플레이어 설치를 시작하지 못했습니다.';
+      setError(msg);
+      notify(msg);
+      return false;
+    }
+    notify(res.message ?? 'LD플레이어 설치 파일을 받는 중입니다. 설치 창이 뜨면 「설치」를 눌러 주세요.');
+    window.setTimeout(() => void refreshStatus({ lite: true }), 1500);
+    return true;
+  }, [notify, refreshStatus]);
+
+  const runLdSetup = useCallback(async () => {
+    setError(null);
+    const res = await runMisoLdPlayerSetup();
+    if (!res.ok) {
+      const msg = res.error ?? '자동 설정을 시작하지 못했습니다.';
+      setError(msg);
+      notify(msg);
+      return false;
+    }
+    notify(res.message ?? '자동 설정을 시작했습니다. LD플레이어 창을 건드리지 말고 기다려 주세요.');
+    window.setTimeout(() => void refreshStatus({ lite: true }), 1500);
+    return true;
+  }, [notify, refreshStatus]);
+
   /** LD플레이어 창 크기를 900×1600으로 맞추고 다시 켠다 — 사용자가 버튼을 눌렀을 때만 */
   const fixResolution = useCallback(async () => {
     setError(null);
@@ -304,6 +343,8 @@ export function useCrmMisoBridge({
     startEmulator,
     showPhone,
     fixResolution,
+    installLdPlayer,
+    runLdSetup,
     openInstall,
     openPartnerApp,
   };

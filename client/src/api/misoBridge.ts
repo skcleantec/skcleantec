@@ -226,6 +226,29 @@ export async function fixMisoPhoneResolution(): Promise<{ ok: boolean; message?:
   }
 }
 
+type BridgeActionResult = { ok: boolean; message?: string; error?: string };
+
+async function bridgeAction(path: string, fallback: string, outdated: string): Promise<BridgeActionResult> {
+  try {
+    return await bridgeFetch<BridgeActionResult>(path, { method: 'POST', body: '{}' }, 30_000);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : fallback;
+    return { ok: false, error: msg === '미소 연동 프로그램을 찾지 못했습니다.' ? outdated : msg };
+  }
+}
+
+const OUTDATED = '미소 연동 프로그램을 최신으로 업데이트해 주세요.';
+
+/** LD플레이어 공식 설치 파일을 받아 설치 창을 연다(진행은 /status install). 0.5.0부터 */
+export function installMisoLdPlayer(): Promise<BridgeActionResult> {
+  return bridgeAction('/ldplayer/install', 'LD플레이어 설치를 시작하지 못했습니다.', OUTDATED);
+}
+
+/** 창 크기·연동 연결·켜기 자동 설정을 다시 한다. 0.5.0부터 */
+export function runMisoLdPlayerSetup(): Promise<BridgeActionResult> {
+  return bridgeAction('/ldplayer/setup', '자동 설정을 시작하지 못했습니다.', OUTDATED);
+}
+
 /** 폰 이름 — 연동 프로그램이 알려 준 이름, 없으면 「가상폰」 */
 export function misoPhoneName(status: { phoneName?: string | null } | null | undefined): string {
   const name = status?.phoneName?.trim();
