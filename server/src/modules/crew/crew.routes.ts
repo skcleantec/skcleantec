@@ -31,6 +31,7 @@ import {
   markCrewNoticeViewed,
   markCrewNoticesOpened,
 } from '../messages/messageAttachment.service.js';
+import { noticePromptForCrew } from '../messages/messageNotice.service.js';
 
 const router = Router();
 
@@ -106,6 +107,30 @@ router.get('/field-schedule', async (req, res) => {
     }
     console.error('GET /crew/field-schedule', e);
     res.status(500).json({ error: '조회 중 오류가 발생했습니다.' });
+  }
+});
+
+/** 안 읽은 공지 안내 창. 미리보기·폰 알림 없는 팀원 그룹도 여기로 받는다. */
+router.get('/staff-notices/prompt', async (req, res) => {
+  const user = (req as unknown as { user: AuthPayload }).user;
+  if (user.crewJwtSource === 'preview') {
+    res.json({ prompt: null });
+    return;
+  }
+  const gid = crewGroupId(req as unknown as { user: AuthPayload });
+  try {
+    const group = await prisma.teamCrewGroup.findFirst({
+      where: { id: gid },
+      select: { tenantId: true },
+    });
+    if (!group) {
+      res.status(404).json({ error: '그룹을 찾을 수 없습니다.' });
+      return;
+    }
+    res.json(await noticePromptForCrew(group.tenantId, gid));
+  } catch (e) {
+    console.error('GET /crew/staff-notices/prompt', e);
+    res.status(500).json({ error: '공지를 불러오지 못했습니다.' });
   }
 });
 

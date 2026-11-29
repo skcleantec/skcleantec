@@ -1,8 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { destroyStoredObject } from '../../lib/objectStorage.js';
-import { notifyMessageInboxRefresh } from '../notifications/staffAppPushDispatch.helpers.js';
-import { notifyCrewGroupsInboxRefresh } from '../crew/crewFieldRealtime.js';
 import { storeMessageFile } from './messageAttachment.images.js';
 import {
   ATTACHMENT_ORPHAN_MS,
@@ -13,13 +11,13 @@ import {
   linksForTarget,
   messageListPreview,
   missingAttachmentIds,
-  noticeIsRead,
   noticeReadAt,
   pageAfterCursor,
-  remindBlockMinutes,
   validateUploadBatch,
   type UploadFileMeta,
 } from './messageAttachment.logic.js';
+import { countNoticeReads, latestByPerson } from './messageNotice.logic.js';
+import { loadNoticeListMeta } from './messageNotice.service.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -209,7 +207,7 @@ export async function noticeStats(
   const [messages, links] = await Promise.all([
     prisma.message.findMany({
       where: { tenantId, batchId: { in: batchIds } },
-      select: { batchId: true, readAt: true, attachmentsViewedAt: true },
+      select: { batchId: true, receiverId: true, createdAt: true, readAt: true, attachmentsViewedAt: true },
     }),
     prisma.messageAttachmentLink.findMany({
       where: { tenantId, batchId: { in: batchIds } },
@@ -220,10 +218,16 @@ export async function noticeStats(
   for (const batchId of batchIds) {
     const rows = messages.filter((row) => row.batchId === batchId);
     const hasAttachments = withFiles.has(batchId);
-    const readCount = rows.filter((row) =>
-      noticeIsRead({ hasAttachments, readAt: row.readAt, attachmentsViewedAt: row.attachmentsViewedAt }),
-    ).length;
-    out.set(batchId, { readCount, totalCount: rows.length, hasAttachments });
+    const counted = countNoticeReads(
+      rows.map((row) => ({
+        personId: row.receiverId,
+        createdAt: row.createdAt,
+        readAt: row.readAt,
+        attachmentsViewedAt: row.attachmentsViewedAt,
+      })),
+      hasAttachments,
+    );
+    out.set(batchId, { ...counted, hasAttachments });
   }
   return out;
 }
@@ -317,7 +321,7 @@ export async function listNotices(input: {
         readAt: true,
         attachmentsViewedAt: true,
         sender: { select: { name: true } },
-        receiver: { select: { role: true } },
+        receiver: { select: { id: true, role: true } },
       },
     }),
     prisma.crewStaffNotice.findMany({
@@ -333,6 +337,7 @@ export async function listNotices(input: {
         createdAt: true,
         readAt: true,
         attachmentsViewedAt: true,
+        crewGroupId: true,
         sender: { select: { name: true } },
       },
     }),
@@ -344,8 +349,10 @@ export async function listNotices(input: {
     createdAt: Date;
     senderName: string;
     targets: { teamLeaders: number; externalPartners: number; marketers: number; crewGroups: number };
-    readRows: Array<{ readAt: Date | null; attachmentsViewedAt: Date | null }>;
-    crewRows: Array<{ readAt: Date | null; attachmentsViewedAt: Date | null }>;
+    readRows: Array<{ personId: string; createdAt: Date; readAt: Date | null; attachmentsViewedAt: Date | null }>;
+    crewRows: Array<{ personId: string; createdAt: Date; readAt: Date | null; attachmentsViewedAt: Date | null }>;
+    seenPeople: Set<string>;
+    seenCrew: Set<string>;
   };
   const buckets = new Map<string, Bucket>();
   for (const row of messages) {
@@ -358,16 +365,26 @@ export async function listNotices(input: {
       targets: { teamLeaders: 0, externalPartners: 0, marketers: 0, crewGroups: 0 },
       readRows: [],
       crewRows: [],
+      seenPeople: new Set<string>(),
+      seenCrew: new Set<string>(),
     };
     if (row.createdAt < bucket.createdAt) {
       bucket.createdAt = row.createdAt;
       bucket.content = row.content;
       bucket.senderName = row.sender.name;
     }
-    if (row.receiver.role === 'TEAM_LEADER') bucket.targets.teamLeaders += 1;
-    else if (row.receiver.role === 'EXTERNAL_PARTNER') bucket.targets.externalPartners += 1;
-    else if (row.receiver.role === 'MARKETER') bucket.targets.marketers += 1;
-    bucket.readRows.push(row);
+    if (!bucket.seenPeople.has(row.receiver.id)) {
+      bucket.seenPeople.add(row.receiver.id);
+      if (row.receiver.role === 'TEAM_LEADER') bucket.targets.teamLeaders += 1;
+      else if (row.receiver.role === 'EXTERNAL_PARTNER') bucket.targets.externalPartners += 1;
+      else if (row.receiver.role === 'MARKETER') bucket.targets.marketers += 1;
+      bucket.readRows.push({
+        personId: row.receiver.id,
+        createdAt: row.createdAt,
+        readAt: row.readAt,
+        attachmentsViewedAt: row.attachmentsViewedAt,
+      });
+    }
     buckets.set(row.batchId, bucket);
   }
   for (const row of crew) {
@@ -379,14 +396,24 @@ export async function listNotices(input: {
       targets: { teamLeaders: 0, externalPartners: 0, marketers: 0, crewGroups: 0 },
       readRows: [],
       crewRows: [],
+      seenPeople: new Set<string>(),
+      seenCrew: new Set<string>(),
     };
     if (!buckets.has(row.batchId) || row.createdAt < bucket.createdAt) {
       bucket.createdAt = row.createdAt;
       bucket.content = row.content;
       bucket.senderName = row.sender.name;
     }
-    bucket.targets.crewGroups += 1;
-    bucket.crewRows.push(row);
+    if (!bucket.seenCrew.has(row.crewGroupId)) {
+      bucket.seenCrew.add(row.crewGroupId);
+      bucket.targets.crewGroups += 1;
+      bucket.crewRows.push({
+        personId: row.crewGroupId,
+        createdAt: row.createdAt,
+        readAt: row.readAt,
+        attachmentsViewedAt: row.attachmentsViewedAt,
+      });
+    }
     buckets.set(row.batchId, bucket);
   }
 
@@ -434,14 +461,8 @@ export async function listNotices(input: {
         senderName: bucket.senderName,
         targets: bucket.targets,
         attachments: files,
-        read: {
-          readCount: bucket.readRows.filter((row) => noticeIsRead({ hasAttachments, ...row })).length,
-          totalCount: bucket.readRows.length,
-        },
-        crew: {
-          readCount: bucket.crewRows.filter((row) => noticeIsRead({ hasAttachments, ...row })).length,
-          totalCount: bucket.crewRows.length,
-        },
+        read: countNoticeReads(bucket.readRows, hasAttachments),
+        crew: countNoticeReads(bucket.crewRows, hasAttachments),
         hasImage: files.some((file) => file.kind === 'image'),
         hasFile: files.some((file) => file.kind === 'pdf'),
       };
@@ -453,8 +474,17 @@ export async function listNotices(input: {
     });
 
   const paged = pageAfterCursor(items, input.cursor);
+  const meta = await loadNoticeListMeta(
+    input.tenantId,
+    paged.page.map((item) => item.batchId),
+    new Date(),
+  );
   return {
-    items: paged.page.map(({ hasImage: _image, hasFile: _file, ...item }) => item),
+    items: paged.page.map(({ hasImage: _image, hasFile: _file, ...item }) => ({
+      ...item,
+      nextRemindAt: meta.nextRemindAt.get(item.batchId) ?? null,
+      history: meta.history.get(item.batchId) ?? [],
+    })),
     nextCursor: paged.nextCursor,
   };
 }
@@ -464,6 +494,7 @@ export async function noticeReaders(tenantId: string, batchId: string) {
     prisma.message.findMany({
       where: { tenantId, batchId, sender: { role: { in: [...STAFF_ROLES] } } },
       select: {
+        createdAt: true,
         readAt: true,
         attachmentsViewedAt: true,
         receiver: { select: { id: true, name: true, role: true } },
@@ -472,6 +503,7 @@ export async function noticeReaders(tenantId: string, batchId: string) {
     prisma.crewStaffNotice.findMany({
       where: { batchId, group: { tenantId } },
       select: {
+        createdAt: true,
         readAt: true,
         attachmentsViewedAt: true,
         crewGroupId: true,
@@ -485,99 +517,44 @@ export async function noticeReaders(tenantId: string, batchId: string) {
   ]);
   if (messages.length === 0 && crew.length === 0) return null;
   const hasAttachments = link != null;
+  const people = latestByPerson(
+    messages.map((row) => ({
+      personId: row.receiver.id,
+      createdAt: row.createdAt,
+      readAt: row.readAt,
+      attachmentsViewedAt: row.attachmentsViewedAt,
+      userId: row.receiver.id,
+      name: row.receiver.name,
+      role: row.receiver.role,
+    })),
+  );
   const read = [];
   const unread = [];
-  for (const row of messages) {
-    const person = { userId: row.receiver.id, name: row.receiver.name, role: row.receiver.role };
+  for (const row of people) {
+    const person = { userId: row.userId, name: row.name, role: row.role };
     const at = noticeReadAt({ hasAttachments, readAt: row.readAt, attachmentsViewedAt: row.attachmentsViewedAt });
     if (at) read.push({ ...person, readAt: at });
     else unread.push(person);
   }
+  const crewLatest = latestByPerson(
+    crew.map((row) => ({
+      personId: row.crewGroupId,
+      createdAt: row.createdAt,
+      readAt: row.readAt,
+      attachmentsViewedAt: row.attachmentsViewedAt,
+      crewGroupId: row.crewGroupId,
+      name: row.group.name,
+    })),
+  );
   return {
     read,
     unread,
-    crew: crew.map((row) => ({
+    crew: crewLatest.map((row) => ({
       crewGroupId: row.crewGroupId,
-      name: row.group.name,
+      name: row.name,
       readAt: noticeReadAt({ hasAttachments, readAt: row.readAt, attachmentsViewedAt: row.attachmentsViewedAt }),
     })),
   };
-}
-
-let remindSender: typeof notifyMessageInboxRefresh = notifyMessageInboxRefresh;
-
-/** 테스트에서 실제 휴대폰 알림 대신 기록만 하게 바꾼다. */
-export function setMessageNoticeRemindSender(next: typeof notifyMessageInboxRefresh | null): void {
-  remindSender = next ?? notifyMessageInboxRefresh;
-}
-
-export async function remindNotice(tenantId: string, batchId: string, actorId: string, actorRole: string) {
-  const now = new Date();
-  const [sample, crewSample, files, remind] = await Promise.all([
-    prisma.message.findFirst({
-      where: { tenantId, batchId, sender: { role: { in: [...STAFF_ROLES] } } },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, content: true, sender: { select: { name: true } } },
-    }),
-    prisma.crewStaffNotice.findFirst({
-      where: { batchId, group: { tenantId } },
-      select: { content: true, sender: { select: { name: true } } },
-    }),
-    prisma.messageAttachmentLink.findMany({
-      where: { tenantId, batchId, attachment: { tenantId } },
-      select: { attachment: { select: { kind: true } } },
-    }),
-    prisma.messageNoticeRemind.findFirst({
-      where: { tenantId, batchId },
-      select: { remindedAt: true },
-    }),
-  ]);
-  if (!sample && !crewSample) throw Object.assign(new Error('공지를 찾을 수 없습니다.'), { status: 404 });
-  const blocked = remindBlockMinutes(remind?.remindedAt ?? null, now);
-  if (blocked != null) {
-    throw Object.assign(new Error(`같은 공지는 ${blocked}분 뒤에 다시 알릴 수 있어요.`), {
-      status: 429,
-      retryAfterMinutes: blocked,
-    });
-  }
-  const hasAttachments = files.length > 0;
-  const messages = await prisma.message.findMany({
-    where: { tenantId, batchId },
-    select: { receiverId: true, readAt: true, attachmentsViewedAt: true },
-  });
-  const unreadIds = messages
-    .filter((row) => !noticeIsRead({ hasAttachments, readAt: row.readAt, attachmentsViewedAt: row.attachmentsViewedAt }))
-    .map((row) => row.receiverId);
-  const unreadCrew = await prisma.crewStaffNotice.findMany({
-    where: { batchId, group: { tenantId } },
-    select: { crewGroupId: true, readAt: true, attachmentsViewedAt: true },
-  });
-  const crewIds = unreadCrew
-    .filter((row) => !noticeIsRead({ hasAttachments, readAt: row.readAt, attachmentsViewedAt: row.attachmentsViewedAt }))
-    .map((row) => row.crewGroupId);
-  const remindedCount = new Set(unreadIds).size + new Set(crewIds).size;
-  if (remindedCount === 0) return { remindedCount: 0 };
-  await prisma.messageNoticeRemind.upsert({
-    where: { tenantId_batchId: { tenantId, batchId } },
-    create: { tenantId, batchId, remindedAt: now },
-    update: { remindedAt: now },
-  });
-  const counts = countAttachmentKinds(files.map((file) => file.attachment.kind));
-  const content = sample?.content ?? crewSample?.content ?? '';
-  const senderName = sample?.sender.name ?? crewSample?.sender.name ?? '관리자';
-  if (unreadIds.length > 0) {
-    await remindSender({
-      senderId: actorId,
-      senderName,
-      senderRole: actorRole,
-      receiverIds: [...new Set(unreadIds)],
-      messageId: sample?.id ?? '',
-      preview: messageListPreview(content, counts.imageCount, counts.fileCount),
-      title: '현장 공지',
-    });
-  }
-  if (crewIds.length > 0) notifyCrewGroupsInboxRefresh([...new Set(crewIds)]);
-  return { remindedCount };
 }
 
 export async function listTeamNotices(tenantId: string, userId: string, cursor: string | null) {

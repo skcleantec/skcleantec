@@ -8,9 +8,10 @@ import {
   listTeamNotices,
   markMessageAttachmentsViewed,
   noticeReaders,
-  remindNotice,
   uploadMessageAttachments,
 } from './messageAttachment.service.js';
+import { noticePromptForUser, remindNotice, resendCandidates, resendNotice } from './messageNotice.service.js';
+import { canManageNotices, canOpenNoticePrompt } from './messageNotice.logic.js';
 import { normalizeAttachmentIds } from './messageAttachment.logic.js';
 
 const upload = multer({
@@ -32,7 +33,7 @@ function fail(res: { status: (code: number) => { json: (body: object) => void } 
     });
     return;
   }
-  res.status(status === 400 || status === 403 || status === 404 ? status : 500).json({
+  res.status(status === 400 || status === 403 || status === 404 || status === 409 ? status : 500).json({
     error: status === 500 ? '처리하지 못했습니다.' : message,
   });
 }
@@ -95,6 +96,25 @@ export function registerMessageAttachmentRoutes(router: Router): void {
     }
   });
 
+  router.get('/notice-prompt', async (req, res) => {
+    const user = userOf(req);
+    const tenantId = getTenantIdFromAuth(user);
+    if (!tenantId) {
+      res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+      return;
+    }
+    const preview = req.query.previewRole === 'team_leader' || req.query.previewRole === 'external';
+    if (preview || user.crewJwtSource === 'preview' || !canOpenNoticePrompt(user.role)) {
+      res.json({ prompt: null });
+      return;
+    }
+    try {
+      res.json(await noticePromptForUser(tenantId, user.userId));
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
   router.get('/notices', async (req, res) => {
     const user = userOf(req);
     const tenantId = getTenantIdFromAuth(user);
@@ -146,13 +166,66 @@ export function registerMessageAttachmentRoutes(router: Router): void {
       res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
       return;
     }
-    if (user.role !== 'ADMIN' && user.role !== 'MARKETER') {
+    if (!canManageNotices(user.role)) {
       res.status(403).json({ error: '관리자·마케터만 다시 알릴 수 있어요.' });
       return;
     }
     try {
       const result = await remindNotice(tenantId, req.params.batchId, user.userId, user.role);
       res.json(result);
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  router.get('/notices/:batchId/resend-candidates', async (req, res) => {
+    const user = userOf(req);
+    const tenantId = getTenantIdFromAuth(user);
+    if (!tenantId) {
+      res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+      return;
+    }
+    if (!canManageNotices(user.role)) {
+      res.status(403).json({ error: '관리자·마케터만 볼 수 있어요.' });
+      return;
+    }
+    try {
+      const data = await resendCandidates(tenantId, req.params.batchId);
+      if (!data) {
+        res.status(404).json({ error: '공지를 찾을 수 없습니다.' });
+        return;
+      }
+      res.json(data);
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  router.post('/notices/:batchId/resend', async (req, res) => {
+    const user = userOf(req);
+    const tenantId = getTenantIdFromAuth(user);
+    if (!tenantId) {
+      res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+      return;
+    }
+    if (!canManageNotices(user.role)) {
+      res.status(403).json({ error: '관리자·마케터만 다시 보낼 수 있어요.' });
+      return;
+    }
+    const body = (req.body ?? {}) as { userIds?: unknown; crewGroupIds?: unknown };
+    const userIds = body.userIds == null ? [] : Array.isArray(body.userIds) ? body.userIds.filter((id): id is string => typeof id === 'string') : null;
+    const crewGroupIds =
+      body.crewGroupIds == null
+        ? []
+        : Array.isArray(body.crewGroupIds)
+          ? body.crewGroupIds.filter((id): id is string => typeof id === 'string')
+          : null;
+    if (!userIds || !crewGroupIds) {
+      res.status(400).json({ error: '보낼 사람을 선택해 주세요.' });
+      return;
+    }
+    try {
+      res.json(await resendNotice(tenantId, req.params.batchId, user.userId, user.role, userIds, crewGroupIds));
     } catch (error) {
       fail(res, error);
     }
