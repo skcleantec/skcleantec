@@ -11,6 +11,8 @@ import {
   openMisoChats,
   openMisoInstallScreen,
   showMisoEmulatorWindow,
+  fixMisoPhoneResolution,
+  misoPhoneName,
   openMisoPartnerApp,
   sendMisoBridgeMessage,
   startMisoEmulator,
@@ -37,6 +39,7 @@ export function useCrmMisoBridge({
   const [busyAction, setBusyAction] = useState<MisoBusyAction | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [fixingSize, setFixingSize] = useState(false);
   const busyActionRef = useRef(busyAction);
   busyActionRef.current = busyAction;
   const misoBarOpenRef = useRef(misoBarOpen);
@@ -217,10 +220,32 @@ export function useCrmMisoBridge({
   }, [notify, refreshStatus]);
 
   const showPhone = useCallback(async () => {
+    const phone = misoPhoneName(status);
     const res = await showMisoEmulatorWindow();
-    notify(res.ok ? (res.message ?? '가상폰 화면을 열었습니다.') : (res.error ?? '가상폰 화면을 열지 못했습니다.'));
+    notify(res.ok ? (res.message ?? `${phone} 화면을 열었습니다.`) : (res.error ?? `${phone} 화면을 열지 못했습니다.`));
     return res.ok;
-  }, [notify]);
+  }, [notify, status]);
+
+  /** LD플레이어 창 크기를 900×1600으로 맞추고 다시 켠다 — 사용자가 버튼을 눌렀을 때만 */
+  const fixResolution = useCallback(async () => {
+    setError(null);
+    setFixingSize(true);
+    notify('창 크기를 모바일(900×1600)로 맞추고 다시 켜는 중입니다. 1~2분 걸립니다.');
+    try {
+      const res = await fixMisoPhoneResolution();
+      if (!res.ok) throw new Error(res.error ?? '창 크기를 바꾸지 못했습니다.');
+      notify(res.message ?? '창 크기를 맞췄습니다.');
+      window.setTimeout(() => void refreshStatus(), 2000);
+      return true;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '창 크기를 바꾸지 못했습니다.';
+      setError(msg);
+      notify(msg);
+      return false;
+    } finally {
+      setFixingSize(false);
+    }
+  }, [notify, refreshStatus]);
 
   const openInstall = useCallback(async () => {
     setError(null);
@@ -254,8 +279,8 @@ export function useCrmMisoBridge({
     }
   }, [notify, refreshStatus]);
 
-  const busy = busyAction != null;
-  const busyLabel = busyAction ? MISO_BUSY_LABELS[busyAction] : null;
+  const busy = busyAction != null || fixingSize;
+  const busyLabel = busyAction ? MISO_BUSY_LABELS[busyAction] : fixingSize ? '창 크기 맞추는 중…' : null;
   const bridgeUp = isMisoBridgeReachable(status);
 
   return {
@@ -274,6 +299,7 @@ export function useCrmMisoBridge({
     sendMessage,
     startEmulator,
     showPhone,
+    fixResolution,
     openInstall,
     openPartnerApp,
   };

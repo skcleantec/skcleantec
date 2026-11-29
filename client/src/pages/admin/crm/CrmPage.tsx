@@ -1594,6 +1594,7 @@ export function CrmPage() {
     refreshStatus: refreshMisoStatus,
     startEmulator: startMisoEmulator,
     showPhone: showMisoPhone,
+    fixResolution: fixMisoPhoneSize,
     openInstall: openMisoInstall,
     openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
@@ -2408,6 +2409,7 @@ export function CrmPage() {
                     onRefresh={() => void refreshMisoStatus()}
                     onStartEmulator={() => void startMisoEmulator()}
                     onShowPhone={() => void showMisoPhone()}
+                    onFixResolution={() => void fixMisoPhoneSize()}
                     onOpenInstall={() => void openMisoInstall()}
                     onOpenMisoApp={() => void openMisoPartnerApp()}
                     downloadUrl={misoDownloadUrl}

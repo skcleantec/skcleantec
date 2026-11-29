@@ -1,4 +1,5 @@
 import type { MisoBridgeStatus, MisoChatListItem } from '@shared/misoBridge';
+import { josa, misoPhoneName } from '../../../api/misoBridge';
 import { CrmIconMiso } from '../crmUi';
 
 export function CrmMisoTopBar({
@@ -13,6 +14,7 @@ export function CrmMisoTopBar({
   onRefresh,
   onStartEmulator,
   onShowPhone,
+  onFixResolution,
   onOpenInstall,
   onOpenMisoApp,
   downloadUrl,
@@ -31,6 +33,7 @@ export function CrmMisoTopBar({
   onRefresh: () => void;
   onStartEmulator?: () => void;
   onShowPhone?: () => void;
+  onFixResolution?: () => void;
   onOpenInstall?: () => void;
   onOpenMisoApp?: () => void;
   downloadUrl?: string | null;
@@ -43,31 +46,38 @@ export function CrmMisoTopBar({
   const listCount = chatItems.length;
   const stage = status?.setupStage;
   const automationActive = Boolean(status?.automationActive);
-  const ready = bridgeUp && (stage === 'ready' || stage == null);
-  const stageText = !bridgeUp
+  const phone = misoPhoneName(status);
+  const phoneI = `${phone}${josa(phone, '이', '가')}`;
+  const sizeWrong = bridgeUp && status?.resolutionOk === false;
+  const note = status?.notes?.find((n) => n.trim()) ?? null;
+  const ready = bridgeUp && !sizeWrong && (stage === 'ready' || stage == null);
+  const stageText = sizeWrong
+    ? (note ?? `${phone} 창 크기를 모바일(900×1600)로 바꿔야 합니다. 「크기 맞추고 다시 켜기」를 누르세요.`)
+    : !bridgeUp
     ? 'PC에서 「청소비서 미소 연동」을 켠 뒤 「다시 확인」을 눌러 주세요.'
     : stage === 'no_emulator'
-      ? '이 PC에서 가상폰을 찾지 못했습니다. 가상폰을 준비한 뒤 「다시 확인」을 눌러 주세요.'
+      ? `이 PC에서 ${phone}${josa(phone, '을', '를')} 찾지 못했습니다. ${phone}${josa(phone, '을', '를')} 준비한 뒤 「다시 확인」을 눌러 주세요.`
       : stage === 'emulator_off'
-        ? '가상폰이 꺼져 있습니다.'
+        ? `${phoneI} 꺼져 있습니다.`
         : stage === 'booting'
-          ? '가상폰이 켜지는 중입니다. 끝나면 다음 안내가 나옵니다.'
+          ? `${phoneI} 켜지는 중입니다. 끝나면 다음 안내가 나옵니다.`
           : stage === 'locale_pending'
-            ? '가상폰을 한국어로 바꾸는 중'
+            ? `${phone}${josa(phone, '을', '를')} 한국어로 바꾸는 중`
             : stage === 'warming'
-              ? '가상폰 준비 중'
+              ? `${phone} 준비 중`
               : stage === 'phone_busy'
-                ? '가상폰이 아직 바빠요, 잠시 뒤 다시 확인'
+                ? `${phoneI} 아직 바빠요, 잠시 뒤 다시 확인`
                 : stage === 'no_miso'
-            ? '가상폰에 미소 앱이 없습니다.'
+            ? `${phone}에 미소 앱이 없습니다.`
             : stage === 'miso_logged_out'
               ? '미소 앱에서 로그인한 뒤 「다시 확인」을 눌러 주세요.'
               : listCount > 0
                 ? '채팅 목록이 연결되었습니다. 행을 누르면 정보를 가져옵니다.'
-                : '가상폰과 미소가 준비되었습니다. 채팅 목록을 여세요.';
-  const nextLabel =
-    stage === 'emulator_off'
-      ? '가상폰 켜기'
+                : `${phone}${josa(phone, '과', '와')} 미소가 준비되었습니다. 채팅 목록을 여세요.`;
+  const nextLabel = sizeWrong
+    ? '크기 맞추고 다시 켜기'
+    : stage === 'emulator_off'
+      ? `${phone} 켜기`
       : stage === 'no_miso'
         ? '미소 설치 화면 열기'
         : stage === 'miso_logged_out'
@@ -83,6 +93,10 @@ export function CrmMisoTopBar({
               ? '목록 새로고침'
               : '채팅 목록 열기';
   const runNext = () => {
+    if (sizeWrong) {
+      void onFixResolution?.();
+      return;
+    }
     if (
       !bridgeUp ||
       stage === 'no_emulator' ||
@@ -158,7 +172,7 @@ export function CrmMisoTopBar({
               onClick={() => void onShowPhone()}
               className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-violet-800 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
             >
-              가상폰 화면
+              {phone} 화면
             </button>
           ) : null}
           <button
@@ -172,15 +186,18 @@ export function CrmMisoTopBar({
         </div>
       </div>
 
+      {bridgeUp && !sizeWrong && note ? (
+        <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">{note}</p>
+      ) : null}
       {automationActive ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">
-          연동 프로그램이 동작 중입니다. 가상폰 화면을 건드리지 말고 끝날 때까지 기다려 주세요.
+          연동 프로그램이 동작 중입니다. {phone} 화면을 건드리지 말고 끝날 때까지 기다려 주세요.
         </p>
       ) : null}
       {busyLabel ? (
         <p className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 px-4 py-2 text-fluid-2xs font-medium text-amber-900">
           <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" aria-hidden />
-          {busyLabel} 가상폰·미소 앱을 건드리지 마세요.
+          {busyLabel} {phone}·미소 앱을 건드리지 마세요.
         </p>
       ) : null}
       {ready && listCount > 0 ? (

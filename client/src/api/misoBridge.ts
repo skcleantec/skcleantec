@@ -213,6 +213,32 @@ export async function startMisoEmulator(): Promise<{ ok: boolean; message?: stri
   }
 }
 
+/** 폰(LD플레이어) 창 크기를 모바일 900×1600으로 맞추고 다시 켠다. 사용자가 버튼을 눌렀을 때만. (0.4.0부터) */
+export async function fixMisoPhoneResolution(): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; message?: string; error?: string }>(
+      '/phone/fix-resolution',
+      { method: 'POST', body: '{}' },
+      180_000,
+    );
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '창 크기를 바꾸지 못했습니다.' };
+  }
+}
+
+/** 폰 이름 — 연동 프로그램이 알려 준 이름, 없으면 「가상폰」 */
+export function misoPhoneName(status: { phoneName?: string | null } | null | undefined): string {
+  const name = status?.phoneName?.trim();
+  return name || '가상폰';
+}
+
+/** 받침 있으면 a, 없으면 b — 「가상폰이」·「LD플레이어가」 */
+export function josa(word: string, withFinal: string, withoutFinal: string): string {
+  const last = word.charCodeAt(word.length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 > 0 ? withFinal : withoutFinal;
+  return withoutFinal;
+}
+
 /** 숨어 있는 가상폰 화면을 앞으로 띄운다. (연동 프로그램 0.3.8부터) */
 export async function showMisoEmulatorWindow(): Promise<{ ok: boolean; message?: string; error?: string }> {
   try {

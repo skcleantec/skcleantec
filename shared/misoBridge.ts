@@ -44,6 +44,14 @@ export type MisoBridgeStatus = {
   automationActive?: boolean;
   stubs?: string[];
   lastError?: string | null;
+  /** 0.4.0부터: 폰으로 쓰는 것 — 'ldplayer'(LD플레이어) | 'avd'(가상폰) */
+  phoneSource?: 'ldplayer' | 'avd' | string | null;
+  /** 화면에 보일 이름(「LD플레이어」, 「가상폰」) */
+  phoneName?: string | null;
+  /** 실제 화면 크기, 예: 900x1600 */
+  resolution?: string | null;
+  /** 모바일 크기(900×1600)가 맞는지. false 면 「크기 맞추고 다시 켜기」가 필요 */
+  resolutionOk?: boolean | null;
   /** CRM 편의 — HTTP 응답 수신 여부 */
   bridgeRunning?: boolean;
 };
