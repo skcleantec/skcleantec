@@ -140,7 +140,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if path == '/open-chats':
             try:
                 force_launch = bool(body.get('forceLaunch'))
-                payload = open_chats(force_launch=force_launch)
+                payload = open_chats(force_launch=force_launch, limit=body.get('limit', 30))
                 status = 200 if payload.get('ok') else 503
                 _json_response(self, status, payload)
             except Exception as e:

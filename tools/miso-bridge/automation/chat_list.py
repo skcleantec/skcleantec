@@ -9,6 +9,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from automation.adb_client import first_online_emulator, get_foreground_package, is_miso_package, tap
+from automation.chat_list_scroll import clamp_chat_limit, gather_chat_list, seek_chat_row
 from automation.anr_guard import dismiss_blocking_dialogs, ensure_emulator_responsive
 from automation.screen_match import (
     chat_load_error_message,
@@ -45,6 +46,23 @@ _CLOCK_RE = re.compile(r'\d{1,2}:\d{2}')
 _DATE_RE = re.compile(r'\d+월\s*\d+일(?:\s*\([^)]+\))?')
 _PRICE_RE = re.compile(r'[￦₩].*$')
 _STATUS_BULLETS = ('•', '∙', '·')
+
+
+def _is_time_label(part: str) -> bool:
+    """목록에 보이는 시각·날짜. 상태 줄의 서비스일은 넣지 않는다."""
+    text = (part or '').strip()
+    if not text or '고객' in text or _has_status_bullet(text) or _UNREAD_RE.match(text):
+        return False
+    if _CLOCK_RE.search(text):
+        return True
+    return re.fullmatch(r'\d+월\s*\d+일(?:\s*\([^)]+\))?', text) is not None
+
+
+def list_time_label(parts: list[str]) -> str:
+    for part in parts:
+        if _is_time_label(part):
+            return part.strip()
+    return ''
 
 
 def _has_status_bullet(text: str) -> bool:
@@ -126,10 +144,7 @@ def parse_list_rows(root) -> list[dict[str, Any]]:
         seen.add(d)
         parts = [p.strip() for p in d.split(',') if p.strip()]
         preview_name = next((p for p in parts if '고객' in p and not _CLOCK_RE.search(p)), parts[1] if len(parts) > 1 else '')
-        last_at = next(
-            (p for p in parts if _CLOCK_RE.search(p) and not _has_status_bullet(p) and '고객' not in p),
-            parts[2] if len(parts) > 2 else '',
-        )
+        last_at = list_time_label(parts)
         status_line = next((p for p in parts if _has_status_bullet(p)), parts[4] if len(parts) > 4 else '')
         preview_message = next(
             (
@@ -336,7 +351,14 @@ def is_automation_active() -> bool:
     return _adb_lock.locked()
 
 
-def _open_chats_body(serial: str, *, force_launch: bool = False, gentle: bool = False) -> dict[str, Any]:
+def _open_chats_body(
+    serial: str,
+    *,
+    force_launch: bool = False,
+    gentle: bool = False,
+    limit: int = 30,
+    seek_id: str | None = None,
+) -> dict[str, Any]:
     dismiss_blocking_dialogs(serial)
     foreground = get_foreground_package(serial)
     if foreground is None:
@@ -434,12 +456,41 @@ def _open_chats_body(serial: str, *, force_launch: bool = False, gentle: bool = 
             'error': '채팅 목록을 읽지 못했습니다. 「대화하기」 탭·고객 목록을 확인해 주세요.',
             'code': 'UI_CHANGED',
             'items': [],
+            'hasMore': False,
+        }
+
+    try:
+        if seek_id:
+            found = seek_chat_row(serial, root, parse_list_rows, seek_id)
+            if not found:
+                return {
+                    'ok': False,
+                    'error': CHAT_NOT_FOUND_MESSAGE,
+                    'code': 'CHAT_NOT_FOUND',
+                    'items': [],
+                    'hasMore': False,
+                }
+            rows = [found]
+            has_more = False
+        else:
+            rows, has_more = gather_chat_list(serial, root, parse_list_rows, limit=limit)
+    except MisoChatError as e:
+        return {'ok': False, 'error': str(e), 'code': e.code, 'items': [], 'hasMore': False}
+
+    if not rows:
+        return {
+            'ok': False,
+            'error': '채팅 목록을 읽지 못했습니다. 「대화하기」 탭·고객 목록을 확인해 주세요.',
+            'code': 'UI_CHANGED',
+            'items': [],
+            'hasMore': False,
         }
 
     return {
         'ok': True,
         'items': rows,
         'count': len(rows),
+        'hasMore': has_more,
         'openedAt': _now_iso(),
         'screen': 'chat_list',
     }
@@ -458,8 +509,8 @@ def tap_chat_row(serial: str | None, row: dict[str, Any]) -> None:
 
 
 def open_chat_by_id(serial: str | None, chat_id: str) -> dict[str, Any]:
-    """Go to chat list, tap matching row, return fresh row meta."""
-    result = _open_chats_body(serial, gentle=True)
+    """목록 맨 위부터 내려가며 그 방만 연다. 없으면 다른 방으로 바꾸지 않는다."""
+    result = _open_chats_body(serial, gentle=True, seek_id=chat_id)
     if not result.get('ok'):
         raise MisoChatError(
             str(result.get('error') or CHAT_NOT_FOUND_MESSAGE),
@@ -468,17 +519,13 @@ def open_chat_by_id(serial: str | None, chat_id: str) -> dict[str, Any]:
     rows: list[dict[str, Any]] = list(result.get('items') or [])
     row = find_row_by_chat_id(rows, chat_id)
     if not row:
-        root = dump_ui(serial, 'miso-open-chat-by-id')
-        rows = parse_list_rows(root)
-        row = find_row_by_chat_id(rows, chat_id)
-    if not row:
         raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
     tap_chat_row(serial, row)
     time.sleep(2.2)
     return row
 
 
-def open_chats(*, force_launch: bool = False) -> dict[str, Any]:
+def open_chats(*, force_launch: bool = False, limit: Any = None) -> dict[str, Any]:
     """Navigate to chat list and return parsed rows."""
     with _adb_lock:
         device = first_online_emulator()
@@ -502,4 +549,9 @@ def open_chats(*, force_launch: bool = False) -> dict[str, Any]:
                 'code': 'ADB_ANR',
                 'items': [],
             }
-        return _open_chats_body(device.serial, force_launch=force_launch, gentle=True)
+        return _open_chats_body(
+            device.serial,
+            force_launch=force_launch,
+            gentle=True,
+            limit=clamp_chat_limit(limit),
+        )
