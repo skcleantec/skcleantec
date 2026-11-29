@@ -16,14 +16,14 @@ from desktop.emulator_window import bring_emulator_to_front
 _POLL_SEC = 4.0
 
 _GUIDE = {
-    'no_emulator': '이 PC에서 가상폰을 찾지 못했습니다.',
-    'emulator_off': '가상폰이 꺼져 있습니다.',
-    'booting': '가상폰이 켜지는 중입니다. 잠시만 기다려 주세요.',
-    'locale_pending': '가상폰을 한국어로 바꾸는 중',
-    'warming': '가상폰 준비 중',
-    'phone_busy': '가상폰이 아직 바빠요, 잠시 뒤 다시 확인',
-    'no_miso': '가상폰에 미소를 설치해 주세요 → 「미소 설치 화면 열기」',
-    'miso_logged_out': '미소에 로그인해 주세요 → 「가상폰 화면 보기」',
+    'no_ldplayer': 'LD플레이어가 없습니다. 설치를 시작해 주세요.',
+    'ldplayer_installing': 'LD플레이어 설치 파일을 받는 중입니다.',
+    'ldplayer_setup': 'LD플레이어 화면 크기와 ADB를 맞추는 중입니다.',
+    'ldplayer_off': 'LD플레이어가 꺼져 있습니다.',
+    'booting': 'LD플레이어가 켜지는 중입니다. 잠시만 기다려 주세요.',
+    'phone_busy': 'LD플레이어가 아직 바빠요, 잠시 뒤 다시 확인',
+    'no_miso': 'LD플레이어에 미소를 설치해 주세요 → 「미소 설치 화면 열기」',
+    'miso_logged_out': '미소에 로그인해 주세요 → 「LD플레이어 화면 보기」',
     'ready': '미소 연동이 준비되었습니다.',
 }
 
@@ -38,21 +38,17 @@ def describe_status(data: dict | None) -> tuple[str, str, str, str, str]:
             'CRM 연결: CRM 창을 열어 주세요',
         )
     stage = str(data.get('setupStage') or '')
-    if stage == 'booting':
+    if stage == 'booting' or stage == 'ldplayer_setup':
         phone = '켜지는 중'
-    elif stage == 'locale_pending':
-        phone = '한국어로 바꾸는 중'
-    elif stage == 'warming':
-        phone = '준비 중'
     elif stage == 'phone_busy':
         phone = '아직 바쁨'
     elif stage in ('no_miso', 'miso_logged_out', 'ready') or data.get('emulatorReady') is True:
-        phone = '준비됨' if stage != 'emulator_off' else '꺼짐'
-    elif stage == 'no_emulator':
+        phone = '준비됨' if stage != 'ldplayer_off' else '꺼짐'
+    elif stage in ('no_ldplayer', 'ldplayer_installing'):
         phone = '없음'
     else:
         phone = '꺼짐'
-    if stage == 'emulator_off':
+    if stage == 'ldplayer_off':
         phone = '꺼짐'
     if stage in ('miso_logged_out', 'ready') or data.get('misoInstalled') is True:
         miso = '설치됨'
@@ -68,7 +64,7 @@ def describe_status(data: dict | None) -> tuple[str, str, str, str, str]:
         login = '확인 전'
     crm = '연결됨' if data.get('crmConnected') else 'CRM 창을 열어 주세요'
     guide = _GUIDE.get(stage, '상태를 확인하는 중입니다.')
-    return guide, f'가상폰: {phone}', f'미소: {miso}', f'로그인: {login}', f'CRM 연결: {crm}'
+    return guide, f'LD플레이어: {phone}', f'미소: {miso}', f'로그인: {login}', f'CRM 연결: {crm}'
 
 
 class StatusWindow:

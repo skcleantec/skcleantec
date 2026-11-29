@@ -1,9 +1,9 @@
-"""폰 고르기. phoneSource 가 ldplayer 이면 LD플레이어, avd 이면 기존 가상폰."""
+"""폰은 LD플레이어만 쓴다."""
 from __future__ import annotations
 
 import time
 
-from automation.adb_client import AdbDevice, list_devices, shell
+from automation.adb_client import AdbDevice
 from pathlib import Path
 
 from automation.ldplayer import (
@@ -24,14 +24,8 @@ from automation.ldplayer import (
     read_wm_size,
     resolution_matches,
 )
-from bridge_config import MISO_AVD
-
 PHONE_LDPLAYER = 'ldplayer'
-PHONE_AVD = 'avd'
-PHONE_NAMES = {
-    PHONE_LDPLAYER: 'LD플레이어',
-    PHONE_AVD: '가상폰',
-}
+PHONE_NAME = 'LD플레이어'
 _SEOUL = 'Asia/Seoul'
 _CONNECT_TTL_SEC = 3.0
 _connect_cache: tuple[float, ConnectResult] | None = None
@@ -57,13 +51,10 @@ def _save(data: dict) -> None:
 def ensure_phone_config() -> dict:
     cfg = _load()
     changed = False
-    raw = str(cfg.get('phoneSource') or '').strip().lower()
     found = None
     how = ''
-    if raw not in (PHONE_LDPLAYER, PHONE_AVD):
-        found, how = discover_install_dir()
-        raw = PHONE_LDPLAYER if found is not None else PHONE_AVD
-        cfg['phoneSource'] = raw
+    if str(cfg.get('phoneSource') or '').strip().lower() != PHONE_LDPLAYER:
+        cfg['phoneSource'] = PHONE_LDPLAYER
         changed = True
     block = cfg.get('ldplayer')
     if not isinstance(block, dict):
@@ -73,7 +64,7 @@ def ensure_phone_config() -> dict:
     if 'index' not in block:
         block['index'] = 0
         changed = True
-    if raw == PHONE_LDPLAYER and not str(block.get('installDir') or '').strip():
+    if not str(block.get('installDir') or '').strip():
         if found is None:
             found, how = discover_install_dir()
         if found is not None:
@@ -86,10 +77,8 @@ def ensure_phone_config() -> dict:
 
 
 def phone_source() -> str:
-    raw = str(ensure_phone_config().get('phoneSource') or '').strip().lower()
-    if raw == PHONE_LDPLAYER:
-        return PHONE_LDPLAYER
-    return PHONE_AVD
+    ensure_phone_config()
+    return PHONE_LDPLAYER
 
 
 def using_ldplayer() -> bool:
@@ -97,8 +86,8 @@ def using_ldplayer() -> bool:
 
 
 def phone_name(source: str | None = None) -> str:
-    key = source or phone_source()
-    return PHONE_NAMES.get(key, PHONE_NAMES[PHONE_AVD])
+    del source
+    return PHONE_NAME
 
 
 def ldplayer_index() -> int:
@@ -119,26 +108,6 @@ def ldplayer_install() -> tuple[Path | None, str]:
     return discover_install_dir(configured=configured)
 
 
-def _named_avd_serial() -> str | None:
-    for device in list_devices():
-        if not device.serial.startswith('emulator-') or device.state != 'device':
-            continue
-        try:
-            name = shell(device.serial, 'getprop ro.boot.qemu.avd_name', timeout=8).strip()
-        except (RuntimeError, OSError):
-            continue
-        if name == MISO_AVD:
-            return device.serial
-    return None
-
-
-def _first_emulator_serial() -> str | None:
-    for device in list_devices():
-        if device.serial.startswith('emulator-') and device.state == 'device':
-            return device.serial
-    return None
-
-
 def _ld_connect(*, force: bool = False) -> ConnectResult:
     global _connect_cache
     now = time.time()
@@ -154,35 +123,22 @@ def _ld_connect(*, force: bool = False) -> ConnectResult:
 
 
 def our_phone_serial() -> str | None:
-    if using_ldplayer():
-        return _ld_connect().serial
-    return _named_avd_serial()
+    return _ld_connect().serial
 
 
 def command_device() -> AdbDevice | None:
-    if using_ldplayer():
-        serial = _ld_connect().serial
-        if not serial:
-            return None
-        return AdbDevice(serial=serial, state='device')
-    serial = _named_avd_serial() or _first_emulator_serial()
+    serial = _ld_connect().serial
     if not serial:
         return None
     return AdbDevice(serial=serial, state='device')
 
 
 def player_installed() -> bool:
-    if not using_ldplayer():
-        from bridge_config import resolve_emulator
-
-        return resolve_emulator().is_file()
     install, _how = ldplayer_install()
     return install is not None
 
 
 def player_running() -> bool:
-    if not using_ldplayer():
-        return our_phone_serial() is not None
     install, _how = ldplayer_install()
     if install is None:
         return False
@@ -193,9 +149,7 @@ def player_running() -> bool:
 
 
 def phone_window_online() -> bool:
-    if using_ldplayer():
-        return player_running()
-    return our_phone_serial() is not None
+    return player_running()
 
 
 def _configured_size() -> tuple[int | None, int | None, int | None]:
@@ -209,25 +163,11 @@ def _configured_size() -> tuple[int | None, int | None, int | None]:
 
 
 def phone_status_fields(*, serial: str | None) -> dict:
-    source = phone_source()
-    if source != PHONE_LDPLAYER:
-        resolution = ''
-        if serial:
-            wm = read_wm_size(serial)
-            if wm:
-                resolution = format_resolution(wm[0], wm[1])
-        return {
-            'phoneSource': PHONE_AVD,
-            'phoneName': PHONE_NAMES[PHONE_AVD],
-            'resolution': resolution,
-            'resolutionOk': True,
-            'notes': [],
-        }
     install, _how = ldplayer_install()
     if install is None:
         return {
             'phoneSource': PHONE_LDPLAYER,
-            'phoneName': PHONE_NAMES[PHONE_LDPLAYER],
+            'phoneName': PHONE_NAME,
             'resolution': '',
             'resolutionOk': False,
             'notes': ['LD플레이어를 찾지 못했습니다.'],
@@ -252,7 +192,7 @@ def phone_status_fields(*, serial: str | None) -> dict:
                 notes.append(note)
     return {
         'phoneSource': PHONE_LDPLAYER,
-        'phoneName': PHONE_NAMES[PHONE_LDPLAYER],
+        'phoneName': PHONE_NAME,
         'resolution': resolution,
         'resolutionOk': bool(configured_ok and wm_ok),
         'notes': notes,
@@ -261,8 +201,6 @@ def phone_status_fields(*, serial: str | None) -> dict:
 
 def locale_timezone_notes(locale: str, timezone: str) -> list[str]:
     """LD플레이어는 언어·시간대를 바꾸지 않고, 다르면 안내만 한다."""
-    if not using_ldplayer():
-        return []
     notes: list[str] = []
     from automation.device_locale import is_korean_locale
 
@@ -274,8 +212,7 @@ def locale_timezone_notes(locale: str, timezone: str) -> list[str]:
 
 
 def phone_offline_message(default: str) -> str:
-    if not using_ldplayer():
-        return default
+    del default
     if not player_installed():
         return 'LD플레이어를 찾지 못했습니다.'
     if not player_running():
@@ -323,8 +260,6 @@ def _wait_stopped(install, index: int, timeout: float = 35.0) -> bool:
 
 def fix_phone_resolution() -> tuple[bool, str]:
     """사용자가 『크기 맞추고 다시 켜기』를 눌렀을 때만 끄고 크기를 맞춘 뒤 다시 켠다."""
-    if not using_ldplayer():
-        return False, '이 동작은 LD플레이어를 쓸 때만 가능합니다.'
     install, _how = ldplayer_install()
     if install is None:
         return False, 'LD플레이어를 찾지 못했습니다.'

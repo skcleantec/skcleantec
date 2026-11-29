@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import time
 
-from automation.device_locale import read_device_locale
+from automation.anr_guard import phone_is_busy
+from automation.device_locale import read_device_locale, read_timezone
 from automation.emulator_launcher import our_emulator_serial
-from automation.phone_runtime import gpu_mode, in_warmup, phone_is_busy, read_timezone
-from bridge_config import MISO_AVD, PORT, resolve_adb, resolve_emulator
+from bridge_config import MISO_AVD, PORT
 from automation.adb_client import (
     first_online_emulator,
     get_foreground_package,
@@ -55,46 +55,27 @@ def _probe_logged_in(serial: str) -> bool | None:
 
 def resolve_setup_stage(
     *,
-    devices: list,
-    online_serial: str | None,
+    player_installed: bool,
+    install_phase: str,
+    setup_active: bool,
+    player_running: bool,
+    online: bool,
+    phone_busy: bool,
     miso_installed: bool,
     logged_in: bool | None,
-    locale_korean: bool = True,
-    warming: bool = False,
-    phone_busy: bool = False,
-    source: str = 'avd',
-    player_running: bool = False,
-    player_installed: bool = True,
 ) -> str:
-    if source == 'ldplayer':
-        if not resolve_adb().is_file() or not player_installed:
-            return 'no_emulator'
-        if not player_running:
-            return 'emulator_off'
-        if not online_serial:
-            return 'booting'
-        if phone_busy:
-            return 'phone_busy'
-        if not miso_installed:
-            return 'no_miso'
-        if logged_in is False:
-            return 'miso_logged_out'
-        return 'ready'
-    emulators = [d for d in devices if str(getattr(d, 'serial', '')).startswith('emulator-')]
-    if not resolve_adb().is_file():
-        return 'no_emulator'
-    if not emulators and not resolve_emulator().is_file():
-        return 'no_emulator'
-    if not emulators:
-        return 'emulator_off'
-    if not online_serial or not _boot_completed(online_serial):
+    if install_phase in ('downloading', 'installer_open'):
+        return 'ldplayer_installing'
+    if not player_installed:
+        return 'no_ldplayer'
+    if setup_active:
+        return 'ldplayer_setup'
+    if not player_running:
+        return 'ldplayer_off'
+    if not online:
         return 'booting'
-    if not locale_korean:
-        return 'locale_pending'
     if phone_busy:
         return 'phone_busy'
-    if warming:
-        return 'warming'
     if not miso_installed:
         return 'no_miso'
     if logged_in is False:
@@ -120,7 +101,7 @@ def _base_payload(
         'avdName': MISO_AVD,
         'locale': locale,
         'timezone': timezone,
-        'gpuMode': gpu_mode(),
+        'gpuMode': 'auto',
         'adbConnected': adb_ok,
         'emulatorReady': adb_ok,
         'emulatorSerial': serial,
@@ -129,12 +110,44 @@ def _base_payload(
     }
 
 
-def _locale_for_status(our_serial: str | None, booted: bool) -> tuple[str, bool]:
-    """실제 persist/product. 한국어가 아니면 locale_pending. system_locales 단독은 성공이 아니다."""
+def _locale_for_status(our_serial: str | None, booted: bool) -> str:
+    """표시 언어만 읽는다. 다르면 안내 문구만 붙이고 바꾸지는 않는다."""
     if not our_serial or not booted:
-        return '', True
-    parts = read_device_locale(our_serial)
-    return parts.actual, not parts.needs_change
+        return ''
+    return read_device_locale(our_serial).actual
+
+
+def _apply_stage(payload: dict, *, serial: str | None, booted: bool, locale: str, timezone: str, miso_installed: bool, logged_in: bool | None, busy: bool) -> dict:
+    from automation.ldplayer_install import install_view
+    from automation.ldplayer_setup import observe_and_maybe_start, setup_active, setup_view
+    from automation.phone_source import phone_status_fields, player_installed, player_running
+
+    installed = player_installed()
+    running = player_running() if installed else False
+    phone = phone_status_fields(serial=serial)
+    observe_and_maybe_start(
+        installed=installed,
+        running=running,
+        size_ok=bool(phone.get('resolutionOk')),
+        adb_ok=bool(serial),
+        booted=booted,
+        locale=locale,
+        timezone=timezone,
+    )
+    install = install_view(installed=installed)
+    payload['setupStage'] = resolve_setup_stage(
+        player_installed=installed,
+        install_phase=str(install.get('phase') or ''),
+        setup_active=setup_active(),
+        player_running=running,
+        online=bool(serial) and booted,
+        phone_busy=busy,
+        miso_installed=miso_installed,
+        logged_in=logged_in,
+    )
+    payload['install'] = install
+    payload['autoSetup'] = setup_view()
+    return payload
 
 
 def _with_phone(payload: dict, *, serial: str | None, locale: str, timezone: str) -> dict:
@@ -155,19 +168,6 @@ def _with_phone(payload: dict, *, serial: str | None, locale: str, timezone: str
     return payload
 
 
-def _stage_kwargs() -> dict:
-    from automation.phone_source import phone_source, player_installed, player_running
-
-    source = phone_source()
-    if source != 'ldplayer':
-        return {'source': source, 'player_running': False, 'player_installed': True}
-    return {
-        'source': source,
-        'player_running': player_running(),
-        'player_installed': player_installed(),
-    }
-
-
 def build_status_payload(*, lite: bool = False) -> dict:
     """lite=1 — 폴링용 경량 조회(dumpsys·uiautomator 없음, 에뮬 마우스 방해 최소)."""
     global _full_cache
@@ -181,37 +181,13 @@ def build_status_payload(*, lite: bool = False) -> dict:
     if lite:
         miso_installed = is_package_installed(serial) if serial else False
         booted = bool(serial) and _boot_completed(serial)
-        locale_value, locale_korean = _locale_for_status(our_serial, booted and our_serial == serial)
+        locale_value = _locale_for_status(our_serial, booted and our_serial == serial)
         timezone = read_timezone(our_serial) if our_serial and booted else ''
-        warming = in_warmup()
         busy = phone_is_busy()
         logged_in = _probe_logged_in(serial) if serial and booted and miso_installed else None
-        stage_kwargs = _stage_kwargs()
-        if stage_kwargs.get('source') == 'ldplayer':
-            locale_korean = True
-            warming = False
-        setup_stage = resolve_setup_stage(
-            devices=devices,
-            online_serial=serial if booted else None,
-            miso_installed=miso_installed,
-            logged_in=logged_in,
-            locale_korean=locale_korean,
-            warming=warming,
-            phone_busy=busy,
-            **stage_kwargs,
-        )
-        notes: list[str] = []
-        if setup_stage == 'locale_pending':
-            notes.append('가상폰을 한국어로 바꾸는 중')
-        if setup_stage == 'warming':
-            notes.append('가상폰 준비 중')
-        if setup_stage == 'phone_busy':
-            notes.append('가상폰이 아직 바빠요, 잠시 뒤 다시 확인')
-        if is_automation_active():
-            notes.append(
-                '연동 프로그램이 동작 중입니다. 에뮬레이터 화면을 건드리지 말고 끝날 때까지 기다려 주세요.',
-            )
-        return _with_phone(
+        notes = _stage_notes(busy)
+        return _apply_stage(
+            _with_phone(
             {
             **_base_payload(
                 serial=serial,
@@ -221,7 +197,6 @@ def build_status_payload(*, lite: bool = False) -> dict:
                 timezone=timezone,
             ),
             'statusMode': 'lite',
-            'setupStage': setup_stage,
             'misoInstalled': miso_installed,
             'misoAppVersion': None,
             'misoForeground': None,
@@ -233,6 +208,14 @@ def build_status_payload(*, lite: bool = False) -> dict:
             serial=serial,
             locale=locale_value,
             timezone=timezone,
+        ),
+            serial=serial,
+            booted=booted,
+            locale=locale_value,
+            timezone=timezone,
+            miso_installed=miso_installed,
+            logged_in=logged_in,
+            busy=busy,
         )
 
     now = time.time()
@@ -249,38 +232,14 @@ def build_status_payload(*, lite: bool = False) -> dict:
     miso_foreground = is_miso_package(foreground) if foreground else False
 
     booted = bool(serial) and _boot_completed(serial)
-    locale_value, locale_korean = _locale_for_status(our_serial, booted and our_serial == serial)
+    locale_value = _locale_for_status(our_serial, booted and our_serial == serial)
     timezone = read_timezone(our_serial) if our_serial and booted else ''
-    warming = in_warmup()
     busy = phone_is_busy()
     logged_in = _probe_logged_in(serial) if serial and booted and miso_installed else None
-    stage_kwargs = _stage_kwargs()
-    if stage_kwargs.get('source') == 'ldplayer':
-        locale_korean = True
-        warming = False
-    setup_stage = resolve_setup_stage(
-        devices=devices,
-        online_serial=serial if booted else None,
-        miso_installed=miso_installed,
-        logged_in=logged_in,
-        locale_korean=locale_korean,
-        warming=warming,
-        phone_busy=busy,
-        **stage_kwargs,
-    )
-    notes: list[str] = []
-    if setup_stage == 'locale_pending':
-        notes.append('가상폰을 한국어로 바꾸는 중')
-    if setup_stage == 'warming':
-        notes.append('가상폰 준비 중')
-    if setup_stage == 'phone_busy':
-        notes.append('가상폰이 아직 바빠요, 잠시 뒤 다시 확인')
-    if is_automation_active():
-        notes.append(
-            '연동 프로그램이 동작 중입니다. 에뮬레이터 화면을 건드리지 말고 끝날 때까지 기다려 주세요.',
-        )
+    notes = _stage_notes(busy)
 
-    payload = _with_phone(
+    payload = _apply_stage(
+        _with_phone(
         {
             **_base_payload(
                 serial=serial,
@@ -290,7 +249,6 @@ def build_status_payload(*, lite: bool = False) -> dict:
                 timezone=timezone,
             ),
             'statusMode': 'full',
-            'setupStage': setup_stage,
             'misoInstalled': miso_installed,
             'misoAppVersion': miso_version,
             'misoForeground': miso_foreground,
@@ -306,6 +264,23 @@ def build_status_payload(*, lite: bool = False) -> dict:
         serial=serial,
         locale=locale_value,
         timezone=timezone,
+    ),
+        serial=serial,
+        booted=booted,
+        locale=locale_value,
+        timezone=timezone,
+        miso_installed=miso_installed,
+        logged_in=logged_in,
+        busy=busy,
     )
     _full_cache = (now, payload)
     return payload
+
+
+def _stage_notes(busy: bool) -> list[str]:
+    notes: list[str] = []
+    if busy:
+        notes.append('LD플레이어가 아직 바빠요, 잠시 뒤 다시 확인')
+    if is_automation_active():
+        notes.append('연동 프로그램이 동작 중입니다. 화면을 건드리지 말고 끝날 때까지 기다려 주세요.')
+    return notes

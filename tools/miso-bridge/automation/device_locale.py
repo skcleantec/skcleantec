@@ -136,6 +136,13 @@ def mark_locale_applied() -> None:
             pass
 
 
+def read_timezone(serial: str) -> str:
+    try:
+        return shell(serial, 'getprop persist.sys.timezone', timeout=8).strip()
+    except (RuntimeError, OSError):
+        return ''
+
+
 def change_locale_args() -> list[str]:
     """마커가 없을 때만 -change-locale ko-KR. 호출 시 시도 표시를 남긴다."""
     if locale_already_applied():

@@ -11,7 +11,6 @@ REQUIRED_FILES: tuple[str, ...] = (
     'server.py',
     'version_info.py',
     'bridge_config.py',
-    'emulator-boot-helper.bat',
     'launch-desktop.vbs',
     'launch-desktop.cmd',
     'automation/emulator_launcher.py',

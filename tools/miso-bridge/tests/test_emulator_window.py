@@ -18,47 +18,34 @@ class EmulatorWindowPolicyTest(unittest.TestCase):
         self._iconic = False
         self._minimized: list[int] = []
         self._restored: list[int] = []
-        window._find_hwnd = lambda: self._hwnd  # type: ignore[method-assign]
-        window._is_iconic = lambda hwnd: self._iconic  # type: ignore[method-assign]
-        window._show_window = self._record_minimize  # type: ignore[method-assign]
-        window._restore_and_focus = self._record_restore  # type: ignore[method-assign]
+        window._bring_ldplayer_to_front = self._fake_bring  # type: ignore[method-assign]
         self._tmp = tempfile.TemporaryDirectory()
         self._root = Path(self._tmp.name)
         self._orig_app = config.APP_DATA_DIR
         self._orig_config = config.CONFIG_PATH
         config.APP_DATA_DIR = self._root
         config.CONFIG_PATH = self._root / 'config.json'
-        config.save_config({'phoneSource': 'avd', 'manifestMode': 'auto'})
+        config.save_config({'phoneSource': 'ldplayer', 'manifestMode': 'auto'})
 
     def tearDown(self) -> None:
         config.APP_DATA_DIR = self._orig_app
         config.CONFIG_PATH = self._orig_config
         self._tmp.cleanup()
 
-    def _record_minimize(self, hwnd: int, cmd: int) -> None:
-        self.assertEqual(cmd, window.SW_MINIMIZE)
-        self._minimized.append(hwnd)
+    def _fake_bring(self) -> tuple[bool, str]:
+        window.mark_user_opened()
+        self._restored.append(self._hwnd)
+        return True, 'ok'
 
-    def _record_restore(self, hwnd: int, anchor=None) -> None:
-        self._restored.append(hwnd)
-
-    def test_same_hwnd_minimized_once(self) -> None:
-        self.assertEqual(window.sync_emulator_visibility(), 'minimize')
+    def test_idle_does_not_minimize(self) -> None:
         self.assertEqual(window.sync_emulator_visibility(), 'leave')
-        self.assertEqual(self._minimized, [42])
+        self.assertEqual(window.sync_emulator_visibility(), 'leave')
+        self.assertEqual(self._minimized, [])
 
     def test_user_opened_is_not_minimized(self) -> None:
         window.mark_user_opened()
         self.assertEqual(window.sync_emulator_visibility(), 'leave')
         self.assertEqual(self._minimized, [])
-
-    def test_taskbar_restore_is_not_minimized_again(self) -> None:
-        self._iconic = True
-        self.assertEqual(window.sync_emulator_visibility(), 'minimize')
-        self._iconic = False
-        self.assertEqual(window.sync_emulator_visibility(), 'leave')
-        self.assertEqual(window.sync_emulator_visibility(), 'leave')
-        self.assertEqual(self._minimized, [42])
 
     def test_bring_to_front_counts_as_user_opened(self) -> None:
         ok, _message = window.bring_emulator_to_front(None)
@@ -121,7 +108,7 @@ class EmulatorShowRequestTest(unittest.TestCase):
         status, body = single.emulator_show_response(online=False)
         self.assertEqual(status, 503)
         self.assertFalse(body['ok'])
-        self.assertEqual(body['error'], '가상폰이 켜진 뒤에 화면을 볼 수 있습니다.')
+        self.assertEqual(body['error'], 'LD플레이어가 켜진 뒤에 화면을 볼 수 있습니다.')
         self.assertFalse((self._root / 'show.emulator').exists())
 
     def test_always_visible_persists_in_config(self) -> None:

@@ -120,7 +120,7 @@ class TrayApp:
 
     def _restart_phone(self) -> None:
         ok, message = start_emulator_detached()
-        self._log(message if ok else f'가상폰 실패: {message}')
+        self._log(message if ok else f'LD플레이어 실패: {message}')
 
     def _open_install(self) -> None:
         ok, message = open_miso_install_screen()

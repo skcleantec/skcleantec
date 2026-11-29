@@ -479,6 +479,24 @@ def connect_player(install: Path, index: int) -> ConnectResult:
     return ConnectResult(serial=None, notes=notes)
 
 
+def patch_phone_settings(data: dict) -> dict:
+    """해상도 900×1600·dpi 320·ADB 로컬 연결만 바꾼다. 기기 식별 값은 그대로 둔다."""
+    updated = dict(data)
+    raw = updated.get('advancedSettings.resolution')
+    resolution = dict(raw) if isinstance(raw, dict) else {}
+    resolution['width'] = TARGET_WIDTH
+    resolution['height'] = TARGET_HEIGHT
+    updated['advancedSettings.resolution'] = resolution
+    updated['advancedSettings.resolutionDpi'] = TARGET_DPI
+    updated['basicSettings.adbDebug'] = 1
+    return updated
+
+
+def write_instance_config(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=4), encoding='utf-8')
+
+
 def read_wm_size(serial: str) -> tuple[int, int] | None:
     from automation.adb_client import shell
 

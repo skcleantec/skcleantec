@@ -132,7 +132,7 @@ def consume_show_emulator_request() -> bool:
 
 def emulator_show_response(*, online: bool) -> tuple[int, dict]:
     if not online:
-        return 503, {'ok': False, 'error': '가상폰이 켜진 뒤에 화면을 볼 수 있습니다.'}
+        return 503, {'ok': False, 'error': 'LD플레이어가 켜진 뒤에 화면을 볼 수 있습니다.'}
     request_show_emulator_window()
     return 200, {'ok': True, 'message': '가상폰 화면을 열었습니다.'}
 

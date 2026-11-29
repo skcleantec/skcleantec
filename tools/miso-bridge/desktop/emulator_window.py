@@ -158,33 +158,18 @@ def sync_emulator_visibility(
     always_visible: bool = False,
     install_reveal: bool = False,
 ) -> str:
-    """leave | minimize | show. 자동화 중에는 창을 건드리지 않는다."""
-    global _user_opened
+    """leave | show. LD플레이어 창은 최소화하거나 크기를 바꾸지 않는다."""
+    del always_visible
     if automation_active:
         return 'leave'
-    hwnd = _find_hwnd()
-    if hwnd and hwnd in _minimized_hwnds and not _is_iconic(hwnd):
-        _user_opened = True
     reason = _reveal_reason(setup_stage, install_reveal)
-    if reason and hwnd and reason not in _revealed_reasons:
-        if _user_opened and not _is_iconic(hwnd):
-            _revealed_reasons.add(reason)
-            return 'show'
-        else:
-            ok, _message = bring_emulator_to_front(None)
-            if not ok:
-                return 'leave'
-            _revealed_reasons.add(reason)
-            return 'show'
-    if _user_opened or always_visible:
-        return 'leave'
-    if reason:
-        return 'leave'
-    if not hwnd or hwnd in _minimized_hwnds:
-        return 'leave'
-    _minimized_hwnds.add(hwnd)
-    _show_window(hwnd, SW_MINIMIZE)
-    return 'minimize'
+    if reason and reason not in _revealed_reasons:
+        ok, _message = bring_emulator_to_front(None)
+        if not ok:
+            return 'leave'
+        _revealed_reasons.add(reason)
+        return 'show'
+    return 'leave'
 
 
 def minimize_emulator_window() -> None:
@@ -242,19 +227,9 @@ def _find_titled_hwnd(needle: str) -> int | None:
 
 
 def bring_emulator_to_front(anchor=None) -> tuple[bool, str]:
-    """상태 창이 있으면 그 오른쪽에 붙여 복원하고, 없으면 앞으로만 띄운다."""
-    from automation.phone_source import using_ldplayer
-
-    if using_ldplayer():
-        return _bring_ldplayer_to_front()
-    if sys.platform != 'win32':
-        return False, '가상폰 창은 Windows에서만 앞으로 띄울 수 있습니다.'
-    hwnd = _find_hwnd()
-    if not hwnd:
-        return False, '가상폰 창을 찾지 못했습니다. 잠시 후 다시 눌러 주세요.'
-    mark_user_opened()
-    _restore_and_focus(hwnd, anchor)
-    return True, '가상폰 화면을 상태 창 옆에 열었습니다.'
+    """LD플레이어 창을 앞으로만 가져온다. 크기는 바꾸지 않는다."""
+    del anchor
+    return _bring_ldplayer_to_front()
 
 
 def _bring_ldplayer_to_front() -> tuple[bool, str]:

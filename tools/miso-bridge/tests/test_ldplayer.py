@@ -199,34 +199,16 @@ class PhonePolicyTest(unittest.TestCase):
         self.assertIn(WM_SIZE_NOTE, fields['notes'])
         self.assertNotIn(FIX_RESOLUTION_NOTE, fields['notes'])
 
-    def test_avd_source_skips_tcp_device(self) -> None:
-        config.save_config({'phoneSource': 'avd'})
-        orig_list = adb.list_devices
-        orig_shell = adb.shell
-        adb.list_devices = lambda: [  # type: ignore[method-assign]
-            AdbDevice('127.0.0.1:5555', 'device'),
-            AdbDevice('emulator-5554', 'device'),
-        ]
-        adb.shell = lambda *args, **kwargs: ''  # type: ignore[method-assign]
-        try:
-            device = phone.command_device()
-        finally:
-            adb.list_devices = orig_list  # type: ignore[method-assign]
-            adb.shell = orig_shell  # type: ignore[method-assign]
-        self.assertIsNotNone(device)
-        assert device is not None
-        self.assertEqual(device.serial, 'emulator-5554')
-
     def test_ldplayer_stage_does_not_wait_on_locale(self) -> None:
         stage = resolve_setup_stage(
-            devices=[],
-            online_serial='127.0.0.1:5555',
+            player_installed=True,
+            install_phase='installed',
+            setup_active=False,
+            player_running=True,
+            online=True,
+            phone_busy=False,
             miso_installed=True,
             logged_in=True,
-            locale_korean=False,
-            source='ldplayer',
-            player_running=True,
-            player_installed=True,
         )
         self.assertEqual(stage, 'ready')
 

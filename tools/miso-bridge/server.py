@@ -246,6 +246,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
             return
 
+        if path == '/ldplayer/install':
+            from automation.ldplayer_install import request_install
+
+            ok, detail = request_install()
+            _json_response(self, 200, {'ok': ok, 'message': detail})
+            return
+
+        if path == '/ldplayer/setup':
+            from automation.ldplayer_setup import request_setup
+
+            ok, detail = request_setup()
+            _json_response(self, 200, {'ok': ok, 'message': detail})
+            return
+
         if path == '/phone/fix-resolution':
             from automation.phone_source import fix_phone_resolution
 
