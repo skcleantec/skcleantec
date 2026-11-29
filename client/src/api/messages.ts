@@ -187,7 +187,37 @@ export type NoticeArchiveItem = {
   attachments: MessageAttachment[];
   read?: { readCount: number; totalCount: number };
   crew?: { readCount: number; totalCount: number };
+  /** 이 시각 전에는 같은 공지로 다시 알릴 수 없다(1시간 간격). 없으면 지금 보낼 수 있다. */
+  nextRemindAt?: string | null;
+  /** 알림·다시 보내기 기록(오래된 것부터) */
+  history?: NoticeHistoryEntry[];
 };
+
+export type NoticeHistoryEntry = {
+  kind: 'remind' | 'resend';
+  at: string;
+  actorName: string;
+  count: number;
+  /** 다시 보낸 사람 이름(다시 보내기일 때) */
+  names?: string[];
+};
+
+/** 서버 오류 문구 + 기다릴 시간(분) */
+export class NoticeActionError extends Error {
+  retryAfterMinutes: number | null;
+  constructor(message: string, retryAfterMinutes: number | null) {
+    super(message);
+    this.name = 'NoticeActionError';
+    this.retryAfterMinutes = retryAfterMinutes;
+  }
+}
+
+async function noticeActionError(res: Response, fallback: string): Promise<NoticeActionError> {
+  const err = await res.json().catch(() => ({}));
+  const msg = typeof err?.error === 'string' ? err.error : fallback;
+  const wait = typeof err?.retryAfterMinutes === 'number' ? err.retryAfterMinutes : null;
+  return new NoticeActionError(msg, wait);
+}
 
 export async function listNotices(
   token: string,
@@ -222,13 +252,119 @@ export async function getNoticeReaders(token: string, batchId: string): Promise<
   };
 }
 
-export async function remindNotice(token: string, batchId: string): Promise<{ remindedCount: number }> {
+export type NoticeRemindResult = {
+  remindedCount: number;
+  remindedNames?: string[];
+  remindedAt?: string;
+  nextRemindAt?: string | null;
+};
+
+/** 안 읽은 사람에게 폰 알림 + 앱 안내 창을 보낸다(같은 공지는 1시간에 한 번). */
+export async function remindNotice(token: string, batchId: string): Promise<NoticeRemindResult> {
   const res = await fetch(`${API}/messages/notices/${encodeURIComponent(batchId)}/remind`, {
     method: 'POST',
     headers: headers(token),
   });
-  if (!res.ok) throw new Error(await errorText(res, '알림을 다시 보내지 못했습니다.'));
-  return res.json();
+  if (!res.ok) throw await noticeActionError(res, '알림을 보내지 못했습니다.');
+  const data = await res.json().catch(() => ({}));
+  return { ...data, remindedCount: typeof data?.remindedCount === 'number' ? data.remindedCount : 0 };
+}
+
+export type NoticeResendPerson = {
+  userId: string;
+  name: string;
+  role: string;
+  /** 이 공지를 이미 받았는지 */
+  received: boolean;
+  readAt: string | null;
+};
+
+export type NoticeResendCrewGroup = {
+  crewGroupId: string;
+  name: string;
+  received: boolean;
+  readAt: string | null;
+};
+
+export type NoticeResendCandidates = { people: NoticeResendPerson[]; crewGroups: NoticeResendCrewGroup[] };
+
+/** 다시 보내기 — 고를 수 있는 사람(이미 받은 사람 + 아직 안 받은 사람) */
+export async function getNoticeResendCandidates(token: string, batchId: string): Promise<NoticeResendCandidates> {
+  const res = await fetch(`${API}/messages/notices/${encodeURIComponent(batchId)}/resend-candidates`, {
+    headers: headers(token),
+  });
+  if (res.status === 404) throw new Error('다시 보내기를 아직 쓸 수 없습니다. 잠시 뒤 다시 시도해 주세요.');
+  if (!res.ok) throw new Error(await errorText(res, '받을 사람 목록을 불러오지 못했습니다.'));
+  const data = await res.json().catch(() => ({}));
+  return {
+    people: Array.isArray(data?.people) ? data.people : [],
+    crewGroups: Array.isArray(data?.crewGroups) ? data.crewGroups : [],
+  };
+}
+
+/** 고른 사람에게 같은 공지(글·사진·파일)를 새 메시지로 한 번 더 보낸다. */
+export async function resendNotice(
+  token: string,
+  batchId: string,
+  body: { userIds: string[]; crewGroupIds: string[] },
+): Promise<{ sentCount: number; names: string[] }> {
+  const res = await fetch(`${API}/messages/notices/${encodeURIComponent(batchId)}/resend`, {
+    method: 'POST',
+    headers: headers(token),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw await noticeActionError(res, '공지를 다시 보내지 못했습니다.');
+  const data = await res.json().catch(() => ({}));
+  return {
+    sentCount: typeof data?.sentCount === 'number' ? data.sentCount : 0,
+    names: Array.isArray(data?.names) ? data.names : [],
+  };
+}
+
+/** 받는 쪽: 알림을 받았는데 아직 안 읽은 공지 — 앱에 들어오면 안내 창으로 띄운다 */
+export type NoticePrompt = {
+  batchId: string;
+  /** 팀장·외부업체·마케터: 그 사람에게 간 메시지 id */
+  messageId?: string | null;
+  /** 팀원 그룹: 그룹 공지 id */
+  crewNoticeId?: string | null;
+  senderId?: string | null;
+  senderName: string;
+  createdAt: string;
+  /** 마지막으로 알림·다시 보내기가 간 때 — 이 값이 바뀌면 「나중에」를 눌렀어도 다시 띄운다 */
+  promptedAt: string;
+  content: string;
+  imageCount?: number;
+  fileCount?: number;
+};
+
+function parsePrompt(data: unknown): NoticePrompt | null {
+  const p = (data as { prompt?: unknown } | null)?.prompt as Partial<NoticePrompt> | null | undefined;
+  if (!p || typeof p !== 'object' || typeof p.batchId !== 'string') return null;
+  return {
+    batchId: p.batchId,
+    messageId: typeof p.messageId === 'string' ? p.messageId : null,
+    crewNoticeId: typeof p.crewNoticeId === 'string' ? p.crewNoticeId : null,
+    senderId: typeof p.senderId === 'string' ? p.senderId : null,
+    senderName: typeof p.senderName === 'string' ? p.senderName : '',
+    createdAt: typeof p.createdAt === 'string' ? p.createdAt : '',
+    promptedAt: typeof p.promptedAt === 'string' ? p.promptedAt : '',
+    content: typeof p.content === 'string' ? p.content : '',
+    imageCount: typeof p.imageCount === 'number' ? p.imageCount : 0,
+    fileCount: typeof p.fileCount === 'number' ? p.fileCount : 0,
+  };
+}
+
+/** 팀장·외부업체·마케터·팀원 그룹: 띄울 공지 안내가 있으면 돌려준다. 실패하면 null(화면은 그대로). */
+export async function getNoticePrompt(token: string, scope: 'staff' | 'crew'): Promise<NoticePrompt | null> {
+  try {
+    const url = scope === 'crew' ? `${API}/crew/staff-notices/prompt` : `${API}/messages/notice-prompt`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) return null;
+    return parsePrompt(await res.json().catch(() => null));
+  } catch {
+    return null;
+  }
 }
 
 export type TeamNoticeItem = {

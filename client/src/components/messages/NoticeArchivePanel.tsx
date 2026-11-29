@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { listNotices, type MessageAttachment, type NoticeArchiveItem } from '../../api/messages';
 import { attachmentSummary, formatFileSize, imageThumb, splitAttachments } from './messageAttachments';
 import { MessagePhotoViewer } from './MessagePhotoViewer';
+import { NoticeRemindButton, NoticeRemindFlow, NoticeResendFlow } from './NoticeActionDialogs';
 import { NoticeReadersDialog } from './NoticeDialogs';
+import { namesLine, noticeWhen } from './noticeUi';
 
 type Props = {
   token: string;
@@ -36,6 +38,33 @@ function targetsText(t: NoticeArchiveItem['targets']): string {
   return parts.join(' · ');
 }
 
+const smallBtn =
+  'inline-flex h-7 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50';
+const reuseBtn =
+  'inline-flex h-7 items-center rounded-lg bg-violet-700 px-2.5 text-[12px] font-semibold text-white hover:bg-violet-800';
+const mobileBtn =
+  'flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white text-[13px] font-semibold text-slate-700';
+
+/** 아직 안 읽은 사람(팀원 그룹 포함) 수 */
+function unreadOf(n: NoticeArchiveItem): number {
+  const a = n.read ? Math.max(0, n.read.totalCount - n.read.readCount) : 0;
+  const b = n.crew ? Math.max(0, n.crew.totalCount - n.crew.readCount) : 0;
+  return a + b;
+}
+
+function resendTitle(n: NoticeArchiveItem): string {
+  const { images, files } = splitAttachments(n.attachments);
+  const first = n.content?.trim().split('\n')[0] ?? '';
+  const attach = attachmentSummary(images.length, files.length);
+  return [first, attach].filter(Boolean).join(' · ');
+}
+
+function lastRemindText(n: NoticeArchiveItem): string {
+  const last = [...(n.history ?? [])].reverse().find((h) => h.kind === 'remind');
+  if (!last) return '';
+  return `마지막 알림 ${noticeWhen(last.at)} (${last.actorName})`;
+}
+
 /** 관리자·마케터: 보낸 공지 모아보기 */
 export function NoticeArchivePanel({ token, onReuse, pickMode }: Props) {
   const [filter, setFilter] = useState<'all' | 'image' | 'file'>('all');
@@ -47,6 +76,8 @@ export function NoticeArchivePanel({ token, onReuse, pickMode }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ images: MessageAttachment[]; index: number; caption: string } | null>(null);
   const [readers, setReaders] = useState<NoticeArchiveItem | null>(null);
+  const [remindFor, setRemindFor] = useState<NoticeArchiveItem | null>(null);
+  const [resendFor, setResendFor] = useState<NoticeArchiveItem | null>(null);
 
   const load = useCallback(
     (more?: string | null) => {
@@ -217,31 +248,84 @@ export function NoticeArchivePanel({ token, onReuse, pickMode }: Props) {
                         <span className="shrink-0 text-[11.5px] text-slate-500">{formatFileSize(f.sizeBytes)}</span>
                       </a>
                     ))}
-                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      {!pickMode && n.crew && n.crew.totalCount > 0 ? (
-                        <span className="mr-1 text-[12px] tabular-nums text-slate-500">
-                          팀원 그룹 {n.crew.readCount}/{n.crew.totalCount}
-                        </span>
-                      ) : null}
-                      {!pickMode ? (
-                        <button
-                          type="button"
-                          onClick={() => setReaders(n)}
-                          className="inline-flex h-7 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-[12px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          누가 읽었나 보기
-                        </button>
-                      ) : null}
-                      {onReuse && n.attachments.length > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => onReuse(n.attachments)}
-                          className="inline-flex h-7 items-center rounded-lg bg-violet-700 px-2.5 text-[12px] font-semibold text-white hover:bg-violet-800"
-                        >
+                    {!pickMode ? (
+                      <>
+                        {/* PC: 한 줄 */}
+                        <div className="mt-3 hidden flex-wrap items-center gap-1.5 md:flex">
+                          {n.crew && n.crew.totalCount > 0 ? (
+                            <span className="mr-1 text-[12px] tabular-nums text-slate-500">
+                              팀원 그룹 {n.crew.readCount}/{n.crew.totalCount}
+                            </span>
+                          ) : null}
+                          <button type="button" onClick={() => setReaders(n)} className={smallBtn}>
+                            누가 읽었나 보기
+                          </button>
+                          <NoticeRemindButton
+                            unreadCount={unreadOf(n)}
+                            nextRemindAt={n.nextRemindAt}
+                            onClick={() => setRemindFor(n)}
+                          />
+                          <button type="button" onClick={() => setResendFor(n)} className={smallBtn}>
+                            다시 보내기
+                          </button>
+                          {onReuse && n.attachments.length > 0 ? (
+                            <button type="button" onClick={() => onReuse(n.attachments)} className={reuseBtn}>
+                              이 사진·파일 다시 붙이기
+                            </button>
+                          ) : null}
+                          <span className="ml-1 text-[12px] text-slate-500">{lastRemindText(n)}</span>
+                        </div>
+                        {/* 폰: 세로로 쌓기 */}
+                        <div className="mt-3 grid gap-1.5 md:hidden">
+                          <NoticeRemindButton
+                            unreadCount={unreadOf(n)}
+                            nextRemindAt={n.nextRemindAt}
+                            onClick={() => setRemindFor(n)}
+                            block
+                          />
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button type="button" onClick={() => setReaders(n)} className={mobileBtn}>
+                              누가 읽었나 보기
+                            </button>
+                            <button type="button" onClick={() => setResendFor(n)} className={mobileBtn}>
+                              다시 보내기
+                            </button>
+                          </div>
+                          {onReuse && n.attachments.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => onReuse(n.attachments)}
+                              className="flex h-10 items-center justify-center rounded-lg bg-violet-700 text-[13px] font-bold text-white"
+                            >
+                              이 사진·파일 다시 붙이기
+                            </button>
+                          ) : null}
+                          {n.crew && n.crew.totalCount > 0 ? (
+                            <span className="text-[12px] tabular-nums text-slate-500">
+                              팀원 그룹 {n.crew.readCount}/{n.crew.totalCount} 읽음
+                            </span>
+                          ) : null}
+                        </div>
+                        {n.history && n.history.length > 0 ? (
+                          <ul className="mt-2.5 space-y-0.5 border-t border-slate-100 pt-2 text-[12px] leading-relaxed text-slate-600">
+                            {n.history.map((h, i) => (
+                              <li key={`${h.kind}-${h.at}-${i}`} className="break-keep">
+                                · {noticeWhen(h.at)} {h.actorName} —{' '}
+                                {h.kind === 'remind'
+                                  ? `안 읽은 ${h.count}명에게 알림`
+                                  : `${h.count}명에게 다시 보냄${h.names && h.names.length > 0 ? ` (${namesLine(h.names, 6)})` : ''}`}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </>
+                    ) : onReuse && n.attachments.length > 0 ? (
+                      <div className="mt-2">
+                        <button type="button" onClick={() => onReuse(n.attachments)} className={reuseBtn}>
                           이 사진·파일 다시 붙이기
                         </button>
-                      ) : null}
-                    </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </li>
@@ -268,6 +352,23 @@ export function NoticeArchivePanel({ token, onReuse, pickMode }: Props) {
           startIndex={viewer.index}
           caption={viewer.caption}
           onClose={() => setViewer(null)}
+        />
+      ) : null}
+      {remindFor ? (
+        <NoticeRemindFlow
+          token={token}
+          batchId={remindFor.batchId}
+          onClose={() => setRemindFor(null)}
+          onDone={() => load(null)}
+        />
+      ) : null}
+      {resendFor ? (
+        <NoticeResendFlow
+          token={token}
+          batchId={resendFor.batchId}
+          title={resendTitle(resendFor)}
+          onClose={() => setResendFor(null)}
+          onDone={() => load(null)}
         />
       ) : null}
       {readers ? (

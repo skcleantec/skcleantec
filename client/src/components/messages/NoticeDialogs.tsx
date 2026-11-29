@@ -1,44 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { getNoticeReaders, remindNotice, type NoticeReaders } from '../../api/messages';
-
-/** PC는 가운데 네모 창, 폰은 아래에서 올라오는 창 */
-function Sheet({ title, onClose, children, labelledBy }: { title: string; onClose: () => void; children: ReactNode; labelledBy: string }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[1100] flex items-end justify-center bg-slate-900/50 md:items-center"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={labelledBy}
-        className="max-h-[86vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-2xl md:w-[400px] md:rounded-2xl md:p-5"
-        style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }}
-      >
-        <h3 id={labelledBy} className="text-[16px] font-extrabold text-slate-900">
-          {title}
-        </h3>
-        {children}
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-const ghost =
-  'inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-[13px] font-bold text-slate-700 hover:bg-slate-50 md:h-9';
-const primary =
-  'inline-flex h-10 items-center justify-center rounded-lg bg-violet-700 px-4 text-[13px] font-bold text-white hover:bg-violet-800 disabled:opacity-50 md:h-9';
+import { useCallback, useEffect, useState } from 'react';
+import { getNoticeReaders, type NoticeReaders } from '../../api/messages';
+import { ghost, primary, roleLabel } from './noticeUi';
+import { NoticeSheet as Sheet } from './NoticeSheet';
+import { NoticeRemindFlow } from './NoticeActionDialogs';
 
 export function NoticeSendConfirm({
   targetsText,
@@ -78,13 +42,6 @@ export function NoticeSendConfirm({
   );
 }
 
-function roleLabel(role: string): string {
-  if (role === 'TEAM_LEADER') return '팀장';
-  if (role === 'EXTERNAL_PARTNER') return '외부업체';
-  if (role === 'MARKETER') return '마케터';
-  return '';
-}
-
 function shortTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -105,11 +62,9 @@ export function NoticeReadersDialog({
   const [data, setData] = useState<NoticeReaders | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'unread' | 'read' | 'crew'>('unread');
-  const [reminding, setReminding] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [askRemind, setAskRemind] = useState(false);
+  const [remindOpen, setRemindOpen] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     let alive = true;
     getNoticeReaders(token, batchId)
       .then((d) => {
@@ -123,22 +78,11 @@ export function NoticeReadersDialog({
     };
   }, [token, batchId]);
 
+  useEffect(() => load(), [load]);
+
   const total = data ? data.read.length + data.unread.length : 0;
   const pct = total > 0 && data ? Math.round((data.read.length / total) * 100) : 0;
-
-  const remind = async () => {
-    setAskRemind(false);
-    setReminding(true);
-    setResult(null);
-    try {
-      const r = await remindNotice(token, batchId);
-      setResult(`${r.remindedCount}명에게 알림을 다시 보냈습니다.`);
-    } catch (e) {
-      setResult(e instanceof Error ? e.message : '알림을 다시 보내지 못했습니다.');
-    } finally {
-      setReminding(false);
-    }
-  };
+  const unreadCount = data ? data.unread.length + data.crew.filter((g) => !g.readAt).length : 0;
 
   const chip = (key: typeof tab, label: string) => (
     <button
@@ -215,39 +159,26 @@ export function NoticeReadersDialog({
           {tab === 'crew' ? (
             <p className="mt-1 text-[12px] text-slate-500">팀원은 그룹이 같은 계정을 써서 그룹별로 보입니다.</p>
           ) : null}
-          {result ? (
-            <p className="mt-2 text-[12.5px] font-semibold text-slate-700" role="status">
-              {result}
-            </p>
-          ) : null}
-          {askRemind ? (
-            <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-3">
-              <p className="text-[13px] font-semibold text-slate-800">
-                안 읽은 {data.unread.length}명의 폰으로 알림이 한 번 더 갑니다. 보낼까요?
-              </p>
-              <div className="mt-2 flex justify-end gap-2">
-                <button type="button" className={ghost} onClick={() => setAskRemind(false)}>
-                  아니요
-                </button>
-                <button type="button" className={primary} onClick={remind}>
-                  알림 보내기
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-4 grid grid-cols-1 gap-2 md:flex md:justify-end">
-              <button type="button" className={`${ghost} max-md:order-2`} onClick={onClose}>
-                닫기
+          <div className="mt-4 grid grid-cols-1 gap-2 md:flex md:justify-end">
+            <button type="button" className={`${ghost} max-md:order-2`} onClick={onClose}>
+              닫기
+            </button>
+            {unreadCount > 0 ? (
+              <button type="button" className={primary} onClick={() => setRemindOpen(true)}>
+                안 읽은 {unreadCount}명에게 알림 보내기
               </button>
-              {data.unread.length > 0 ? (
-                <button type="button" className={primary} disabled={reminding} onClick={() => setAskRemind(true)}>
-                  {reminding ? '보내는 중…' : `안 읽은 ${data.unread.length}명에게 다시 알림`}
-                </button>
-              ) : null}
-            </div>
-          )}
+            ) : null}
+          </div>
         </>
       )}
+      {remindOpen ? (
+        <NoticeRemindFlow
+          token={token}
+          batchId={batchId}
+          onClose={() => setRemindOpen(false)}
+          onDone={() => load()}
+        />
+      ) : null}
     </Sheet>
   );
 }
