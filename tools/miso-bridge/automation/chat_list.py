@@ -126,53 +126,188 @@ def _parse_status_label(status_line: str) -> str:
     return head
 
 
+_PREVIEW_MAX = 120
+
+
+def is_profile_mark(text: str, bounds: str, row_bounds: str) -> bool:
+    """프로필 동그라미 안의 한 글자. 이름 줄이 아니다."""
+    blob = (text or '').strip()
+    if len(blob) != 1 or blob.isdigit():
+        return False
+    box = parse_bounds(bounds)
+    row = parse_bounds(row_bounds)
+    if not box or not row:
+        return False
+    width, height = box[2] - box[0], box[3] - box[1]
+    if width < 20 or height < 20 or width > 120 or height > 120:
+        return False
+    if abs(width - height) > 40:
+        return False
+    if box[0] > row[0] + max(1, row[2] - row[0]) * 0.28:
+        return False
+    return True
+
+
+def _join_preview(parts: list[str]) -> str:
+    text = ' '.join(part.strip() for part in parts if part and part.strip())
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text[:_PREVIEW_MAX]
+
+
+def _is_combined_desc(blob: str) -> bool:
+    return '고객' in blob and _has_status_bullet(blob) and ',' in blob
+
+
+def _center_y(box: tuple[int, int, int, int]) -> int:
+    return (box[1] + box[3]) // 2
+
+
+def _same_line(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    return abs(_center_y(a) - _center_y(b)) <= 24
+
+
+def _assemble_row(
+    *,
+    name: str,
+    time_label: str,
+    preview: str,
+    status_line: str,
+    unread: bool,
+    raw: str,
+    bounds: str,
+) -> dict[str, Any]:
+    summary = service_summary_from_status(status_line)
+    return {
+        'chatId': stable_chat_id(name, summary),
+        'title': name or '고객',
+        'preview': preview or None,
+        'updatedAt': time_label or None,
+        'updatedAtLabel': time_label or None,
+        'unread': unread,
+        'statusLabel': _parse_status_label(status_line) or None,
+        'rawStatusText': status_line or None,
+        'serviceSummary': summary,
+        'rawContentDesc': raw,
+        'bounds': bounds,
+    }
+
+
+def _row_from_csv(desc: str, bounds: str) -> dict[str, Any]:
+    parts = [part.strip() for part in desc.split(',') if part.strip()]
+    parts = [part for part in parts if not (len(part) == 1 and not _is_time_label(part))]
+    name = next(
+        (
+            part
+            for part in parts
+            if '고객' in part and not _CLOCK_RE.search(part) and not _has_status_bullet(part)
+        ),
+        '',
+    )
+    time_label = list_time_label(parts)
+    status_line = next((part for part in parts if _has_status_bullet(part)), '')
+    preview = _join_preview(
+        [
+            part
+            for part in parts
+            if part not in (name, time_label, status_line)
+            and not _UNREAD_RE.match(part)
+            and '고객' not in part
+            and not _is_time_label(part)
+        ]
+    )
+    unread = any(_UNREAD_RE.match(part) for part in parts) or '안읽음' in desc or '안 읽음' in desc
+    return _assemble_row(
+        name=name,
+        time_label=time_label,
+        preview=preview,
+        status_line=status_line,
+        unread=unread,
+        raw=desc,
+        bounds=bounds,
+    )
+
+
+def _row_from_boxes(row) -> dict[str, Any] | None:
+    """이름 줄·오른쪽 시각·그 아래 메시지·맨 아래 상태 줄."""
+    raw = (row.get('content-desc') or '').strip()
+    row_bounds = (row.get('bounds') or '').strip()
+    pieces: list[tuple[str, tuple[int, int, int, int]]] = []
+    for node in row.iter('node'):
+        if node is row:
+            continue
+        blob = (node.get('text') or '').strip() or (node.get('content-desc') or '').strip()
+        if not blob or _is_combined_desc(blob):
+            continue
+        box = parse_bounds(node.get('bounds') or '')
+        if not box:
+            continue
+        if is_profile_mark(blob, node.get('bounds') or '', row_bounds):
+            continue
+        pieces.append((blob, box))
+    if len(pieces) < 2:
+        return None
+    timed = [(blob, box) for blob, box in pieces if _is_time_label(blob)]
+    time_blob, time_box = max(timed, key=lambda item: item[1][0]) if timed else ('', None)
+    names = [
+        (blob, box)
+        for blob, box in pieces
+        if '고객' in blob and not _has_status_bullet(blob) and len(blob) <= 24 and blob != time_blob
+    ]
+    if time_box is not None:
+        same = [(blob, box) for blob, box in names if _same_line(box, time_box)]
+        if same:
+            names = same
+    name_blob, name_box = min(names, key=lambda item: item[1][1]) if names else ('', None)
+    if not name_blob:
+        return None
+    statuses = [
+        (blob, box)
+        for blob, box in pieces
+        if blob not in (name_blob, time_blob) and (_has_status_bullet(blob) or '기한' in blob)
+    ]
+    status_blob, status_box = max(statuses, key=lambda item: item[1][1]) if statuses else ('', None)
+    if not status_blob:
+        return None
+    preview_parts: list[tuple[int, str]] = []
+    for blob, box in pieces:
+        if blob in (name_blob, time_blob, status_blob):
+            continue
+        if name_box is not None and _center_y(box) <= name_box[3] - 8:
+            continue
+        if status_box is not None and _center_y(box) >= status_box[1] + 8:
+            continue
+        preview_parts.append((_center_y(box), blob))
+    preview_parts.sort()
+    unread = '안읽음' in raw or '안 읽음' in raw or any(_UNREAD_RE.match(blob) for blob, _box in pieces)
+    return _assemble_row(
+        name=name_blob,
+        time_label=time_blob,
+        preview=_join_preview([blob for _y, blob in preview_parts]),
+        status_line=status_blob or '',
+        unread=unread,
+        raw=raw,
+        bounds=row_bounds,
+    )
+
+
 def parse_list_rows(root) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for n in collect_nodes(root):
-        if not n.clickable:
+    for node in root.iter('node'):
+        if node.get('clickable') != 'true':
             continue
-        d = n.content_desc
-        if not d:
+        desc = (node.get('content-desc') or '').strip()
+        if not desc:
             continue
-        if ' 고객' not in d and '고객,' not in d:
+        if ' 고객' not in desc and '고객,' not in desc:
             continue
-        if not _has_status_bullet(d) and '기한' not in d:
+        if not _has_status_bullet(desc) and '기한' not in desc:
             continue
-        if d in seen:
+        if desc in seen:
             continue
-        seen.add(d)
-        parts = [p.strip() for p in d.split(',') if p.strip()]
-        preview_name = next((p for p in parts if '고객' in p and not _CLOCK_RE.search(p)), parts[1] if len(parts) > 1 else '')
-        last_at = list_time_label(parts)
-        status_line = next((p for p in parts if _has_status_bullet(p)), parts[4] if len(parts) > 4 else '')
-        preview_message = next(
-            (
-                p
-                for p in parts
-                if p not in (preview_name, last_at, status_line)
-                and not _UNREAD_RE.match(p)
-                and '고객' not in p
-            ),
-            '',
-        )
-        unread = any(_UNREAD_RE.match(p) for p in parts) or '안읽음' in d or '안 읽음' in d
-        summary = service_summary_from_status(status_line)
-        rows.append(
-            {
-                'chatId': stable_chat_id(preview_name, summary),
-                'title': preview_name or '고객',
-                'preview': preview_message or None,
-                'updatedAt': last_at or None,
-                'updatedAtLabel': last_at or None,
-                'unread': unread,
-                'statusLabel': _parse_status_label(status_line) or status_line or None,
-                'rawStatusText': status_line or None,
-                'serviceSummary': summary,
-                'rawContentDesc': d,
-                'bounds': n.bounds,
-            }
-        )
+        seen.add(desc)
+        placed = _row_from_boxes(node)
+        rows.append(placed if placed is not None else _row_from_csv(desc, (node.get('bounds') or '').strip()))
     by_id: dict[str, int] = {}
     for row in rows:
         by_id[row['chatId']] = by_id.get(row['chatId'], 0) + 1
@@ -358,7 +493,17 @@ def _open_chats_body(
     gentle: bool = False,
     limit: int = 30,
     seek_id: str | None = None,
+    known_root=None,
 ) -> dict[str, Any]:
+    root = None
+    if known_root is not None and seek_id:
+        try:
+            if parse_list_rows(known_root):
+                root = known_root
+        except MisoChatError as e:
+            return {'ok': False, 'error': str(e), 'code': e.code, 'items': [], 'hasMore': False}
+    if root is not None:
+        return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id)
     dismiss_blocking_dialogs(serial)
     foreground = get_foreground_package(serial)
     if foreground is None:
@@ -459,6 +604,10 @@ def _open_chats_body(
             'hasMore': False,
         }
 
+    return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id)
+
+
+def _finish_open_chats(serial: str, root, *, limit: int, seek_id: str | None) -> dict[str, Any]:
     try:
         if seek_id:
             found = seek_chat_row(serial, root, parse_list_rows, seek_id)
@@ -508,9 +657,18 @@ def tap_chat_row(serial: str | None, row: dict[str, Any]) -> None:
     tap(serial, (x1 + x2) // 2, (y1 + y2) // 2)
 
 
-def open_chat_by_id(serial: str | None, chat_id: str) -> dict[str, Any]:
+def open_chat_by_id(serial: str | None, chat_id: str, known_root=None, *, trust_top: bool = False) -> dict[str, Any]:
     """목록 맨 위부터 내려가며 그 방만 연다. 없으면 다른 방으로 바꾸지 않는다."""
-    result = _open_chats_body(serial, gentle=True, seek_id=chat_id)
+    if trust_top:
+        from automation.chat_list_scroll import seek_chat_row
+
+        found = seek_chat_row(serial, known_root, parse_list_rows, chat_id, trust_top=True)
+        if not found:
+            raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
+        tap_chat_row(serial, found)
+        time.sleep(1.0)
+        return found
+    result = _open_chats_body(serial, gentle=True, seek_id=chat_id, known_root=known_root)
     if not result.get('ok'):
         raise MisoChatError(
             str(result.get('error') or CHAT_NOT_FOUND_MESSAGE),
@@ -521,7 +679,7 @@ def open_chat_by_id(serial: str | None, chat_id: str) -> dict[str, Any]:
     if not row:
         raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
     tap_chat_row(serial, row)
-    time.sleep(2.2)
+    time.sleep(1.0)
     return row
 
 

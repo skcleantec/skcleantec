@@ -13,6 +13,10 @@ MAX_CHAT_LIMIT = 200
 LIST_BUDGET_SEC = 150.0
 _SWIPE_MS = 420
 _AFTER_SWIPE_SEC = 0.15
+_JUMP_GAP_SEC = _AFTER_SWIPE_SEC
+_screen_of: dict[str, int] = {}
+_top_chat_id = ''
+_top_ready_until = 0.0
 
 ReadRows = Callable[[Any], list[dict[str, Any]]]
 
@@ -86,6 +90,43 @@ def has_more_after(*, reached_end: bool) -> bool:
     return not reached_end
 
 
+def reset_screen_memory() -> None:
+    global _top_chat_id, _top_ready_until
+    _screen_of.clear()
+    _top_chat_id = ''
+    _top_ready_until = 0.0
+
+
+def mark_list_at_top(seconds: float = 25.0) -> None:
+    global _top_ready_until
+    _top_ready_until = time.monotonic() + seconds
+
+
+def clear_list_at_top() -> None:
+    global _top_ready_until
+    _top_ready_until = 0.0
+
+
+def list_recently_at_top() -> bool:
+    return bool(_top_chat_id) and time.monotonic() < _top_ready_until
+
+
+def note_seen_page(page: list[dict[str, Any]], index: int) -> None:
+    """chatId 가 처음 보인 화면(넘긴 횟수). 더 아래 화면의 겹침은 덮어쓰지 않는다."""
+    global _top_chat_id
+    if index == 0 and page:
+        _top_chat_id = str(page[0].get('chatId') or _top_chat_id)
+    for row in page:
+        chat_id = str(row.get('chatId') or '')
+        if not chat_id or chat_id in _screen_of:
+            continue
+        _screen_of[chat_id] = index
+
+
+def screen_index_for(chat_id: str) -> int | None:
+    return _screen_of.get((chat_id or '').strip())
+
+
 def _screen_size(serial: str | None) -> tuple[int, int]:
     try:
         raw = shell(serial, 'wm size', timeout=8)
@@ -156,9 +197,13 @@ def ensure_list_top(serial: str | None, root, read_rows: ReadRows):
 
 
 def _restore_top(serial: str | None, scrolls: int, size: tuple[int, int]) -> None:
-    for _ in range(max(0, scrolls)):
+    count = max(0, scrolls)
+    for _ in range(count):
         _swipe(serial, toward='newer', size=size)
-        time.sleep(0.08)
+        time.sleep(0.2)
+    if count:
+        time.sleep(0.6)
+        mark_list_at_top()
 
 
 def gather_chat_list(
@@ -174,8 +219,10 @@ def gather_chat_list(
     root = ensure_list_top(serial, root, read_rows)
     collected: list[dict[str, Any]] = []
     root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-more')
+    note_seen_page(page, 0)
     append_new_rows(collected, page)
     if len(collected) >= limit:
+        mark_list_at_top()
         return collected[:limit], True
     deadline = time.monotonic() + LIST_BUDGET_SEC
     scrolls = 0
@@ -194,6 +241,7 @@ def gather_chat_list(
                     raise
                 stalls += 1
                 continue
+            note_seen_page(page, scrolls)
             added = append_new_rows(collected, page)
             if len(collected) >= limit:
                 return collected[:limit], True
@@ -215,16 +263,93 @@ def gather_chat_list(
         _restore_top(serial, scrolls + 2, size)
 
 
+def _row_on_page(page: list[dict[str, Any]], chat_id: str) -> dict[str, Any] | None:
+    for row in page:
+        if str(row.get('chatId') or '') == chat_id:
+            return row
+    return None
+
+
+def _jump_older(serial: str | None, size: tuple[int, int], count: int) -> None:
+    clear_list_at_top()
+    for _ in range(max(0, count)):
+        _swipe(serial, toward='older', size=size)
+        time.sleep(_JUMP_GAP_SEC)
+
+
+def _align_top(serial: str | None, root, read_rows: ReadRows, hint: int):
+    """기억한 맨 위면 그대로 두고, 아니면 그쪽으로 올린 뒤 확인한다."""
+    _root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-top')
+    if _top_chat_id and _first_id(page) == _top_chat_id:
+        return root
+    size = _screen_size(serial)
+    _jump_newer = hint + 2
+    for _ in range(max(4, _jump_newer)):
+        _swipe(serial, toward='newer', size=size)
+        time.sleep(_JUMP_GAP_SEC)
+    time.sleep(0.35)
+    current = dump_ui(serial, 'miso-chat-list-top')
+    current, after = _read_or_settle(serial, current, read_rows, 'miso-chat-list-top')
+    if _top_chat_id and _first_id(after) == _top_chat_id:
+        return current
+    return ensure_list_top(serial, current, read_rows)
+
+
+def _seek_remembered(
+    serial: str | None,
+    root,
+    read_rows: ReadRows,
+    chat_id: str,
+    hint: int,
+    *,
+    trust_top: bool = False,
+) -> dict[str, Any] | None:
+    """기억한 화면까지 읽고 넘긴 뒤, 그 화면과 앞뒤 한 화면만 읽는다."""
+    size = _screen_size(serial)
+    if not trust_top:
+        root = _align_top(serial, root, read_rows, hint)
+    _jump_older(serial, size, hint)
+    root = dump_ui(serial, 'miso-chat-list-seek')
+    root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-seek')
+    found = _row_on_page(page, chat_id)
+    if found:
+        return found
+    _swipe(serial, toward='older', size=size)
+    time.sleep(_AFTER_SWIPE_SEC)
+    root = dump_ui(serial, 'miso-chat-list-seek')
+    root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-seek')
+    found = _row_on_page(page, chat_id)
+    if found:
+        return found
+    _swipe(serial, toward='newer', size=size)
+    time.sleep(_JUMP_GAP_SEC)
+    _swipe(serial, toward='newer', size=size)
+    time.sleep(_AFTER_SWIPE_SEC)
+    root = dump_ui(serial, 'miso-chat-list-seek')
+    _root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-seek')
+    found = _row_on_page(page, chat_id)
+    return found
+
+
 def seek_chat_row(
     serial: str | None,
     root,
     read_rows: ReadRows,
     chat_id: str,
+    *,
+    trust_top: bool = False,
 ) -> dict[str, Any] | None:
     """맨 위부터 내려가며 chatId 줄을 찾는다. 없으면 None."""
     target = (chat_id or '').strip()
     if not target:
         return None
+    hint = screen_index_for(target)
+    if hint is not None:
+        found = _seek_remembered(
+            serial, root, read_rows, target, hint, trust_top=trust_top and hint > 0
+        )
+        if found is not None:
+            return found
     size = _screen_size(serial)
     root = ensure_list_top(serial, root, read_rows)
     deadline = time.monotonic() + LIST_BUDGET_SEC

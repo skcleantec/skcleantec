@@ -90,6 +90,8 @@ class ChatScreenFixtureTest(unittest.TestCase):
         self.assertIsNone(chat_load_error_message(root))
         rows = parse_list_rows(root)
         self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['title'], '가*나 고객')
+        self.assertEqual(rows[0]['preview'], '잠시 후 다시 시도')
         self.assertEqual(rows[0]['statusLabel'], '견적 제출')
         self.assertIn('이사청소/입주청소', rows[0]['serviceSummary'])
         self.assertIn('12월11일', rows[0]['serviceSummary'])

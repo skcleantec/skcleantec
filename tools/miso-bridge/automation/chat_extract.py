@@ -419,6 +419,13 @@ def room_matches_requested_chat(root, target: str, row: dict[str, Any] | None = 
     return bool(row_name and room_name and row_name == room_name)
 
 
+def _chat_list_visible(root) -> bool:
+    try:
+        return bool(parse_list_rows(root))
+    except MisoChatError:
+        return True
+
+
 def _ensure_chat_detail(
     serial: str | None,
     chat_id: str | None,
@@ -428,10 +435,25 @@ def _ensure_chat_detail(
     """대상 방만 연다. 목록 첫 행으로 대체하지 않는다."""
     dismiss_blocking_dialogs(serial)
     target = (chat_id or '').strip()
+    from automation.chat_list_scroll import list_recently_at_top, screen_index_for
+
+    if target and list_recently_at_top() and screen_index_for(target) is not None:
+        try:
+            row = open_chat_by_id(serial, target, trust_top=True)
+        except MisoChatError:
+            raise
+        except RuntimeError as exc:
+            raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND') from exc
+        root = dump_ui(serial, 'miso-extract-chat')
+        if not room_matches_requested_chat(root, target, row):
+            raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
+        return target, root
 
     root = dump_ui(serial, 'miso-extract-check')
-    if not is_on_miso_chat_screen(root) and is_miso_package(get_foreground_package(serial)):
+    on_list = _chat_list_visible(root)
+    if not is_on_miso_chat_screen(root) and not on_list and is_miso_package(get_foreground_package(serial)):
         root = dump_ui(serial, 'miso-extract-check-2')
+        on_list = _chat_list_visible(root)
 
     if is_on_miso_chat_screen(root):
         current_id = open_room_chat_id(root)
@@ -442,12 +464,13 @@ def _ensure_chat_detail(
         if current_id == target:
             return target, root
         _leave_open_chat(serial)
+        on_list = False
 
     if not target:
         return '', None
 
     try:
-        row = open_chat_by_id(serial, target)
+        row = open_chat_by_id(serial, target, known_root=root if on_list else None)
     except MisoChatError:
         raise
     except RuntimeError as exc:
@@ -566,7 +589,7 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
             tap_bounds(serial, box_bounds)
         else:
             tap(serial, *HEADER_BOX_FALLBACK_CENTER)
-        time.sleep(2.0)
+        time.sleep(1.2)
 
         detail_root = dump_ui(serial, 'miso-extract-detail')
         texts = collect_texts(detail_root)
@@ -576,7 +599,7 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
         order_detail = parse_order_detail(texts)
 
         _tap_detail_back(serial, detail_root)
-        time.sleep(1.0)
+        time.sleep(0.6)
 
         phone_root = dump_ui(serial, 'miso-phone-chat')
         phone, phone_available, phone_note = extract_phone_via_call_icon(serial, phone_root)
