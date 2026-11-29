@@ -193,6 +193,7 @@ import {
   customerSpecialNotesUpdateFromPrefill,
   inquiryUpdateDataFromPrefillMap,
 } from './orderFormPrefill.js';
+import { mergeForceMatchText } from './forceMatchInquiryText.js';
 import { parseIsOneRoomFlag, resolveOneRoomSpecialNotes, hasOrderFormBuildingTypeChoice, orderFormPropertyTypeDisplay } from './orderFormOneRoom.js';
 import {
   homeStructureForSave,
@@ -2474,6 +2475,8 @@ router.post('/:id/force-match-inquiry', authMiddleware, requireStaffPermission('
         orderFormId: true,
         status: true,
         createdById: true,
+        specialNotes: true,
+        memo: true,
         assignments: { select: { teamLeaderId: true } },
       },
     }),
@@ -2572,7 +2575,8 @@ router.post('/:id/force-match-inquiry', authMiddleware, requireStaffPermission('
       data.moveInTiming = source.moveInTiming;
       data.moveInDate = source.moveInDate;
       data.moveInDateUndecided = source.moveInDateUndecided;
-      data.specialNotes = source.specialNotes;
+      data.specialNotes = mergeForceMatchText(targetInquiry.specialNotes, source.specialNotes);
+      data.memo = mergeForceMatchText(targetInquiry.memo, source.memo);
       data.professionalOptionIds =
         source.professionalOptionIds == null ? Prisma.JsonNull : source.professionalOptionIds;
       const profSelCount = parseProfessionalOptionSelectionsRaw(source.professionalOptionIds).length;
