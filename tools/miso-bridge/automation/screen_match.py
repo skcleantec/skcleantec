@@ -79,12 +79,18 @@ def dismiss_light_notices(serial: str | None, root: ET.Element) -> bool:
 
 
 def chat_load_error_message(root: ET.Element) -> str | None:
-    blob = _blob(root)
-    if '문제가 발생했습니다' in blob or '잠시 후 다시 시도' in blob:
-        return (
-            '미소 대화 화면에서 「문제가 발생했습니다」가 떠 있습니다. '
-            '대화 목록을 불러오지 못했습니다.'
-        )
+    """목록 오류 창만 본다. 채팅 카드 안 문구에 같은 글자가 있어도 오류로 보지 않는다."""
+    for node in collect_nodes(root):
+        desc = (node.content_desc or '').strip()
+        text = (node.text or '').strip()
+        if node.clickable and '고객' in desc:
+            continue
+        blob = f'{text}\n{desc}'
+        if '문제가 발생했습니다' in blob or (text and '잠시 후 다시 시도' in text):
+            return (
+                '미소 대화 화면에서 「문제가 발생했습니다」가 떠 있습니다. '
+                '대화 목록을 불러오지 못했습니다.'
+            )
     return None
 
 

@@ -34,6 +34,19 @@ def _run(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
     return proc.returncode, proc.stdout or '', proc.stderr or ''
 
 
+def run_adb(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
+    return _run(args, timeout=timeout)
+
+
+def output_has_server_mismatch(text: str) -> bool:
+    low = (text or '').lower()
+    return (
+        "doesn't match" in low
+        or 'does not match' in low
+        or ('server version' in low and 'killing' in low)
+    )
+
+
 def list_devices() -> list[AdbDevice]:
     code, out, _ = _run(['devices'])
     if code != 0:
@@ -50,10 +63,10 @@ def list_devices() -> list[AdbDevice]:
 
 
 def first_online_emulator() -> AdbDevice | None:
-    for d in list_devices():
-        if d.serial.startswith('emulator-') and d.state == 'device':
-            return d
-    return None
+    """phoneSource 에 맞는 기기를 고른다. LD플레이어는 127.0.0.1 포트도 포함한다."""
+    from automation.phone_source import command_device
+
+    return command_device()
 
 
 def shell_result(serial: str | None, command: str, timeout: float = 30.0) -> tuple[int, str, str]:

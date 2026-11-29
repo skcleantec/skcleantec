@@ -22,6 +22,18 @@ class EmulatorWindowPolicyTest(unittest.TestCase):
         window._is_iconic = lambda hwnd: self._iconic  # type: ignore[method-assign]
         window._show_window = self._record_minimize  # type: ignore[method-assign]
         window._restore_and_focus = self._record_restore  # type: ignore[method-assign]
+        self._tmp = tempfile.TemporaryDirectory()
+        self._root = Path(self._tmp.name)
+        self._orig_app = config.APP_DATA_DIR
+        self._orig_config = config.CONFIG_PATH
+        config.APP_DATA_DIR = self._root
+        config.CONFIG_PATH = self._root / 'config.json'
+        config.save_config({'phoneSource': 'avd', 'manifestMode': 'auto'})
+
+    def tearDown(self) -> None:
+        config.APP_DATA_DIR = self._orig_app
+        config.CONFIG_PATH = self._orig_config
+        self._tmp.cleanup()
 
     def _record_minimize(self, hwnd: int, cmd: int) -> None:
         self.assertEqual(cmd, window.SW_MINIMIZE)

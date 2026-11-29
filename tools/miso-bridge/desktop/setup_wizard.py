@@ -152,6 +152,24 @@ def run_setup_wizard() -> bool:
             if not check.disk_ok:
                 on_main(lambda: messagebox.showwarning('PC 점검', check.message, parent=root))
                 return
+            from automation.phone_source import using_ldplayer
+
+            if using_ldplayer():
+                set_progress('LD플레이어를 확인하는 중…', 0.3)
+                install_packages(set_progress)
+                create_avd(set_progress)
+                run_first_boot(set_progress)
+                done['ok'] = True
+                on_main(
+                    lambda: messagebox.showinfo(
+                        'LD플레이어',
+                        'LD플레이어에서 미소 앱을 설치하고 로그인한 뒤, '
+                        'LD플레이어 설정 › 기타 설정 › ADB 디버깅을 「로컬 연결 열기」로 바꿔 주세요. '
+                        '창 크기는 모바일 900×1600 입니다.',
+                        parent=root,
+                    )
+                )
+                return
             if check.verdict == 'bios_off':
                 on_main(lambda: messagebox.showinfo('바이오스', check.message, parent=root))
             if check.verdict == 'need_hypervisor':

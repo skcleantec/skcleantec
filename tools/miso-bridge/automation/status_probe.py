@@ -62,7 +62,24 @@ def resolve_setup_stage(
     locale_korean: bool = True,
     warming: bool = False,
     phone_busy: bool = False,
+    source: str = 'avd',
+    player_running: bool = False,
+    player_installed: bool = True,
 ) -> str:
+    if source == 'ldplayer':
+        if not resolve_adb().is_file() or not player_installed:
+            return 'no_emulator'
+        if not player_running:
+            return 'emulator_off'
+        if not online_serial:
+            return 'booting'
+        if phone_busy:
+            return 'phone_busy'
+        if not miso_installed:
+            return 'no_miso'
+        if logged_in is False:
+            return 'miso_logged_out'
+        return 'ready'
     emulators = [d for d in devices if str(getattr(d, 'serial', '')).startswith('emulator-')]
     if not resolve_adb().is_file():
         return 'no_emulator'
@@ -120,6 +137,37 @@ def _locale_for_status(our_serial: str | None, booted: bool) -> tuple[str, bool]
     return parts.actual, not parts.needs_change
 
 
+def _with_phone(payload: dict, *, serial: str | None, locale: str, timezone: str) -> dict:
+    from automation.phone_source import locale_timezone_notes, phone_status_fields, using_ldplayer
+
+    extra = phone_status_fields(serial=serial)
+    notes = list(payload.get('notes') or [])
+    for note in extra.pop('notes', []):
+        if note not in notes:
+            notes.append(note)
+    for note in locale_timezone_notes(locale, timezone):
+        if note not in notes:
+            notes.append(note)
+    if using_ldplayer():
+        notes = [note for note in notes if note != '가상폰을 한국어로 바꾸는 중']
+    payload.update(extra)
+    payload['notes'] = notes
+    return payload
+
+
+def _stage_kwargs() -> dict:
+    from automation.phone_source import phone_source, player_installed, player_running
+
+    source = phone_source()
+    if source != 'ldplayer':
+        return {'source': source, 'player_running': False, 'player_installed': True}
+    return {
+        'source': source,
+        'player_running': player_running(),
+        'player_installed': player_installed(),
+    }
+
+
 def build_status_payload(*, lite: bool = False) -> dict:
     """lite=1 — 폴링용 경량 조회(dumpsys·uiautomator 없음, 에뮬 마우스 방해 최소)."""
     global _full_cache
@@ -138,6 +186,10 @@ def build_status_payload(*, lite: bool = False) -> dict:
         warming = in_warmup()
         busy = phone_is_busy()
         logged_in = _probe_logged_in(serial) if serial and booted and miso_installed else None
+        stage_kwargs = _stage_kwargs()
+        if stage_kwargs.get('source') == 'ldplayer':
+            locale_korean = True
+            warming = False
         setup_stage = resolve_setup_stage(
             devices=devices,
             online_serial=serial if booted else None,
@@ -146,6 +198,7 @@ def build_status_payload(*, lite: bool = False) -> dict:
             locale_korean=locale_korean,
             warming=warming,
             phone_busy=busy,
+            **stage_kwargs,
         )
         notes: list[str] = []
         if setup_stage == 'locale_pending':
@@ -158,7 +211,8 @@ def build_status_payload(*, lite: bool = False) -> dict:
             notes.append(
                 '연동 프로그램이 동작 중입니다. 에뮬레이터 화면을 건드리지 말고 끝날 때까지 기다려 주세요.',
             )
-        return {
+        return _with_phone(
+            {
             **_base_payload(
                 serial=serial,
                 adb_ok=adb_ok,
@@ -175,7 +229,11 @@ def build_status_payload(*, lite: bool = False) -> dict:
             'pageSize': None,
             'notes': notes,
             'stubs': [],
-        }
+        },
+            serial=serial,
+            locale=locale_value,
+            timezone=timezone,
+        )
 
     now = time.time()
     if _full_cache and now - _full_cache[0] < FULL_CACHE_TTL_SEC:
@@ -196,6 +254,10 @@ def build_status_payload(*, lite: bool = False) -> dict:
     warming = in_warmup()
     busy = phone_is_busy()
     logged_in = _probe_logged_in(serial) if serial and booted and miso_installed else None
+    stage_kwargs = _stage_kwargs()
+    if stage_kwargs.get('source') == 'ldplayer':
+        locale_korean = True
+        warming = False
     setup_stage = resolve_setup_stage(
         devices=devices,
         online_serial=serial if booted else None,
@@ -204,6 +266,7 @@ def build_status_payload(*, lite: bool = False) -> dict:
         locale_korean=locale_korean,
         warming=warming,
         phone_busy=busy,
+        **stage_kwargs,
     )
     notes: list[str] = []
     if setup_stage == 'locale_pending':
@@ -217,27 +280,32 @@ def build_status_payload(*, lite: bool = False) -> dict:
             '연동 프로그램이 동작 중입니다. 에뮬레이터 화면을 건드리지 말고 끝날 때까지 기다려 주세요.',
         )
 
-    payload = {
-        **_base_payload(
-            serial=serial,
-            adb_ok=adb_ok,
-            device_count=len(devices),
-            locale=locale_value,
-            timezone=timezone,
-        ),
-        'statusMode': 'full',
-        'setupStage': setup_stage,
-        'misoInstalled': miso_installed,
-        'misoAppVersion': miso_version,
-        'misoForeground': miso_foreground,
-        'misoLoggedIn': logged_in,
-        'misoLoggedInNote': None,
-        'currentChatId': None,
-        'currentChatTitle': None,
-        'pageSize': page_size,
-        'notes': notes,
-        'stubs': [],
-        'cached': False,
-    }
+    payload = _with_phone(
+        {
+            **_base_payload(
+                serial=serial,
+                adb_ok=adb_ok,
+                device_count=len(devices),
+                locale=locale_value,
+                timezone=timezone,
+            ),
+            'statusMode': 'full',
+            'setupStage': setup_stage,
+            'misoInstalled': miso_installed,
+            'misoAppVersion': miso_version,
+            'misoForeground': miso_foreground,
+            'misoLoggedIn': logged_in,
+            'misoLoggedInNote': None,
+            'currentChatId': None,
+            'currentChatTitle': None,
+            'pageSize': page_size,
+            'notes': notes,
+            'stubs': [],
+            'cached': False,
+        },
+        serial=serial,
+        locale=locale_value,
+        timezone=timezone,
+    )
     _full_cache = (now, payload)
     return payload

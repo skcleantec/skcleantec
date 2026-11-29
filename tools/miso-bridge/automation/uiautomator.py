@@ -141,6 +141,9 @@ def find_by_text(root: ET.Element, text: str, *, clickable: bool | None = None) 
     return None
 
 
+PARTNER_CONSOLE_URI = 'miso-partner://'
+
+
 def launch_miso_app(serial: str | None) -> None:
     package = installed_miso_package(serial) or MISO_PACKAGES[0]
     shell(
@@ -149,6 +152,16 @@ def launch_miso_app(serial: str | None) -> None:
         timeout=30,
     )
     time.sleep(2.5)
+
+
+def open_partner_console(serial: str | None) -> None:
+    """고객 첫 화면에서 파트너 탭(대화하기)으로 돌아간다. 로그인·결제 버튼은 누르지 않는다."""
+    shell(
+        serial,
+        f'am start -a android.intent.action.VIEW -d {PARTNER_CONSOLE_URI}',
+        timeout=20,
+    )
+    time.sleep(2.0)
 
 
 def press_back(serial: str | None, times: int = 1) -> None:

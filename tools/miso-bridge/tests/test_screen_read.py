@@ -80,7 +80,19 @@ class ChatScreenFixtureTest(unittest.TestCase):
         self.assertIn('대화하기', tab.content_desc)
         self.assertNotEqual(tab.text, '대화하기')
 
-    def test_error_panel_is_not_a_changed_list(self) -> None:
+    def test_error_phrase_inside_a_chat_card_is_not_a_screen_error(self) -> None:
+        root = ET.fromstring(
+            '<hierarchy>'
+            '<node text="" clickable="true" bounds="[0,360][900,552]" '
+            'content-desc="가, 가*나 고객, 오전 10:00, 잠시 후 다시 시도, 견적 제출 ∙ 이사청소/입주청소 12월 11일(금)"/>'
+            '</hierarchy>'
+        )
+        self.assertIsNone(chat_load_error_message(root))
+        rows = parse_list_rows(root)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['statusLabel'], '견적 제출')
+        self.assertIn('이사청소/입주청소', rows[0]['serviceSummary'])
+        self.assertIn('12월11일', rows[0]['serviceSummary'])
         message = chat_load_error_message(self.root)
         self.assertIsNotNone(message)
         assert message is not None
@@ -118,3 +130,76 @@ class ChatScreenFixtureTest(unittest.TestCase):
         self.assertIn('고객', rows[0]['title'])
         self.assertEqual(rows[0]['statusLabel'], '기한 만료')
         self.assertNotIn('010', rows[0]['rawContentDesc'])
+
+
+class PartnerConsoleEntryTest(unittest.TestCase):
+    def test_catalog_home_opens_partner_scheme_and_skips_start(self) -> None:
+        from automation import chat_list
+
+        catalog = ET.fromstring(
+            '<hierarchy>'
+            '<node text="" content-desc="AI 홈" clickable="true" resource-id="tab-ai-home" bounds="[0,1500][200,1580]"/>'
+            '<node text="" content-desc="마이페이지" clickable="true" resource-id="tab-my-page" bounds="[600,1500][880,1580]"/>'
+            '<node text="시작하기" content-desc="시작하기" clickable="true" resource-id="my-page-start-button" bounds="[40,400][860,512]"/>'
+            '</hierarchy>'
+        )
+        partner = ET.fromstring(
+            '<hierarchy>'
+            '<node text="" content-desc="30, 대화하기" clickable="true" resource-id="tab-chat" bounds="[600,1500][880,1580]"/>'
+            '</hierarchy>'
+        )
+        commands: list[str] = []
+        taps: list[str] = []
+        ui.shell = lambda serial, command, timeout=30: commands.append(command)  # type: ignore[method-assign]
+        ui.time.sleep = lambda seconds: None  # type: ignore[method-assign]
+        chat_list.dump_ui = lambda serial, tag: partner  # type: ignore[method-assign]
+        chat_list.tap_node = lambda serial, node: taps.append(node.content_desc or node.text)  # type: ignore[method-assign]
+
+        root, blocked = chat_list._settle_screen('serial', catalog, 't')
+
+        self.assertIsNone(blocked)
+        self.assertTrue(any('miso-partner://' in command for command in commands))
+        self.assertEqual(taps, [])
+        self.assertIsNotNone(find_chat_tab(root))
+
+
+class RoomMatchTest(unittest.TestCase):
+    def test_same_customer_matches_when_header_has_no_service_type(self) -> None:
+        from automation.chat_extract import (
+            open_room_chat_id,
+            parse_header_summary,
+            room_matches_requested_chat,
+        )
+        from automation.chat_list import stable_chat_id
+
+        target = stable_chat_id('가*나 고객', '입주청소 11월2일')
+        root = ET.fromstring(
+            '<hierarchy>'
+            '<node text="가*나" content-desc="" bounds="[40,80][200,130]" clickable="false"/>'
+            '<node text="" content-desc="11월 2일(금), 견적 제출, ￦10,000, 기타" '
+            'bounds="[40,200][860,360]" clickable="true"/>'
+            '</hierarchy>'
+        )
+        header = parse_header_summary('11월 2일(금), 견적 제출, ￦10,000, 기타')
+        self.assertEqual(header['serviceType'], '')
+        self.assertIn('11월', header['serviceDate'])
+        self.assertTrue(header['priceHint'])
+        self.assertNotEqual(open_room_chat_id(root), target)
+        self.assertTrue(room_matches_requested_chat(root, target, {'title': '가*나 고객'}))
+        self.assertFalse(room_matches_requested_chat(root, target, {'title': '다*라 고객'}))
+
+    def test_detail_back_does_not_tap_call(self) -> None:
+        from automation.chat_extract import _tap_detail_back
+
+        tapped: list[tuple[int, int]] = []
+        import automation.chat_extract as extract
+
+        extract.tap = lambda serial, x, y: tapped.append((x, y))  # type: ignore[method-assign]
+        root = ET.fromstring(
+            '<hierarchy>'
+            '<node text="" content-desc="" resource-id="back-button" clickable="true" bounds="[16,96][88,168]"/>'
+            '<node text="전화하기" content-desc="" clickable="true" bounds="[700,1400][880,1500]"/>'
+            '</hierarchy>'
+        )
+        _tap_detail_back(None, root)
+        self.assertEqual(tapped, [(52, 132)])

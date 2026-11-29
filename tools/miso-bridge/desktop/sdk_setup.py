@@ -36,11 +36,21 @@ def _mark(key: str) -> None:
 
 def sdk_ready() -> bool:
     """자체 SDK와 CbiseoMiso만 본다. 다른 가상폰이 켜져 있는 것으로 완료하지 않는다."""
+    adb = SDK_DIR / 'platform-tools' / 'adb.exe'
+    try:
+        from automation.phone_source import using_ldplayer
+
+        if using_ldplayer():
+            from automation.phone_source import player_installed
+
+            return adb.is_file() and player_installed()
+    except Exception:
+        pass
     image = SDK_DIR / 'system-images' / 'android-34' / 'google_apis_playstore' / 'x86_64'
     avd = Path.home() / '.android' / 'avd' / f'{AVD_NAME}.avd' / 'config.ini'
     return (
         (SDK_DIR / 'emulator' / 'emulator.exe').is_file()
-        and (SDK_DIR / 'platform-tools' / 'adb.exe').is_file()
+        and adb.is_file()
         and ((image / 'system.img').is_file() or (image / 'source.properties').is_file())
         and avd.is_file()
     )
@@ -259,6 +269,11 @@ def accept_licenses(progress: Progress) -> None:
 
 
 def install_packages(progress: Progress) -> None:
+    from automation.phone_source import using_ldplayer
+
+    if using_ldplayer():
+        _ensure_platform_tools(progress)
+        return
     image_dir = SDK_DIR / 'system-images' / 'android-34' / 'google_apis_playstore' / 'x86_64'
     image_ready = (image_dir / 'system.img').is_file() or (image_dir / 'source.properties').is_file()
     if (
@@ -292,7 +307,38 @@ def install_packages(progress: Progress) -> None:
     progress('가상폰 구성 요소 받기가 끝났습니다.', 0.6)
 
 
+def _ensure_platform_tools(progress: Progress) -> None:
+    """LD플레이어는 브릿지 adb 만 있으면 된다. 가상폰 이미지는 받지 않는다."""
+    adb = SDK_DIR / 'platform-tools' / 'adb.exe'
+    if adb.is_file():
+        progress('ADB가 이미 있습니다.', 0.6)
+        _mark('packages')
+        return
+    ensure_cmdline_tools(progress)
+    accept_licenses(progress)
+    progress('ADB를 받는 중…', 0.4)
+    result = _run_watching_percent(
+        [str(_sdkmanager()), f'--sdk_root={SDK_DIR}', 'platform-tools'],
+        stdin='y\n',
+        timeout=1800,
+        progress=progress,
+        label='ADB를 받는 중…',
+        start=0.4,
+        end=0.85,
+    )
+    if result.returncode != 0 or not adb.is_file():
+        raise RuntimeError('ADB를 준비하지 못했습니다. 다시 실행하면 이어서 진행합니다.')
+    _mark('packages')
+    progress('ADB 준비가 끝났습니다.', 0.86)
+
+
 def create_avd(progress: Progress) -> None:
+    from automation.phone_source import using_ldplayer
+
+    if using_ldplayer():
+        _mark('avd')
+        progress('LD플레이어를 사용하므로 가상폰은 만들지 않습니다.', 0.7)
+        return
     home = Path.home() / '.android' / 'avd' / f'{AVD_NAME}.avd' / 'config.ini'
     if home.is_file() and sdk_ready():
         from automation.phone_runtime import patch_avd_spec
@@ -341,6 +387,12 @@ def create_avd(progress: Progress) -> None:
 
 
 def run_first_boot(progress: Progress) -> None:
+    from automation.phone_source import using_ldplayer
+
+    if using_ldplayer():
+        _mark('boot')
+        progress('LD플레이어를 사용하므로 가상폰 첫 설정은 하지 않습니다.', 0.95)
+        return
     if _state().get('boot') and sdk_ready():
         progress('첫 부팅이 이미 끝났습니다.', 0.95)
         return

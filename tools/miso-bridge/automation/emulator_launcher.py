@@ -38,14 +38,15 @@ def _online_emulators() -> list:
 
 
 def our_emulator_serial() -> str | None:
-    for device in _online_emulators():
-        if _avd_name(device.serial) == MISO_AVD:
-            return device.serial
-    return None
+    from automation.phone_source import our_phone_serial
+
+    return our_phone_serial()
 
 
 def our_emulator_online() -> bool:
-    return our_emulator_serial() is not None
+    from automation.phone_source import phone_window_online
+
+    return phone_window_online()
 
 
 def foreign_emulator_online() -> bool:
@@ -96,6 +97,10 @@ def _locale_change_pending() -> bool:
 
 
 def start_emulator_detached() -> tuple[bool, str]:
+    from automation.phone_source import start_selected_phone, using_ldplayer
+
+    if using_ldplayer():
+        return start_selected_phone()
     if our_emulator_online():
         pending = _locale_change_pending()
         _spawn_boot_helper()
@@ -118,7 +123,9 @@ def start_emulator_detached() -> tuple[bool, str]:
 def open_miso_app() -> tuple[bool, str]:
     device = first_online_emulator()
     if not device:
-        return False, '가상폰이 켜진 뒤에 미소 앱을 열 수 있습니다.'
+        from automation.phone_source import phone_offline_message
+
+        return False, phone_offline_message('가상폰이 켜진 뒤에 미소 앱을 열 수 있습니다.')
     try:
         launch_miso_app(device.serial)
     except RuntimeError:
@@ -132,7 +139,9 @@ def open_miso_install_screen() -> tuple[bool, str]:
         return False, blocked
     device = first_online_emulator()
     if not device:
-        return False, '가상폰이 켜진 뒤에 설치 화면을 열 수 있습니다.'
+        from automation.phone_source import phone_offline_message
+
+        return False, phone_offline_message('가상폰이 켜진 뒤에 설치 화면을 열 수 있습니다.')
     try:
         shell(
             device.serial,

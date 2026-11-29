@@ -23,6 +23,7 @@ from automation.uiautomator import (
     collect_nodes,
     dump_ui,
     launch_miso_app,
+    open_partner_console,
     parse_bounds,
     press_back,
     tap_node,
@@ -41,6 +42,20 @@ _UNREAD_RE = re.compile(r'^(?:\d+|안\s*읽음|읽지\s*않음)$')
 _CLOCK_RE = re.compile(r'\d{1,2}:\d{2}')
 _DATE_RE = re.compile(r'\d+월\s*\d+일(?:\s*\([^)]+\))?')
 _PRICE_RE = re.compile(r'[￦₩].*$')
+_STATUS_BULLETS = ('•', '∙', '·')
+
+
+def _has_status_bullet(text: str) -> bool:
+    return any(bullet in (text or '') for bullet in _STATUS_BULLETS)
+
+
+def _split_status_bullet(line: str) -> tuple[str, str]:
+    text = (line or '').strip()
+    for bullet in _STATUS_BULLETS:
+        if bullet in text:
+            head, tail = text.split(bullet, 1)
+            return head.strip(), tail.strip()
+    return text, ''
 
 
 class MisoChatError(RuntimeError):
@@ -72,8 +87,7 @@ def canonical_service_summary(text: str) -> str:
 
 
 def service_summary_from_status(status_line: str) -> str:
-    line = (status_line or '').strip()
-    tail = line.split('•', 1)[1].strip() if '•' in line else ''
+    _head, tail = _split_status_bullet(status_line)
     return canonical_service_summary(tail)
 
 
@@ -88,12 +102,8 @@ def _chat_id(raw: str) -> str:
 
 
 def _parse_status_label(status_line: str) -> str:
-    line = status_line.strip()
-    if not line:
-        return ''
-    if '•' in line:
-        return line.split('•', 1)[0].strip()
-    return line
+    head, _tail = _split_status_bullet(status_line)
+    return head
 
 
 def parse_list_rows(root) -> list[dict[str, Any]]:
@@ -107,7 +117,7 @@ def parse_list_rows(root) -> list[dict[str, Any]]:
             continue
         if ' 고객' not in d and '고객,' not in d:
             continue
-        if '•' not in d and '기한' not in d:
+        if not _has_status_bullet(d) and '기한' not in d:
             continue
         if d in seen:
             continue
@@ -115,10 +125,10 @@ def parse_list_rows(root) -> list[dict[str, Any]]:
         parts = [p.strip() for p in d.split(',') if p.strip()]
         preview_name = next((p for p in parts if '고객' in p and not _CLOCK_RE.search(p)), parts[1] if len(parts) > 1 else '')
         last_at = next(
-            (p for p in parts if _CLOCK_RE.search(p) and '•' not in p and '고객' not in p),
+            (p for p in parts if _CLOCK_RE.search(p) and not _has_status_bullet(p) and '고객' not in p),
             parts[2] if len(parts) > 2 else '',
         )
-        status_line = next((p for p in parts if '•' in p), parts[4] if len(parts) > 4 else '')
+        status_line = next((p for p in parts if _has_status_bullet(p)), parts[4] if len(parts) > 4 else '')
         preview_message = next(
             (
                 p
@@ -201,11 +211,14 @@ def _settle_screen(serial: str | None, root, tag: str):
         if blocked:
             return root, blocked
     if on_catalog_home(root):
-        entry = find_partner_entry(root)
-        if entry:
-            tap_node(serial, entry)
-            time.sleep(1.6)
-            root = dump_ui(serial, f'{tag}-partner')
+        open_partner_console(serial)
+        root = dump_ui(serial, f'{tag}-partner')
+        if on_catalog_home(root):
+            entry = find_partner_entry(root)
+            if entry and '시작하기' not in f'{entry.text} {entry.content_desc}':
+                tap_node(serial, entry)
+                time.sleep(1.6)
+                root = dump_ui(serial, f'{tag}-partner-tab')
     return root, None
 
 
@@ -256,7 +269,10 @@ def _open_chats_body(serial: str, *, force_launch: bool = False, gentle: bool = 
     except MisoChatError as e:
         return {'ok': False, 'error': str(e), 'code': e.code, 'items': []}
     if not rows and not _on_chat_list(root):
-        _tap_chat_tab(serial, root)
+        try:
+            _tap_chat_tab(serial, root)
+        except MisoChatError as e:
+            return {'ok': False, 'error': str(e), 'code': e.code, 'items': []}
         root = dump_ui(serial, 'miso-open-chats-after-tab')
         root, blocked = _settle_screen(serial, root, 'miso-open-chats-after-tab')
         if blocked:
@@ -362,9 +378,13 @@ def open_chats(*, force_launch: bool = False) -> dict[str, Any]:
     with _adb_lock:
         device = first_online_emulator()
         if not device:
+            from automation.phone_source import phone_offline_message
+
             return {
                 'ok': False,
-                'error': '에뮬레이터가 연결되지 않았습니다. PC에서 「청소비서 미소 연동」을 켠 뒤 다시 시도해 주세요.',
+                'error': phone_offline_message(
+                    '에뮬레이터가 연결되지 않았습니다. PC에서 「청소비서 미소 연동」을 켠 뒤 다시 시도해 주세요.',
+                ),
                 'code': 'BRIDGE_NOT_READY',
                 'items': [],
             }

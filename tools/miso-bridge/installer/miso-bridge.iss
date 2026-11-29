@@ -2,7 +2,7 @@
 ; 빌드: scripts\build-installer.ps1 -Version 0.3.0
 
 #ifndef MyAppVersion
-#define MyAppVersion "0.3.9"
+#define MyAppVersion "0.4.0"
 #endif
 
 #define MyAppName "청소비서 미소 연동"

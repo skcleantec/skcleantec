@@ -297,6 +297,10 @@ def _profile_matches(serial: str) -> bool:
 
 def ensure_clock_and_gpu() -> None:
     """시간대가 한국이 아니거나 그래픽이 기록과 다르면 한 번만 다시 켠다."""
+    from automation.phone_source import using_ldplayer
+
+    if using_ldplayer():
+        return
     try:
         from automation.chat_list import is_automation_active
 

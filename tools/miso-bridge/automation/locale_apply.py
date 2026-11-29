@@ -452,6 +452,10 @@ def _apply() -> None:
 
 def finish_locale_after_boot() -> int:
     """부팅 도우미에서 호출. 실패해도 설치 마법사를 막지 않도록 0을 반환한다."""
+    from automation.phone_source import using_ldplayer
+
+    if using_ldplayer():
+        return 0
     try:
         if not _acquire_lock():
             _wait_lock_clear(600)

@@ -246,6 +246,20 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
             return
 
+        if path == '/phone/fix-resolution':
+            from automation.phone_source import fix_phone_resolution
+
+            ok, detail = fix_phone_resolution()
+            if ok:
+                _json_response(self, 200, {'ok': True, 'message': detail})
+            else:
+                _json_response(
+                    self,
+                    500,
+                    {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'},
+                )
+            return
+
         if path == '/miso/open':
             ok, detail = open_miso_app()
             if ok:

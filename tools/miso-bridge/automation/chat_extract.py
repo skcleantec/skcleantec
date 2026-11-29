@@ -126,23 +126,38 @@ def find_header_box(root) -> tuple[tuple[int, int, int, int] | None, str]:
 
 
 def parse_header_summary(desc: str) -> dict[str, Any]:
-    parts = [p.strip() for p in desc.split(',')]
-    status = parts[1] if len(parts) > 1 else ''
+    """날짜·상태·서비스·금액을 자리 순서가 아니라 내용으로 가른다."""
+    parts = [p.strip() for p in (desc or '').split(',') if p.strip()]
+    service_date = next((p for p in parts if DATE_IN_DESC_RE.search(p)), '')
+    price = next((p for p in parts if re.search(r'[￦₩원]', p)), '')
+    service = next((p for p in parts if any(k in p for k in ('청소', '이사', '상담'))), '')
+    status = next((p for p in parts if p not in (service_date, price, service)), '')
     code = STATUS_TO_CODE.get(status, 'UNKNOWN')
     return {
-        'serviceDate': parts[0] if parts else '',
+        'serviceDate': service_date,
         'rawStatusText': status,
         'statusLabel': status,
         'statusCode': code,
-        'serviceType': parts[2] if len(parts) > 2 else '',
-        'priceHint': parts[3] if len(parts) > 3 else '',
+        'serviceType': service,
+        'priceHint': price,
     }
 
 
 def scroll_order_detail(serial: str | None) -> None:
-    """Scroll request-info screen to reveal 서비스 주소 (below fold)."""
+    """요청 정보 화면을 올린다. 900×1600 에서도 화면 안에서만 움직인다."""
+    width, height = 1080, 2400
+    try:
+        raw = shell(serial, 'wm size', timeout=8)
+        match = re.search(r'(\d+)x(\d+)', raw or '')
+        if match:
+            width, height = int(match.group(1)), int(match.group(2))
+    except (RuntimeError, OSError):
+        pass
+    x = max(1, width // 2)
+    start_y = max(1, int(height * 0.72))
+    end_y = max(1, int(height * 0.32))
     for _ in range(2):
-        shell(serial, 'input swipe 540 1700 540 700 350', timeout=10)
+        shell(serial, f'input swipe {x} {start_y} {x} {end_y} 350', timeout=10)
         time.sleep(0.45)
 
 
@@ -373,9 +388,35 @@ def _leave_open_chat(serial: str | None) -> None:
         time.sleep(0.8)
 
 
+def _tap_detail_back(serial: str | None, root) -> None:
+    """요청 정보 화면의 뒤로만 누른다. 전화하기·채팅하기는 누르지 않는다."""
+    for n in collect_nodes(root):
+        rid = (n.resource_id or '').rsplit('/', 1)[-1]
+        label = f'{n.text} {n.content_desc}'
+        if '전화' in label or '채팅하기' in label:
+            continue
+        if rid == 'back-button' or n.content_desc in ('뒤로', '뒤로가기'):
+            center = n.center
+            if center:
+                tap(serial, *center)
+                return
+    tap_bounds(serial, DETAIL_BACK_BOUNDS)
+
+
 def tap_bounds(serial: str | None, bounds: tuple[int, int, int, int]) -> None:
     x1, y1, x2, y2 = bounds
     tap(serial, (x1 + x2) // 2, (y1 + y2) // 2)
+
+
+def room_matches_requested_chat(root, target: str, row: dict[str, Any] | None = None) -> bool:
+    """목록에서 연 방이면, 헤더 문구가 목록과 달라도 고객 이름이 같으면 그 방으로 본다."""
+    if not target or not is_on_miso_chat_screen(root):
+        return False
+    if open_room_chat_id(root) == target:
+        return True
+    row_name = normalize_customer_name(str((row or {}).get('title') or ''))
+    room_name = normalize_customer_name(parse_customer_name(root))
+    return bool(row_name and room_name and row_name == room_name)
 
 
 def _ensure_chat_detail(
@@ -406,14 +447,14 @@ def _ensure_chat_detail(
         return '', None
 
     try:
-        open_chat_by_id(serial, target)
+        row = open_chat_by_id(serial, target)
     except MisoChatError:
         raise
     except RuntimeError as exc:
         raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND') from exc
 
     root = dump_ui(serial, 'miso-extract-chat')
-    if not is_on_miso_chat_screen(root) or open_room_chat_id(root) != target:
+    if not room_matches_requested_chat(root, target, row):
         raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
     return target, root
 
@@ -464,9 +505,11 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
     with _adb_lock:
         device = first_online_emulator()
         if not device:
+            from automation.phone_source import phone_offline_message
+
             return {
                 'ok': False,
-                'error': '에뮬레이터(adb)가 연결되지 않았습니다.',
+                'error': phone_offline_message('에뮬레이터(adb)가 연결되지 않았습니다.'),
                 'code': 'BRIDGE_NOT_READY',
             }
 
@@ -532,7 +575,7 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
         texts = merge_detail_texts(texts, collect_texts(scrolled_root))
         order_detail = parse_order_detail(texts)
 
-        tap_bounds(serial, DETAIL_BACK_BOUNDS)
+        _tap_detail_back(serial, detail_root)
         time.sleep(1.0)
 
         phone_root = dump_ui(serial, 'miso-phone-chat')
@@ -556,13 +599,8 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
                 'code': 'UI_CHANGED',
             }
 
-        room_id = open_room_chat_id(chat_root) or resolved_id
-        if (chat_id or '').strip() and room_id and room_id != (chat_id or '').strip():
-            return {
-                'ok': False,
-                'error': CHAT_NOT_FOUND_MESSAGE,
-                'code': 'CHAT_NOT_FOUND',
-            }
+        requested = (chat_id or '').strip()
+        room_id = requested or open_room_chat_id(chat_root) or resolved_id
 
         payload = build_extract_payload(
             chat_id=room_id or resolved_id,

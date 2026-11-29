@@ -192,8 +192,61 @@ def minimize_emulator_window() -> None:
     sync_emulator_visibility()
 
 
+def _focus_without_resize(hwnd: int) -> None:
+    """최소화만 풀고 앞으로 가져온다. 창 크기는 바꾸지 않는다."""
+    if sys.platform != 'win32':
+        return
+    user32 = ctypes.windll.user32
+    user32.ShowWindow(hwnd, SW_RESTORE)
+    foreground = user32.GetForegroundWindow()
+    foreground_thread = user32.GetWindowThreadProcessId(foreground, None)
+    target_thread = user32.GetWindowThreadProcessId(hwnd, None)
+    attached = False
+    if foreground_thread and target_thread and foreground_thread != target_thread:
+        attached = bool(user32.AttachThreadInput(foreground_thread, target_thread, True))
+    user32.BringWindowToTop(hwnd)
+    user32.SetForegroundWindow(hwnd)
+    if attached:
+        user32.AttachThreadInput(foreground_thread, target_thread, False)
+
+
+def _window_alive(hwnd: int) -> bool:
+    if sys.platform != 'win32' or not hwnd:
+        return False
+    return bool(ctypes.windll.user32.IsWindow(hwnd))
+
+
+def _find_titled_hwnd(needle: str) -> int | None:
+    if sys.platform != 'win32' or not needle:
+        return None
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd: int, _lparam: int) -> bool:
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return True
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, length + 1)
+        class_name = ctypes.create_unicode_buffer(128)
+        user32.GetClassNameW(hwnd, class_name, 128)
+        if class_name.value == 'ConsoleWindowClass':
+            return True
+        if needle in buffer.value:
+            found.append(hwnd)
+        return True
+
+    user32.EnumWindows(visit, 0)
+    return found[0] if found else None
+
+
 def bring_emulator_to_front(anchor=None) -> tuple[bool, str]:
     """상태 창이 있으면 그 오른쪽에 붙여 복원하고, 없으면 앞으로만 띄운다."""
+    from automation.phone_source import using_ldplayer
+
+    if using_ldplayer():
+        return _bring_ldplayer_to_front()
     if sys.platform != 'win32':
         return False, '가상폰 창은 Windows에서만 앞으로 띄울 수 있습니다.'
     hwnd = _find_hwnd()
@@ -202,3 +255,26 @@ def bring_emulator_to_front(anchor=None) -> tuple[bool, str]:
     mark_user_opened()
     _restore_and_focus(hwnd, anchor)
     return True, '가상폰 화면을 상태 창 옆에 열었습니다.'
+
+
+def _bring_ldplayer_to_front() -> tuple[bool, str]:
+    if sys.platform != 'win32':
+        return False, 'LD플레이어 창은 Windows에서만 앞으로 띄울 수 있습니다.'
+    from automation.ldplayer import instance_by_index
+    from automation.phone_source import ldplayer_index, ldplayer_install
+
+    install, _how = ldplayer_install()
+    hwnd = 0
+    title = 'LDPlayer'
+    if install is not None:
+        row = instance_by_index(install, ldplayer_index())
+        if row is not None:
+            hwnd = row.top_hwnd
+            title = row.name or title
+    if not _window_alive(hwnd):
+        hwnd = _find_titled_hwnd(title) or _find_titled_hwnd('LDPlayer') or 0
+    if not hwnd:
+        return False, 'LD플레이어 창을 찾지 못했습니다. 잠시 후 다시 눌러 주세요.'
+    mark_user_opened()
+    _focus_without_resize(hwnd)
+    return True, 'LD플레이어 화면을 앞으로 가져왔습니다.'
