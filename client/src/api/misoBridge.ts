@@ -82,16 +82,21 @@ async function bridgeFetch<T>(path: string, init?: RequestInit, timeoutMs = 8000
   });
 }
 
-export async function openMisoChats(options?: { forceLaunch?: boolean }): Promise<MisoOpenChatsResult> {
+/** 미소 대화 목록을 읽는다. limit: 위에서부터 몇 건까지(목록을 내려 가며 읽는다, 0.5.1부터) */
+export async function openMisoChats(options?: { forceLaunch?: boolean; limit?: number }): Promise<MisoOpenChatsResult> {
   try {
+    const body: Record<string, unknown> = {};
+    if (options?.forceLaunch) body.forceLaunch = true;
+    if (options?.limit) body.limit = options.limit;
     const res = await bridgeFetch<MisoOpenChatsResult>('/open-chats', {
       method: 'POST',
-      body: JSON.stringify(options?.forceLaunch ? { forceLaunch: true } : {}),
-    }, 120_000);
+      body: JSON.stringify(body),
+    }, 240_000);
     return {
       ok: Boolean(res.ok),
       items: res.items ?? [],
       count: res.count,
+      hasMore: typeof res.hasMore === 'boolean' ? res.hasMore : undefined,
       openedAt: res.openedAt,
       error: res.error,
       code: res.code,

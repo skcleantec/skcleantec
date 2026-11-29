@@ -26,6 +26,8 @@ export function CrmMisoTopBar({
   chatItems = [],
   onExtractChat,
   extractBusy = false,
+  hasMore = false,
+  onLoadMore,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,8 +49,11 @@ export function CrmMisoTopBar({
   chatItems?: MisoChatListItem[];
   onExtractChat?: (chatId: string) => void;
   extractBusy?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
 }) {
   const [guideOpen, setGuideOpen] = useState(false);
+  const [chatQuery, setChatQuery] = useState('');
   if (!open) return null;
 
   const listCount = chatItems.length;
@@ -242,26 +247,62 @@ export function CrmMisoTopBar({
       ) : null}
       {ready && listCount > 0 ? (
         <div className="border-t border-violet-100/80 bg-white/80 px-4 py-2">
-          <p className="mb-1 text-fluid-2xs font-semibold text-violet-900">
-            최근 채팅 — 행 클릭 시 정보 가져오기
-          </p>
-          <ul className="max-h-24 space-y-1 overflow-y-auto text-fluid-2xs text-slate-700">
-            {chatItems.slice(0, 8).map((item) => (
-              <li key={item.chatId}>
-                <button
-                  type="button"
-                  disabled={extractBusy || !onExtractChat}
-                  onClick={() => onExtractChat?.(item.chatId)}
-                  className="w-full truncate rounded-lg px-1 py-0.5 text-left hover:bg-violet-50 disabled:opacity-50"
-                  title={item.preview ?? undefined}
-                >
-                  <span className="font-semibold text-slate-900">{item.title}</span>
-                  {item.statusLabel ? <span className="text-violet-700"> · {item.statusLabel}</span> : null}
-                  {item.preview ? <span className="text-slate-500"> — {item.preview}</span> : null}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <p className="text-fluid-2xs font-semibold text-violet-900">
+              미소 채팅 {listCount}건 — 행을 누르면 정보 가져오기
+            </p>
+            <input
+              type="search"
+              value={chatQuery}
+              onChange={(e) => setChatQuery(e.target.value)}
+              placeholder="이름·서비스·날짜 찾기"
+              aria-label="미소 채팅 찾기"
+              className="ml-auto h-7 w-56 rounded-lg border border-violet-200 bg-white px-2 text-fluid-2xs outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+            />
+          </div>
+          {(() => {
+            const q = chatQuery.trim();
+            const shown = q
+              ? chatItems.filter((it) => [it.title, it.preview, it.statusLabel, it.updatedAtLabel].some((v) => v && v.includes(q)))
+              : chatItems;
+            return (
+              <ul className="max-h-48 divide-y divide-violet-50 overflow-y-auto text-fluid-2xs text-slate-700">
+                {shown.length === 0 ? (
+                  <li className="py-2 text-slate-500">찾는 채팅이 없습니다. 「더 불러오기」로 아래 대화까지 읽어 보세요.</li>
+                ) : (
+                  shown.map((item) => (
+                    <li key={item.chatId}>
+                      <button
+                        type="button"
+                        disabled={extractBusy || !onExtractChat}
+                        onClick={() => onExtractChat?.(item.chatId)}
+                        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left hover:bg-violet-50 disabled:opacity-50"
+                        title={item.preview ?? undefined}
+                      >
+                        <span className="shrink-0 font-semibold text-slate-900">{item.title}</span>
+                        {item.statusLabel ? <span className="shrink-0 text-violet-700">{item.statusLabel}</span> : null}
+                        {item.preview ? <span className="min-w-0 truncate text-slate-500">{item.preview}</span> : null}
+                        {item.updatedAtLabel ? <span className="ml-auto shrink-0 tabular-nums text-slate-400">{item.updatedAtLabel}</span> : null}
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            );
+          })()}
+          {hasMore && onLoadMore ? (
+            <div className="mt-1.5 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onLoadMore()}
+                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-violet-800 hover:bg-violet-50 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {busy ? '불러오는 중…' : '더 불러오기 (30건 더)'}
+              </button>
+              <span className="text-fluid-2xs text-slate-500">미소 목록을 아래로 내려 가며 읽습니다. 건수가 많을수록 오래 걸립니다.</span>
+            </div>
+          ) : null}
         </div>
       ) : null}
       {error ? (

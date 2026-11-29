@@ -94,6 +94,8 @@ export type MisoOpenChatsResult = {
   ok: boolean;
   items: MisoChatListItem[];
   count?: number;
+  /** 0.5.1~: 목록을 더 내리면 대화가 더 있는지 */
+  hasMore?: boolean;
   openedAt?: string;
   error?: string;
   code?: string;

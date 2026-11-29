@@ -1581,6 +1581,8 @@ export function CrmPage() {
 
   const {
     openMiso,
+    loadMoreChats: loadMoreMisoChats,
+    chatHasMore: misoChatHasMore,
     extract: extractMiso,
     sendMessage: sendMisoMessage,
     busy: misoBusy,
@@ -2418,6 +2420,8 @@ export function CrmPage() {
                     onOpenMisoApp={() => void openMisoPartnerApp()}
                     downloadUrl={misoDownloadUrl}
                     chatItems={misoChatItems}
+                    hasMore={misoChatHasMore}
+                    onLoadMore={() => void loadMoreMisoChats()}
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />

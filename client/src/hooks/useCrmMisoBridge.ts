@@ -22,6 +22,9 @@ import {
   type MisoBusyAction,
 } from '../api/misoBridge';
 
+/** 한 번에 읽는 미소 대화 수 */
+const MISO_CHAT_PAGE = 30;
+
 export function useCrmMisoBridge({
   misoBarOpen = false,
   pollEnabled = true,
@@ -42,6 +45,8 @@ export function useCrmMisoBridge({
   const [error, setError] = useState<string | null>(null);
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [fixingSize, setFixingSize] = useState(false);
+  const [chatLimit, setChatLimit] = useState(MISO_CHAT_PAGE);
+  const [chatHasMore, setChatHasMore] = useState(false);
   const stageNow = status?.setupStage ?? null;
   const setupActive =
     stageNow === 'ldplayer_installing' ||
@@ -95,7 +100,7 @@ export function useCrmMisoBridge({
     };
   }, [misoBarOpen, pollEnabled, refreshStatus, setupActive]);
 
-  const openMiso = useCallback(async () => {
+  const openMiso = useCallback(async (limit: number = MISO_CHAT_PAGE) => {
     setBusyAction('open');
     setError(null);
     try {
@@ -103,7 +108,7 @@ export function useCrmMisoBridge({
       if (!isMisoBridgeReachable(current)) {
         throw new Error(MISO_BRIDGE_NOT_RUNNING_MESSAGE);
       }
-      const res = await openMisoChats();
+      const res = await openMisoChats({ limit });
       if (!res.ok) {
         const base = res.error ?? '채팅 목록 연결에 실패했습니다.';
         const msg =
@@ -115,6 +120,8 @@ export function useCrmMisoBridge({
         setChatItems([]);
       } else {
         setChatItems(res.items);
+        setChatLimit(limit);
+        setChatHasMore(res.hasMore ?? false);
         const n = res.count ?? res.items.length;
         notify(`미소 채팅 목록 ${n}건을 불러왔습니다.`);
         setError(null);
@@ -338,6 +345,8 @@ export function useCrmMisoBridge({
     downloadUrl,
     refreshStatus,
     openMiso,
+    loadMoreChats: () => openMiso(chatLimit + MISO_CHAT_PAGE),
+    chatHasMore,
     extract,
     sendMessage,
     startEmulator,
