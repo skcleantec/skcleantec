@@ -45,6 +45,7 @@ export async function notifyMessageInboxRefresh(params: {
   messageId: string;
   preview: string;
   title?: string;
+  body?: string;
 }): Promise<void> {
   const { notifyInboxRefresh } = await import('../realtime/inboxNotify.js');
   const uniqueReceivers = [
@@ -59,6 +60,7 @@ export async function notifyMessageInboxRefresh(params: {
       messageId: params.messageId,
       preview: params.preview,
       title: params.title,
+      body: params.body,
     }),
   );
   await notifyInboxRefresh([params.senderId, ...uniqueReceivers], pushByUserId);

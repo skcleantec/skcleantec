@@ -196,15 +196,20 @@ export function buildMessagePushPayload(params: {
   messageId: string;
   /** 본문 미리보기 — 있으면 `이름: 내용` 으로 표시 */
   preview?: string | null;
+  /** 있으면 이름 붙이지 않고 이 문장을 본문으로 쓴다 */
+  body?: string | null;
   title?: string;
 }): StaffAppPushPayload {
   const sender = params.senderName.trim() || '관리자';
+  const exactBody = params.body?.replace(/\s+/g, ' ').trim() ?? '';
   const preview = previewStaffAppPushText(params.preview);
-  const body = preview
-    ? `${sender}: ${preview}`
-    : isTeamSideStaffRole(params.senderRole)
-      ? `${sender}의 메세지가 도착했습니다.`
-      : `${sender}님의 메시지가 도착했습니다.`;
+  const body = exactBody
+    ? previewStaffAppPushText(exactBody)
+    : preview
+      ? `${sender}: ${preview}`
+      : isTeamSideStaffRole(params.senderRole)
+        ? `${sender}의 메세지가 도착했습니다.`
+        : `${sender}님의 메시지가 도착했습니다.`;
   return {
     kind: 'message',
     title: params.title?.trim() || '새 메시지',
