@@ -50,6 +50,7 @@ import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePag
 import type { SoomgoExtractedChat, SoomgoBridgeManifest, SoomgoChatAlert, SoomgoChatListSnapshotRow } from '@shared/soomgoBridge';
 import { useCrmSoomgoBridge } from '../../../hooks/useCrmSoomgoBridge';
 import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
+import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
@@ -382,6 +383,7 @@ export function CrmPage() {
   const lookupChatOpenedKeyRef = useRef<string | null>(null);
   /** CRM이 숨고 창을 옮긴 직후 12초. 다른 방으로 연 것만 접수란 비우기에서 뺀다. */
   const soomgoSelfNavRef = useRef<{ until: number; kind: SoomgoSelfNavKind } | null>(null);
+  const misoSelfNavRef = useRef<{ until: number; kind: SoomgoSelfNavKind } | null>(null);
   const [soomgoLeaveNotice, setSoomgoLeaveNotice] = useState<string | null>(null);
 
   const resetQuotePricingState = useCallback(() => {
@@ -1399,6 +1401,7 @@ export function CrmPage() {
   const handleMisoImport = useCallback(
     (data: MisoExtractPayload) => {
       work.noteLoad('miso');
+      if (data.chatId?.trim()) lastIntakeChatIdRef.current = data.chatId.trim();
       resetQuotePricingState();
       const intakeDefaults = deriveMisoIntakeDefaults(data);
       const name = data.customerName?.trim() || '';
@@ -1596,12 +1599,73 @@ export function CrmPage() {
     refreshStatus: refreshMisoStatus,
     startEmulator: startMisoEmulator,
     showPhone: showMisoPhone,
+    arrange: arrangeMisoWindow,
+    sendSequence: sendMisoSteps,
+    chatAlerts: misoChatAlerts,
+    ackAlerts: ackMisoAlerts,
+    returnToList: returnMisoToChatList,
+    room: misoRoom,
     fixResolution: fixMisoPhoneSize,
     installLdPlayer: installMisoLd,
     runLdSetup: runMisoLdSetup,
     openInstall: openMisoInstall,
     openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
+
+  // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 숨고처럼 접수란을 비운다
+  const misoRoomStatus = useMemo<SoomgoBridgeStatus | null>(() => {
+    if (!misoBarOpen || !misoStatus?.bridgeRunning || !misoRoom) return null;
+    return {
+      bridgeRunning: true,
+      inChatRoom: misoRoom.pageMode === 'chat_room',
+      pageMode: misoRoom.pageMode === 'chat_room' ? 'chat_room' : misoRoom.pageMode === 'chat_list' ? 'chat_list' : 'other',
+      chatId: misoRoom.chatId,
+    } as SoomgoBridgeStatus;
+  }, [misoBarOpen, misoStatus?.bridgeRunning, misoRoom]);
+  const refreshMisoRoomStatus = useCallback(
+    async (options?: { lite?: boolean }) => {
+      const s = await refreshMisoStatus(options);
+      const r = s.room;
+      return {
+        bridgeRunning: Boolean(s.bridgeRunning),
+        inChatRoom: r?.pageMode === 'chat_room',
+        pageMode: r?.pageMode === 'chat_room' ? 'chat_room' : r?.pageMode === 'chat_list' ? 'chat_list' : 'other',
+        chatId: r?.chatId ?? null,
+      } as SoomgoBridgeStatus;
+    },
+    [refreshMisoStatus],
+  );
+  useCrmSoomgoRoomLeave({
+    status: misoRoomStatus,
+    busy: misoBusyAction === 'extract' || misoBusyAction === 'send',
+    selfNavRef: misoSelfNavRef,
+    buildDraft: buildCurrentIntakeDraft,
+    refreshStatus: refreshMisoRoomStatus,
+    onRoomSeen: (chatId) => {
+      lastIntakeChatIdRef.current = chatId;
+    },
+    onLeave: (decision, draft) => {
+      resetIntakeFormState(null);
+      saveCrmIntakeRecoverDraft(draft);
+      setRecoverableDraft(draft);
+      setSoomgoLeaveNotice(
+        decision === 'clear-list' ? '미소 채팅 목록으로 나와서 접수란을 비웠어요.' : '미소 채팅방이 바뀌어 접수란을 비웠어요.',
+      );
+    },
+  });
+
+  // 미소 바를 열면 LD플레이어를 CRM 오른쪽에 붙인다(숨고 창처럼). 연동 프로그램이 화면 감지를 지원할 때만.
+  const misoArrangedRef = useRef(false);
+  const misoCanArrange = misoBarOpen && Boolean(misoStatus?.bridgeRunning) && Boolean(misoRoom);
+  useEffect(() => {
+    if (!misoCanArrange) {
+      if (!misoBarOpen) misoArrangedRef.current = false;
+      return;
+    }
+    if (misoArrangedRef.current) return;
+    misoArrangedRef.current = true;
+    void arrangeMisoWindow({ resizeCrm: isPopup, quiet: true });
+  }, [misoCanArrange, misoBarOpen, arrangeMisoWindow, isPopup]);
 
   const openSoomgoChatForNickname = useCallback(
     async (snapshot: Pick<CrmFollowupApplySnapshot, 'nickname' | 'customerName' | 'address'>) => {
@@ -1796,6 +1860,10 @@ export function CrmPage() {
       const inSoomgoRoom =
         Boolean(soomgoStatus?.bridgeRunning) &&
         (Boolean(soomgoStatus?.inChatRoom) || soomgoStatus?.pageMode === 'chat_room');
+      if (misoBarOpen && misoRoom?.pageMode === 'chat_room') {
+        misoSelfNavRef.current = { until: Date.now() + 12_000, kind: 'return-list' };
+        void returnMisoToChatList();
+      }
       if (soomgoBarOpen || inSoomgoRoom) {
         void returnToChatList();
         if (soomgoBarOpen) {
@@ -1803,7 +1871,7 @@ export function CrmPage() {
         }
       }
     },
-    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus],
+    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList],
   );
 
   const pyeongNum = parseFloat(pyeong.replace(/,/g, ''));
@@ -2422,6 +2490,10 @@ export function CrmPage() {
                     chatItems={misoChatItems}
                     hasMore={misoChatHasMore}
                     onLoadMore={() => void loadMoreMisoChats()}
+                    onExtractCurrent={() => void extractMiso()}
+                    onArrange={() => void arrangeMisoWindow({ resizeCrm: isPopup })}
+                    alerts={misoChatAlerts}
+                    onAckAlerts={() => void ackMisoAlerts()}
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />
@@ -3056,6 +3128,7 @@ export function CrmPage() {
                 busy={misoBusy}
                 bridgeStatus={misoStatus}
                 onSend={sendMisoMessage}
+                onSendSteps={sendMisoSteps}
               />
             ) : null}
           </>

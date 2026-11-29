@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MisoBridgeStatus, MisoChatListItem, MisoExtractPayload } from '@shared/misoBridge';
+import type { MisoBridgeStatus, MisoChatListItem, MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
+import { applyTelecrmSoomgoSplitLayout } from '../utils/crmSoomgoSplitLayout';
 import { captureMisoQuickSchedule } from '../utils/crmQuickScheduleCapture';
 import {
   extractMisoCurrentChat,
@@ -17,6 +18,11 @@ import {
   misoPhoneName,
   openMisoPartnerApp,
   sendMisoBridgeMessage,
+  sendMisoSequence,
+  arrangeMisoLayout,
+  returnMisoToList,
+  setMisoChatWatch,
+  ackMisoChatAlerts,
   startMisoEmulator,
   fetchMisoBridgePublicManifest,
   type MisoBusyAction,
@@ -55,6 +61,8 @@ export function useCrmMisoBridge({
     stageNow === 'phone_busy' ||
     status?.install?.phase === 'downloading' ||
     status?.install?.phase === 'installer_open';
+  /** 0.7.0~ 연동 프로그램이 화면(목록/채팅방)을 알려 주면, 방이 바뀌는 걸 바로 알도록 자주 확인한다 */
+  const roomWatch = Boolean(status?.room) && (stageNow === 'ready' || stageNow == null);
   const busyActionRef = useRef(busyAction);
   busyActionRef.current = busyAction;
   const misoBarOpenRef = useRef(misoBarOpen);
@@ -93,12 +101,12 @@ export function useCrmMisoBridge({
     const timer = window.setInterval(() => {
       if (cancelled || busyActionRef.current) return;
       void refreshStatus({ lite: true });
-    }, setupActive ? 3000 : 12000);
+    }, setupActive ? 3000 : roomWatch ? 2500 : 12000);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [misoBarOpen, pollEnabled, refreshStatus, setupActive]);
+  }, [misoBarOpen, pollEnabled, refreshStatus, setupActive, roomWatch]);
 
   const openMiso = useCallback(async (limit: number = MISO_CHAT_PAGE) => {
     setBusyAction('open');
@@ -147,14 +155,15 @@ export function useCrmMisoBridge({
         if (!isMisoBridgeReachable(current)) {
           throw new Error(MISO_BRIDGE_NOT_RUNNING_MESSAGE);
         }
-        const targetChatId = chatId?.trim() || activeChatId || '';
-        if (!targetChatId) {
-          const msg = '가져올 채팅방을 먼저 고르세요';
+        // chatId 가 없으면 LD플레이어에 지금 열린 채팅방에서 읽는다(0.7.0~)
+        const targetChatId = chatId?.trim() || '';
+        if (!targetChatId && current.room && current.room.pageMode !== 'chat_room') {
+          const msg = 'LD플레이어에서 미소 채팅방을 먼저 여세요.';
           setError(msg);
           notify(msg);
           return null;
         }
-        const data = await extractMisoCurrentChat(targetChatId);
+        const data = await extractMisoCurrentChat(targetChatId || null);
         if (!data.ok) {
           const msg = misoBridgeUserMessage(data.code, data.error ?? '미소 정보 가져오기에 실패했습니다.');
           setError(msg);
@@ -183,7 +192,7 @@ export function useCrmMisoBridge({
         setBusyAction(null);
       }
     },
-    [activeChatId, notify, onImport, operatingCompanyId, refreshStatus],
+    [notify, onImport, operatingCompanyId, refreshStatus],
   );
 
   const sendMessage = useCallback(
@@ -195,9 +204,10 @@ export function useCrmMisoBridge({
         if (!isMisoBridgeReachable(current)) {
           throw new Error(MISO_BRIDGE_NOT_RUNNING_MESSAGE);
         }
-        const targetChatId = chatId?.trim() || activeChatId || '';
+        const roomId = current.room?.pageMode === 'chat_room' ? current.room.chatId?.trim() || '' : '';
+        const targetChatId = chatId?.trim() || roomId || activeChatId || '';
         if (!targetChatId) {
-          const msg = '보낼 채팅방을 먼저 고르세요.';
+          const msg = 'LD플레이어에서 보낼 미소 채팅방을 먼저 여세요.';
           setError(msg);
           notify(msg);
           return false;
@@ -222,6 +232,85 @@ export function useCrmMisoBridge({
     },
     [activeChatId, notify, refreshStatus],
   );
+
+  /** 글·사진 여러 개를 차례로 — 지금 열린 방(또는 chatId 방일 때만) */
+  const sendSequence = useCallback(
+    async (steps: MisoSendStep[], chatId?: string | null) => {
+      setBusyAction('send');
+      setError(null);
+      try {
+        const current = await refreshStatus();
+        if (!isMisoBridgeReachable(current)) throw new Error(MISO_BRIDGE_NOT_RUNNING_MESSAGE);
+        const roomId = current.room?.pageMode === 'chat_room' ? current.room.chatId?.trim() || '' : '';
+        const target = chatId?.trim() || roomId;
+        if (!target) throw new Error('LD플레이어에서 보낼 미소 채팅방을 먼저 여세요.');
+        const res = await sendMisoSequence(steps, target);
+        if (!res.ok) {
+          const done = typeof res.sent === 'number' && res.sent > 0 ? ` (${res.sent}개는 보냄)` : '';
+          throw new Error(`${misoBridgeUserMessage(res.code, res.error ?? '미소 메시지 전송에 실패했습니다.')}${done}`);
+        }
+        notify(`미소 채팅에 ${res.sent ?? steps.length}개를 보냈습니다.`);
+        return true;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : '미소 메시지 전송에 실패했습니다.';
+        setError(msg);
+        notify(msg);
+        return false;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [notify, refreshStatus],
+  );
+
+  // 새 메시지 감지(숨고 알림함처럼): 바가 열려 있고 화면 감지를 지원하면 감시를 켠다
+  const watchOnRef = useRef(false);
+  useEffect(() => {
+    const want = misoBarOpen && roomWatch;
+    if (want && !watchOnRef.current) {
+      watchOnRef.current = true;
+      void setMisoChatWatch(true, 20);
+    }
+    if (!want) watchOnRef.current = false;
+  }, [misoBarOpen, roomWatch]);
+  const chatAlerts = status?.chatAlerts ?? [];
+  const ackAlerts = useCallback(
+    async (chatIds?: string[]) => {
+      const ids = chatIds ?? (status?.chatAlerts ?? []).map((a) => a.chatId);
+      if (ids.length === 0) return;
+      await ackMisoChatAlerts(ids);
+      void refreshStatus({ lite: true });
+    },
+    [refreshStatus, status?.chatAlerts],
+  );
+
+  /** LD플레이어를 CRM 오른쪽에 붙인다(숨고 창처럼) */
+  const arrange = useCallback(
+    async (options?: { resizeCrm?: boolean; quiet?: boolean }) => {
+      let failed: string | null = null;
+      await applyTelecrmSoomgoSplitLayout(
+        async (screen) => {
+          const res = await arrangeMisoLayout(screen);
+          if (!res.ok) failed = res.error ?? '창을 옮기지 못했습니다.';
+        },
+        { resizeCrm: options?.resizeCrm },
+      );
+      if (failed && !options?.quiet) notify(failed);
+      return !failed;
+    },
+    [notify],
+  );
+
+  /** 미소 채팅 목록으로 나오기(저장 뒤 다음 고객으로) */
+  const returnToList = useCallback(async () => {
+    const res = await returnMisoToList();
+    if (!res.ok && res.code !== 'NOT_FOUND') {
+      const msg = res.error ?? '채팅 목록으로 나오지 못했습니다.';
+      notify(msg);
+    }
+    window.setTimeout(() => void refreshStatus({ lite: true }), 800);
+    return res.ok;
+  }, [notify, refreshStatus]);
 
   const startEmulator = useCallback(async () => {
     setError(null);
@@ -351,6 +440,12 @@ export function useCrmMisoBridge({
     sendMessage,
     startEmulator,
     showPhone,
+    sendSequence,
+    arrange,
+    returnToList,
+    room: status?.room ?? null,
+    chatAlerts,
+    ackAlerts,
     fixResolution,
     installLdPlayer,
     runLdSetup,

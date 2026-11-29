@@ -50,6 +50,8 @@ export type MisoBridgeStatus = {
   automationActive?: boolean;
   stubs?: string[];
   lastError?: string | null;
+  /** 0.7.0~: LD플레이어에 지금 떠 있는 미소 화면(연동 프로그램이 2초마다 읽어 둔 값) */
+  room?: MisoRoomState | null;
   /** 0.5.0~: LD플레이어 설치 진행 */
   install?: {
     phase: 'idle' | 'downloading' | 'installer_open' | 'installed' | 'failed' | string;
@@ -170,6 +172,26 @@ export type MisoChatTranscriptResult = {
 export type MisoChatOpenResult = {
   ok: boolean;
   chatId?: string;
+  error?: string;
+  code?: string;
+};
+
+/** 0.7.0~: 지금 LD플레이어 미소 화면 */
+export type MisoRoomState = {
+  pageMode: 'chat_list' | 'chat_room' | 'other' | 'unknown' | string;
+  chatId: string | null;
+  title: string | null;
+  serviceSummary?: string | null;
+  checkedAt?: string | null;
+};
+
+/** 0.7.0~: 여러 개 차례로 보내기 */
+export type MisoSendStep = { type: 'text'; text: string } | { type: 'image'; url: string };
+
+export type MisoSendSequenceResult = {
+  ok: boolean;
+  sent?: number;
+  failedAt?: number | null;
   error?: string;
   code?: string;
 };

@@ -1,4 +1,12 @@
-import type { MisoBridgeStatus, MisoExtractPayload, MisoOpenChatsResult, MisoSendMessageResult } from '@shared/misoBridge';
+import type {
+  MisoBridgeStatus,
+  MisoExtractPayload,
+  MisoOpenChatsResult,
+  MisoSendMessageResult,
+  MisoSendSequenceResult,
+  MisoSendStep,
+} from '@shared/misoBridge';
+import type { SoomgoSplitScreenBounds } from '../utils/crmSoomgoSplitLayout';
 import { MISO_BRIDGE_BASE_URL, MISO_BRIDGE_MIN_VERSION } from '@shared/misoBridge';
 
 export const MISO_BRIDGE_NOT_RUNNING_MESSAGE =
@@ -10,6 +18,8 @@ export const MISO_CHAT_NOT_FOUND_MESSAGE =
 export const MISO_CHAT_REQUIRED_MESSAGE = '보낼 채팅방을 먼저 고르세요.';
 
 export function misoBridgeUserMessage(code: string | null | undefined, fallback?: string | null): string {
+  if (code === 'NOT_IN_ROOM') return 'LD플레이어에서 미소 채팅방을 먼저 여세요.';
+  if (code === 'ROOM_MISMATCH') return 'LD플레이어에 열린 채팅방이 바뀌었습니다. 보낼 방을 다시 확인해 주세요.';
   if (code === 'CHAT_NOT_FOUND') return MISO_CHAT_NOT_FOUND_MESSAGE;
   if (code === 'CHAT_REQUIRED') return MISO_CHAT_REQUIRED_MESSAGE;
   const text = (fallback ?? '').replace(/\bCHAT_NOT_FOUND\b|\bCHAT_REQUIRED\b/g, '').trim();
@@ -298,5 +308,60 @@ export async function fetchMisoBridgePublicManifest(): Promise<MisoBridgePublicM
     return data.downloadUrl?.trim() ? data : null;
   } catch {
     return null;
+  }
+}
+
+/** LD플레이어 창을 CRM 오른쪽에 붙인다(숨고 창과 같은 배치). 0.7.0부터 */
+export async function arrangeMisoLayout(screen: SoomgoSplitScreenBounds): Promise<{ ok: boolean; error?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; error?: string }>('/arrange-layout', {
+      method: 'POST',
+      body: JSON.stringify({ screen }),
+    }, 20_000);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '창을 옮기지 못했습니다.' };
+  }
+}
+
+/** 미소 채팅 목록으로 나온다. 0.7.0부터 */
+export async function returnMisoToList(): Promise<{ ok: boolean; error?: string; code?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; error?: string; code?: string }>('/return-list', { method: 'POST', body: '{}' }, 30_000);
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '채팅 목록으로 나오지 못했습니다.' };
+  }
+}
+
+/** 글·사진을 차례로 보낸다(지금 열린 방, chatId 를 주면 그 방일 때만). 0.7.0부터 */
+export async function sendMisoSequence(steps: MisoSendStep[], chatId?: string | null): Promise<MisoSendSequenceResult> {
+  try {
+    const body: { steps: MisoSendStep[]; chatId?: string } = { steps };
+    if (chatId?.trim()) body.chatId = chatId.trim();
+    const res = await bridgeFetch<MisoSendSequenceResult>('/send-sequence', { method: 'POST', body: JSON.stringify(body) }, 240_000);
+    return { ...res, ok: Boolean(res.ok) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '미소 메시지 전송에 실패했습니다.' };
+  }
+}
+
+/** 새 채팅·새 메시지 감시 켜기/끄기 (0.6.0부터) */
+export async function setMisoChatWatch(enabled: boolean, intervalSec?: number): Promise<boolean> {
+  try {
+    const res = await bridgeFetch<{ ok: boolean }>('/watch/chat-list', {
+      method: 'POST',
+      body: JSON.stringify(intervalSec ? { enabled, intervalSec } : { enabled }),
+    });
+    return Boolean(res.ok);
+  } catch {
+    return false;
+  }
+}
+
+/** 본 알림 지우기 (0.6.0부터) */
+export async function ackMisoChatAlerts(chatIds: string[]): Promise<void> {
+  try {
+    await bridgeFetch('/watch/ack', { method: 'POST', body: JSON.stringify({ chatIds }) });
+  } catch {
+    /* 다음 상태에서 다시 보임 */
   }
 }

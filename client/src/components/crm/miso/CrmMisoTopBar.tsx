@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { MisoBridgeStatus, MisoChatListItem } from '@shared/misoBridge';
+import type { MisoBridgeStatus, MisoChatAlert, MisoChatListItem } from '@shared/misoBridge';
 import { josa, misoPhoneName } from '../../../api/misoBridge';
 import { CrmIconMiso } from '../crmUi';
 import { CrmMisoSetupGuideModal, CrmMisoSetupPanel } from './CrmMisoSetupGuide';
@@ -35,6 +35,10 @@ export function CrmMisoTopBar({
   extractBusy = false,
   hasMore = false,
   onLoadMore,
+  onExtractCurrent,
+  onArrange,
+  alerts = [],
+  onAckAlerts,
 }: {
   open: boolean;
   onClose: () => void;
@@ -58,6 +62,13 @@ export function CrmMisoTopBar({
   extractBusy?: boolean;
   hasMore?: boolean;
   onLoadMore?: () => void;
+  /** 0.7.0~: LD플레이어에 열린 채팅방에서 정보 가져오기 */
+  onExtractCurrent?: () => void;
+  /** 0.7.0~: LD플레이어를 CRM 옆에 붙이기 */
+  onArrange?: () => void;
+  /** 새 채팅·새 메시지 (지금 연 방이 아닌 방) */
+  alerts?: MisoChatAlert[];
+  onAckAlerts?: () => void;
 }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [chatQuery, setChatQuery] = useState('');
@@ -73,8 +84,21 @@ export function CrmMisoTopBar({
   const ready = bridgeUp && !sizeWrong && (stage === 'ready' || stage == null);
   const setupStep = misoSetupStep(status, bridgeUp);
   const setupMode = !sizeWrong && setupStep < 5;
+  const room = status?.room ?? null;
+  /** 0.7.0~: 목록 대신 LD플레이어에 열린 방 기준으로 쓴다(숨고 창처럼) */
+  const roomMode = ready && Boolean(room);
+  const inRoom = room?.pageMode === 'chat_room';
+  const roomText = !room
+    ? ''
+    : inRoom
+      ? `열린 채팅방: ${room.title || '이름 확인 중'}${room.serviceSummary ? ` · ${room.serviceSummary}` : ''}`
+      : room.pageMode === 'chat_list'
+        ? `${phone}에서 상담할 미소 채팅방을 여세요.`
+        : `${phone}에서 미소 「대화하기」를 열어 주세요.`;
   const stageText = setupMode
     ? `처음 설정 ${setupStep}/5 — ${MISO_SETUP_STEPS[setupStep - 1].short}`
+    : roomMode && !sizeWrong
+    ? roomText
     : sizeWrong
     ? (note ?? `${phone} 창 크기를 모바일(900×1600)로 바꿔야 합니다. 「크기 맞추고 다시 켜기」를 누르세요.`)
     : !bridgeUp
@@ -162,7 +186,29 @@ export function CrmMisoTopBar({
         </p>
 
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
-          {setupMode ? null : (
+          {roomMode && !sizeWrong ? (
+            <>
+              <button
+                type="button"
+                disabled={busy || !inRoom || !onExtractCurrent}
+                onClick={() => onExtractCurrent?.()}
+                title={inRoom ? undefined : '채팅방을 연 뒤 누르세요'}
+                className="rounded-lg bg-violet-600 px-3 py-1 text-fluid-2xs font-semibold text-white hover:bg-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {busyLabel ? '처리 중…' : '정보 갖고오기'}
+              </button>
+              {onArrange ? (
+                <button
+                  type="button"
+                  onClick={() => onArrange()}
+                  className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-violet-800 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
+                >
+                  화면 나란히
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {setupMode || (roomMode && !sizeWrong) ? null : (
             <>
           {!bridgeUp && downloadUrl ? (
             <a
@@ -241,6 +287,26 @@ export function CrmMisoTopBar({
       {bridgeUp && !sizeWrong && !setupMode && note && !automationActive && !busyLabel && !note.includes('동작 중') ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">{note}</p>
       ) : null}
+      {roomMode && alerts.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 border-t border-rose-200 bg-rose-50 px-4 py-1.5 text-fluid-2xs text-rose-900" role="status">
+          <b className="shrink-0">미소 새 메시지 {alerts.length}건</b>
+          <span className="min-w-0 flex-1 truncate">
+            {alerts
+              .slice(0, 3)
+              .map((a) => `${a.title}${a.preview ? ` — ${a.preview}` : ''}`)
+              .join('  ·  ')}
+          </span>
+          {onAckAlerts ? (
+            <button
+              type="button"
+              onClick={() => onAckAlerts()}
+              className="shrink-0 rounded-lg border border-rose-200 bg-white px-2 py-0.5 font-semibold text-rose-800 hover:bg-rose-100"
+            >
+              확인
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {automationActive ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">
           연동 프로그램이 동작 중입니다. {phone} 화면을 건드리지 말고 끝날 때까지 기다려 주세요.
@@ -252,7 +318,7 @@ export function CrmMisoTopBar({
           {busyLabel} {phone}·미소 앱을 건드리지 마세요.
         </p>
       ) : null}
-      {ready && listCount > 0 ? (
+      {ready && !roomMode && listCount > 0 ? (
         <div className="border-t border-violet-100/80 bg-white/80 px-4 py-2">
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <p className="text-fluid-2xs font-semibold text-violet-900">
