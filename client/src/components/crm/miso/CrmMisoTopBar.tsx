@@ -5,6 +5,13 @@ import { CrmIconMiso } from '../crmUi';
 import { CrmMisoSetupGuideModal, CrmMisoSetupPanel } from './CrmMisoSetupGuide';
 import { MISO_SETUP_STEPS, misoSetupStep } from './misoSetupSteps';
 
+/** 「견적 제출 · 이사청소/입주청소 11월 30일(월)」 → 「이사청소/입주청소 11월 30일(월)」 */
+function serviceOf(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const i = raw.indexOf('·');
+  return i >= 0 ? raw.slice(i + 1).trim() : '';
+}
+
 export function CrmMisoTopBar({
   open,
   onClose,
@@ -263,7 +270,7 @@ export function CrmMisoTopBar({
           {(() => {
             const q = chatQuery.trim();
             const shown = q
-              ? chatItems.filter((it) => [it.title, it.preview, it.statusLabel, it.updatedAtLabel].some((v) => v && v.includes(q)))
+              ? chatItems.filter((it) => [it.title, it.preview, it.statusLabel, it.rawStatusText, it.updatedAtLabel].some((v) => v && v.includes(q)))
               : chatItems;
             return (
               <ul className="max-h-48 divide-y divide-violet-50 overflow-y-auto text-fluid-2xs text-slate-700">
@@ -281,6 +288,9 @@ export function CrmMisoTopBar({
                       >
                         <span className="shrink-0 font-semibold text-slate-900">{item.title}</span>
                         {item.statusLabel ? <span className="shrink-0 text-violet-700">{item.statusLabel}</span> : null}
+                        {serviceOf(item.rawStatusText) ? (
+                          <span className="shrink-0 text-slate-600">{serviceOf(item.rawStatusText)}</span>
+                        ) : null}
                         {item.preview ? <span className="min-w-0 truncate text-slate-500">{item.preview}</span> : null}
                         {item.updatedAtLabel ? <span className="ml-auto shrink-0 tabular-nums text-slate-400">{item.updatedAtLabel}</span> : null}
                       </button>
