@@ -62,10 +62,9 @@ export function useCrmMisoBridge({
     setStatus(s);
     if (!s.bridgeRunning) {
       setError(s.lastError ?? MISO_BRIDGE_NOT_RUNNING_MESSAGE);
-    } else if (s.phase === 'skeleton') {
-      setError(null);
     } else {
-      setError(s.lastError ?? null);
+      // 상태만 다시 읽을 때는 방금 난 목록·가져오기 오류를 지우지 않는다(연결 안 됨 안내만 지운다)
+      setError((prev) => s.lastError ?? (prev === MISO_BRIDGE_NOT_RUNNING_MESSAGE ? null : prev));
     }
     return s;
   }, []);
@@ -95,8 +94,13 @@ export function useCrmMisoBridge({
       }
       const res = await openMisoChats();
       if (!res.ok) {
-        setError(res.error ?? '채팅 목록 연결에 실패했습니다.');
-        notify(res.error ?? '채팅 목록 연결에 실패했습니다.');
+        const base = res.error ?? '채팅 목록 연결에 실패했습니다.';
+        const msg =
+          res.code === 'UI_CHANGED' || base.includes('대화하기')
+            ? `${base} 미소 앱이 채팅방 안에 있으면 뒤로 가기로 목록 화면에 나온 뒤 다시 눌러 주세요.`
+            : base;
+        setError(msg);
+        notify(msg);
         setChatItems([]);
       } else {
         setChatItems(res.items);
