@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { keepUnsavedEditFields } from '../../utils/keepUnsavedEditFields';
 import { Button } from '../ui/Button';
 import { createPortal } from 'react-dom';
 import {
@@ -769,6 +770,8 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
     useState<DbMarketplaceExchangePrefill | null>(null);
   /** 구데이터: 고객 특이사항만 접수 specialNotes에 있음 — 저장 시 빈 관리자 메모로 덮어쓰지 않도록 PATCH에서 specialNotes 제외 */
   const omitSpecialNotesIfLegacyUnchangedRef = useRef(false);
+  /** 마지막으로 서버 값으로 채운 입력값 — 다시 읽을 때 사용자가 고친 칸을 가려내는 기준 */
+  const formSyncRef = useRef<{ id: string; form: InquiryEditFormFields } | null>(null);
   const [fetchedScheduleStatsByDate, setFetchedScheduleStatsByDate] = useState<
     Record<string, ScheduleStatsByDate>
   >({});
@@ -1492,7 +1495,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
       crewMemberCount: it.crewMemberCount,
       crewLeaderAssignments: it.crewLeaderAssignments,
     });
-    setEditForm({
+    const next: InquiryEditFormFields = {
       customerName: it.customerName,
       nickname: it.nickname || '',
       customerPhone: it.customerPhone,
@@ -1542,7 +1545,11 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
       ),
       leadSource: inquiryEditLeadSourceFromItem(it.source),
       orderFormAnswers: inquiryOrderFormAnswersFromItem(it),
-    });
+    };
+    /* 같은 접수를 다시 읽어 올 때(발주서 제출·금액 확정·추가 결제 등) 아직 저장하지 않은 입력은 지우지 않는다 */
+    const base = formSyncRef.current?.id === it.id ? formSyncRef.current.form : null;
+    formSyncRef.current = { id: it.id, form: next };
+    setEditForm((prev) => keepUnsavedEditFields(prev, base, next));
     setMarketerQuickValue(it.createdBy?.id ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 저장 후 재조회 시 동일 id여도 필드 동기화
   }, [item, professionalCatalog]);
