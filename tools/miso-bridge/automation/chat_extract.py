@@ -6,26 +6,33 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
-from automation.adb_client import first_online_emulator, get_foreground_package, shell, tap
+from automation.adb_client import (
+    first_online_emulator,
+    get_foreground_package,
+    is_miso_package,
+    shell,
+    tap,
+)
 from automation.anr_guard import dismiss_blocking_dialogs, ensure_emulator_responsive
 from automation.chat_list import (
+    CHAT_NOT_FOUND_MESSAGE,
+    MisoChatError,
     _adb_lock,
-    _chat_id,
     _now_iso,
-    _open_chats_body,
-    find_row_by_chat_id,
+    canonical_service_summary,
+    normalize_customer_name,
     open_chat_by_id,
     parse_list_rows,
-    tap_chat_row,
+    stable_chat_id,
 )
 from automation.uiautomator import (
+    ScreenReadError,
     collect_nodes,
     dump_ui,
     parse_bounds,
     press_back,
     tap_node,
 )
-from bridge_config import MISO_PACKAGE
 
 KST = timezone(timedelta(hours=9))
 
@@ -119,23 +126,38 @@ def find_header_box(root) -> tuple[tuple[int, int, int, int] | None, str]:
 
 
 def parse_header_summary(desc: str) -> dict[str, Any]:
-    parts = [p.strip() for p in desc.split(',')]
-    status = parts[1] if len(parts) > 1 else ''
+    """날짜·상태·서비스·금액을 자리 순서가 아니라 내용으로 가른다."""
+    parts = [p.strip() for p in (desc or '').split(',') if p.strip()]
+    service_date = next((p for p in parts if DATE_IN_DESC_RE.search(p)), '')
+    price = next((p for p in parts if re.search(r'[￦₩원]', p)), '')
+    service = next((p for p in parts if any(k in p for k in ('청소', '이사', '상담'))), '')
+    status = next((p for p in parts if p not in (service_date, price, service)), '')
     code = STATUS_TO_CODE.get(status, 'UNKNOWN')
     return {
-        'serviceDate': parts[0] if parts else '',
+        'serviceDate': service_date,
         'rawStatusText': status,
         'statusLabel': status,
         'statusCode': code,
-        'serviceType': parts[2] if len(parts) > 2 else '',
-        'priceHint': parts[3] if len(parts) > 3 else '',
+        'serviceType': service,
+        'priceHint': price,
     }
 
 
 def scroll_order_detail(serial: str | None) -> None:
-    """Scroll request-info screen to reveal 서비스 주소 (below fold)."""
+    """요청 정보 화면을 올린다. 900×1600 에서도 화면 안에서만 움직인다."""
+    width, height = 1080, 2400
+    try:
+        raw = shell(serial, 'wm size', timeout=8)
+        match = re.search(r'(\d+)x(\d+)', raw or '')
+        if match:
+            width, height = int(match.group(1)), int(match.group(2))
+    except (RuntimeError, OSError):
+        pass
+    x = max(1, width // 2)
+    start_y = max(1, int(height * 0.72))
+    end_y = max(1, int(height * 0.32))
     for _ in range(2):
-        shell(serial, 'input swipe 540 1700 540 700 350', timeout=10)
+        shell(serial, f'input swipe {x} {start_y} {x} {end_y} 350', timeout=10)
         time.sleep(0.45)
 
 
@@ -342,16 +364,43 @@ def is_on_miso_chat_screen(root) -> bool:
     return False
 
 
-def _guess_chat_id(root, fallback: str | None = None) -> str:
-    if fallback:
-        return fallback
+def open_room_chat_id(root) -> str:
+    """열린 방의 고객명·서비스 요약으로 목록과 같은 구분값을 만든다."""
+    name = normalize_customer_name(parse_customer_name(root))
+    if not name:
+        return ''
+    _box, desc = find_date_summary_box(root)
+    if not desc:
+        _box, desc = find_header_box(root)
+    header = parse_header_summary(desc) if desc else {}
+    summary = canonical_service_summary(
+        f"{header.get('serviceType') or ''} {header.get('serviceDate') or ''}"
+    )
+    return stable_chat_id(name, summary)
+
+
+def _leave_open_chat(serial: str | None) -> None:
+    press_back(serial, 1)
+    time.sleep(0.8)
+    root = dump_ui(serial, 'miso-leave-chat')
+    if is_on_miso_chat_screen(root):
+        press_back(serial, 1)
+        time.sleep(0.8)
+
+
+def _tap_detail_back(serial: str | None, root) -> None:
+    """요청 정보 화면의 뒤로만 누른다. 전화하기·채팅하기는 누르지 않는다."""
     for n in collect_nodes(root):
-        if n.clickable and n.content_desc and ' 고객' in n.content_desc:
-            return _chat_id(n.content_desc)
-    customer = parse_customer_name(root)
-    if customer:
-        return _chat_id(customer)
-    return ''
+        rid = (n.resource_id or '').rsplit('/', 1)[-1]
+        label = f'{n.text} {n.content_desc}'
+        if '전화' in label or '채팅하기' in label:
+            continue
+        if rid == 'back-button' or n.content_desc in ('뒤로', '뒤로가기'):
+            center = n.center
+            if center:
+                tap(serial, *center)
+                return
+    tap_bounds(serial, DETAIL_BACK_BOUNDS)
 
 
 def tap_bounds(serial: str | None, bounds: tuple[int, int, int, int]) -> None:
@@ -359,57 +408,78 @@ def tap_bounds(serial: str | None, bounds: tuple[int, int, int, int]) -> None:
     tap(serial, (x1 + x2) // 2, (y1 + y2) // 2)
 
 
-def _ensure_chat_detail(serial: str | None, chat_id: str | None) -> tuple[str, Any | None]:
+def room_matches_requested_chat(root, target: str, row: dict[str, Any] | None = None) -> bool:
+    """목록에서 연 방이면, 헤더 문구가 목록과 달라도 고객 이름이 같으면 그 방으로 본다."""
+    if not target or not is_on_miso_chat_screen(root):
+        return False
+    if open_room_chat_id(root) == target:
+        return True
+    row_name = normalize_customer_name(str((row or {}).get('title') or ''))
+    room_name = normalize_customer_name(parse_customer_name(root))
+    return bool(row_name and room_name and row_name == room_name)
+
+
+def _chat_list_visible(root) -> bool:
+    try:
+        return bool(parse_list_rows(root))
+    except MisoChatError:
+        return True
+
+
+def _ensure_chat_detail(
+    serial: str | None,
+    chat_id: str | None,
+    *,
+    allow_current: bool = False,
+) -> tuple[str, Any | None]:
+    """대상 방만 연다. 목록 첫 행으로 대체하지 않는다."""
     dismiss_blocking_dialogs(serial)
+    target = (chat_id or '').strip()
+    from automation.chat_list_scroll import list_recently_at_top, screen_index_for
+
+    if target and list_recently_at_top() and screen_index_for(target) is not None:
+        try:
+            row = open_chat_by_id(serial, target, trust_top=True)
+        except MisoChatError:
+            raise
+        except RuntimeError as exc:
+            raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND') from exc
+        root = dump_ui(serial, 'miso-extract-chat')
+        if not room_matches_requested_chat(root, target, row):
+            raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
+        return target, root
 
     root = dump_ui(serial, 'miso-extract-check')
-    if is_on_miso_chat_screen(root):
-        return _guess_chat_id(root, chat_id), root
-
-    if get_foreground_package(serial) == MISO_PACKAGE:
+    on_list = _chat_list_visible(root)
+    if not is_on_miso_chat_screen(root) and not on_list and is_miso_package(get_foreground_package(serial)):
         root = dump_ui(serial, 'miso-extract-check-2')
-        if is_on_miso_chat_screen(root):
-            return _guess_chat_id(root, chat_id), root
+        on_list = _chat_list_visible(root)
 
-    target_id = (chat_id or '').strip()
-    result = _open_chats_body(serial, gentle=True)
-    if not result.get('ok'):
-        raise RuntimeError(str(result.get('error') or '채팅 목록을 열 수 없습니다.'))
-    rows: list[dict[str, Any]] = list(result.get('items') or [])
-
-    if not target_id:
-        if rows:
-            target_id = str(rows[0].get('chatId') or '')
-        else:
+    if is_on_miso_chat_screen(root):
+        current_id = open_room_chat_id(root)
+        if not target:
+            if allow_current and current_id:
+                return current_id, root
             return '', None
+        if current_id == target:
+            return target, root
+        _leave_open_chat(serial)
+        on_list = False
 
-    if not target_id:
+    if not target:
         return '', None
 
     try:
-        open_chat_by_id(serial, target_id)
-    except RuntimeError:
-        root = dump_ui(serial, 'miso-extract-list-retry')
-        rows = parse_list_rows(root)
-        row = find_row_by_chat_id(rows, target_id) or (rows[0] if rows else None)
-        if not row:
-            raise
-        tap_chat_row(serial, row)
-        time.sleep(2.2)
+        row = open_chat_by_id(serial, target, known_root=root if on_list else None)
+    except MisoChatError:
+        raise
+    except RuntimeError as exc:
+        raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND') from exc
 
     root = dump_ui(serial, 'miso-extract-chat')
-    if not is_on_miso_chat_screen(root):
-        rows = parse_list_rows(root)
-        row = find_row_by_chat_id(rows, target_id) or (rows[0] if rows else None)
-        if row:
-            tap_chat_row(serial, row)
-            time.sleep(2.2)
-            root = dump_ui(serial, 'miso-extract-chat-retry')
-
-    if not is_on_miso_chat_screen(root):
-        return target_id, None
-
-    return _guess_chat_id(root, target_id), root
+    if not room_matches_requested_chat(root, target, row):
+        raise MisoChatError(CHAT_NOT_FOUND_MESSAGE, 'CHAT_NOT_FOUND')
+    return target, root
 
 
 def build_extract_payload(
@@ -458,9 +528,11 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
     with _adb_lock:
         device = first_online_emulator()
         if not device:
+            from automation.phone_source import phone_offline_message
+
             return {
                 'ok': False,
-                'error': '에뮬레이터(adb)가 연결되지 않았습니다.',
+                'error': phone_offline_message('에뮬레이터(adb)가 연결되지 않았습니다.'),
                 'code': 'BRIDGE_NOT_READY',
             }
 
@@ -469,7 +541,15 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
         if blocked:
             return {'ok': False, 'error': blocked, 'code': 'ADB_ANR'}
         try:
-            resolved_id, chat_root = _ensure_chat_detail(serial, chat_id)
+            resolved_id, chat_root = _ensure_chat_detail(
+                serial,
+                chat_id,
+                allow_current=not (chat_id or '').strip(),
+            )
+        except MisoChatError as e:
+            return {'ok': False, 'error': str(e), 'code': e.code}
+        except ScreenReadError as e:
+            return {'ok': False, 'error': str(e), 'code': e.code}
         except RuntimeError as e:
             return {'ok': False, 'error': str(e), 'code': 'UI_CHANGED'}
         except Exception as e:
@@ -486,12 +566,15 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
             raise
 
         if chat_root is None:
+            if (chat_id or '').strip():
+                return {
+                    'ok': False,
+                    'error': CHAT_NOT_FOUND_MESSAGE,
+                    'code': 'CHAT_NOT_FOUND',
+                }
             return {
                 'ok': False,
-                'error': (
-                    '채팅방을 열지 못했습니다. 에뮬레이터에서 미소 **채팅 상세**를 연 뒤 '
-                    '「미소 정보」를 다시 눌러 주세요.'
-                ),
+                'error': '열린 채팅방이 없습니다. 채팅 목록에서 방을 고른 뒤 다시 시도해 주세요.',
                 'code': 'NO_CHAT_SELECTED',
             }
 
@@ -506,7 +589,7 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
             tap_bounds(serial, box_bounds)
         else:
             tap(serial, *HEADER_BOX_FALLBACK_CENTER)
-        time.sleep(2.0)
+        time.sleep(1.2)
 
         detail_root = dump_ui(serial, 'miso-extract-detail')
         texts = collect_texts(detail_root)
@@ -515,8 +598,8 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
         texts = merge_detail_texts(texts, collect_texts(scrolled_root))
         order_detail = parse_order_detail(texts)
 
-        tap_bounds(serial, DETAIL_BACK_BOUNDS)
-        time.sleep(1.0)
+        _tap_detail_back(serial, detail_root)
+        time.sleep(0.6)
 
         phone_root = dump_ui(serial, 'miso-phone-chat')
         phone, phone_available, phone_note = extract_phone_via_call_icon(serial, phone_root)
@@ -539,8 +622,11 @@ def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
                 'code': 'UI_CHANGED',
             }
 
+        requested = (chat_id or '').strip()
+        room_id = requested or open_room_chat_id(chat_root) or resolved_id
+
         payload = build_extract_payload(
-            chat_id=resolved_id or _chat_id(header_desc or customer or 'miso'),
+            chat_id=room_id or resolved_id,
             customer_name=customer,
             header=header,
             order_detail=order_detail,

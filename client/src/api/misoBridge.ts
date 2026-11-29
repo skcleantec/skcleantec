@@ -2,7 +2,19 @@ import type { MisoBridgeStatus, MisoExtractPayload, MisoOpenChatsResult, MisoSen
 import { MISO_BRIDGE_BASE_URL, MISO_BRIDGE_MIN_VERSION } from '@shared/misoBridge';
 
 export const MISO_BRIDGE_NOT_RUNNING_MESSAGE =
-  '미소 연동 프로그램이 실행 중이 아닙니다. PC에서 `tools\\miso-bridge\\run-bridge.bat`(또는 청소비서 미소 연동)을 실행한 뒤 다시 시도해 주세요.';
+  'PC에서 「청소비서 미소 연동」을 켠 뒤 「다시 확인」을 눌러 주세요.';
+
+export const MISO_CHAT_NOT_FOUND_MESSAGE =
+  '선택한 채팅방을 찾지 못했습니다. 채팅 목록을 다시 열어 주세요.';
+
+export const MISO_CHAT_REQUIRED_MESSAGE = '보낼 채팅방을 먼저 고르세요.';
+
+export function misoBridgeUserMessage(code: string | null | undefined, fallback?: string | null): string {
+  if (code === 'CHAT_NOT_FOUND') return MISO_CHAT_NOT_FOUND_MESSAGE;
+  if (code === 'CHAT_REQUIRED') return MISO_CHAT_REQUIRED_MESSAGE;
+  const text = (fallback ?? '').replace(/\bCHAT_NOT_FOUND\b|\bCHAT_REQUIRED\b/g, '').trim();
+  return text || '미소 연동 프로그램 요청에 실패했습니다.';
+}
 
 export type MisoBusyAction = 'open' | 'extract' | 'send';
 
@@ -44,41 +56,47 @@ async function bridgeFetch<T>(path: string, init?: RequestInit, timeoutMs = 8000
         signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
+          'X-Cbiseo-Client': 'crm',
           ...(init?.headers ?? {}),
         },
       });
       const data = (await res.json()) as T & { error?: string; ok?: boolean; code?: string };
       if (res.status === 404) {
-        throw new Error('미소 브릿지 API를 찾을 수 없습니다.');
+        throw new Error('미소 연동 프로그램을 찾지 못했습니다.');
       }
       if (!res.ok && res.status >= 500 && res.status !== 503) {
-        throw new Error(data.error ?? `브릿지 오류 (${res.status})`);
+        throw new Error(misoBridgeUserMessage(data.code, data.error ?? '연동 프로그램 요청에 실패했습니다.'));
       }
       return data;
     } catch (err) {
       if (controller.signal.aborted) {
-        throw new Error('미소 브릿지 응답 시간이 초과되었습니다.');
+        throw new Error('미소 연동 프로그램 응답 시간이 초과되었습니다.');
       }
       if (isBridgeConnectionError(err)) {
         throw new Error(MISO_BRIDGE_NOT_RUNNING_MESSAGE);
       }
-      throw err instanceof Error ? err : new Error('미소 브릿지 통신에 실패했습니다.');
+      throw err instanceof Error ? err : new Error('미소 연동 프로그램 통신에 실패했습니다.');
     } finally {
       window.clearTimeout(timer);
     }
   });
 }
 
-export async function openMisoChats(options?: { forceLaunch?: boolean }): Promise<MisoOpenChatsResult> {
+/** 미소 대화 목록을 읽는다. limit: 위에서부터 몇 건까지(목록을 내려 가며 읽는다, 0.5.1부터) */
+export async function openMisoChats(options?: { forceLaunch?: boolean; limit?: number }): Promise<MisoOpenChatsResult> {
   try {
+    const body: Record<string, unknown> = {};
+    if (options?.forceLaunch) body.forceLaunch = true;
+    if (options?.limit) body.limit = options.limit;
     const res = await bridgeFetch<MisoOpenChatsResult>('/open-chats', {
       method: 'POST',
-      body: JSON.stringify(options?.forceLaunch ? { forceLaunch: true } : {}),
-    }, 120_000);
+      body: JSON.stringify(body),
+    }, 240_000);
     return {
       ok: Boolean(res.ok),
       items: res.items ?? [],
       count: res.count,
+      hasMore: typeof res.hasMore === 'boolean' ? res.hasMore : undefined,
       openedAt: res.openedAt,
       error: res.error,
       code: res.code,
@@ -167,6 +185,28 @@ export async function sendMisoBridgeMessage(
   }
 }
 
+export async function openMisoInstallScreen(): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; message?: string; error?: string }>('/miso/install', {
+      method: 'POST',
+      body: '{}',
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '미소 설치 화면을 열지 못했습니다.' };
+  }
+}
+
+export async function openMisoPartnerApp(): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; message?: string; error?: string }>('/miso/open', {
+      method: 'POST',
+      body: '{}',
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '미소 앱을 열지 못했습니다.' };
+  }
+}
+
 export async function startMisoEmulator(): Promise<{ ok: boolean; message?: string; error?: string }> {
   try {
     return await bridgeFetch<{ ok: boolean; message?: string; error?: string }>('/emulator/start', {
@@ -174,6 +214,89 @@ export async function startMisoEmulator(): Promise<{ ok: boolean; message?: stri
       body: '{}',
     });
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : '에뮬레이터 시작 요청에 실패했습니다.' };
+    return { ok: false, error: e instanceof Error ? e.message : '가상폰을 켜지 못했습니다.' };
+  }
+}
+
+/** 폰(LD플레이어) 창 크기를 모바일 900×1600으로 맞추고 다시 켠다. 사용자가 버튼을 눌렀을 때만. (0.4.0부터) */
+export async function fixMisoPhoneResolution(): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; message?: string; error?: string }>(
+      '/phone/fix-resolution',
+      { method: 'POST', body: '{}' },
+      180_000,
+    );
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '창 크기를 바꾸지 못했습니다.' };
+  }
+}
+
+type BridgeActionResult = { ok: boolean; message?: string; error?: string };
+
+async function bridgeAction(path: string, fallback: string, outdated: string): Promise<BridgeActionResult> {
+  try {
+    return await bridgeFetch<BridgeActionResult>(path, { method: 'POST', body: '{}' }, 30_000);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : fallback;
+    return { ok: false, error: msg === '미소 연동 프로그램을 찾지 못했습니다.' ? outdated : msg };
+  }
+}
+
+const OUTDATED = '미소 연동 프로그램을 최신으로 업데이트해 주세요.';
+
+/** LD플레이어 공식 설치 파일을 받아 설치 창을 연다(진행은 /status install). 0.5.0부터 */
+export function installMisoLdPlayer(): Promise<BridgeActionResult> {
+  return bridgeAction('/ldplayer/install', 'LD플레이어 설치를 시작하지 못했습니다.', OUTDATED);
+}
+
+/** 창 크기·연동 연결·켜기 자동 설정을 다시 한다. 0.5.0부터 */
+export function runMisoLdPlayerSetup(): Promise<BridgeActionResult> {
+  return bridgeAction('/ldplayer/setup', '자동 설정을 시작하지 못했습니다.', OUTDATED);
+}
+
+/** 폰 이름 — 연동 프로그램이 알려 준 이름, 없으면 「가상폰」 */
+export function misoPhoneName(status: { phoneName?: string | null } | null | undefined): string {
+  const name = status?.phoneName?.trim();
+  return name || '가상폰';
+}
+
+/** 받침 있으면 a, 없으면 b — 「가상폰이」·「LD플레이어가」 */
+export function josa(word: string, withFinal: string, withoutFinal: string): string {
+  const last = word.charCodeAt(word.length - 1);
+  if (last >= 0xac00 && last <= 0xd7a3) return (last - 0xac00) % 28 > 0 ? withFinal : withoutFinal;
+  return withoutFinal;
+}
+
+/** 숨어 있는 가상폰 화면을 앞으로 띄운다. (연동 프로그램 0.3.8부터) */
+export async function showMisoEmulatorWindow(): Promise<{ ok: boolean; message?: string; error?: string }> {
+  try {
+    return await bridgeFetch<{ ok: boolean; message?: string; error?: string }>('/emulator/show', {
+      method: 'POST',
+      body: '{}',
+    });
+  } catch {
+    return {
+      ok: false,
+      error: '가상폰 화면을 열지 못했습니다. 미소 연동 프로그램을 최신으로 업데이트해 주세요.',
+    };
+  }
+}
+
+export type MisoBridgePublicManifest = {
+  requiredVersion: number;
+  latestVersion: string;
+  downloadUrl: string;
+  releaseNotes?: string;
+  sha256?: string;
+};
+
+export async function fetchMisoBridgePublicManifest(): Promise<MisoBridgePublicManifest | null> {
+  try {
+    const res = await fetch('/api/public/miso-bridge/manifest', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as MisoBridgePublicManifest;
+    return data.downloadUrl?.trim() ? data : null;
+  } catch {
+    return null;
   }
 }

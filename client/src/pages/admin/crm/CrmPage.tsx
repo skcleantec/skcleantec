@@ -1581,6 +1581,8 @@ export function CrmPage() {
 
   const {
     openMiso,
+    loadMoreChats: loadMoreMisoChats,
+    chatHasMore: misoChatHasMore,
     extract: extractMiso,
     sendMessage: sendMisoMessage,
     busy: misoBusy,
@@ -1590,8 +1592,15 @@ export function CrmPage() {
     bridgeUp: misoBridgeUp,
     chatItems: misoChatItems,
     error: misoError,
+    downloadUrl: misoDownloadUrl,
     refreshStatus: refreshMisoStatus,
     startEmulator: startMisoEmulator,
+    showPhone: showMisoPhone,
+    fixResolution: fixMisoPhoneSize,
+    installLdPlayer: installMisoLd,
+    runLdSetup: runMisoLdSetup,
+    openInstall: openMisoInstall,
+    openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
 
   const openSoomgoChatForNickname = useCallback(
@@ -1615,7 +1624,7 @@ export function CrmPage() {
         await extractMiso();
         return;
       }
-      showDispatchNotice('미소 연동 프로그램이 실행 중이 아닙니다. run-bridge.bat을 실행해 주세요.');
+      showDispatchNotice('PC에서 「청소비서 미소 연동」을 켠 뒤 「다시 확인」을 눌러 주세요.');
       return;
     }
     if (soomgoBarOpen) {
@@ -2403,7 +2412,16 @@ export function CrmPage() {
                     onOpenMiso={() => void openMiso()}
                     onRefresh={() => void refreshMisoStatus()}
                     onStartEmulator={() => void startMisoEmulator()}
+                    onShowPhone={() => void showMisoPhone()}
+                    onFixResolution={() => void fixMisoPhoneSize()}
+                    onInstallLd={() => void installMisoLd()}
+                    onRunSetup={() => void runMisoLdSetup()}
+                    onOpenInstall={() => void openMisoInstall()}
+                    onOpenMisoApp={() => void openMisoPartnerApp()}
+                    downloadUrl={misoDownloadUrl}
                     chatItems={misoChatItems}
+                    hasMore={misoChatHasMore}
+                    onLoadMore={() => void loadMoreMisoChats()}
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />

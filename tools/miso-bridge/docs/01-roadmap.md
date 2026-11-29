@@ -1,5 +1,17 @@
 # 미소 브릿지 — 로드맵 (순차 진행)
 
+## 현재 상태 (0.5.0)
+
+상담사 PC의 폰은 **LD플레이어 9** 만 쓴다. 없으면 공식 설치 파일을 받아 서명을 확인한 뒤 설치 창을 연다. 꺼져 있을 때만 화면 900×1600·dpi 320 과 ADB 로컬 연결을 맞추고 켠다. 한국어·서울이 아니면 안내만 한다. Android Studio 가상폰 준비는 이 버전에서 뺐다. adb(platform-tools)는 남긴다.
+
+대화 목록은 설치된 미소 앱 `com.miso` 를 본다.
+
+## 현재 상태 (0.3.8)
+
+전용 가상폰은 **CbiseoMiso**(안드로이드 14, Play 스토어 포함)입니다. 설치 프로그램이 도구를 받아 가상폰을 자동으로 준비하고, 미소 앱 설치와 로그인은 사용자가 직접 합니다.
+
+아래 Pixel_7_2·API 37 언급은 **7월 시험 기록**입니다.
+
 코드 착수 전 **게이트**를 두고 단계별로 넘깁니다. 각 단계 산출물이 다음 단계 입력입니다.
 
 ---
@@ -36,8 +48,7 @@
 **구현 (PoC bat · Phase 4 Setup 동일 원칙):**
 
 - AVD `config.ini`: `locale=ko-KR`, `hw.keyboard=yes`
-- 에뮬 실행: `-prop persist.sys.locale=ko-KR` ([avd-config.bat](../avd-config.bat))
-- 첫 부팅: [emulator-boot-helper.bat](../emulator-boot-helper.bat) — locale·키보드 확인/적용
+- 0.5.0에서 Android Studio 가상폰 준비 스크립트는 뺐다. 언어·시간대는 LD플레이어에서 읽기만 한다.
 - **배포본:** 한국어·한국어 IME가 반영된 **AVD 스냅샷** 포함 (상담원 수동 설정 금지)
 
 상세: [07-android-studio-poc-setup.md](./07-android-studio-poc-setup.md) §한국어·키보드
@@ -125,7 +136,7 @@
 - `%LOCALAPPDATA%\Cbiseo\MisoBridge`
 - 트레이 「청소비서 미소 연동」
 - `GET /api/public/miso-bridge/manifest` (Railway 변수는 추후)
-- **에뮬 한국어 기본:** AVD `locale=ko-KR`, `hw.keyboard=yes` + `emulator-boot-helper` (locale·IME)
+- **언어:** LD플레이어의 한국어·서울 시간을 읽기만 한다. 다르면 안내만 한다.
 - **배포 스냅샷:** 언어·키보드 **한국어 적용 완료** 상태로 동봉 — 상담원 수동 설정 **불필요**
 
 **게이트:** 비개발 PC 1대에서 설치 → **한국어 UI·한글 입력** → 텔레CRM 없이 API 호출 성공
@@ -177,6 +188,6 @@
 | 미소 앱 업데이트로 UI 변경 | 앱 버전 고정·호환표·빠른 패치 |
 | 에뮬 RAM/CPU | 최소 사양 가이드·경량 AVD |
 | 에뮬 영어 UI·영문 키보드 | §필수 요건 — locale·IME·스냅샷 검증 |
-| **16KB(ps16k) AVD / API 37** | **API 34 Google Play(일반)** AVD로 교체 — 미소 멈춤 다발 |
+| **16KB(ps16k) AVD / API 37** (7월 시험 기록) | **API 34 Google Play(일반)** AVD로 교체 — 미소 멈춤 다발 |
 | 이용약관 | PoC 단계 기록 → 제휴/API 우선 |
 | 숨고 브릿지와 동시 실행 | **포트·프로세스 분리** (이미 설계) |

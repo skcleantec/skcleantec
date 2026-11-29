@@ -1,0 +1,7 @@
+{
+  "manifestMode": "auto",
+  "phoneSource": "ldplayer",
+  "ldplayer": {
+    "index": 0
+  }
+}

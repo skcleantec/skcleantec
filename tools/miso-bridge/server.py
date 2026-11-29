@@ -5,15 +5,21 @@ import json
 import logging
 import signal
 import sys
+import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from automation.chat_extract import extract_current_chat
-from automation.chat_list import open_chats
+from automation.chat_list import CHAT_REQUIRED_MESSAGE, open_chats
 from automation.chat_send import send_chat_message
-from automation.emulator_launcher import start_emulator_detached
+from automation.emulator_launcher import (
+    open_miso_app,
+    open_miso_install_screen,
+    our_emulator_online,
+    start_emulator_detached,
+)
 from automation.status_probe import build_status_payload
 from bridge_config import HOST, PORT
 from version_info import APP_VERSION, BRIDGE_API_VERSION
@@ -26,15 +32,50 @@ logging.basicConfig(
 logger = logging.getLogger('miso-bridge')
 
 KST = timezone(timedelta(hours=9))
+_crm_status_at = 0.0
+
+
+def _exception_code(exc: BaseException, default: str = 'UI_CHANGED') -> str:
+    code = getattr(exc, 'code', None)
+    if isinstance(code, str) and code:
+        return code
+    return default
+
+
+def note_crm_status_request() -> None:
+    global _crm_status_at
+    _crm_status_at = time.time()
+
+
+def crm_status_recent() -> bool:
+    return (time.time() - _crm_status_at) <= 60
+
+
+def _request_is_from_crm(handler: BaseHTTPRequestHandler) -> bool:
+    client = (handler.headers.get('X-Cbiseo-Client') or '').strip().lower()
+    if client == 'tray':
+        return False
+    if client == 'crm':
+        return True
+    return bool((handler.headers.get('Origin') or '').strip())
+
+
+def _send_cors_headers(handler: BaseHTTPRequestHandler) -> None:
+    handler.send_header('Access-Control-Allow-Origin', '*')
+    handler.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+    handler.send_header(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, Access-Control-Request-Private-Network, X-Cbiseo-Client',
+    )
+    handler.send_header('Access-Control-Allow-Private-Network', 'true')
+    handler.send_header('Access-Control-Max-Age', '86400')
 
 
 def _json_response(handler: BaseHTTPRequestHandler, status: int, payload: dict[str, Any]) -> None:
     body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
     handler.send_response(status)
     handler.send_header('Content-Type', 'application/json; charset=utf-8')
-    handler.send_header('Access-Control-Allow-Origin', '*')
-    handler.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-    handler.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    _send_cors_headers(handler)
     handler.send_header('Content-Length', str(len(body)))
     handler.end_headers()
     handler.wfile.write(body)
@@ -59,9 +100,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self) -> None:
         self.send_response(204)
-        self.send_header('Access-Control-Allow-Origin', '*')
-        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+        _send_cors_headers(self)
         self.end_headers()
 
     def do_GET(self) -> None:
@@ -69,9 +108,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
         path = parsed.path.rstrip('/') or '/'
         if path == '/status':
             try:
+                if _request_is_from_crm(self):
+                    note_crm_status_request()
                 qs = parse_qs(parsed.query or '')
                 lite = qs.get('lite', [''])[0] in ('1', 'true', 'yes')
                 payload = build_status_payload(lite=lite)
+                payload['crmConnected'] = crm_status_recent()
                 _json_response(self, 200, payload)
             except Exception as e:
                 logger.exception('status failed')
@@ -98,7 +140,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if path == '/open-chats':
             try:
                 force_launch = bool(body.get('forceLaunch'))
-                payload = open_chats(force_launch=force_launch)
+                payload = open_chats(force_launch=force_launch, limit=body.get('limit', 30))
                 status = 200 if payload.get('ok') else 503
                 _json_response(self, status, payload)
             except Exception as e:
@@ -109,7 +151,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     {
                         'ok': False,
                         'error': f'채팅 목록 연결 실패: {e}',
-                        'code': 'UI_CHANGED',
+                        'code': _exception_code(e),
                         'items': [],
                     },
                 )
@@ -132,7 +174,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     code = 'ADB_TIMEOUT'
                 else:
                     msg = f'정보 가져오기 실패: {e}'
-                    code = 'UI_CHANGED'
+                    code = _exception_code(e)
                 _json_response(
                     self,
                     500,
@@ -154,6 +196,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
                 return
             chat_id = str(body.get('chatId') or body.get('chat_id') or '').strip() or None
+            if not chat_id:
+                _json_response(
+                    self,
+                    400,
+                    {'ok': False, 'error': CHAT_REQUIRED_MESSAGE, 'code': 'CHAT_REQUIRED'},
+                )
+                return
             try:
                 payload = send_chat_message(message=message, chat_id=chat_id)
                 status = 200 if payload.get('ok') else 503
@@ -166,9 +215,16 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     {
                         'ok': False,
                         'error': f'메시지 전송 실패: {e}',
-                        'code': 'UI_CHANGED',
+                        'code': _exception_code(e),
                     },
                 )
+            return
+
+        if path == '/emulator/show':
+            from desktop.single_instance import emulator_show_response
+
+            status, payload = emulator_show_response(online=our_emulator_online())
+            _json_response(self, status, payload)
             return
 
         if path == '/emulator/start':
@@ -179,8 +235,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     200,
                     {
                         'ok': True,
-                        'avd': detail,
-                        'message': '에뮬레이터 시작 요청을 보냈습니다. boot 후 GET /status 로 확인하세요.',
+                        'message': detail,
                     },
                 )
             else:
@@ -189,6 +244,50 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     500,
                     {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'},
                 )
+            return
+
+        if path == '/ldplayer/install':
+            from automation.ldplayer_install import request_install
+
+            ok, detail = request_install()
+            _json_response(self, 200, {'ok': ok, 'message': detail})
+            return
+
+        if path == '/ldplayer/setup':
+            from automation.ldplayer_setup import request_setup
+
+            ok, detail = request_setup()
+            _json_response(self, 200, {'ok': ok, 'message': detail})
+            return
+
+        if path == '/phone/fix-resolution':
+            from automation.phone_source import fix_phone_resolution
+
+            ok, detail = fix_phone_resolution()
+            if ok:
+                _json_response(self, 200, {'ok': True, 'message': detail})
+            else:
+                _json_response(
+                    self,
+                    500,
+                    {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'},
+                )
+            return
+
+        if path == '/miso/open':
+            ok, detail = open_miso_app()
+            if ok:
+                _json_response(self, 200, {'ok': True, 'message': detail})
+            else:
+                _json_response(self, 503, {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'})
+            return
+
+        if path == '/miso/install':
+            ok, detail = open_miso_install_screen()
+            if ok:
+                _json_response(self, 200, {'ok': True, 'message': detail})
+            else:
+                _json_response(self, 503, {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'})
             return
 
         _json_response(self, 404, {'ok': False, 'error': 'not found', 'code': 'NOT_FOUND'})

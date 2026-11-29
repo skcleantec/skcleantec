@@ -1,5 +1,7 @@
 # Android Studio — 미소 PoC 상세 가이드
 
+> **0.5.0부터 상담사 PC는 LD플레이어만 씁니다.** 아래 Android Studio·AVD 절차와 `avd-config.bat` 같은 준비 스크립트는 예전 PoC 기록이며, 저장소에서 빠졌습니다. 지금 설치·설정은 [README](../README.md)의 다섯 단계를 따릅니다.
+
 **대상:** 사내 PoC PC 1대 (상담원 PC 아님)  
 **목표:** 에뮬에서 미소 앱 실행 → 화면·데이터 경로 조사 → [02-poc-checklist.md](./02-poc-checklist.md) Phase A
 

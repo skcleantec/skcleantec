@@ -1,6 +1,16 @@
+import { useState } from 'react';
 import type { MisoBridgeStatus, MisoChatListItem } from '@shared/misoBridge';
-import { MISO_BRIDGE_NOT_RUNNING_MESSAGE } from '../../../api/misoBridge';
+import { josa, misoPhoneName } from '../../../api/misoBridge';
 import { CrmIconMiso } from '../crmUi';
+import { CrmMisoSetupGuideModal, CrmMisoSetupPanel } from './CrmMisoSetupGuide';
+import { MISO_SETUP_STEPS, misoSetupStep } from './misoSetupSteps';
+
+/** 「견적 제출 · 이사청소/입주청소 11월 30일(월)」 → 「이사청소/입주청소 11월 30일(월)」 */
+function serviceOf(raw: string | null | undefined): string {
+  if (!raw) return '';
+  const i = raw.indexOf('·');
+  return i >= 0 ? raw.slice(i + 1).trim() : '';
+}
 
 export function CrmMisoTopBar({
   open,
@@ -13,9 +23,18 @@ export function CrmMisoTopBar({
   onOpenMiso,
   onRefresh,
   onStartEmulator,
+  onShowPhone,
+  onFixResolution,
+  onInstallLd,
+  onRunSetup,
+  onOpenInstall,
+  onOpenMisoApp,
+  downloadUrl,
   chatItems = [],
   onExtractChat,
   extractBusy = false,
+  hasMore = false,
+  onLoadMore,
 }: {
   open: boolean;
   onClose: () => void;
@@ -27,32 +46,106 @@ export function CrmMisoTopBar({
   onOpenMiso: () => void;
   onRefresh: () => void;
   onStartEmulator?: () => void;
+  onShowPhone?: () => void;
+  onFixResolution?: () => void;
+  onInstallLd?: () => void;
+  onRunSetup?: () => void;
+  onOpenInstall?: () => void;
+  onOpenMisoApp?: () => void;
+  downloadUrl?: string | null;
   chatItems?: MisoChatListItem[];
   onExtractChat?: (chatId: string) => void;
   extractBusy?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
 }) {
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [chatQuery, setChatQuery] = useState('');
   if (!open) return null;
 
-  const emulatorReady = Boolean(status?.emulatorReady);
-  const misoInstalled = Boolean(status?.misoInstalled);
-  const misoForeground = Boolean(status?.misoForeground);
-  const skeleton = status?.phase === 'skeleton';
   const listCount = chatItems.length;
-
+  const stage = status?.setupStage;
   const automationActive = Boolean(status?.automationActive);
-  const pageHint = !bridgeUp
-    ? 'run-bridge.bat 실행 후 「다시 확인」'
-    : !emulatorReady
-      ? 'Android 에뮬레이터를 켠 뒤 미소 파트너 앱을 실행하세요'
-      : !misoInstalled
-        ? '에뮬레이터에 미소 파트너(com.miso.cleaner) 앱을 설치·로그인하세요'
-        : skeleton
-          ? '브릿지 골격 단계 — 채팅·추출·전송은 순차 연결 예정'
-        : listCount > 0
-          ? '채팅 목록 연결됨 · 행 클릭=정보 가져오기 · 미소 메시지 도구로 전송'
-          : misoForeground
-            ? '미소 앱 포그라운드 · 왼쪽 도구로 정보 가져오기(예정)'
-            : '미소 앱을 에뮬레이터에서 연 뒤 도구를 사용하세요';
+  const phone = misoPhoneName(status);
+  const phoneI = `${phone}${josa(phone, '이', '가')}`;
+  const sizeWrong = bridgeUp && status?.resolutionOk === false;
+  const note = status?.notes?.find((n) => n.trim()) ?? null;
+  const ready = bridgeUp && !sizeWrong && (stage === 'ready' || stage == null);
+  const setupStep = misoSetupStep(status, bridgeUp);
+  const setupMode = !sizeWrong && setupStep < 5;
+  const stageText = setupMode
+    ? `처음 설정 ${setupStep}/5 — ${MISO_SETUP_STEPS[setupStep - 1].short}`
+    : sizeWrong
+    ? (note ?? `${phone} 창 크기를 모바일(900×1600)로 바꿔야 합니다. 「크기 맞추고 다시 켜기」를 누르세요.`)
+    : !bridgeUp
+    ? 'PC에서 「청소비서 미소 연동」을 켠 뒤 「다시 확인」을 눌러 주세요.'
+    : stage === 'no_emulator'
+      ? `이 PC에서 ${phone}${josa(phone, '을', '를')} 찾지 못했습니다. ${phone}${josa(phone, '을', '를')} 준비한 뒤 「다시 확인」을 눌러 주세요.`
+      : stage === 'emulator_off'
+        ? `${phoneI} 꺼져 있습니다.`
+        : stage === 'booting'
+          ? `${phoneI} 켜지는 중입니다. 끝나면 다음 안내가 나옵니다.`
+          : stage === 'locale_pending'
+            ? `${phone}${josa(phone, '을', '를')} 한국어로 바꾸는 중`
+            : stage === 'warming'
+              ? `${phone} 준비 중`
+              : stage === 'phone_busy'
+                ? `${phoneI} 아직 바빠요, 잠시 뒤 다시 확인`
+                : stage === 'no_miso'
+            ? `${phone}에 미소 앱이 없습니다.`
+            : stage === 'miso_logged_out'
+              ? '미소 앱에서 로그인한 뒤 「다시 확인」을 눌러 주세요.'
+              : listCount > 0
+                ? '채팅 목록이 연결되었습니다. 행을 누르면 정보를 가져옵니다.'
+                : `${phone}${josa(phone, '과', '와')} 미소가 준비되었습니다. 채팅 목록을 여세요.`;
+  const nextLabel = sizeWrong
+    ? '크기 맞추고 다시 켜기'
+    : stage === 'emulator_off'
+      ? `${phone} 켜기`
+      : stage === 'no_miso'
+        ? '미소 설치 화면 열기'
+        : stage === 'miso_logged_out'
+          ? '미소 앱 열기'
+          : stage === 'no_emulator' ||
+          stage === 'booting' ||
+          stage === 'locale_pending' ||
+          stage === 'warming' ||
+          stage === 'phone_busy' ||
+          !bridgeUp
+            ? '다시 확인'
+            : listCount > 0
+              ? '목록 새로고침'
+              : '채팅 목록 열기';
+  const runNext = () => {
+    if (sizeWrong) {
+      void onFixResolution?.();
+      return;
+    }
+    if (
+      !bridgeUp ||
+      stage === 'no_emulator' ||
+      stage === 'booting' ||
+      stage === 'locale_pending' ||
+      stage === 'warming' ||
+      stage === 'phone_busy'
+    ) {
+      void onRefresh();
+      return;
+    }
+    if (stage === 'emulator_off') {
+      void onStartEmulator?.();
+      return;
+    }
+    if (stage === 'no_miso') {
+      void onOpenInstall?.();
+      return;
+    }
+    if (stage === 'miso_logged_out') {
+      void onOpenMisoApp?.();
+      return;
+    }
+    void onOpenMiso();
+  };
 
   return (
     <div className="shrink-0 border-b border-violet-200/90 bg-gradient-to-r from-violet-50 via-fuchsia-50/40 to-violet-50 shadow-sm">
@@ -62,96 +155,65 @@ export function CrmMisoTopBar({
             <CrmIconMiso className="h-4 w-4" />
           </span>
           <span className="text-fluid-xs font-bold text-violet-950">미소 연동</span>
-          {skeleton ? (
-            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-fluid-2xs font-semibold text-violet-800">
-              골격
-            </span>
-          ) : null}
         </div>
 
-        {!bridgeUp ? (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-fluid-2xs text-amber-900">
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold">브릿지 미실행</span>
-            <span className="hidden min-w-0 truncate sm:inline" title={MISO_BRIDGE_NOT_RUNNING_MESSAGE}>
-              청소비서 미소 연동(17891) 실행 후 연결
-            </span>
+        <p className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-700" title={stageText}>
+          {stageText}
+        </p>
+
+        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
+          {setupMode ? null : (
+            <>
+          {!bridgeUp && downloadUrl ? (
+            <a
+              href={downloadUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-amber-950 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2"
+            >
+              설치 파일 받기
+            </a>
+          ) : null}
+          {!bridgeUp ? (
             <button
               type="button"
               onClick={() => void onRefresh()}
-              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 font-semibold hover:bg-amber-50"
+              className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-amber-950 hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
             >
               다시 확인
             </button>
-          </div>
-        ) : (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-fluid-2xs">
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">브릿지 연결</span>
-            {status?.appVersion ? (
-              <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-violet-100">
-                v{status.appVersion}
-              </span>
-            ) : null}
-            <span
-              className={`rounded-full px-2 py-0.5 font-semibold ${
-                emulatorReady ? 'bg-violet-100 text-violet-800' : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {emulatorReady ? '에뮬 연결' : '에뮬 없음'}
-            </span>
-            <span
-              className={`rounded-full px-2 py-0.5 font-semibold ${
-                misoInstalled ? 'bg-fuchsia-100 text-fuchsia-800' : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {misoInstalled
-                ? status?.misoAppVersion
-                  ? `미소 v${status.misoAppVersion}`
-                  : '미소 설치됨'
-                : '미소 미설치'}
-            </span>
-            {listCount > 0 ? (
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-800">
-                목록 {listCount}건
-              </span>
-            ) : misoForeground ? (
-              <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-800">앱 실행 중</span>
-            ) : null}
-            {status?.pageSize === 16384 ? (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">16KB AVD</span>
-            ) : null}
-          </div>
-        )}
-
-        <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
-          {onStartEmulator && bridgeUp && !emulatorReady ? (
+          ) : (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void onStartEmulator()}
-              className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-medium text-violet-800 hover:bg-violet-50 disabled:opacity-50"
+              onClick={runNext}
+              className="rounded-lg bg-violet-600 px-3 py-1 text-fluid-2xs font-semibold text-white hover:bg-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
             >
-              에뮬 시작
+              {busy ? '연결 중…' : nextLabel}
+            </button>
+          )}
+          {bridgeUp && onShowPhone && stage !== 'no_emulator' && stage !== 'emulator_off' ? (
+            <button
+              type="button"
+              onClick={() => void onShowPhone()}
+              className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-violet-800 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
+            >
+              {phone} 화면
             </button>
           ) : null}
+            </>
+          )}
           <button
             type="button"
-            disabled={busy || !bridgeUp}
-            onClick={() => void onOpenMiso()}
-            className="rounded-lg bg-violet-600 px-3 py-1 text-fluid-2xs font-semibold text-white hover:bg-violet-700 disabled:opacity-50"
+            onClick={() => setGuideOpen(true)}
+            className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-slate-700 hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
           >
-            {busy ? '연결 중…' : listCount > 0 ? '목록 새로고침' : '채팅 목록 열기'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void onRefresh()}
-            className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs text-slate-600 hover:bg-slate-50"
-          >
-            새로고침
+            {setupMode ? '전체 안내 보기' : '안내'}
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs text-slate-600 hover:bg-slate-50"
+            className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs text-slate-600 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
             aria-label="미소 연동 바 닫기"
           >
             닫기
@@ -159,48 +221,99 @@ export function CrmMisoTopBar({
         </div>
       </div>
 
+      {setupMode ? (
+        <CrmMisoSetupPanel
+          step={setupStep}
+          status={status}
+          actions={{
+            downloadUrl,
+            onRefresh,
+            onInstallLd,
+            onRunSetup,
+            onStartPhone: onStartEmulator,
+            onOpenInstall,
+            onOpenMisoApp,
+            onShowPhone,
+          }}
+        />
+      ) : null}
+      {guideOpen ? <CrmMisoSetupGuideModal current={setupStep} onClose={() => setGuideOpen(false)} /> : null}
+      {bridgeUp && !sizeWrong && !setupMode && note && !automationActive && !busyLabel && !note.includes('동작 중') ? (
+        <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">{note}</p>
+      ) : null}
       {automationActive ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">
-          브릿지 자동화 실행 중 — 에뮬레이터 마우스/터치가 잠시 안 먹을 수 있습니다. 완료될 때까지 기다려 주세요.
+          연동 프로그램이 동작 중입니다. {phone} 화면을 건드리지 말고 끝날 때까지 기다려 주세요.
         </p>
       ) : null}
       {busyLabel ? (
         <p className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 px-4 py-2 text-fluid-2xs font-medium text-amber-900">
           <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-amber-600 border-t-transparent" aria-hidden />
-          {busyLabel} 에뮬레이터·미소 앱을 건드리지 마세요.
+          {busyLabel} {phone}·미소 앱을 건드리지 마세요.
         </p>
       ) : null}
-      {!error && !busyLabel && pageHint ? (
-        <p className="border-t border-violet-100/80 bg-white/60 px-4 py-1.5 text-fluid-2xs text-violet-800">{pageHint}</p>
-      ) : null}
-      {listCount > 0 ? (
+      {ready && listCount > 0 ? (
         <div className="border-t border-violet-100/80 bg-white/80 px-4 py-2">
-          <p className="mb-1 text-fluid-2xs font-semibold text-violet-900">
-            최근 채팅 — 행 클릭 시 정보 가져오기
-          </p>
-          <ul className="max-h-24 space-y-1 overflow-y-auto text-fluid-2xs text-slate-700">
-            {chatItems.slice(0, 8).map((item) => (
-              <li key={item.chatId}>
-                <button
-                  type="button"
-                  disabled={extractBusy || !onExtractChat}
-                  onClick={() => onExtractChat?.(item.chatId)}
-                  className="w-full truncate rounded-lg px-1 py-0.5 text-left hover:bg-violet-50 disabled:opacity-50"
-                  title={item.preview ?? undefined}
-                >
-                  <span className="font-semibold text-slate-900">{item.title}</span>
-                  {item.statusLabel ? <span className="text-violet-700"> · {item.statusLabel}</span> : null}
-                  {item.preview ? <span className="text-slate-500"> — {item.preview}</span> : null}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <p className="text-fluid-2xs font-semibold text-violet-900">
+              미소 채팅 {listCount}건 — 행을 누르면 정보 가져오기
+            </p>
+            <input
+              type="search"
+              value={chatQuery}
+              onChange={(e) => setChatQuery(e.target.value)}
+              placeholder="이름·서비스·날짜 찾기"
+              aria-label="미소 채팅 찾기"
+              className="ml-auto h-7 w-56 rounded-lg border border-violet-200 bg-white px-2 text-fluid-2xs outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+            />
+          </div>
+          {(() => {
+            const q = chatQuery.trim();
+            const shown = q
+              ? chatItems.filter((it) => [it.title, it.preview, it.statusLabel, it.rawStatusText, it.updatedAtLabel].some((v) => v && v.includes(q)))
+              : chatItems;
+            return (
+              <ul className="max-h-48 divide-y divide-violet-50 overflow-y-auto text-fluid-2xs text-slate-700">
+                {shown.length === 0 ? (
+                  <li className="py-2 text-slate-500">찾는 채팅이 없습니다. 「더 불러오기」로 아래 대화까지 읽어 보세요.</li>
+                ) : (
+                  shown.map((item) => (
+                    <li key={item.chatId}>
+                      <button
+                        type="button"
+                        disabled={extractBusy || !onExtractChat}
+                        onClick={() => onExtractChat?.(item.chatId)}
+                        className="flex w-full min-w-0 items-center gap-2 rounded-lg px-1 py-1 text-left hover:bg-violet-50 disabled:opacity-50"
+                        title={item.preview ?? undefined}
+                      >
+                        <span className="shrink-0 font-semibold text-slate-900">{item.title}</span>
+                        {item.statusLabel ? <span className="shrink-0 text-violet-700">{item.statusLabel}</span> : null}
+                        {serviceOf(item.rawStatusText) ? (
+                          <span className="shrink-0 text-slate-600">{serviceOf(item.rawStatusText)}</span>
+                        ) : null}
+                        {item.preview ? <span className="min-w-0 truncate text-slate-500">{item.preview}</span> : null}
+                        {item.updatedAtLabel ? <span className="ml-auto shrink-0 tabular-nums text-slate-400">{item.updatedAtLabel}</span> : null}
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            );
+          })()}
+          {hasMore && onLoadMore ? (
+            <div className="mt-1.5 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onLoadMore()}
+                className="rounded-lg border border-violet-200 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-violet-800 hover:bg-violet-50 disabled:pointer-events-none disabled:opacity-50"
+              >
+                {busy ? '불러오는 중…' : '더 불러오기 (30건 더)'}
+              </button>
+              <span className="text-fluid-2xs text-slate-500">미소 목록을 아래로 내려 가며 읽습니다. 건수가 많을수록 오래 걸립니다.</span>
+            </div>
+          ) : null}
         </div>
-      ) : null}
-      {status?.notes?.length ? (
-        <p className="border-t border-amber-100 bg-amber-50/80 px-4 py-1.5 text-fluid-2xs text-amber-900">
-          {status.notes.join(' · ')}
-        </p>
       ) : null}
       {error ? (
         <p className="border-t border-rose-100 bg-rose-50 px-4 py-1.5 text-fluid-2xs text-rose-700">{error}</p>

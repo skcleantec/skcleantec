@@ -5,15 +5,35 @@ export const MISO_BRIDGE_MIN_VERSION = 1;
 
 export type MisoBridgePhase = 'skeleton' | 'motion' | 'release';
 
+export type MisoSetupStage =
+  /** 0.5.0~ LD플레이어 */
+  | 'no_ldplayer'
+  | 'ldplayer_installing'
+  | 'ldplayer_setup'
+  | 'ldplayer_off'
+  /** ~0.4.x 가상폰 시절 값 — 예전 연동 프로그램 호환 */
+  | 'no_emulator'
+  | 'emulator_off'
+  | 'booting'
+  | 'locale_pending'
+  | 'warming'
+  | 'phone_busy'
+  | 'no_miso'
+  | 'miso_logged_out'
+  | 'ready';
+
 export type MisoBridgeStatus = {
   ok: boolean;
   bridgeVersion?: number;
   appVersion?: string | null;
   phase?: MisoBridgePhase | string | null;
+  setupStage?: MisoSetupStage | null;
   host?: string;
   port?: number;
   avdName?: string | null;
   locale?: string | null;
+  timezone?: string | null;
+  gpuMode?: string | null;
   adbConnected?: boolean;
   emulatorReady?: boolean;
   emulatorSerial?: string | null;
@@ -30,6 +50,22 @@ export type MisoBridgeStatus = {
   automationActive?: boolean;
   stubs?: string[];
   lastError?: string | null;
+  /** 0.5.0~: LD플레이어 설치 진행 */
+  install?: {
+    phase: 'idle' | 'downloading' | 'installer_open' | 'installed' | 'failed' | string;
+    percent?: number | null;
+    message?: string | null;
+  } | null;
+  /** 0.5.0~: 자동 설정 항목별 진행 */
+  autoSetup?: Partial<Record<'size' | 'adb' | 'boot' | 'locale', 'todo' | 'doing' | 'done' | 'failed' | string>> | null;
+  /** 0.4.0부터: 폰으로 쓰는 것 — 'ldplayer'(LD플레이어) | 'avd'(가상폰) */
+  phoneSource?: 'ldplayer' | 'avd' | string | null;
+  /** 화면에 보일 이름(「LD플레이어」, 「가상폰」) */
+  phoneName?: string | null;
+  /** 실제 화면 크기, 예: 900x1600 */
+  resolution?: string | null;
+  /** 모바일 크기(900×1600)가 맞는지. false 면 「크기 맞추고 다시 켜기」가 필요 */
+  resolutionOk?: boolean | null;
   /** CRM 편의 — HTTP 응답 수신 여부 */
   bridgeRunning?: boolean;
 };
@@ -58,6 +94,8 @@ export type MisoOpenChatsResult = {
   ok: boolean;
   items: MisoChatListItem[];
   count?: number;
+  /** 0.5.1~: 목록을 더 내리면 대화가 더 있는지 */
+  hasMore?: boolean;
   openedAt?: string;
   error?: string;
   code?: string;
