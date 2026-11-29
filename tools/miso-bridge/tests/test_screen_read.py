@@ -43,8 +43,8 @@ class DumpRetryTest(unittest.TestCase):
             ui.dump_ui('emulator-5554', 'miso-test')
         self.assertEqual(caught.exception.code, 'SCREEN_READ_FAILED')
         self.assertIn('화면을 읽지 못했습니다', str(caught.exception))
-        self.assertEqual(calls['n'], 3)
-        self.assertEqual(self._sleeps.count(1.5), 2)
+        self.assertEqual(calls['n'], 2)
+        self.assertEqual(self._sleeps.count(0.4), 1)
 
     def test_second_dump_is_used(self) -> None:
         calls = {'n': 0}

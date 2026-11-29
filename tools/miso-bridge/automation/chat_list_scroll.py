@@ -159,6 +159,8 @@ def _page_ids(rows: list[dict[str, Any]]) -> tuple[str, ...]:
 
 def _read_or_settle(serial: str | None, root, read_rows: ReadRows, tag: str):
     """같은 화면에서 같은 방이 겹쳐 보이면 한 번 더 읽고, 그래도 같으면 그대로 오류."""
+    if root is None:
+        root = dump_ui(serial, tag)
     try:
         return root, _read(root, read_rows)
     except Exception as exc:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 import time
 
-_STEPS = ('size', 'adb', 'boot', 'locale')
+_STEPS = ('size', 'adb', 'boot', 'locale', 'speed')
 _lock = threading.Lock()
 _steps = {name: 'todo' for name in _STEPS}
 _active = False
@@ -79,6 +79,10 @@ def run_setup_once() -> None:
         index = ldplayer_index()
         if is_running(install, index):
             return
+        _mark('speed', 'doing')
+        from automation.phone_speed import apply_offline_speed
+
+        apply_offline_speed(install, index)
         _mark('size', 'doing')
         _mark('adb', 'doing')
         current = read_instance_config(install, index)
@@ -95,6 +99,7 @@ def run_setup_once() -> None:
             return
         _mark('boot', 'done')
         _mark_locale(install, index)
+        _mark_speed(install, index)
     finally:
         with _lock:
             _active = False
@@ -136,6 +141,30 @@ def _mark_locale(install, index: int) -> None:
         _mark('locale', 'done')
         return
     _mark('locale', 'failed')
+
+
+def _mark_speed(install, index: int) -> None:
+    from automation.ldplayer import connect_player
+    from automation.phone_speed import apply_animation_off
+
+    _mark('speed', 'doing')
+    result = connect_player(install, index)
+    if apply_animation_off(result.serial):
+        _mark('speed', 'done')
+        return
+    _mark('speed', 'failed')
+
+
+def note_speed_while_running(*, serial: str | None, running: bool) -> None:
+    """켜져 있으면 애니메이션만 끄고, 코어·메모리는 다음에 꺼져 있을 때로 남긴다."""
+    from automation.phone_speed import apply_animation_off, remember_deferred, speed_state
+
+    if not running:
+        return
+    remember_deferred()
+    if serial:
+        apply_animation_off(serial)
+    _mark('speed', speed_state(running=True))
 
 
 def _apply_observation(

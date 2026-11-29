@@ -114,6 +114,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 lite = qs.get('lite', [''])[0] in ('1', 'true', 'yes')
                 payload = build_status_payload(lite=lite)
                 payload['crmConnected'] = crm_status_recent()
+                from automation.chat_watch import watch_view
+
+                payload['chatAlerts'] = watch_view()['chatAlerts']
                 _json_response(self, 200, payload)
             except Exception as e:
                 logger.exception('status failed')
@@ -282,6 +285,75 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 _json_response(self, 503, {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'})
             return
 
+        if path == '/watch/chat-list':
+            from automation.chat_watch import set_watch
+
+            interval = body.get('intervalSec')
+            try:
+                interval_sec = int(interval) if interval is not None else None
+            except (TypeError, ValueError):
+                interval_sec = None
+            view = set_watch(enabled=bool(body.get('enabled')), interval_sec=interval_sec)
+            _json_response(self, 200, {'ok': True, **view})
+            return
+
+        if path == '/watch/ack':
+            from automation.chat_watch import ack_chat_ids
+
+            raw = body.get('chatIds')
+            ids = [str(item) for item in raw] if isinstance(raw, list) else []
+            _json_response(self, 200, {'ok': True, 'acked': ack_chat_ids(ids)})
+            return
+
+        if path == '/chat/transcript':
+            from automation.chat_list import MisoChatError
+            from automation.chat_transcript import extract_transcript
+
+            chat_id = str(body.get('chatId') or '').strip()
+            if not chat_id:
+                _json_response(self, 400, {'ok': False, 'error': 'chatId 가 필요합니다.', 'code': 'BAD_REQUEST'})
+                return
+            try:
+                limit = int(body.get('maxMessages') or 80)
+            except (TypeError, ValueError):
+                limit = 80
+            try:
+                payload = extract_transcript(chat_id=chat_id, max_messages=limit)
+                _json_response(self, 200 if payload.get('ok') else 503, payload)
+            except MisoChatError as exc:
+                _json_response(self, 503, {'ok': False, 'error': str(exc), 'code': getattr(exc, 'code', 'CHAT_NOT_FOUND')})
+            except Exception as exc:
+                logger.exception('transcript failed')
+                _json_response(self, 500, {'ok': False, 'error': '대화 내용을 읽지 못했습니다.', 'code': 'UI_CHANGED'})
+            return
+
+        if path == '/chat/open':
+            from automation.chat_open import open_named_chat
+
+            try:
+                payload = open_named_chat(
+                    chat_id=str(body.get('chatId') or '').strip() or None,
+                    title=str(body.get('title') or '').strip() or None,
+                    service_summary=str(body.get('serviceSummary') or '').strip() or None,
+                )
+                _json_response(self, 200 if payload.get('ok') else 503, payload)
+            except Exception:
+                logger.exception('chat open failed')
+                _json_response(self, 503, {'ok': False, 'error': '채팅방을 열지 못했습니다.', 'code': 'SCREEN_READ_FAILED'})
+            return
+
+        if path == '/update':
+            from desktop.bridge_control import request_update
+
+            _json_response(self, 200, request_update())
+            return
+
+        if path == '/restart':
+            from desktop.bridge_control import request_restart
+
+            _json_response(self, 200, request_restart())
+            return
+
         if path == '/miso/install':
             ok, detail = open_miso_install_screen()
             if ok:
@@ -295,6 +367,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), BridgeHandler)
+    from automation.chat_watch import ensure_started
+
+    ensure_started()
     logger.info(
         'Miso bridge v%s (API %s) listening on http://%s:%s',
         APP_VERSION,

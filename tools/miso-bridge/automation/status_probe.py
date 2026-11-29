@@ -135,6 +135,10 @@ def _apply_stage(payload: dict, *, serial: str | None, booted: bool, locale: str
         timezone=timezone,
     )
     install = install_view(installed=installed)
+    if running:
+        from automation.ldplayer_setup import note_speed_while_running
+
+        note_speed_while_running(serial=serial if booted else None, running=True)
     payload['setupStage'] = resolve_setup_stage(
         player_installed=installed,
         install_phase=str(install.get('phase') or ''),
@@ -147,6 +151,14 @@ def _apply_stage(payload: dict, *, serial: str | None, booted: bool, locale: str
     )
     payload['install'] = install
     payload['autoSetup'] = setup_view()
+    if running:
+        from automation.phone_speed import speed_note
+
+        note = speed_note()
+        notes = list(payload.get('notes') or [])
+        if note and note not in notes:
+            notes.append(note)
+            payload['notes'] = notes
     return payload
 
 

@@ -68,13 +68,17 @@ def _dump_succeeded(text: str) -> bool:
 
 
 def dump_ui(serial: str | None, tag: str = 'miso-ui') -> ET.Element:
-    """화면 XML 을 읽는다. 실패하면 1.5초 간격으로 최대 3번 다시 시도한다."""
+    """화면 XML 을 읽는다. 실패하면 0.4초 뒤 한 번만 다시 시도한다."""
     remote = f'/sdcard/{tag}.xml'
     try:
-        for attempt in range(3):
+        for attempt in range(2):
             if attempt:
-                time.sleep(1.5)
-            code, out, err = shell_result(serial, f'uiautomator dump {remote}', timeout=45)
+                time.sleep(0.4)
+            code, out, err = shell_result(
+                serial,
+                f'uiautomator dump --compressed {remote}',
+                timeout=20,
+            )
             blob = f'{out}\n{err}'.strip()
             if code != 0 or not _dump_succeeded(blob):
                 release_uiautomator(serial)
@@ -92,7 +96,7 @@ def dump_ui(serial: str | None, tag: str = 'miso-ui') -> ET.Element:
         raise ScreenReadError()
     finally:
         release_uiautomator(serial)
-        time.sleep(0.15)
+        time.sleep(0.05)
 
 
 def iter_nodes(root: ET.Element):

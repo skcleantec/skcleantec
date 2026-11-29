@@ -57,7 +57,8 @@ export type MisoBridgeStatus = {
     message?: string | null;
   } | null;
   /** 0.5.0~: 자동 설정 항목별 진행 */
-  autoSetup?: Partial<Record<'size' | 'adb' | 'boot' | 'locale', 'todo' | 'doing' | 'done' | 'failed' | string>> | null;
+  autoSetup?: Partial<Record<'size' | 'adb' | 'boot' | 'locale' | 'speed', 'todo' | 'doing' | 'done' | 'failed' | string>> | null;
+  chatAlerts?: MisoChatAlert[];
   /** 0.4.0부터: 폰으로 쓰는 것 — 'ldplayer'(LD플레이어) | 'avd'(가상폰) */
   phoneSource?: 'ldplayer' | 'avd' | string | null;
   /** 화면에 보일 이름(「LD플레이어」, 「가상폰」) */
@@ -136,6 +137,39 @@ export type MisoExtractPayload = {
   rawStatusText?: string | null;
   messagesPreview?: string | null;
   orderDetail?: MisoOrderDetail | null;
+  error?: string;
+  code?: string;
+};
+
+export type MisoChatAlertKind = 'new_chat' | 'new_message';
+
+export type MisoChatAlert = {
+  chatId: string;
+  title: string;
+  preview: string;
+  updatedAtLabel: string;
+  unread: boolean;
+  kind: MisoChatAlertKind;
+};
+
+export type MisoChatTranscriptMessage = {
+  from: 'customer' | 'me';
+  text: string;
+  timeLabel: string;
+};
+
+export type MisoChatTranscriptResult = {
+  ok: boolean;
+  chatId?: string;
+  messages: MisoChatTranscriptMessage[];
+  truncated?: boolean;
+  error?: string;
+  code?: string;
+};
+
+export type MisoChatOpenResult = {
+  ok: boolean;
+  chatId?: string;
   error?: string;
   code?: string;
 };

@@ -254,7 +254,9 @@ def find_phone_icon_bounds(root) -> tuple[int, int, int, int] | None:
         if not bounds:
             continue
         x1, y1, x2, y2 = bounds
-        if y2 > 320 or y1 < 120 or x1 < 820:
+        if y1 < 40 or y2 > 280 or x1 < 700:
+            continue
+        if (x2 - x1) > 180 or (y2 - y1) > 180:
             continue
         blob = f'{n.text} {n.content_desc}'.lower()
         score = x1
@@ -268,6 +270,14 @@ def find_phone_icon_bounds(root) -> tuple[int, int, int, int] | None:
         icon_candidates.sort(key=lambda x: -x[0])
         return icon_candidates[0][1]
     return None
+
+
+_LIVE_CALL_MARKERS = ('통화 종료', '전화 끊기', '거는 중', '전화 거는 중', 'End call')
+
+
+def looks_like_live_call(root) -> bool:
+    blob = '\n'.join(collect_texts(root))
+    return any(marker in blob for marker in _LIVE_CALL_MARKERS)
 
 
 def is_phone_modal_open(root) -> bool:
@@ -293,6 +303,9 @@ def extract_phone_via_call_icon(serial: str | None, chat_root) -> tuple[str | No
     time.sleep(1.6)
 
     modal_root = dump_ui(serial, 'miso-phone-modal')
+    if looks_like_live_call(modal_root):
+        press_back(serial, 2)
+        return None, False, '통화 화면이 떠서 닫았습니다.'
     if not is_phone_modal_open(modal_root):
         return None, False, None
 
