@@ -37,6 +37,8 @@ LOGIN_HINTS = ('로그인', '휴대폰', '인증번호', '시작하기')
 CHAT_NOT_FOUND_MESSAGE = '선택한 채팅방을 찾지 못했습니다. 채팅 목록을 다시 열어 주세요.'
 CHAT_REQUIRED_MESSAGE = '보낼 채팅방을 먼저 고르세요.'
 DUPLICATE_CHAT_MESSAGE = '같은 이름 채팅이 여러 개'
+DRAFT_IN_CHAT_MESSAGE = '미소 채팅방에 쓰던 글이 있어 목록으로 나가지 않았습니다.'
+_COMPOSER_PLACEHOLDERS = ('메시지를 입력해주세요', '메세지를 입력해주세요', '메시지 입력')
 
 _UNREAD_RE = re.compile(r'^(?:\d+|안\s*읽음|읽지\s*않음)$')
 _CLOCK_RE = re.compile(r'\d{1,2}:\d{2}')
@@ -172,6 +174,102 @@ def _looks_like_login_screen(root) -> bool:
     return hits >= 2
 
 
+def _resource_tail(node) -> str:
+    return (node.resource_id or '').rsplit('/', 1)[-1]
+
+
+def _is_composer_node(node) -> bool:
+    rid = _resource_tail(node)
+    if rid == 'chat-composer-input' or 'composer' in rid:
+        return True
+    blob = f'{node.text} {node.content_desc}'
+    return ('메시지' in blob or '메세지' in blob) and '입력' in blob
+
+
+def composer_draft_text(root) -> str:
+    """입력칸에 사람이 써 둔 글. 안내 문구만 있으면 빈 문자열."""
+    for node in collect_nodes(root):
+        if not _is_composer_node(node):
+            continue
+        text = (node.text or '').strip()
+        if text and text not in _COMPOSER_PLACEHOLDERS:
+            return text
+    return ''
+
+
+def classify_miso_screen(root) -> str:
+    """대화 목록 / 채팅방 안 / 다른 탭 / 고객용 화면 / 알 수 없음."""
+    try:
+        if parse_list_rows(root):
+            return 'chat_list'
+    except MisoChatError:
+        return 'chat_list'
+    nodes = collect_nodes(root)
+    in_room = any(
+        _is_composer_node(node) or _resource_tail(node) == 'chat-header-title'
+        for node in nodes
+    )
+    if in_room and not find_chat_tab(root):
+        return 'chat_room'
+    if on_catalog_home(root):
+        return 'customer'
+    if any(_resource_tail(node) == 'channel-list-title' and node.text == '대화' for node in nodes):
+        return 'chat_list'
+    if find_chat_tab(root):
+        return 'other_tab'
+    return 'unknown'
+
+
+def find_room_back_button(root):
+    """채팅방 왼쪽 위 뒤로. 입력칸은 고르지 않는다."""
+    labeled: list = []
+    corner: list = []
+    for node in collect_nodes(root):
+        if _is_composer_node(node):
+            continue
+        rid = _resource_tail(node)
+        label = f'{node.text} {node.content_desc}'.strip()
+        if rid in ('back-button', 'chat-header-back') or label in ('뒤로', '뒤로가기', '←'):
+            if node.center:
+                labeled.append(node)
+            continue
+        center = node.center
+        if node.clickable and center and center[0] <= 120 and center[1] <= 180:
+            corner.append(node)
+    if labeled:
+        return labeled[0]
+    return corner[0] if corner else None
+
+
+def _press_room_back(serial: str | None, root) -> None:
+    button = find_room_back_button(root)
+    if button is not None:
+        tap_node(serial, button)
+        return
+    press_back(serial, 1)
+
+
+def _exit_open_chat_room(serial: str | None, root):
+    """채팅방이면 목록이 보이게 뒤로 나간다. 입력칸에 글이 있으면 나가지 않는다."""
+    for _ in range(3):
+        if classify_miso_screen(root) != 'chat_room':
+            return root, None
+        if composer_draft_text(root):
+            return root, DRAFT_IN_CHAT_MESSAGE
+        _press_room_back(serial, root)
+        time.sleep(0.9)
+        root = dump_ui(serial, 'miso-open-chats-back')
+    if classify_miso_screen(root) == 'chat_room' and composer_draft_text(root):
+        return root, DRAFT_IN_CHAT_MESSAGE
+    if not find_chat_tab(root) and classify_miso_screen(root) not in ('chat_list', 'other_tab'):
+        launch_miso_app(serial)
+        root = dump_ui(serial, 'miso-open-chats-relaunch')
+        root, blocked = _settle_screen(serial, root, 'miso-open-chats-relaunch')
+        if blocked:
+            return root, blocked
+    return root, None
+
+
 def _on_chat_list(root) -> bool:
     try:
         if parse_list_rows(root):
@@ -263,6 +361,13 @@ def _open_chats_body(serial: str, *, force_launch: bool = False, gentle: bool = 
             'code': 'MISO_NOT_LOGGED_IN',
             'items': [],
         }
+
+    if classify_miso_screen(root) == 'chat_room':
+        root, leave_error = _exit_open_chat_room(serial, root)
+        if leave_error == DRAFT_IN_CHAT_MESSAGE:
+            return {'ok': False, 'error': leave_error, 'code': 'CHAT_DRAFT', 'items': []}
+        if leave_error:
+            return _block_payload(leave_error)
 
     try:
         rows = parse_list_rows(root)

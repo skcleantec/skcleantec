@@ -203,3 +203,66 @@ class RoomMatchTest(unittest.TestCase):
         )
         _tap_detail_back(None, root)
         self.assertEqual(tapped, [(52, 132)])
+
+
+ROOM_XML = """<?xml version="1.0" encoding="utf-8"?>
+<hierarchy>
+  <node text="가*나" content-desc="" resource-id="chat-header-title" clickable="false" bounds="[140,80][320,140]"/>
+  <node text="" content-desc="11월 2일(금), 견적 제출, 입주청소" clickable="true" bounds="[40,200][860,360]"/>
+  <node text="{composer}" content-desc="" resource-id="chat-composer-input" clickable="true" bounds="[40,1480][760,1560]"/>
+</hierarchy>
+"""
+
+OTHER_TAB_XML = """<?xml version="1.0" encoding="utf-8"?>
+<hierarchy>
+  <node text="" content-desc="내 일정" resource-id="tab-my-jobs" clickable="true" bounds="[0,1500][180,1580]"/>
+  <node text="" content-desc="대화하기" resource-id="tab-chat" clickable="true" bounds="[540,1500][720,1580]"/>
+</hierarchy>
+"""
+
+CUSTOMER_XML = """<?xml version="1.0" encoding="utf-8"?>
+<hierarchy>
+  <node text="" content-desc="AI 홈" resource-id="tab-ai-home" clickable="true" bounds="[0,1500][220,1580]"/>
+  <node text="" content-desc="마이페이지" resource-id="tab-my-page" clickable="true" bounds="[660,1500][880,1580]"/>
+</hierarchy>
+"""
+
+
+class ScreenKindTest(unittest.TestCase):
+    def test_classifies_list_room_other_tab_and_customer(self) -> None:
+        from automation.chat_list import classify_miso_screen, composer_draft_text
+
+        self.assertEqual(classify_miso_screen(ET.fromstring(LIST_ROW_XML)), 'chat_list')
+        empty = ET.fromstring(ROOM_XML.format(composer='메시지를 입력해주세요'))
+        self.assertEqual(classify_miso_screen(empty), 'chat_room')
+        self.assertEqual(composer_draft_text(empty), '')
+        draft = ET.fromstring(ROOM_XML.format(composer='남겨 둔 글'))
+        self.assertEqual(classify_miso_screen(draft), 'chat_room')
+        self.assertEqual(composer_draft_text(draft), '남겨 둔 글')
+        self.assertEqual(classify_miso_screen(ET.fromstring(OTHER_TAB_XML)), 'other_tab')
+        self.assertEqual(classify_miso_screen(ET.fromstring(CUSTOMER_XML)), 'customer')
+        self.assertEqual(classify_miso_screen(ET.fromstring('<hierarchy/>')), 'unknown')
+
+    def test_draft_text_does_not_leave_the_room(self) -> None:
+        from automation import chat_list
+
+        moved: list[str] = []
+        chat_list.press_back = lambda serial, times=1: moved.append('back')  # type: ignore[method-assign]
+        chat_list.tap_node = lambda serial, node: moved.append('tap')  # type: ignore[method-assign]
+        root = ET.fromstring(ROOM_XML.format(composer='남겨 둔 글'))
+        _same, error = chat_list._exit_open_chat_room('serial', root)
+        self.assertEqual(error, chat_list.DRAFT_IN_CHAT_MESSAGE)
+        self.assertEqual(moved, [])
+
+    def test_empty_composer_backs_out_once(self) -> None:
+        from automation import chat_list
+
+        moved: list[str] = []
+        chat_list.press_back = lambda serial, times=1: moved.append('back')  # type: ignore[method-assign]
+        chat_list.time.sleep = lambda seconds: None  # type: ignore[method-assign]
+        chat_list.dump_ui = lambda serial, tag: ET.fromstring(LIST_ROW_XML)  # type: ignore[method-assign]
+        root = ET.fromstring(ROOM_XML.format(composer='메시지를 입력해주세요'))
+        landed, error = chat_list._exit_open_chat_room('serial', root)
+        self.assertIsNone(error)
+        self.assertEqual(moved, ['back'])
+        self.assertEqual(chat_list.classify_miso_screen(landed), 'chat_list')
