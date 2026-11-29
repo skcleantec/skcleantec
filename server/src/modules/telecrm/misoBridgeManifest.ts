@@ -1,7 +1,7 @@
 /** @see tools/miso-bridge/version_info.py — 설치 프로그램 버전과 맞춘다 */
 
 const MISO_BRIDGE_MIN_VERSION = 1;
-const MISO_BRIDGE_APP_VERSION = '0.3.9';
+const MISO_BRIDGE_APP_VERSION = '0.5.2';
 
 /** Release Setup.exe sha256 — Railway 변수 누락일 때 폴백. 빌드 후 채운다. */
 const SETUP_SHA256_BY_VERSION: Record<string, string> = {
@@ -15,6 +15,8 @@ const SETUP_SHA256_BY_VERSION: Record<string, string> = {
   '0.3.7': 'd2abbdc107e4282c635122ec55956ad09f9df4085e1de08b586f9e15aa7e7c07',
   '0.3.8': '998dc725929599db32e9340e58fdc668b17dbc4d4af5fa240ca66505e2d48869',
   '0.3.9': '9f35d0cf614c26ee7ce0559392de372f9dfd9622acec469d5eb4d7ec586f1f8b',
+  '0.5.1': 'f6205c16f0a15f67625eaeaf6b706aaf03ff423a76125d01e7f8d810d8aa03af',
+  '0.5.2': 'dc6bcac1c2b3d76ed19c00243b8e7de7d92d1c1e0f58561a1a0f1cc5bda33145',
 };
 
 export type MisoBridgeManifest = {
@@ -66,7 +68,9 @@ export function getMisoBridgeManifest(): MisoBridgeManifest {
   const latestVersion =
     compareSemver(envLatest, MISO_BRIDGE_APP_VERSION) < 0 ? MISO_BRIDGE_APP_VERSION : envLatest;
   const envDownloadUrl = process.env.MISO_BRIDGE_DOWNLOAD_URL?.trim() || '';
-  const releaseNotes = process.env.MISO_BRIDGE_RELEASE_NOTES?.trim() || '';
+  const releaseNotes =
+    process.env.MISO_BRIDGE_RELEASE_NOTES?.trim() ||
+    (latestVersion === MISO_BRIDGE_APP_VERSION ? 'LD플레이어로 미소를 연동합니다. 대화 목록을 30건씩 더 불러옵니다.' : '');
   const urlVersion = envDownloadUrl ? versionFromSetupUrl(envDownloadUrl) : null;
   const downloadUrl =
     envDownloadUrl && urlVersion === latestVersion
