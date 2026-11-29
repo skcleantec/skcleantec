@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import type { CrewLayoutContext } from '../../components/layout/CrewLayout';
 import { getCrewToken, subscribeCrewAuth } from '../../stores/crewAuth';
 import {
@@ -65,6 +65,27 @@ export function CrewHomePage() {
   }, [me, loadStaffNotices]);
 
   useInboxRealtime(crewToken ?? '', loadStaffNotices, Boolean(crewToken && me));
+
+  // 공지 안내 창의 「확인」 → 그 공지로 내려가 잠깐 표시한다
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openNoticeId = searchParams.get('openNotice');
+  const [flashNoticeId, setFlashNoticeId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openNoticeId || staffNotices.length === 0) return;
+    const el = document.getElementById(`crew-notice-${openNoticeId}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFlashNoticeId(openNoticeId);
+    const t = window.setTimeout(() => setFlashNoticeId(null), 2500);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('openNotice');
+        return next;
+      },
+      { replace: true },
+    );
+    return () => window.clearTimeout(t);
+  }, [openNoticeId, staffNotices, setSearchParams]);
 
   const loadStats = useCallback(
     async (payDay: number | null, payYmd: string | null) => {
@@ -199,7 +220,13 @@ export function CrewHomePage() {
         ) : (
           <ul className="max-h-[70vh] space-y-2 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]">
             {staffNotices.map((n) => (
-              <li key={n.id} className="min-w-0 rounded-xl border border-slate-100 bg-slate-50/90 px-2.5 py-2 text-[12px]">
+              <li
+                key={n.id}
+                id={`crew-notice-${n.id}`}
+                className={`min-w-0 rounded-xl border px-2.5 py-2 text-[12px] transition-colors ${
+                  flashNoticeId === n.id ? 'border-violet-300 bg-violet-50' : 'border-slate-100 bg-slate-50/90'
+                }`}
+              >
                 {n.content?.trim() ? (
                   <p className="whitespace-pre-wrap break-words font-medium text-slate-800">{n.content}</p>
                 ) : null}

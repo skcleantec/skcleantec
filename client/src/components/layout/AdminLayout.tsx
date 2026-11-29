@@ -26,6 +26,7 @@ import {
 } from '../../utils/prefetchAdminPages';
 import { runWhenIdle } from '../../utils/deferWhenIdle';
 import { useStaffAppPushNavigation } from '../../hooks/useStaffAppPushNavigation';
+import { NoticeReminderPrompt } from '../messages/NoticeReminderPrompt';
 import { useStaffAppNativePushRegister } from '../../hooks/useStaffAppNativePushRegister';
 import { isCbiseoStaffNativeApp } from '../../utils/cbiseoNativeApp';
 import { canAccessTelecrm, canShowTelecrmDashboard } from '../../utils/telecrmDashboardAccess';
@@ -925,6 +926,19 @@ export function AdminLayout() {
     <NavFavoritesProvider app="admin" tenantSlug={tenantSlug} userId={meUserId}>
     <div className="relative min-h-0 h-dvh max-h-dvh bg-[#edf0f5] flex flex-col overflow-hidden font-sans antialiased">
     {pushPrompt}
+    <NoticeReminderPrompt
+      token={adminToken}
+      scope="staff"
+      enabled={Boolean(adminToken) && meRole === 'MARKETER'}
+      hideOnPath="/admin/messages"
+      targetFor={(p) => {
+        const q = new URLSearchParams();
+        if (p.senderId) q.set('openUser', p.senderId);
+        if (p.messageId) q.set('openMessage', p.messageId);
+        const qs = q.toString();
+        return qs ? `/admin/messages?${qs}` : '/admin/messages';
+      }}
+    />
       <CardPaymentApprovedAlert token={adminToken} enabled={Boolean(adminToken)} />
       <BankDepositLiveToast
         token={adminToken}

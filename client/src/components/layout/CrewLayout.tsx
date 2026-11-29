@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useSyncExternalStore, useMemo } from 'react';
 import { Outlet, useNavigate, NavLink, useLocation } from 'react-router-dom';
 import { getCrewToken, subscribeCrewAuth, clearCrewToken } from '../../stores/crewAuth';
+import { NoticeReminderPrompt } from '../messages/NoticeReminderPrompt';
 import { getCrewMe } from '../../api/crew';
 import { isAuthSessionExpiredError } from '../../api/auth';
 import type { CrewMeResponse } from '../../api/crew';
@@ -168,6 +169,12 @@ export function CrewLayout() {
   return (
     <CrewUiLanguageProvider crewUiLanguage={me?.group.crewUiLanguage}>
       <div className={`relative flex min-h-screen flex-col font-sans antialiased ${CREW_PAGE_BG}`}>
+        <NoticeReminderPrompt
+          token={crewToken}
+          scope="crew"
+          enabled={Boolean(crewToken && me)}
+          targetFor={(p) => (p.crewNoticeId ? `/crew?openNotice=${encodeURIComponent(p.crewNoticeId)}` : '/crew')}
+        />
         <div className="staff-top-safe relative z-20 shrink-0">
           {rosterAckBanner ? (
             <RosterAckBanner payload={rosterAckBanner} onDismiss={dismissRosterAckBanner} />

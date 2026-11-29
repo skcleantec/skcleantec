@@ -43,6 +43,7 @@ import { TeamBankDepositCenter } from '../bank-deposit/TeamBankDepositCenter';
 import { hasFeature } from '@shared/tenantFeatureModules';
 import { fetchTeamLeaderTrainingMeta } from '../../api/teamLeaderTraining';
 import { useStaffAppPushNavigation } from '../../hooks/useStaffAppPushNavigation';
+import { NoticeReminderPrompt } from '../messages/NoticeReminderPrompt';
 import { useStaffAppNativePushRegister } from '../../hooks/useStaffAppNativePushRegister';
 import { isCbiseoStaffNativeApp } from '../../utils/cbiseoNativeApp';
 import { performStaffLogout } from '../../utils/staffLogout';
@@ -871,6 +872,13 @@ export function TeamLayout() {
     <NavFavoritesProvider app="team" tenantSlug={tenantSlug} userId={viewerUserId}>
     <div className="relative min-h-0 h-dvh max-h-dvh bg-[#edf0f5] flex flex-col overflow-hidden font-sans antialiased">
     {pushPrompt}
+    <NoticeReminderPrompt
+      token={teamToken}
+      scope="staff"
+      enabled={Boolean(teamToken) && !isTeamStaffPreviewSearch(location.search)}
+      hideOnPath="/team/messages"
+      targetFor={(p) => (p.messageId ? `/team/messages?openMessage=${encodeURIComponent(p.messageId)}` : '/team/messages')}
+    />
       <CardPaymentApprovedAlert token={teamToken} enabled={Boolean(teamToken)} />
       <TeamBankDepositCenter
         token={teamToken}
