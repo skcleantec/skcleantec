@@ -35,6 +35,10 @@ CHAT_LIST = """<hierarchy>
 </hierarchy>"""
 
 
+DATE_WITHOUT_WEEKDAY = ROOM.replace('12월 9일(수)', '12월 9일')
+OTHER_DATE = ROOM.replace('12월 9일(수)', '1월 2일')
+
+
 class SendRoomMarkTest(unittest.TestCase):
     def test_message_changes_chat_id_but_not_the_send_mark(self) -> None:
         before = ET.fromstring(ROOM)
@@ -43,6 +47,11 @@ class SendRoomMarkTest(unittest.TestCase):
         self.assertEqual(mark, ('가*나', '이사청소/입주청소', '12월9일(수)'))
         self.assertNotEqual(open_room_chat_id(before), open_room_chat_id(after))
         self.assertTrue(same_send_room(mark, after))
+
+    def test_weekday_wording_stays_the_same_day(self) -> None:
+        mark = send_room_mark(ET.fromstring(ROOM))
+        self.assertTrue(same_send_room(mark, ET.fromstring(DATE_WITHOUT_WEEKDAY)))
+        self.assertFalse(same_send_room(mark, ET.fromstring(OTHER_DATE)))
 
     def test_other_room_or_list_stops(self) -> None:
         mark = send_room_mark(ET.fromstring(ROOM))

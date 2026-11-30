@@ -663,11 +663,38 @@ def send_room_mark(root) -> tuple[str, str, str] | None:
     return (name, service, date)
 
 
+def _month_day(text: str) -> str:
+    found = DATE_IN_DESC_RE.search(text or '')
+    if not found:
+        return ''
+    return re.sub(r'\s+', '', found.group(0))
+
+
+def _same_service(left: str, right: str) -> bool:
+    if left == right:
+        return True
+    return bool(left and right and (left in right or right in left))
+
+
+def room_mark_difference(mark: tuple[str, str, str] | None, root) -> str | None:
+    """같으면 None. 다르면 name, service, date, not-room 중 하나."""
+    if not mark or not is_chat_detail(root):
+        return 'not-room'
+    now = send_room_mark(root)
+    if now is None:
+        return 'not-room'
+    if now[0] != mark[0]:
+        return 'name'
+    if mark[1] and now[1] and not _same_service(mark[1], now[1]):
+        return 'service'
+    if mark[2] and now[2] and _month_day(mark[2]) != _month_day(now[2]):
+        return 'date'
+    return None
+
+
 def same_send_room(mark: tuple[str, str, str] | None, root) -> bool:
     """같은 보내기 안에서는 이름·서비스·날짜가 같으면 같은 방이다."""
-    if not mark:
-        return False
-    return send_room_mark(root) == mark
+    return room_mark_difference(mark, root) is None
 
 
 def other_screen_than(expected_name: str, *, page_mode: str, current_name: str, on_detail: bool) -> bool:

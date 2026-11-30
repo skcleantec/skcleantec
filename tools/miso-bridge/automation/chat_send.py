@@ -8,7 +8,12 @@ from typing import Any
 logger = logging.getLogger('miso-bridge')
 
 from automation.adb_client import first_online_emulator
-from automation.chat_extract import is_chat_detail, open_room_chat_id, same_send_room, send_room_mark
+from automation.chat_extract import (
+    is_chat_detail,
+    open_room_chat_id,
+    room_mark_difference,
+    send_room_mark,
+)
 from automation.chat_list import (
     _adb_lock,
     _now_iso,
@@ -42,6 +47,26 @@ def find_send_button(root):
         if blob in ('send', '보내기', '전송') or n.content_desc == 'send':
             return n
     return find_clickable_by_desc_contains(root, 'send')
+
+
+def _mark_on_screen(serial: str | None, mark: tuple[str, str, str]) -> str | None:
+    """한 번 어긋나면 화면이 잠잠해진 뒤 다시 본다. 같으면 None."""
+    reason = 'not-room'
+    for attempt in range(2):
+        if attempt:
+            time.sleep(0.6)
+        root = dump_ui(serial, 'miso-send-room')
+        reason = room_mark_difference(mark, root)
+        if reason is None:
+            return None
+    return reason
+
+
+def _ensure_mark(serial: str | None, mark: tuple[str, str, str], root) -> str | None:
+    reason = room_mark_difference(mark, root)
+    if reason is None:
+        return None
+    return _mark_on_screen(serial, mark)
 
 
 def _same_open_room(requested: str, current: str, root) -> bool:
@@ -114,8 +139,9 @@ def _send_chat_message(
             logger.info('text refused %s', blocked.get('code'))
             return blocked
         if room_mark is not None:
-            if not same_send_room(room_mark, chat_root):
-                logger.info('text refused ROOM_MISMATCH')
+            difference = _ensure_mark(serial, room_mark, chat_root)
+            if difference:
+                logger.info('text refused ROOM_MISMATCH %s', difference)
                 return {
                     'ok': False,
                     'error': '지금 열린 방이 아닙니다.',
@@ -163,8 +189,9 @@ def _deliver_text(
         time.sleep(0.4)
         confirm = dump_ui(serial, 'miso-send-precheck')
         if room_mark is not None:
-            if not same_send_room(room_mark, confirm):
-                logger.info('text refused ROOM_MISMATCH')
+            difference = _ensure_mark(serial, room_mark, confirm)
+            if difference:
+                logger.info('text refused ROOM_MISMATCH %s', difference)
                 return {
                     'ok': False,
                     'error': '지금 열린 방이 아닙니다.',
@@ -201,14 +228,16 @@ def _deliver_text(
         time.sleep(0.8)
 
         after = dump_ui(serial, 'miso-send-after')
-        if room_mark is not None and not same_send_room(room_mark, after):
-            logger.info('text refused ROOM_MISMATCH')
-            return {
-                'ok': False,
-                'error': '지금 열린 방이 아닙니다.',
-                'code': 'ROOM_MISMATCH',
-                'chatId': open_room_chat_id(after) or None,
-            }
+        if room_mark is not None:
+            difference = _ensure_mark(serial, room_mark, after)
+            if difference:
+                logger.info('text refused ROOM_MISMATCH %s', difference)
+                return {
+                    'ok': False,
+                    'error': '지금 열린 방이 아닙니다.',
+                    'code': 'ROOM_MISMATCH',
+                    'chatId': open_room_chat_id(after) or None,
+                }
         if not is_chat_detail(after):
             logger.info('text refused UI_CHANGED')
             return {
@@ -361,8 +390,9 @@ def _send_chat_image(
             logger.info('image refused %s', blocked.get('code'))
             return blocked
         if room_mark is not None:
-            if not same_send_room(room_mark, _root):
-                logger.info('image refused ROOM_MISMATCH')
+            difference = _ensure_mark(serial, room_mark, _root)
+            if difference:
+                logger.info('image refused ROOM_MISMATCH %s', difference)
                 return {'ok': False, 'error': '지금 열린 방이 아닙니다.', 'code': 'ROOM_MISMATCH', 'chatId': current or None}
         elif target and not _same_open_room(target, current, _root):
             logger.info('image refused ROOM_MISMATCH')
@@ -459,10 +489,12 @@ def _deliver_image(
                 press_back(serial, 2)
                 raise RuntimeError('통화 화면이 떠서 닫았습니다.')
             if is_chat_detail(after):
-                if room_mark is not None and not same_send_room(room_mark, after):
-                    mismatch = RuntimeError('다른 방이 열려 사진 보내기를 멈췄습니다.')
-                    mismatch.code = 'ROOM_MISMATCH'  # type: ignore[attr-defined]
-                    raise mismatch
+                if room_mark is not None:
+                    difference = _ensure_mark(serial, room_mark, after)
+                    if difference:
+                        mismatch = RuntimeError('다른 방이 열려 사진 보내기를 멈췄습니다.')
+                        mismatch.code = 'ROOM_MISMATCH'  # type: ignore[attr-defined]
+                        raise mismatch
                 return {'ok': True, 'sentAt': _now_iso(), 'chatId': target}
         if _picker_open(after):
             press_back(serial, 1)
