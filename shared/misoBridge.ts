@@ -74,6 +74,8 @@ export type MisoBridgeStatus = {
   resolutionOk?: boolean | null;
   /** CRM 편의 — HTTP 응답 수신 여부 */
   bridgeRunning?: boolean;
+  /** CRM 편의 — 연동 프로그램은 켜져 있는데 상태 조회가 시간 안에 오지 않음 */
+  bridgeUnresponsive?: boolean;
 };
 
 export type MisoChatListItem = {

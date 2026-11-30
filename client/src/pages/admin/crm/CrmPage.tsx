@@ -1606,6 +1606,8 @@ export function CrmPage() {
     returnToList: returnMisoToChatList,
     room: misoRoom,
     fixResolution: fixMisoPhoneSize,
+    restartBridge: restartMisoBridgeApp,
+    rebootPhone: rebootMisoPhone,
     installLdPlayer: installMisoLd,
     runLdSetup: runMisoLdSetup,
     openInstall: openMisoInstall,
@@ -2482,6 +2484,8 @@ export function CrmPage() {
                     onStartEmulator={() => void startMisoEmulator()}
                     onShowPhone={() => void showMisoPhone()}
                     onFixResolution={() => void fixMisoPhoneSize()}
+                    onRestartBridge={() => void restartMisoBridgeApp()}
+                    onRebootPhone={() => void rebootMisoPhone()}
                     onInstallLd={() => void installMisoLd()}
                     onRunSetup={() => void runMisoLdSetup()}
                     onOpenInstall={() => void openMisoInstall()}

@@ -25,6 +25,8 @@ export function CrmMisoTopBar({
   onStartEmulator,
   onShowPhone,
   onFixResolution,
+  onRestartBridge,
+  onRebootPhone,
   onInstallLd,
   onRunSetup,
   onOpenInstall,
@@ -52,6 +54,8 @@ export function CrmMisoTopBar({
   onStartEmulator?: () => void;
   onShowPhone?: () => void;
   onFixResolution?: () => void;
+  onRestartBridge?: () => void;
+  onRebootPhone?: () => void;
   onInstallLd?: () => void;
   onRunSetup?: () => void;
   onOpenInstall?: () => void;
@@ -83,10 +87,21 @@ export function CrmMisoTopBar({
   const note = status?.notes?.find((n) => n.trim()) ?? null;
   const ready = bridgeUp && !sizeWrong && (stage === 'ready' || stage == null);
   const setupStep = misoSetupStep(status, bridgeUp);
-  const setupMode = !sizeWrong && setupStep < 5;
   const room = status?.room ?? null;
+  /** 켜져는 있는데 대답이 없음 · LD플레이어 멈춤 · 화면을 1분 넘게 못 읽음 — 처음 설정 안내보다 먼저 보인다 */
+  const unresponsive = !bridgeUp && Boolean(status?.bridgeUnresponsive);
+  const frozen = bridgeUp && stage === 'phone_frozen';
+  const stale = bridgeUp && !frozen && Boolean(room?.stale);
+  const trouble = unresponsive || frozen || stale;
+  const frozenAt = frozen && status?.frozenSince ? shortTime(status.frozenSince) : '';
+  const troubleText = unresponsive
+    ? '미소 연동 프로그램이 켜져 있지만 대답하지 않습니다. 「연동 프로그램 다시 시작」을 눌러 주세요.'
+    : frozen
+      ? `${phoneI} 멈췄습니다${frozenAt ? `(${frozenAt}부터)` : ''}. 「${phone} 다시 켜기」를 눌러 주세요.`
+      : `${phone} 화면을 1분 넘게 읽지 못했습니다. 잠시 뒤에도 그대로면 「연동 프로그램 다시 시작」을 눌러 주세요.`;
+  const setupMode = !trouble && !sizeWrong && setupStep < 5;
   /** 0.7.0~: 목록 대신 LD플레이어에 열린 방 기준으로 쓴다(숨고 창처럼) */
-  const roomMode = ready && Boolean(room);
+  const roomMode = !trouble && ready && Boolean(room);
   const inRoom = room?.pageMode === 'chat_room';
   const roomText = !room
     ? ''
@@ -95,7 +110,9 @@ export function CrmMisoTopBar({
       : room.pageMode === 'chat_list'
         ? `${phone}에서 상담할 미소 채팅방을 여세요.`
         : `${phone}에서 미소 「대화하기」를 열어 주세요.`;
-  const stageText = setupMode
+  const stageText = trouble
+    ? troubleText
+    : setupMode
     ? `처음 설정 ${setupStep}/5 — ${MISO_SETUP_STEPS[setupStep - 1].short}`
     : roomMode && !sizeWrong
     ? roomText
@@ -181,11 +198,21 @@ export function CrmMisoTopBar({
           <span className="text-fluid-xs font-bold text-violet-950">미소 연동</span>
         </div>
 
-        <p className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-700" title={stageText}>
+        <p className={`min-w-0 flex-1 truncate text-fluid-2xs ${trouble ? 'font-semibold text-rose-700' : 'text-slate-700'}`} title={stageText}>
           {stageText}
         </p>
 
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
+          {trouble ? (
+            <button
+              type="button"
+              onClick={() => (frozen ? onRebootPhone?.() : onRestartBridge?.())}
+              disabled={frozen ? !onRebootPhone : !onRestartBridge}
+              className="rounded-lg bg-rose-600 px-3 py-1 text-fluid-2xs font-semibold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+            >
+              {frozen ? `${phone} 다시 켜기` : '연동 프로그램 다시 시작'}
+            </button>
+          ) : null}
           {roomMode && !sizeWrong ? (
             <>
               <button
@@ -208,7 +235,7 @@ export function CrmMisoTopBar({
               ) : null}
             </>
           ) : null}
-          {setupMode || (roomMode && !sizeWrong) ? null : (
+          {trouble || setupMode || (roomMode && !sizeWrong) ? null : (
             <>
           {!bridgeUp && downloadUrl ? (
             <a
@@ -386,4 +413,10 @@ export function CrmMisoTopBar({
       ) : null}
     </div>
   );
+}
+
+function shortTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }

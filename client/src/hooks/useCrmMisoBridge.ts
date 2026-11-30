@@ -13,6 +13,8 @@ import {
   openMisoInstallScreen,
   showMisoEmulatorWindow,
   fixMisoPhoneResolution,
+  restartMisoBridge,
+  rebootMisoLdPlayer,
   installMisoLdPlayer,
   runMisoLdPlayerSetup,
   misoPhoneName,
@@ -386,6 +388,34 @@ export function useCrmMisoBridge({
     }
   }, [notify, refreshStatus]);
 
+  const restartBridge = useCallback(async () => {
+    setError(null);
+    notify('미소 연동 프로그램을 다시 시작합니다. LD플레이어는 그대로 둡니다.');
+    const res = await restartMisoBridge();
+    if (!res.ok) {
+      const msg = res.error ?? '연동 프로그램을 다시 시작하지 못했습니다.';
+      setError(msg);
+      notify(msg);
+      return false;
+    }
+    window.setTimeout(() => void refreshStatus(), 8000);
+    return true;
+  }, [notify, refreshStatus]);
+
+  const rebootPhone = useCallback(async () => {
+    setError(null);
+    notify('LD플레이어를 다시 켜는 중입니다. 미소 채팅 목록까지 1~2분 걸립니다.');
+    const res = await rebootMisoLdPlayer();
+    if (!res.ok) {
+      const msg = res.error ?? 'LD플레이어를 다시 켜지 못했습니다.';
+      setError(msg);
+      notify(msg);
+      return false;
+    }
+    window.setTimeout(() => void refreshStatus(), 3000);
+    return true;
+  }, [notify, refreshStatus]);
+
   const openInstall = useCallback(async () => {
     setError(null);
     try {
@@ -447,6 +477,8 @@ export function useCrmMisoBridge({
     chatAlerts,
     ackAlerts,
     fixResolution,
+    restartBridge,
+    rebootPhone,
     installLdPlayer,
     runLdSetup,
     openInstall,

@@ -45,6 +45,8 @@ function isBridgeConnectionError(err: unknown): boolean {
   );
 }
 
+const MISO_BRIDGE_TIMEOUT_MESSAGE = '미소 연동 프로그램 응답 시간이 초과되었습니다.';
+
 let bridgeFetchChain: Promise<unknown> = Promise.resolve();
 
 function withBridgeFetchQueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -80,7 +82,7 @@ async function bridgeFetch<T>(path: string, init?: RequestInit, timeoutMs = 8000
       return data;
     } catch (err) {
       if (controller.signal.aborted) {
-        throw new Error('미소 연동 프로그램 응답 시간이 초과되었습니다.');
+        throw new Error(MISO_BRIDGE_TIMEOUT_MESSAGE);
       }
       if (isBridgeConnectionError(err)) {
         throw new Error(MISO_BRIDGE_NOT_RUNNING_MESSAGE);
@@ -144,6 +146,7 @@ export async function fetchMisoBridgeStatus(options?: { lite?: boolean }): Promi
     return {
       ok: false,
       bridgeRunning: false,
+      bridgeUnresponsive: msg === MISO_BRIDGE_TIMEOUT_MESSAGE,
       adbConnected: false,
       emulatorReady: false,
       misoInstalled: false,
@@ -364,4 +367,35 @@ export async function ackMisoChatAlerts(chatIds: string[]): Promise<void> {
   } catch {
     /* 다음 상태에서 다시 보임 */
   }
+}
+
+/** 줄 서지 않고 바로 보낸다 — 다른 요청이 막혀 있을 때도 다시 시작·다시 켜기는 닿아야 한다 */
+async function bridgePostDirect(path: string, timeoutMs: number): Promise<{ ok: boolean; message?: string; error?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${MISO_BRIDGE_BASE_URL}${path}`, {
+      method: 'POST',
+      body: '{}',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json', 'X-Cbiseo-Client': 'crm' },
+    });
+    if (res.status === 404) return { ok: false, error: '이 연동 프로그램에는 없는 기능입니다. 최신 버전으로 업데이트해 주세요.' };
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string; error?: string };
+    return { ok: Boolean(data.ok), message: data.message, error: data.error ?? (data.ok ? undefined : data.message) };
+  } catch {
+    return { ok: false, error: controller.signal.aborted ? MISO_BRIDGE_TIMEOUT_MESSAGE : MISO_BRIDGE_NOT_RUNNING_MESSAGE };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/** 연동 프로그램만 다시 시작한다(LD플레이어는 그대로). 0.6.0부터 */
+export function restartMisoBridge() {
+  return bridgePostDirect('/restart', 10_000);
+}
+
+/** 멈춘 LD플레이어만 다시 켜고 미소 채팅 목록까지 연다. 0.7.1부터 */
+export function rebootMisoLdPlayer() {
+  return bridgePostDirect('/ldplayer/reboot', 15_000);
 }
