@@ -195,6 +195,7 @@ import {
   TelecrmCallActivityPage,
   QuoteHelperPage,
 } from './routes/lazyPages';
+import { CrmShortcutEntry } from './pages/admin/crm/CrmShortcutEntry';
 
 function SuspensePage({ children }: { children: ReactNode }) {
   return <Suspense fallback={<RoutePageFallback />}>{children}</Suspense>;
@@ -582,6 +583,7 @@ function App() {
           </Route>
           <Route index element={<Navigate to="dashboard" replace />} />
         </Route>
+        <Route path="/crm" element={<CrmShortcutEntry />} />
         <Route
           path="/admin/crm/quick-schedule-window"
           element={
