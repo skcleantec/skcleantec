@@ -1851,18 +1851,27 @@ export function CrmPage() {
     [handleDismissSoomgoInbox, handleRefreshSoomgoInbox, openChatRoomAndExtract],
   );
 
+  // 숨고 모드와 미소 모드는 하나만 — 한쪽을 켜면 다른 쪽 바·메뉴는 숨긴다
   const handleToggleSoomgoBar = useCallback(() => {
     const next = !soomgoBarOpen;
     setSoomgoBarOpen(next);
+    if (next) setMisoBarOpen(false);
     if (next) void openSoomgo();
     else if (isPopup) fitCrmPopupWindow();
-  }, [isPopup, soomgoBarOpen, setSoomgoBarOpen, openSoomgo]);
+  }, [isPopup, soomgoBarOpen, setSoomgoBarOpen, setMisoBarOpen, openSoomgo]);
 
   const handleToggleMisoBar = useCallback(() => {
     const next = !misoBarOpen;
     setMisoBarOpen(next);
-    if (next) void refreshMisoStatus();
-  }, [misoBarOpen, setMisoBarOpen, refreshMisoStatus]);
+    if (next) {
+      setSoomgoBarOpen(false);
+      void refreshMisoStatus();
+    }
+  }, [misoBarOpen, setMisoBarOpen, setSoomgoBarOpen, refreshMisoStatus]);
+
+  /** 미소 바가 열려 있으면 미소 모드(숨고 메뉴 숨김), 숨고 바가 열려 있으면 숨고 모드(미소 메뉴 숨김) */
+  const misoModeOn = !isMobileApp && misoPlatformEnabled && misoBarOpen;
+  const soomgoModeOn = !isMobileApp && soomgoPlatformEnabled && soomgoBarOpen && !misoModeOn;
 
   const handleIntakeSaved = useCallback(
     (meta?: CrmIntakeSavedMeta) => {
@@ -2427,7 +2436,7 @@ export function CrmPage() {
         <CrmShell
           mobile={isMobileApp}
           fillViewport={!isMobileApp}
-          splitLayout={soomgoPlatformEnabled && soomgoBarOpen && !isMobileApp}
+          splitLayout={soomgoModeOn}
           topBar={
             !isMobileApp ? (
               <>
@@ -2439,7 +2448,7 @@ export function CrmPage() {
                     onUnpin={() => sharedMemo.setPinned(false)}
                   />
                 ) : null}
-                {!isMobileApp && soomgoPlatformEnabled && soomgoUpdateNoticeVisible ? (
+                {!isMobileApp && soomgoPlatformEnabled && soomgoUpdateNoticeVisible && !misoModeOn ? (
                   <CrmSoomgoUpdateStrip
                     status={soomgoStatus}
                     bridgeManifest={soomgoBridgeManifest}
@@ -2454,7 +2463,7 @@ export function CrmPage() {
                 ) : null}
                 {!isMobileApp && soomgoPlatformEnabled ? (
                   <CrmSoomgoTopBar
-                open={soomgoBarOpen}
+                open={soomgoBarOpen && !misoModeOn}
                 onClose={() => setSoomgoBarOpen(false)}
                 status={soomgoStatus}
                 preview={soomgoPreview}
@@ -2567,7 +2576,7 @@ export function CrmPage() {
                     문자
                   </button>
                 ) : null}
-                {!isMobileApp && soomgoPlatformEnabled ? (
+                {!isMobileApp && soomgoPlatformEnabled && !misoModeOn ? (
                   <button
                     type="button"
                     onClick={handleToggleSoomgoBar}
@@ -2589,7 +2598,7 @@ export function CrmPage() {
                     ) : null}
                   </button>
                 ) : null}
-                {!isMobileApp && misoPlatformEnabled ? (
+                {!isMobileApp && misoPlatformEnabled && !soomgoModeOn ? (
                   <button
                     type="button"
                     onClick={handleToggleMisoBar}
@@ -2710,7 +2719,7 @@ export function CrmPage() {
                         {
                           id: 'bridge-extract',
                           label: '정보 갖고오기',
-                          icon: misoBarOpen && !soomgoBarOpen ? <CrmIconMiso /> : <CrmIconSoomgo />,
+                          icon: misoModeOn ? <CrmIconMiso /> : <CrmIconSoomgo />,
                           active: false,
                           loading: bridgeExtractBusy,
                           disabled: (misoBusy || soomgoPanelBusy) && !bridgeExtractBusy,
@@ -2718,7 +2727,7 @@ export function CrmPage() {
                         },
                       ]
                     : []),
-                  ...(soomgoPlatformEnabled
+                  ...(soomgoPlatformEnabled && !misoModeOn
                     ? [
                         {
                           id: 'soomgo-call',
