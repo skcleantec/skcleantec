@@ -396,6 +396,11 @@ model Tenant {
   telecrmSoomgoConfig       TelecrmSoomgoConfig?
   telecrmSoomgoMessagePresets TelecrmSoomgoMessagePreset[]
   telecrmSoomgoPresetUses TelecrmSoomgoPresetUse[]
+  telecrmMisoMessagePresets TelecrmMisoMessagePreset[]
+  telecrmMisoPresetUses TelecrmMisoPresetUse[]
+  telecrmMisoNewRoomAutoMessages TelecrmMisoNewRoomAutoMessage[]
+  telecrmMisoAutoMessageClaims TelecrmMisoAutoMessageClaim[]
+  telecrmMisoAutoMessageLogs TelecrmMisoAutoMessageLog[]
   telecrmMobileDispatchPending TelecrmMobileDispatchPending[]
   telecrmAiUsageLogs TelecrmAiUsageLog[]
   telecrmAiSummaries TelecrmAiSummary[]
@@ -1815,6 +1820,10 @@ model OperatingCompany {
   telecrmAiQuoteCorrections  TelecrmAiQuoteCorrection[]
   telecrmAiQuoteLoftSettings TelecrmAiQuoteLoftSetting[]
   telecrmSoomgoMessagePresets TelecrmSoomgoMessagePreset[]
+  telecrmMisoMessagePresets TelecrmMisoMessagePreset[]
+  telecrmMisoNewRoomAutoMessages TelecrmMisoNewRoomAutoMessage[]
+  telecrmMisoAutoMessageClaims TelecrmMisoAutoMessageClaim[]
+  telecrmMisoAutoMessageLogs TelecrmMisoAutoMessageLog[]
   telecrmSmsTemplates         TelecrmSmsTemplate[]
   telecrmResponseCards        TelecrmResponseCard[]
   telecrmScriptCategories     TelecrmScriptCategory[]
@@ -2296,6 +2305,10 @@ model User {
   telecrmSmsTemplatesOwned     TelecrmSmsTemplate[] @relation("TelecrmSmsTemplateOwner")
   telecrmSoomgoMessagePresetsOwned TelecrmSoomgoMessagePreset[] @relation("TelecrmSoomgoMessagePresetOwner")
   telecrmSoomgoPresetUses TelecrmSoomgoPresetUse[]
+  telecrmMisoMessagePresetsOwned TelecrmMisoMessagePreset[] @relation("TelecrmMisoMessagePresetOwner")
+  telecrmMisoPresetUses TelecrmMisoPresetUse[]
+  telecrmMisoAutoMessageClaims TelecrmMisoAutoMessageClaim[]
+  telecrmMisoAutoMessageLogs TelecrmMisoAutoMessageLog[]
   telecrmCallNotes             TelecrmCallNote[]
   telecrmWorkEntries           TelecrmWorkEntry[]
   bankDepositsLinked           BankDeposit[] @relation("BankDepositLinkedBy")
@@ -5599,6 +5612,110 @@ model TelecrmSoomgoPresetUse {
   @@unique([tenantId, userId, presetId])
   @@index([tenantId, userId])
   @@map("telecrm_soomgo_preset_uses")
+}
+
+/// 텔레CRM — 미소 저장 문구. 숨고 문구와 테이블을 공유하지 않는다.
+model TelecrmMisoMessagePreset {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ownerUserId        String?  @map("owner_user_id")
+  ownerUser          User?    @relation("TelecrmMisoMessagePresetOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  operatingCompanyId String   @map("operating_company_id")
+  operatingCompany   OperatingCompany @relation(fields: [operatingCompanyId], references: [id], onDelete: Cascade)
+  slotNumber         Int      @default(0) @map("slot_number")
+  label              String   @db.VarChar(120)
+  stepsJson          String   @map("steps_json") @db.Text
+  sortOrder          Int      @default(0) @map("sort_order")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  uses               TelecrmMisoPresetUse[]
+  newRoomAutoMessages TelecrmMisoNewRoomAutoMessage[]
+
+  @@index([tenantId, operatingCompanyId, ownerUserId, sortOrder], map: "telecrm_miso_presets_brand_sort_idx")
+  @@index([tenantId, operatingCompanyId, isActive], map: "telecrm_miso_presets_brand_active_idx")
+  @@map("telecrm_miso_message_presets")
+}
+
+/// 미소 문구를 누가 즐겨찾기하고 몇 번 썼는지.
+model TelecrmMisoPresetUse {
+  id         String    @id @default(uuid())
+  tenantId   String    @map("tenant_id")
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId     String    @map("user_id")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  presetId   String    @map("preset_id")
+  preset     TelecrmMisoMessagePreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+  favorite   Boolean   @default(false)
+  useCount   Int       @default(0) @map("use_count")
+  lastUsedAt DateTime? @map("last_used_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, userId, presetId], map: "telecrm_miso_preset_uses_user_preset_key")
+  @@index([tenantId, userId], map: "telecrm_miso_preset_uses_tenant_user_idx")
+  @@map("telecrm_miso_preset_uses")
+}
+
+/// 미소 새 채팅방 자동 메시지. 브랜드당 하나. 보내는 문구는 저장 문구를 가리킨다.
+model TelecrmMisoNewRoomAutoMessage {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String   @map("operating_company_id")
+  operatingCompany   OperatingCompany @relation(fields: [operatingCompanyId], references: [id], onDelete: Cascade)
+  enabled            Boolean  @default(false)
+  presetId           String?  @map("preset_id")
+  preset             TelecrmMisoMessagePreset? @relation(fields: [presetId], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, operatingCompanyId], map: "telecrm_miso_new_room_auto_brand_key")
+  @@index([tenantId, presetId], map: "telecrm_miso_new_room_auto_preset_idx")
+  @@map("telecrm_miso_new_room_auto_messages")
+}
+
+/// 새 방 자동 메시지를 보내기 직전 잠금. 같은 방·같은 브랜드는 한 줄.
+model TelecrmMisoAutoMessageClaim {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String   @map("operating_company_id")
+  operatingCompany   OperatingCompany @relation(fields: [operatingCompanyId], references: [id], onDelete: Cascade)
+  chatId             String   @map("chat_id") @db.VarChar(128)
+  userId             String   @map("user_id")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  claimedAt          DateTime @map("claimed_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, operatingCompanyId, chatId], map: "telecrm_miso_auto_claims_brand_chat_key")
+  @@index([tenantId, operatingCompanyId, claimedAt], map: "telecrm_miso_auto_claims_brand_at_idx")
+  @@map("telecrm_miso_auto_message_claims")
+}
+
+/// 새 방 자동 메시지 결과. sent 는 (업체, 브랜드, chatId) 당 한 번 — 부분 유니크는 마이그레이션 SQL.
+model TelecrmMisoAutoMessageLog {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String   @map("operating_company_id")
+  operatingCompany   OperatingCompany @relation(fields: [operatingCompanyId], references: [id], onDelete: Cascade)
+  chatId             String   @map("chat_id") @db.VarChar(128)
+  title              String   @default("") @db.VarChar(200)
+  serviceSummary     String   @default("") @map("service_summary") @db.Text
+  /// 문구가 나중에 지워져도 기록은 남긴다. 다른 업체 문구 id 는 저장하지 않는다.
+  presetId           String?  @map("preset_id")
+  result             String   @db.VarChar(16)
+  error              String?  @db.Text
+  userId             String?  @map("user_id")
+  user               User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, operatingCompanyId, chatId], map: "telecrm_miso_auto_logs_brand_chat_idx")
+  @@index([tenantId, operatingCompanyId, result], map: "telecrm_miso_auto_logs_brand_result_idx")
+  @@map("telecrm_miso_auto_message_logs")
 }
 
 enum TelecrmConsultationQuoteStatus {

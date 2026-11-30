@@ -51,6 +51,9 @@
 | `/api/crm/ai/usage-month` | 테넌트 이번 달 AI 사용량 (GET — `count`, `limit`, `remaining`, `unlimited`, `enabled`) |
 | `/api/crm/customer-lookup?phone=` \| `?name=` | 기존 고객 검색·동명이인 pick·접수 brief |
 | `/api/crm/order-options` | 발주 전문시공 옵션(금액 리프) |
+| `/api/crm/miso-message-presets` | 미소 저장 문구. 숨고 문구와 따로 저장. 브랜드(`operatingCompanyId`)별. 삭제 시 비밀번호 |
+| `/api/crm/miso-message-presets/auto-messages/new_room` | 미소 새 채팅방 자동 메시지 설정 `{ enabled, presetId, updatedAt }` |
+| `/api/crm/miso-auto-message-log` | 새 방 자동 메시지 기록. 같은 방 `sent` 는 한 번. 보내기 전 `POST .../claim` |
 
 코드: `server/src/modules/telecrm/`
 
