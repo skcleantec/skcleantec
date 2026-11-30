@@ -245,6 +245,22 @@ class ScreenKindTest(unittest.TestCase):
         self.assertEqual(classify_miso_screen(ET.fromstring(CUSTOMER_XML)), 'customer')
         self.assertEqual(classify_miso_screen(ET.fromstring('<hierarchy/>')), 'unknown')
 
+    def test_open_room_is_not_reported_as_the_list(self) -> None:
+        from automation.chat_list import classify_miso_screen
+        from automation.room_watch import publish_room, room_view
+
+        root = ET.fromstring(
+            '<hierarchy>'
+            '<node text="" content-desc="가, 가*나 고객, 11월 2일, 기한 만료 • 입주청소" '
+            'clickable="true" bounds="[40,200][860,360]"/>'
+            '<node text="메시지를 입력해주세요" content-desc="" resource-id="chat-composer-input" '
+            'clickable="true" bounds="[40,1480][760,1560]"/>'
+            '</hierarchy>'
+        )
+        self.assertEqual(classify_miso_screen(root), 'chat_room')
+        publish_room(root)
+        self.assertEqual(room_view()['pageMode'], 'chat_room')
+
     def test_draft_text_does_not_leave_the_room(self) -> None:
         from automation import chat_list
 

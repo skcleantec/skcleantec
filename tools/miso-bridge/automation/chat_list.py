@@ -391,29 +391,42 @@ def _is_composer_node(node) -> bool:
 
 def composer_draft_text(root) -> str:
     """입력칸에 사람이 써 둔 글. 안내 문구만 있으면 빈 문자열."""
-    for node in collect_nodes(root):
+    nodes = collect_nodes(root)
+    if not any(_is_composer_node(node) for node in nodes):
+        return ''
+    for node in nodes:
         if not _is_composer_node(node):
             continue
         text = (node.text or '').strip()
+        if text and text not in _COMPOSER_PLACEHOLDERS:
+            return text
+    for node in root.iter('node'):
+        if node.get('focused') != 'true':
+            continue
+        text = (node.get('text') or '').strip()
         if text and text not in _COMPOSER_PLACEHOLDERS:
             return text
     return ''
 
 
 def classify_miso_screen(root) -> str:
-    """대화 목록 / 채팅방 안 / 다른 탭 / 고객용 화면 / 알 수 없음."""
-    try:
-        if parse_list_rows(root):
-            return 'chat_list'
-    except MisoChatError:
-        return 'chat_list'
+    """대화 목록 / 채팅방 안 / 다른 탭 / 고객용 화면 / 알 수 없음.
+
+    입력칸이 보이면 채팅방이다. 방 머리글은 목록 줄과 글자가 비슷해서,
+    목록을 먼저 보면 보낸 직후에도 목록으로 잘못 읽힌다.
+    """
     nodes = collect_nodes(root)
     in_room = any(
         _is_composer_node(node) or _resource_tail(node) == 'chat-header-title'
         for node in nodes
     )
-    if in_room and not find_chat_tab(root):
+    if in_room:
         return 'chat_room'
+    try:
+        if parse_list_rows(root):
+            return 'chat_list'
+    except MisoChatError:
+        return 'chat_list'
     if on_catalog_home(root):
         return 'customer'
     if any(_resource_tail(node) == 'channel-list-title' and node.text == '대화' for node in nodes):

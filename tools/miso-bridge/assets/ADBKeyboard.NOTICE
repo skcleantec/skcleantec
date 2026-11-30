@@ -1,0 +1,6 @@
+ADB Keyboard (com.android.adbkeyboard)
+Source: https://github.com/senzhk/ADBKeyBoard
+License: Apache License 2.0
+
+Bundled so Korean, newlines, and emoji can be typed on the emulator
+without reading or writing the Windows clipboard.

@@ -87,6 +87,17 @@ def read_room(root) -> dict[str, Any]:
     }
 
 
+def publish_room(root) -> None:
+    """방금 읽은 화면으로 /status room 을 바로 바꾼다."""
+    snap = read_room(root)
+    global _published
+    published = dict(snap)
+    with _lock:
+        _room.clear()
+        _room.update(snap)
+        _published = published
+
+
 def refresh_room() -> None:
     from automation.chat_list import _adb_lock, is_automation_active
     from automation.emulator_launcher import our_emulator_serial

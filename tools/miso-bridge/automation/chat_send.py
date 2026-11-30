@@ -18,7 +18,6 @@ from automation.chat_list import (
     _adb_lock,
     _now_iso,
 )
-from automation.text_input import type_into_field
 from automation.uiautomator import (
     ScreenReadError,
     collect_nodes,
@@ -185,77 +184,116 @@ def _deliver_text(
                 'code': 'UI_CHANGED',
             }
 
-        tap_node(serial, input_node)
-        time.sleep(0.4)
-        confirm = dump_ui(serial, 'miso-send-precheck')
-        if room_mark is not None:
-            difference = _ensure_mark(serial, room_mark, confirm)
-            if difference:
-                logger.info('text refused ROOM_MISMATCH %s', difference)
-                return {
-                    'ok': False,
-                    'error': '지금 열린 방이 아닙니다.',
-                    'code': 'ROOM_MISMATCH',
-                    'chatId': open_room_chat_id(confirm) or None,
-                }
-        else:
-            confirmed = open_room_chat_id(confirm)
-            if confirmed and confirmed != target:
-                logger.info('text refused ROOM_MISMATCH')
-                return {
-                    'ok': False,
-                    'error': '지금 열린 방이 아닙니다.',
-                    'code': 'ROOM_MISMATCH',
-                    'chatId': confirmed,
-                }
+        from automation.chat_list import composer_draft_text
+        from automation.room_watch import publish_room
+        from automation.text_input import (
+            clear_focused_input,
+            commit_text,
+            outgoing_matches,
+            prepare_adb_keyboard,
+            restore_ime,
+        )
+
+        previous_ime = ''
         try:
-            type_into_field(serial, text)
-        except RuntimeError as e:
-            logger.info('text refused UI_CHANGED')
-            return {
-                'ok': False,
-                'error': f'메시지 입력 실패: {e}',
-                'code': 'UI_CHANGED',
-            }
-        time.sleep(0.3)
-
-        root = dump_ui(serial, 'miso-send-ready')
-        send_btn = find_send_button(root)
-        if send_btn:
-            tap_node(serial, send_btn)
-        else:
-            shell_enter(serial)
-        time.sleep(0.8)
-
-        after = dump_ui(serial, 'miso-send-after')
-        if room_mark is not None:
-            difference = _ensure_mark(serial, room_mark, after)
-            if difference:
-                logger.info('text refused ROOM_MISMATCH %s', difference)
+            try:
+                previous_ime = prepare_adb_keyboard(serial or '')
+            except RuntimeError:
+                logger.info('text refused UI_CHANGED')
                 return {
                     'ok': False,
-                    'error': '지금 열린 방이 아닙니다.',
-                    'code': 'ROOM_MISMATCH',
-                    'chatId': open_room_chat_id(after) or None,
+                    'error': '글을 입력하지 못했습니다.',
+                    'code': 'UI_CHANGED',
                 }
-        if not is_chat_detail(after):
-            logger.info('text refused UI_CHANGED')
+            tap_node(serial, input_node)
+            time.sleep(0.4)
+            confirm = dump_ui(serial, 'miso-send-precheck')
+            if room_mark is not None:
+                difference = _ensure_mark(serial, room_mark, confirm)
+                if difference:
+                    logger.info('text refused ROOM_MISMATCH %s', difference)
+                    return {
+                        'ok': False,
+                        'error': '지금 열린 방이 아닙니다.',
+                        'code': 'ROOM_MISMATCH',
+                        'chatId': open_room_chat_id(confirm) or None,
+                    }
+            else:
+                confirmed = open_room_chat_id(confirm)
+                if confirmed and confirmed != target:
+                    logger.info('text refused ROOM_MISMATCH')
+                    return {
+                        'ok': False,
+                        'error': '지금 열린 방이 아닙니다.',
+                        'code': 'ROOM_MISMATCH',
+                        'chatId': confirmed,
+                    }
+            try:
+                commit_text(serial or '', text)
+            except RuntimeError:
+                logger.info('text refused UI_CHANGED')
+                return {
+                    'ok': False,
+                    'error': '글을 입력하지 못했습니다.',
+                    'code': 'UI_CHANGED',
+                }
+            time.sleep(0.4)
+
+            root = dump_ui(serial, 'miso-send-ready')
+            if not outgoing_matches(text, composer_draft_text(root)):
+                try:
+                    clear_focused_input(serial or '')
+                except RuntimeError:
+                    pass
+                logger.info('text refused mismatch')
+                try:
+                    publish_room(dump_ui(serial, 'miso-send-cleared'))
+                except Exception:
+                    publish_room(root)
+                return {
+                    'ok': False,
+                    'error': '입력칸의 글이 보내려는 글과 다릅니다.',
+                    'code': 'TEXT_MISMATCH',
+                }
+            send_btn = find_send_button(root)
+            if send_btn:
+                tap_node(serial, send_btn)
+            else:
+                shell_enter(serial)
+            time.sleep(0.8)
+
+            after = dump_ui(serial, 'miso-send-after')
+            publish_room(after)
+            if room_mark is not None:
+                difference = _ensure_mark(serial, room_mark, after)
+                if difference:
+                    logger.info('text refused ROOM_MISMATCH %s', difference)
+                    return {
+                        'ok': False,
+                        'error': '지금 열린 방이 아닙니다.',
+                        'code': 'ROOM_MISMATCH',
+                        'chatId': open_room_chat_id(after) or None,
+                    }
+            if not is_chat_detail(after):
+                logger.info('text refused UI_CHANGED')
+                return {
+                    'ok': False,
+                    'error': '전송 후 채팅 화면을 확인하지 못했습니다.',
+                    'code': 'UI_CHANGED',
+                }
+
+            from automation.chat_watch import pause_watch, remember_outgoing
+
+            remember_outgoing(text)
+            pause_watch(10)
             return {
-                'ok': False,
-                'error': '전송 후 채팅 화면을 확인하지 못했습니다.',
-                'code': 'UI_CHANGED',
+                'ok': True,
+                'sentAt': _now_iso(),
+                'message': text,
+                'chatId': target,
             }
-
-        from automation.chat_watch import pause_watch, remember_outgoing
-
-        remember_outgoing(text)
-        pause_watch(10)
-        return {
-            'ok': True,
-            'sentAt': _now_iso(),
-            'message': text,
-            'chatId': target,
-        }
+        finally:
+            restore_ime(serial or '', previous_ime)
 
 
 def shell_enter(serial: str | None) -> None:
@@ -403,8 +441,11 @@ def _send_chat_image(
             logger.info('image ok %.1fs', time.monotonic() - started)
             return sent
         except RuntimeError as exc:
-            logger.info('image refused %s', getattr(exc, 'code', 'UI_CHANGED'))
-            return {'ok': False, 'error': str(exc), 'code': 'UI_CHANGED', 'chatId': current}
+            code = getattr(exc, 'code', None)
+            if not isinstance(code, str) or not code:
+                code = 'UI_CHANGED'
+            logger.info('image refused %s', 'count' if code == 'IMAGE_COUNT' else code)
+            return {'ok': False, 'error': str(exc), 'code': code, 'chatId': current}
 
 
 def _deliver_image(
@@ -480,6 +521,14 @@ def _deliver_image(
             if _picker_open(root):
                 press_back(serial, 1)
             raise RuntimeError('사진을 보내지 못했습니다.')
+        count = selected_photo_count(root)
+        logger.info('image count %s', count)
+        if count != 1:
+            if _picker_open(root):
+                press_back(serial, 1)
+            refused = RuntimeError('사진이 1장이 아니라 보내지 않았습니다.')
+            refused.code = 'IMAGE_COUNT'  # type: ignore[attr-defined]
+            raise refused
         tap_node(serial, confirm)
         after = root
         for _ in range(5):
@@ -495,12 +544,39 @@ def _deliver_image(
                         mismatch = RuntimeError('다른 방이 열려 사진 보내기를 멈췄습니다.')
                         mismatch.code = 'ROOM_MISMATCH'  # type: ignore[attr-defined]
                         raise mismatch
+                from automation.room_watch import publish_room
+
+                publish_room(after)
                 return {'ok': True, 'sentAt': _now_iso(), 'chatId': target}
         if _picker_open(after):
             press_back(serial, 1)
         raise RuntimeError('사진을 보낸 뒤 채팅방이 아닙니다.')
     finally:
         Path(local).unlink(missing_ok=True)
+
+
+def selected_photo_count(root) -> int:
+    """첨부 화면에서 고른 사진 수. 장수를 알 수 없으면 0."""
+    import re
+
+    explicit: list[int] = []
+    chosen = 0
+    pattern = re.compile(r'선택\s*(\d+)|(\d+)\s*장|(\d+)\s*개(?:\s*선택)?')
+    for node in root.iter('node'):
+        text = (node.get('text') or '').strip()
+        desc = (node.get('content-desc') or '').strip()
+        blob = f'{text} {desc}'.strip()
+        if len(blob) <= 24:
+            matched = pattern.search(blob)
+            if matched:
+                explicit.append(int(next(group for group in matched.groups() if group)))
+        kind = node.get('class') or ''
+        flagged = node.get('checked') == 'true' or node.get('selected') == 'true'
+        if '선택됨' in blob or (flagged and ('Image' in kind or 'Check' in kind)):
+            chosen += 1
+    if explicit:
+        return max(explicit)
+    return chosen
 
 
 def _download_image(url: str, urllib_request, tempfile, os) -> str:

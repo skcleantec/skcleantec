@@ -39,7 +39,16 @@ _crm_status_at = 0.0
 
 def _action_status(payload: dict) -> int:
     code = str(payload.get('code') or '')
-    if code in ('NOT_IN_ROOM', 'ROOM_MISMATCH', 'DRAFT_IN_CHAT', 'BUSY_IN_ROOM', 'NOT_ON_FIRST_SCREEN', 'SAME_NAME'):
+    if code in (
+        'NOT_IN_ROOM',
+        'ROOM_MISMATCH',
+        'DRAFT_IN_CHAT',
+        'BUSY_IN_ROOM',
+        'NOT_ON_FIRST_SCREEN',
+        'SAME_NAME',
+        'TEXT_MISMATCH',
+        'IMAGE_COUNT',
+    ):
         return 409
     if payload.get('ok'):
         return 200
