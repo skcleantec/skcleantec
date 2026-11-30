@@ -426,14 +426,16 @@ def open_room_chat_id(root) -> str:
 
 
 def other_screen_than(expected_name: str, *, page_mode: str, current_name: str, on_detail: bool) -> bool:
-    """요청 정보·전화 창이 아니면, 목록이나 다른 방이면 읽기를 멈춘다."""
+    """목록이나 다른 방이면 읽기를 멈춘다. 요청 정보 화면은 같은 읽기로 본다."""
+    if page_mode == 'chat_list':
+        return True
+    if page_mode == 'chat_room':
+        expected = normalize_customer_name(expected_name)
+        current = normalize_customer_name(current_name)
+        return bool(current) and current != expected
     if on_detail:
         return False
-    if page_mode != 'chat_room':
-        return True
-    expected = normalize_customer_name(expected_name)
-    current = normalize_customer_name(current_name)
-    return bool(current) and current != expected
+    return True
 
 
 def _leave_open_chat(serial: str | None) -> None:
@@ -586,8 +588,10 @@ ROOM_MISMATCH_MESSAGE = '다른 화면이 열려 읽기를 멈췄습니다.'
 
 
 def _on_order_detail(root) -> bool:
+    """채팅 문구 한 줄이 아니라, 요청 정보 항목이 두 개 이상일 때만 그 화면으로 본다."""
     blob = '\n'.join(collect_texts(root))
-    return any(key in blob for key in ('서비스 주소', '평 수', '서비스 타입', '견적 금액', '방 개수'))
+    keys = ('서비스 주소', '평 수', '서비스 타입', '견적 금액', '방 개수')
+    return sum(1 for key in keys if key in blob) >= 2
 
 
 def _step(steps: list[dict[str, int | str]], name: str, started: float) -> None:
@@ -716,13 +720,15 @@ def _extract_open_room() -> dict[str, Any]:
                 _step(steps, 'phone', started)
                 return _mismatch(steps)
             try:
-                icon = find_phone_icon_bounds(phone_root)
-                if not icon:
-                    phone_note = None
-                else:
+                in_room = classify_miso_screen(phone_root) == 'chat_room' and not _on_order_detail(phone_root)
+                icon = find_phone_icon_bounds(phone_root) if in_room else None
+                if icon:
                     tap_bounds(serial, icon)
                     time.sleep(0.8)
                     modal = _dump('miso-phone-modal')
+                    if _left(modal):
+                        _step(steps, 'phone', started)
+                        return _mismatch(steps)
                     if looks_like_live_call(modal):
                         press_back(serial, 1)
                         phone_note = '통화 화면이 떠서 닫았습니다.'
@@ -733,11 +739,10 @@ def _extract_open_room() -> dict[str, Any]:
                             phone, phone_available = found[0], True
                         elif any(k in '\n'.join(collect_texts(modal)) for k in ('고용', '표시되지', '없습니다')):
                             phone_note = '고용·상담 상태에 따라 연락처가 표시되지 않습니다.'
-                    else:
-                        phone_note = None
                 after = _dump('miso-extract-after')
             except (ScreenReadError, RuntimeError, OSError):
-                after = root
+                _step(steps, 'phone', started)
+                return _mismatch(steps)
             _step(steps, 'phone', started)
             if _left(after):
                 return _mismatch(steps)

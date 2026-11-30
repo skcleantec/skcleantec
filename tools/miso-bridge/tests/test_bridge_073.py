@@ -42,6 +42,7 @@ class OtherRoomStopTest(unittest.TestCase):
         self.assertTrue(other_screen_than('가*나', page_mode='chat_room', current_name='다*라', on_detail=False))
         self.assertFalse(other_screen_than('가*나', page_mode='chat_room', current_name='가*나', on_detail=False))
         self.assertFalse(other_screen_than('가*나', page_mode='other', current_name='', on_detail=True))
+        self.assertTrue(other_screen_than('가*나', page_mode='chat_list', current_name='', on_detail=True))
 
 
 class OpenVisibleRoomTest(unittest.TestCase):
