@@ -91,7 +91,8 @@ export function CrmMisoTopBar({
   /** 켜져는 있는데 대답이 없음 · LD플레이어 멈춤 · 화면을 1분 넘게 못 읽음 — 처음 설정 안내보다 먼저 보인다 */
   const unresponsive = !bridgeUp && Boolean(status?.bridgeUnresponsive);
   const frozen = bridgeUp && stage === 'phone_frozen';
-  const stale = bridgeUp && !frozen && Boolean(room?.stale);
+  /** 연동 프로그램이 일하는 중에는 방 감시가 쉬므로 못 읽은 것으로 보지 않는다 */
+  const stale = bridgeUp && !frozen && !automationActive && Boolean(room?.stale);
   const trouble = unresponsive || frozen || stale;
   const frozenAt = frozen && status?.frozenSince ? shortTime(status.frozenSince) : '';
   const troubleText = unresponsive
@@ -132,6 +133,8 @@ export function CrmMisoTopBar({
               ? `${phone} 준비 중`
               : stage === 'phone_busy'
                 ? `${phoneI} 아직 바빠요, 잠시 뒤 다시 확인`
+                : stage === 'adb_stuck'
+                  ? `${phone} 연결을 다시 잡는 중입니다. 잠시 기다려 주세요.`
                 : stage === 'no_miso'
             ? `${phone}에 미소 앱이 없습니다.`
             : stage === 'miso_logged_out'
@@ -152,6 +155,7 @@ export function CrmMisoTopBar({
           stage === 'locale_pending' ||
           stage === 'warming' ||
           stage === 'phone_busy' ||
+          stage === 'adb_stuck' ||
           !bridgeUp
             ? '다시 확인'
             : listCount > 0
@@ -168,7 +172,8 @@ export function CrmMisoTopBar({
       stage === 'booting' ||
       stage === 'locale_pending' ||
       stage === 'warming' ||
-      stage === 'phone_busy'
+      stage === 'phone_busy' ||
+      stage === 'adb_stuck'
     ) {
       void onRefresh();
       return;
