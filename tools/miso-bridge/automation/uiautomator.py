@@ -67,17 +67,23 @@ def _dump_succeeded(text: str) -> bool:
     return 'dumped to' in lowered
 
 
-def dump_ui(serial: str | None, tag: str = 'miso-ui') -> ET.Element:
+def dump_ui(
+    serial: str | None,
+    tag: str = 'miso-ui',
+    timeout: float = 20,
+    attempts: int = 2,
+    release: bool = True,
+) -> ET.Element:
     """화면 XML 을 읽는다. 실패하면 0.4초 뒤 한 번만 다시 시도한다."""
     remote = f'/sdcard/{tag}.xml'
     try:
-        for attempt in range(2):
+        for attempt in range(max(1, attempts)):
             if attempt:
                 time.sleep(0.4)
             code, out, err = shell_result(
                 serial,
                 f'uiautomator dump --compressed {remote}',
-                timeout=20,
+                timeout=timeout,
             )
             blob = f'{out}\n{err}'.strip()
             if code != 0 or not _dump_succeeded(blob):
@@ -95,7 +101,8 @@ def dump_ui(serial: str | None, tag: str = 'miso-ui') -> ET.Element:
                 local.unlink(missing_ok=True)
         raise ScreenReadError()
     finally:
-        release_uiautomator(serial)
+        if release:
+            release_uiautomator(serial)
         time.sleep(0.05)
 
 

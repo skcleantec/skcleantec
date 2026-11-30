@@ -147,7 +147,7 @@ def scroll_order_detail(serial: str | None) -> None:
     """요청 정보 화면을 올린다. 900×1600 에서도 화면 안에서만 움직인다."""
     width, height = 1080, 2400
     try:
-        raw = shell(serial, 'wm size', timeout=8)
+        raw = shell(serial, 'wm size', timeout=3)
         match = re.search(r'(\d+)x(\d+)', raw or '')
         if match:
             width, height = int(match.group(1)), int(match.group(2))
@@ -156,9 +156,8 @@ def scroll_order_detail(serial: str | None) -> None:
     x = max(1, width // 2)
     start_y = max(1, int(height * 0.72))
     end_y = max(1, int(height * 0.32))
-    for _ in range(2):
-        shell(serial, f'input swipe {x} {start_y} {x} {end_y} 350', timeout=10)
-        time.sleep(0.45)
+    shell(serial, f'input swipe {x} {start_y} {x} {end_y} 280', timeout=4)
+    time.sleep(0.3)
 
 
 def merge_detail_texts(primary: list[str], secondary: list[str]) -> list[str]:
@@ -619,14 +618,18 @@ def _extract_open_room() -> dict[str, Any]:
                 'code': 'BRIDGE_NOT_READY',
             }
         serial = device.serial
-        blocked = ensure_emulator_responsive(serial)
-        if blocked:
-            return {'ok': False, 'error': blocked, 'code': 'ADB_ANR'}
         deadline = time.monotonic() + _EXTRACT_BUDGET_SEC
         steps: list[dict[str, Any]] = []
+
+        def _dump(tag: str):
+            remaining = deadline - time.monotonic()
+            if remaining < 1.5:
+                raise ScreenReadError()
+            return dump_ui(serial, tag, timeout=min(5.0, remaining), attempts=1, release=False)
+
         try:
             started = time.monotonic()
-            root = dump_ui(serial, 'miso-extract-room')
+            root = _dump('miso-extract-room')
             _step(steps, 'screen', started)
         except ScreenReadError as exc:
             return {'ok': False, 'error': str(exc), 'code': exc.code, 'stepMs': steps}
@@ -671,17 +674,17 @@ def _extract_open_room() -> dict[str, Any]:
                 tap(serial, *HEADER_BOX_FALLBACK_CENTER)
             time.sleep(0.8)
             try:
-                detail_root = dump_ui(serial, 'miso-extract-detail')
+                detail_root = _dump('miso-extract-detail')
             except ScreenReadError as exc:
                 return {'ok': False, 'error': str(exc), 'code': exc.code, 'stepMs': steps}
             if _left(detail_root):
                 _step(steps, 'detail', started)
                 return _mismatch(steps)
             texts = collect_texts(detail_root)
-            if time.monotonic() + 8 < deadline and _on_order_detail(detail_root):
+            if time.monotonic() + 6 < deadline and _on_order_detail(detail_root):
                 scroll_order_detail(serial)
                 try:
-                    scrolled = dump_ui(serial, 'miso-extract-detail-scroll')
+                    scrolled = _dump('miso-extract-detail-scroll')
                 except ScreenReadError:
                     scrolled = detail_root
                 texts = merge_detail_texts(texts, collect_texts(scrolled))
@@ -692,7 +695,7 @@ def _extract_open_room() -> dict[str, Any]:
                 _tap_detail_back(serial, detail_root)
                 time.sleep(0.5)
                 try:
-                    back_root = dump_ui(serial, 'miso-extract-back')
+                    back_root = _dump('miso-extract-back')
                 except ScreenReadError as exc:
                     return {'ok': False, 'error': str(exc), 'code': exc.code, 'stepMs': steps}
                 _step(steps, 'back', started)
@@ -706,7 +709,7 @@ def _extract_open_room() -> dict[str, Any]:
         if time.monotonic() < deadline:
             started = time.monotonic()
             try:
-                phone_root = dump_ui(serial, 'miso-phone-chat')
+                phone_root = _dump('miso-phone-chat')
             except ScreenReadError:
                 phone_root = root
             if _left(phone_root):
@@ -719,7 +722,7 @@ def _extract_open_room() -> dict[str, Any]:
                 else:
                     tap_bounds(serial, icon)
                     time.sleep(0.8)
-                    modal = dump_ui(serial, 'miso-phone-modal')
+                    modal = _dump('miso-phone-modal')
                     if looks_like_live_call(modal):
                         press_back(serial, 1)
                         phone_note = '통화 화면이 떠서 닫았습니다.'
@@ -732,7 +735,7 @@ def _extract_open_room() -> dict[str, Any]:
                             phone_note = '고용·상담 상태에 따라 연락처가 표시되지 않습니다.'
                     else:
                         phone_note = None
-                after = dump_ui(serial, 'miso-extract-after')
+                after = _dump('miso-extract-after')
             except (ScreenReadError, RuntimeError, OSError):
                 after = root
             _step(steps, 'phone', started)
