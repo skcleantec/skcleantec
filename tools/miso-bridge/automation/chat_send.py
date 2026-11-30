@@ -155,6 +155,8 @@ def _send_chat_message(
                 'code': 'ROOM_MISMATCH',
                 'chatId': current or None,
             }
+        if room_mark is None:
+            room_mark = send_room_mark(chat_root)
 
         root = chat_root
         target = current
