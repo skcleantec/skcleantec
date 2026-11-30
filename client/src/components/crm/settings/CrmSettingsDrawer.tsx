@@ -30,6 +30,9 @@ const TelecrmSoomgoSettingsPage = lazy(() =>
     default: m.TelecrmSoomgoSettingsPage,
   })),
 );
+const MisoMessageSettings = lazy(() =>
+  import('../miso/settings/MisoMessageSettings').then((m) => ({ default: m.MisoMessageSettings })),
+);
 const TelecrmSoomgoPresetsHub = lazy(() =>
   import('./TelecrmSoomgoPresetsHub').then((m) => ({
     default: m.TelecrmSoomgoPresetsHub,
@@ -68,6 +71,7 @@ const TAB_GROUPS: { title: string; items: { id: CrmSettingsTab; label: string }[
       { id: 'sms', label: '문자 문구' },
       { id: 'soomgo-presets', label: '숨고 메시지 단추' },
       { id: 'soomgo-auto', label: '자동 메시지' },
+      { id: 'miso-presets', label: '미소 메시지' },
     ],
   },
   {
@@ -90,6 +94,9 @@ export function CrmSettingsDrawer({
   onTabChange,
   onCatalogScopeChange,
   onClose,
+  misoEnabled = false,
+  workBrandId = null,
+  workBrandName = null,
 }: {
   open: boolean;
   tab: CrmSettingsTab;
@@ -100,6 +107,11 @@ export function CrmSettingsDrawer({
   onTabChange: (tab: CrmSettingsTab) => void;
   onCatalogScopeChange: (scope: CrmCatalogScope) => void;
   onClose: () => void;
+  /** 업체가 미소를 쓰면 「미소 메시지」 탭을 보인다 */
+  misoEnabled?: boolean;
+  /** 지금 작업 브랜드 — 미소 문구는 브랜드별이다 */
+  workBrandId?: string | null;
+  workBrandName?: string | null;
 }) {
   const isTabVisible = (id: CrmSettingsTab) => {
     if (id === 'quote-learning') return canEditShared || canEditPersonal;
@@ -108,6 +120,7 @@ export function CrmSettingsDrawer({
     if (id === 'leadSource') return canEditLeadSources;
     if (id === 'soomgo') return canEditShared;
     if (id === 'soomgo-presets' || id === 'soomgo-auto') return canEditShared || canEditPersonal;
+    if (id === 'miso-presets') return misoEnabled && (canEditShared || canEditPersonal);
     return true;
   };
   const visibleGroups = TAB_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => isTabVisible(i.id)) })).filter(
@@ -121,13 +134,15 @@ export function CrmSettingsDrawer({
     tab !== 'quote-learning' &&
     tab !== 'response-cards' &&
     (canEditShared || canEditPersonal) &&
-    (tab === 'soomgo-presets' || tab === 'soomgo-auto' ? canEditShared && canEditPersonal : true);
+    (tab === 'soomgo-presets' || tab === 'soomgo-auto' || tab === 'miso-presets' ? canEditShared && canEditPersonal : true);
   const drawerWidth =
-    tab === 'soomgo-presets' || tab === 'soomgo-auto' || tab === 'quote-learning' || tab === 'response-cards'
+    tab === 'soomgo-presets' || tab === 'soomgo-auto' || tab === 'miso-presets' || tab === 'quote-learning' || tab === 'response-cards'
       ? 'w-[min(940px,96vw)]'
       : 'w-[min(840px,96vw)]';
   const drawerSubtitle =
-    tab === 'soomgo'
+    tab === 'miso-presets'
+      ? '미소 채팅방에 보내는 저장 문구와 새 방 자동 메시지를 브랜드별로 편집합니다.'
+      : tab === 'soomgo'
       ? '업체 공통 숨고 계정·PC 프로그램·브랜드별 계정을 설정합니다.'
       : tab === 'leadSource'
         ? '발주서 발급·텔레CRM·접수 저장 시 선택하는 유입 플랫폼 목록입니다.'
@@ -174,7 +189,7 @@ export function CrmSettingsDrawer({
         </nav>
 
         <div className="min-w-0 flex-1 space-y-4">
-          <CrmSettingsUsageGuide guideKey={tab} />
+          {tab !== 'miso-presets' ? <CrmSettingsUsageGuide guideKey={tab} /> : null}
 
           {showCatalogSegment ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -190,6 +205,10 @@ export function CrmSettingsDrawer({
                   ? catalogScope === 'personal'
                     ? '내가 「통화」를 누를 때 숨고로 먼저 나가는 안내예요.'
                     : '견적보내기·처리 구분 저장 때 나가는 브랜드별 메시지예요.'
+                  : tab === 'miso-presets'
+                    ? catalogScope === 'personal'
+                      ? '나만 쓰는 미소 문구예요.'
+                      : '우리 업체 상담사 모두가 쓰는 미소 문구예요. 새 방 자동 메시지도 여기서 정해요.'
                   : tab === 'soomgo-presets'
                     ? catalogScope === 'personal'
                       ? '나만 쓰는 숨고 메시지 단추예요.'
@@ -221,6 +240,14 @@ export function CrmSettingsDrawer({
                   canEditAuto={canEditShared}
                   syncViewToUrl={false}
                   initialView={presetCatalogScope === 'shared' && canEditShared ? 'auto' : 'call'}
+                />
+              ) : null}
+              {tab === 'miso-presets' && misoEnabled && (canEditPersonal || canEditShared) ? (
+                <MisoMessageSettings
+                  operatingCompanyId={workBrandId}
+                  brandName={workBrandName}
+                  catalogScope={presetCatalogScope}
+                  canEditAuto={canEditShared}
                 />
               ) : null}
               {tab === 'soomgo' && canEditShared ? (

@@ -303,24 +303,39 @@ def discover_install_dir(
 
 
 def run_ldconsole(install: Path, args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
+    """시간 안에 안 끝나면 자식까지 끊는다. 잠금을 잡은 채 무한정 기다리지 않는다."""
     exe = install / 'ldconsole.exe'
     if not exe.is_file():
         return 127, '', f'ldconsole not found: {exe}'
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             [str(exe), *args],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=timeout,
             encoding='utf-8',
             errors='replace',
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-    except subprocess.TimeoutExpired:
-        return 124, '', 'ldconsole timeout'
     except OSError as exc:
         return 1, '', str(exc)
-    return proc.returncode, proc.stdout or '', proc.stderr or ''
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        subprocess.run(
+            ['taskkill', '/F', '/T', '/PID', str(proc.pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+        try:
+            out, err = proc.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate(timeout=3)
+        return 124, out or '', 'ldconsole timeout'
+    return proc.returncode or 0, out or '', err or ''
 
 
 def list_instances(install: Path) -> list[LdInstance]:

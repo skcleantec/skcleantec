@@ -15,23 +15,37 @@ class AdbDevice:
     state: str
 
 
+class AdbTimeout(RuntimeError):
+    """adb 가 시간 안에 대답하지 않았을 때. 앱이 없다는 뜻이 아니다."""
+
+
 def _run(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
     adb = resolve_adb()
     if not adb.is_file():
         return 127, '', f'adb not found: {adb}'
+    proc = subprocess.Popen(
+        [str(adb), *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+    )
     try:
-        proc = subprocess.run(
-            [str(adb), *args],
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        subprocess.run(
+            ['taskkill', '/F', '/T', '/PID', str(proc.pid)],
             capture_output=True,
-            text=True,
-            timeout=timeout,
-            encoding='utf-8',
-            errors='replace',
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
-    except subprocess.TimeoutExpired:
+        try:
+            proc.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
         return 124, '', f'adb timeout after {timeout}s'
-    return proc.returncode, proc.stdout or '', proc.stderr or ''
+    return proc.returncode or 0, out or '', err or ''
 
 
 def run_adb(args: list[str], timeout: float = 30.0) -> tuple[int, str, str]:
@@ -47,8 +61,17 @@ def output_has_server_mismatch(text: str) -> bool:
     )
 
 
-def list_devices() -> list[AdbDevice]:
-    code, out, _ = _run(['devices'])
+def list_devices(timeout: float = 5.0) -> list[AdbDevice]:
+    code, out, _ = _run(['devices'], timeout=timeout)
+    if code == 124:
+        from automation.phone_health import note_adb_server_timeout
+
+        note_adb_server_timeout()
+        return []
+    if code == 0:
+        from automation.phone_health import note_adb_server_ok
+
+        note_adb_server_ok()
     if code != 0:
         return []
     devices: list[AdbDevice] = []
@@ -76,8 +99,34 @@ def shell_result(serial: str | None, command: str, timeout: float = 30.0) -> tup
     return _run(args, timeout=timeout)
 
 
+def _device_down(text: str) -> bool:
+    blob = (text or '').lower()
+    return (
+        'device offline' in blob
+        or 'device not found' in blob
+        or 'no devices' in blob
+        or 'closed' in blob
+    )
+
+
+def _note_shell(code: int, out: str, err: str) -> None:
+    from automation.phone_health import note_probe_failure, note_probe_ok
+
+    blob = f'{out}\n{err}'.lower()
+    if code == 124 or 'timeout' in blob:
+        note_probe_failure(slow=True)
+        return
+    if _device_down(blob):
+        note_probe_failure(slow=False)
+        return
+    note_probe_ok()
+
+
 def shell(serial: str | None, command: str, timeout: float = 30.0) -> str:
     code, out, err = shell_result(serial, command, timeout=timeout)
+    _note_shell(code, out, err)
+    if code == 124:
+        raise AdbTimeout(err.strip() or out.strip() or f'adb timeout after {timeout}s')
     if code != 0:
         raise RuntimeError(err.strip() or out.strip() or f'adb shell failed ({code})')
     return out.strip()
@@ -85,13 +134,28 @@ def shell(serial: str | None, command: str, timeout: float = 30.0) -> str:
 
 def installed_miso_package(serial: str | None) -> str | None:
     """설치된 미소 패키지. 최신 앱(com.miso)을 먼저 본다."""
+    found = probe_miso_package(serial)
+    return found
+
+
+def probe_miso_package(serial: str | None, *, timeout: float = 8.0) -> str | None:
+    """패키지 이름. adb 가 대답하지 않으면 None 이 아니라 AdbTimeout 을 올린다."""
+    answered = False
     for package in MISO_PACKAGES:
         try:
-            out = shell(serial, f'pm path {package}')
-        except RuntimeError:
+            out = shell(serial, f'pm path {package}', timeout=timeout)
+        except AdbTimeout:
+            raise
+        except RuntimeError as exc:
+            if _device_down(str(exc)):
+                raise AdbTimeout(str(exc)) from exc
+            answered = True
             continue
+        answered = True
         if out.startswith('package:'):
             return package
+    if not answered:
+        raise AdbTimeout('adb did not answer pm path')
     return None
 
 
@@ -100,7 +164,10 @@ def is_miso_package(package: str | None) -> bool:
 
 
 def is_package_installed(serial: str | None) -> bool:
-    return installed_miso_package(serial) is not None
+    try:
+        return probe_miso_package(serial) is not None
+    except AdbTimeout:
+        return False
 
 
 def get_package_version(serial: str | None) -> str | None:

@@ -94,11 +94,19 @@ export function resolveMisoPreferredDate(data: MisoExtractPayload): string {
   return normalizeSoomgoPreferredDate(raw ?? '');
 }
 
+/**
+ * 미소 평수 글자 → 접수란 평수(숫자). 숫자가 없으면 빈칸(버튼 글자 등은 버림).
+ * 「84㎡」「84m2」처럼 제곱미터면 평으로 바꾼다(소수 첫째 자리). 「24 (전용)」의 괄호는 버린다.
+ */
 export function parseMisoPyeong(raw: string | null | undefined): string {
-  const t = raw?.trim() ?? '';
+  const t = raw?.replace(/,/g, '').trim() ?? '';
   if (!t) return '';
-  const m = t.match(/([\d.]+)/);
-  return m ? m[1] : t;
+  const m = t.match(/(\d+(?:\.\d+)?)\s*(㎡|m2|m²|제곱미터|평)?/i);
+  if (!m) return '';
+  const n = parseFloat(m[1]);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (m[2] && m[2] !== '평') return String(Math.round((n / 3.3058) * 10) / 10);
+  return m[1];
 }
 
 /** 접수란 메모 — 고객 최근 채팅 1건만 (서비스 요약은 별도 필드·배너). */

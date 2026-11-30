@@ -1,10 +1,12 @@
 """Miso bridge HTTP server — port 17891 (skeleton phase)."""
 from __future__ import annotations
 
+import faulthandler
 import json
 import logging
 import signal
 import sys
+import threading
 import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +37,26 @@ KST = timezone(timedelta(hours=9))
 _crm_status_at = 0.0
 
 
+def _action_status(payload: dict) -> int:
+    code = str(payload.get('code') or '')
+    if code in (
+        'NOT_IN_ROOM',
+        'ROOM_MISMATCH',
+        'DRAFT_IN_CHAT',
+        'BUSY_IN_ROOM',
+        'NOT_ON_FIRST_SCREEN',
+        'SAME_NAME',
+        'TEXT_MISMATCH',
+        'IMAGE_COUNT',
+    ):
+        return 409
+    if payload.get('ok'):
+        return 200
+    if code == 'BAD_REQUEST':
+        return 400
+    return 503
+
+
 def _exception_code(exc: BaseException, default: str = 'UI_CHANGED') -> str:
     code = getattr(exc, 'code', None)
     if isinstance(code, str) and code:
@@ -49,6 +71,21 @@ def note_crm_status_request() -> None:
 
 def crm_status_recent() -> bool:
     return (time.time() - _crm_status_at) <= 60
+
+
+def _dump_status_hang() -> None:
+    """상태 조회가 5초를 넘으면 모든 스레드 스택을 로그에 남긴다."""
+    from desktop.config import APP_DATA_DIR
+
+    path = APP_DATA_DIR / 'status-hang.log'
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(f'\n--- status hang {time.strftime("%H:%M:%S")} ---\n')
+            faulthandler.dump_traceback(handle, all_threads=True)
+    except OSError:
+        logger.exception('status hang dump failed')
+    logger.error('status hung over 5s; stacks in %s', path)
 
 
 def _request_is_from_crm(handler: BaseHTTPRequestHandler) -> bool:
@@ -107,6 +144,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip('/') or '/'
         if path == '/status':
+            hang = threading.Timer(5.0, _dump_status_hang)
+            hang.daemon = True
+            hang.start()
             try:
                 if _request_is_from_crm(self):
                     note_crm_status_request()
@@ -114,6 +154,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 lite = qs.get('lite', [''])[0] in ('1', 'true', 'yes')
                 payload = build_status_payload(lite=lite)
                 payload['crmConnected'] = crm_status_recent()
+                from automation.chat_list import screen_held
+                from automation.chat_watch import watch_view
+                from automation.room_watch import room_view
+
+                room = room_view()
+                payload['chatAlerts'] = list(watch_view().get('chatAlerts') or [])
+                payload['room'] = room
+                payload['idleOnList'] = room.get('pageMode') == 'chat_list' and not screen_held()
                 _json_response(self, 200, payload)
             except Exception as e:
                 logger.exception('status failed')
@@ -126,6 +174,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         'code': 'BRIDGE_NOT_READY',
                     },
                 )
+            finally:
+                hang.cancel()
             return
         _json_response(self, 404, {'ok': False, 'error': 'not found', 'code': 'NOT_FOUND'})
 
@@ -161,8 +211,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
             try:
                 chat_id = str(body.get('chatId') or body.get('chat_id') or '').strip() or None
                 payload = extract_current_chat(chat_id=chat_id)
-                status = 200 if payload.get('ok') else 503
-                _json_response(self, status, payload)
+                _json_response(self, _action_status(payload), payload)
             except Exception as e:
                 logger.exception('extract failed')
                 err_name = type(e).__name__
@@ -187,8 +236,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if path == '/send-message':
-            message = str(body.get('message') or '').strip()
-            if not message:
+            text = str(body.get('text') or body.get('message') or '').strip()
+            if not text:
                 _json_response(
                     self,
                     400,
@@ -196,17 +245,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
                 return
             chat_id = str(body.get('chatId') or body.get('chat_id') or '').strip() or None
-            if not chat_id:
-                _json_response(
-                    self,
-                    400,
-                    {'ok': False, 'error': CHAT_REQUIRED_MESSAGE, 'code': 'CHAT_REQUIRED'},
-                )
-                return
             try:
-                payload = send_chat_message(message=message, chat_id=chat_id)
-                status = 200 if payload.get('ok') else 503
-                _json_response(self, status, payload)
+                payload = send_chat_message(message=text, chat_id=chat_id)
+                _json_response(self, _action_status(payload), payload)
             except Exception as e:
                 logger.exception('send-message failed')
                 _json_response(
@@ -260,6 +301,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
             _json_response(self, 200, {'ok': ok, 'message': detail})
             return
 
+        if path == '/ldplayer/reboot':
+            from automation.ldplayer_reboot import request_reboot
+
+            ok, detail = request_reboot()
+            _json_response(self, 200 if ok else 503, {'ok': ok, 'message': detail})
+            return
+
         if path == '/phone/fix-resolution':
             from automation.phone_source import fix_phone_resolution
 
@@ -282,6 +330,114 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 _json_response(self, 503, {'ok': False, 'error': detail, 'code': 'BRIDGE_NOT_READY'})
             return
 
+        if path == '/arrange-layout':
+            from desktop.emulator_window import arrange_player_window
+
+            screen = body.get('screen') if isinstance(body.get('screen'), dict) else body
+            payload = arrange_player_window(screen)
+            _json_response(self, 200 if payload.get('ok') else 503, payload)
+            return
+
+        if path == '/return-list':
+            from automation.chat_list import return_to_chat_list
+
+            payload = return_to_chat_list()
+            _json_response(self, _action_status(payload), payload)
+            return
+
+        if path == '/send-sequence':
+            from automation.chat_send import send_sequence
+            from automation.list_actions import send_from_list
+
+            steps = body.get('steps') if isinstance(body.get('steps'), list) else []
+            chat_id = str(body.get('chatId') or '').strip() or None
+            try:
+                gap = int(body['gapMs']) if body.get('gapMs') is not None else None
+            except (TypeError, ValueError):
+                gap = None
+            if body.get('fromList'):
+                payload = send_from_list(steps=steps, chat_id=chat_id or '', gap_ms=gap)
+            else:
+                payload = send_sequence(steps=steps, chat_id=chat_id, gap_ms=gap)
+            _json_response(self, _action_status(payload), payload)
+            return
+
+        if path == '/watch/chat-list':
+            from automation.chat_watch import set_watch
+
+            interval = body.get('intervalSec')
+            try:
+                interval_sec = int(interval) if interval is not None else None
+            except (TypeError, ValueError):
+                interval_sec = None
+            view = set_watch(enabled=bool(body.get('enabled')), interval_sec=interval_sec)
+            _json_response(self, 200, {'ok': True, **view})
+            return
+
+        if path == '/watch/ack':
+            from automation.chat_watch import ack_chat_ids
+
+            raw = body.get('chatIds')
+            ids = [str(item) for item in raw] if isinstance(raw, list) else []
+            _json_response(self, 200, {'ok': True, 'acked': ack_chat_ids(ids)})
+            return
+
+        if path == '/chat/transcript':
+            from automation.chat_list import MisoChatError
+            from automation.chat_transcript import extract_transcript
+
+            chat_id = str(body.get('chatId') or '').strip()
+            if not chat_id:
+                _json_response(self, 400, {'ok': False, 'error': 'chatId 가 필요합니다.', 'code': 'BAD_REQUEST'})
+                return
+            try:
+                limit = int(body.get('maxMessages') or 80)
+            except (TypeError, ValueError):
+                limit = 80
+            try:
+                payload = extract_transcript(chat_id=chat_id, max_messages=limit)
+                _json_response(self, 200 if payload.get('ok') else 503, payload)
+            except MisoChatError as exc:
+                _json_response(self, 503, {'ok': False, 'error': str(exc), 'code': getattr(exc, 'code', 'CHAT_NOT_FOUND')})
+            except Exception as exc:
+                logger.exception('transcript failed')
+                _json_response(self, 500, {'ok': False, 'error': '대화 내용을 읽지 못했습니다.', 'code': 'UI_CHANGED'})
+            return
+
+        if path == '/chat/open-alert':
+            from automation.list_actions import open_alert
+
+            payload = open_alert(str(body.get('alertId') or '').strip())
+            _json_response(self, _action_status(payload), payload)
+            return
+
+        if path == '/chat/open':
+            from automation.chat_open import open_named_chat
+
+            try:
+                payload = open_named_chat(
+                    chat_id=str(body.get('chatId') or '').strip() or None,
+                    title=str(body.get('title') or '').strip() or None,
+                    service_summary=str(body.get('serviceSummary') or '').strip() or None,
+                )
+                _json_response(self, 200 if payload.get('ok') else 503, payload)
+            except Exception:
+                logger.exception('chat open failed')
+                _json_response(self, 503, {'ok': False, 'error': '채팅방을 열지 못했습니다.', 'code': 'SCREEN_READ_FAILED'})
+            return
+
+        if path == '/update':
+            from desktop.bridge_control import request_update
+
+            _json_response(self, 200, request_update())
+            return
+
+        if path == '/restart':
+            from desktop.bridge_control import request_restart
+
+            _json_response(self, 200, request_restart())
+            return
+
         if path == '/miso/install':
             ok, detail = open_miso_install_screen()
             if ok:
@@ -295,6 +451,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), BridgeHandler)
+    from automation.chat_watch import ensure_started, set_watch
+    from automation.room_watch import ensure_started as ensure_room_started
+
+    set_watch(enabled=True, interval_sec=20)
+    ensure_started()
+    ensure_room_started()
     logger.info(
         'Miso bridge v%s (API %s) listening on http://%s:%s',
         APP_VERSION,

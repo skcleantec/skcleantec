@@ -157,7 +157,14 @@ class PhonePolicyTest(unittest.TestCase):
 
     def test_fix_resolution_quits_only_when_asked(self) -> None:
         self._use_ldplayer()
-        ok, message = fix_phone_resolution()
+        import automation.ldplayer_reboot as reboot
+
+        original = reboot.continue_after_launch
+        reboot.continue_after_launch = lambda: None  # type: ignore[method-assign]
+        try:
+            ok, message = fix_phone_resolution()
+        finally:
+            reboot.continue_after_launch = original
         self.assertTrue(ok)
         self.assertIn('다시 켰습니다', message)
         names = [call[0] for call in self._calls]

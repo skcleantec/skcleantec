@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 import time
 
-_STEPS = ('size', 'adb', 'boot', 'locale')
+_STEPS = ('size', 'adb', 'boot', 'locale', 'speed')
 _lock = threading.Lock()
 _steps = {name: 'todo' for name in _STEPS}
 _active = False
@@ -20,6 +20,27 @@ def setup_view() -> dict:
 def setup_active() -> bool:
     with _lock:
         return _active
+
+
+def begin_progress() -> bool:
+    """다시 켜기처럼 사람이 누른 진행. 이미 맞추는 중이면 시작하지 않는다."""
+    global _active
+    with _lock:
+        if _active or (_worker is not None and _worker.is_alive()):
+            return False
+        _active = True
+        return True
+
+
+def end_progress() -> None:
+    global _active
+    with _lock:
+        _active = False
+
+
+def mark_step(name: str, value: str) -> None:
+    if name in _STEPS:
+        _mark(name, value)
 
 
 def observe_and_maybe_start(
@@ -79,10 +100,20 @@ def run_setup_once() -> None:
         index = ldplayer_index()
         if is_running(install, index):
             return
+        _mark('speed', 'doing')
+        from automation.phone_speed import apply_offline_speed
+
+        apply_offline_speed(install, index)
         _mark('size', 'doing')
         _mark('adb', 'doing')
         current = read_instance_config(install, index)
         write_instance_config(config_path(install, index), patch_phone_settings(current))
+        from automation.ldplayer import modify_resolution
+
+        code, out, err = modify_resolution(install, index)
+        if code != 0:
+            _mark('size', 'failed')
+            return
         _mark('size', 'done')
         _mark('adb', 'done')
         _mark('boot', 'doing')
@@ -95,6 +126,7 @@ def run_setup_once() -> None:
             return
         _mark('boot', 'done')
         _mark_locale(install, index)
+        _mark_speed(install, index)
     finally:
         with _lock:
             _active = False
@@ -136,6 +168,30 @@ def _mark_locale(install, index: int) -> None:
         _mark('locale', 'done')
         return
     _mark('locale', 'failed')
+
+
+def _mark_speed(install, index: int) -> None:
+    from automation.ldplayer import connect_player
+    from automation.phone_speed import apply_animation_off
+
+    _mark('speed', 'doing')
+    result = connect_player(install, index)
+    if apply_animation_off(result.serial):
+        _mark('speed', 'done')
+        return
+    _mark('speed', 'failed')
+
+
+def note_speed_while_running(*, serial: str | None, running: bool) -> None:
+    """켜져 있으면 애니메이션만 끄고, 코어·메모리는 다음에 꺼져 있을 때로 남긴다."""
+    from automation.phone_speed import apply_animation_off, remember_deferred, speed_state
+
+    if not running:
+        return
+    remember_deferred()
+    if serial:
+        apply_animation_off(serial)
+    _mark('speed', speed_state(running=True))
 
 
 def _apply_observation(

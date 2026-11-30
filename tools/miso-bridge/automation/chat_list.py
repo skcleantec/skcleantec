@@ -173,17 +173,20 @@ def _assemble_row(
     preview: str,
     status_line: str,
     unread: bool,
+    unread_count: int = 0,
     raw: str,
     bounds: str,
 ) -> dict[str, Any]:
     summary = service_summary_from_status(status_line)
+    count = unread_count if unread_count > 0 else (1 if unread else 0)
     return {
         'chatId': stable_chat_id(name, summary),
         'title': name or '고객',
         'preview': preview or None,
         'updatedAt': time_label or None,
         'updatedAtLabel': time_label or None,
-        'unread': unread,
+        'unread': count > 0,
+        'unreadCount': count,
         'statusLabel': _parse_status_label(status_line) or None,
         'rawStatusText': status_line or None,
         'serviceSummary': summary,
@@ -222,9 +225,20 @@ def _row_from_csv(desc: str, bounds: str) -> dict[str, Any]:
         preview=preview,
         status_line=status_line,
         unread=unread,
+        unread_count=_unread_count(parts, desc),
         raw=desc,
         bounds=bounds,
     )
+
+
+def _unread_count(parts: list[str], raw: str) -> int:
+    """안 읽음 숫자. 글자만 있으면 1, 없으면 0."""
+    for part in parts:
+        if part.isdigit():
+            return int(part)
+    if '안읽음' in raw or '안 읽음' in raw or '읽지 않음' in raw:
+        return 1
+    return 0
 
 
 def _row_from_boxes(row) -> dict[str, Any] | None:
@@ -285,6 +299,7 @@ def _row_from_boxes(row) -> dict[str, Any] | None:
         preview=_join_preview([blob for _y, blob in preview_parts]),
         status_line=status_blob or '',
         unread=unread,
+        unread_count=_unread_count([blob for blob, _box in pieces], raw),
         raw=raw,
         bounds=row_bounds,
     )
@@ -313,7 +328,45 @@ def parse_list_rows(root) -> list[dict[str, Any]]:
         by_id[row['chatId']] = by_id.get(row['chatId'], 0) + 1
     if any(count > 1 for count in by_id.values()):
         raise MisoChatError(DUPLICATE_CHAT_MESSAGE, 'DUPLICATE_CHAT')
+    remember_list_rows(rows)
     return rows
+
+
+_ids_by_name: dict[str, set[str]] = {}
+_summaries_by_name: dict[str, set[str]] = {}
+
+
+def remember_list_rows(rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        name = normalize_customer_name(str(row.get('title') or ''))
+        chat_id = str(row.get('chatId') or '')
+        summary = str(row.get('serviceSummary') or '')
+        if name and chat_id:
+            _ids_by_name.setdefault(name, set()).add(chat_id)
+        if name and summary:
+            _summaries_by_name.setdefault(name, set()).add(summary)
+
+
+def list_ids_for_name(name: str) -> set[str]:
+    return set(_ids_by_name.get(normalize_customer_name(name), set()))
+
+
+def summary_matching_room(name: str, date: str) -> str:
+    """목록에 기억한 서비스 종류+날짜. 날짜가 하나와만 맞을 때 그 문구를 쓴다."""
+    options = _summaries_by_name.get(normalize_customer_name(name), set())
+    if not options:
+        return ''
+    compact = re.sub(r'\s+', '', date or '')
+    if compact:
+        hits = [item for item in options if compact in re.sub(r'\s+', '', item)]
+        if len(hits) == 1:
+            return hits[0]
+        return ''
+    if len(options) == 1:
+        only = next(iter(options))
+        if '청소' in only or '이사' in only:
+            return only
+    return ''
 
 
 def _looks_like_login_screen(root) -> bool:
@@ -338,29 +391,42 @@ def _is_composer_node(node) -> bool:
 
 def composer_draft_text(root) -> str:
     """입력칸에 사람이 써 둔 글. 안내 문구만 있으면 빈 문자열."""
-    for node in collect_nodes(root):
+    nodes = collect_nodes(root)
+    if not any(_is_composer_node(node) for node in nodes):
+        return ''
+    for node in nodes:
         if not _is_composer_node(node):
             continue
         text = (node.text or '').strip()
+        if text and text not in _COMPOSER_PLACEHOLDERS:
+            return text
+    for node in root.iter('node'):
+        if node.get('focused') != 'true':
+            continue
+        text = (node.get('text') or '').strip()
         if text and text not in _COMPOSER_PLACEHOLDERS:
             return text
     return ''
 
 
 def classify_miso_screen(root) -> str:
-    """대화 목록 / 채팅방 안 / 다른 탭 / 고객용 화면 / 알 수 없음."""
-    try:
-        if parse_list_rows(root):
-            return 'chat_list'
-    except MisoChatError:
-        return 'chat_list'
+    """대화 목록 / 채팅방 안 / 다른 탭 / 고객용 화면 / 알 수 없음.
+
+    입력칸이 보이면 채팅방이다. 방 머리글은 목록 줄과 글자가 비슷해서,
+    목록을 먼저 보면 보낸 직후에도 목록으로 잘못 읽힌다.
+    """
     nodes = collect_nodes(root)
     in_room = any(
         _is_composer_node(node) or _resource_tail(node) == 'chat-header-title'
         for node in nodes
     )
-    if in_room and not find_chat_tab(root):
+    if in_room:
         return 'chat_room'
+    try:
+        if parse_list_rows(root):
+            return 'chat_list'
+    except MisoChatError:
+        return 'chat_list'
     if on_catalog_home(root):
         return 'customer'
     if any(_resource_tail(node) == 'channel-list-title' and node.text == '대화' for node in nodes):
@@ -482,8 +548,31 @@ def _reload_chat_error(serial: str | None, root, tag: str):
     return dump_ui(serial, f'{tag}-retry')
 
 
+_hold_screen = threading.Event()
+
+
+def hold_screen(active: bool) -> None:
+    """순서 보내기 사이에 목록 감시가 화면을 나가지 않게 한다."""
+    if active:
+        _hold_screen.set()
+    else:
+        _hold_screen.clear()
+
+
+def screen_held() -> bool:
+    """보내기·열기처럼 사람이 시킨 작업이 화면을 잡고 있는지. 배경 화면 읽기는 아니다."""
+    return _hold_screen.is_set()
+
+
 def is_automation_active() -> bool:
-    return _adb_lock.locked()
+    return _adb_lock.locked() or _hold_screen.is_set()
+
+
+def release_stuck_automation() -> None:
+    """동작 표시만 푼다. 새 작업은 새 잠금을 쓰고, 플레이어는 끄지 않는다."""
+    global _adb_lock
+    hold_screen(False)
+    _adb_lock = threading.Lock()
 
 
 def _open_chats_body(
@@ -494,6 +583,7 @@ def _open_chats_body(
     limit: int = 30,
     seek_id: str | None = None,
     known_root=None,
+    match=None,
 ) -> dict[str, Any]:
     root = None
     if known_root is not None and seek_id:
@@ -503,7 +593,7 @@ def _open_chats_body(
         except MisoChatError as e:
             return {'ok': False, 'error': str(e), 'code': e.code, 'items': [], 'hasMore': False}
     if root is not None:
-        return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id)
+        return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id, match=match)
     dismiss_blocking_dialogs(serial)
     foreground = get_foreground_package(serial)
     if foreground is None:
@@ -530,6 +620,41 @@ def _open_chats_body(
         }
 
     if classify_miso_screen(root) == 'chat_room':
+        if seek_id:
+            from automation.chat_extract import open_room_chat_id, parse_customer_name
+            from automation.chat_open import already_in_requested_room
+
+            title = parse_customer_name(root)
+            if already_in_requested_room(
+                open_room_chat_id(root),
+                seek_id,
+                list_ids_for_name(title),
+            ):
+                return {
+                    'ok': True,
+                    'alreadyOpen': True,
+                    'items': [{'chatId': seek_id, 'title': title}],
+                    'count': 1,
+                    'hasMore': False,
+                    'chatId': seek_id,
+                    'openedAt': _now_iso(),
+                    'screen': 'chat_room',
+                }
+        if match is not None:
+            from automation.chat_extract import open_room_chat_id, parse_customer_name
+
+            current_title = parse_customer_name(root)
+            current_id = open_room_chat_id(root)
+            if current_title and match({'title': current_title, 'chatId': current_id, 'serviceSummary': ''}):
+                return {
+                    'ok': True,
+                    'items': [{'chatId': current_id, 'title': current_title}],
+                    'count': 1,
+                    'hasMore': False,
+                    'chatId': current_id,
+                    'openedAt': _now_iso(),
+                    'screen': 'chat_room',
+                }
         root, leave_error = _exit_open_chat_room(serial, root)
         if leave_error == DRAFT_IN_CHAT_MESSAGE:
             return {'ok': False, 'error': leave_error, 'code': 'CHAT_DRAFT', 'items': []}
@@ -604,11 +729,50 @@ def _open_chats_body(
             'hasMore': False,
         }
 
-    return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id)
+    return _finish_open_chats(serial, root, limit=limit, seek_id=seek_id, match=match)
 
 
-def _finish_open_chats(serial: str, root, *, limit: int, seek_id: str | None) -> dict[str, Any]:
+def _finish_open_chats(
+    serial: str,
+    root,
+    *,
+    limit: int,
+    seek_id: str | None,
+    match=None,
+) -> dict[str, Any]:
     try:
+        if match is not None:
+            from automation.chat_list_scroll import ListMatchError, seek_matching_row
+
+            try:
+                found = seek_matching_row(serial, root, parse_list_rows, match)
+            except ListMatchError as exc:
+                return {
+                    'ok': False,
+                    'error': DUPLICATE_CHAT_MESSAGE,
+                    'code': exc.code,
+                    'items': [],
+                    'hasMore': False,
+                }
+            if not found:
+                return {
+                    'ok': False,
+                    'error': CHAT_NOT_FOUND_MESSAGE,
+                    'code': 'CHAT_NOT_FOUND',
+                    'items': [],
+                    'hasMore': False,
+                }
+            tap_chat_row(serial, found)
+            time.sleep(1.0)
+            return {
+                'ok': True,
+                'items': [found],
+                'count': 1,
+                'hasMore': False,
+                'chatId': found.get('chatId'),
+                'openedAt': _now_iso(),
+                'screen': 'chat_room',
+            }
         if seek_id:
             found = seek_chat_row(serial, root, parse_list_rows, seek_id)
             if not found:
@@ -674,6 +838,8 @@ def open_chat_by_id(serial: str | None, chat_id: str, known_root=None, *, trust_
             str(result.get('error') or CHAT_NOT_FOUND_MESSAGE),
             str(result.get('code') or 'CHAT_NOT_FOUND'),
         )
+    if result.get('alreadyOpen'):
+        return {'chatId': chat_id, 'title': str((result.get('items') or [{}])[0].get('title') or '')}
     rows: list[dict[str, Any]] = list(result.get('items') or [])
     row = find_row_by_chat_id(rows, chat_id)
     if not row:
@@ -683,7 +849,26 @@ def open_chat_by_id(serial: str | None, chat_id: str, known_root=None, *, trust_
     return row
 
 
-def open_chats(*, force_launch: bool = False, limit: Any = None) -> dict[str, Any]:
+def return_to_chat_list() -> dict[str, Any]:
+    """채팅 목록으로 나온다. 입력칸에 글이 있으면 나가지 않는다."""
+    with _adb_lock:
+        from automation.adb_client import first_online_emulator
+        from automation.uiautomator import dump_ui
+
+        device = first_online_emulator()
+        if not device:
+            return {'ok': False, 'error': '에뮬레이터(adb)가 연결되지 않았습니다.', 'code': 'BRIDGE_NOT_READY'}
+        serial = device.serial
+        root = dump_ui(serial, 'miso-return-list')
+        if classify_miso_screen(root) != 'chat_room':
+            return {'ok': True}
+        _root, blocked = _exit_open_chat_room(serial, root)
+        if blocked:
+            return {'ok': False, 'error': blocked, 'code': 'DRAFT_IN_CHAT'}
+        return {'ok': True}
+
+
+def open_chats(*, force_launch: bool = False, limit: Any = None, match=None) -> dict[str, Any]:
     """Navigate to chat list and return parsed rows."""
     with _adb_lock:
         device = first_online_emulator()
@@ -712,4 +897,5 @@ def open_chats(*, force_launch: bool = False, limit: Any = None) -> dict[str, An
             force_launch=force_launch,
             gentle=True,
             limit=clamp_chat_limit(limit),
+            match=match,
         )

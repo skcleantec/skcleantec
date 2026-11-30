@@ -137,14 +137,31 @@ class TrayApp:
         subprocess.Popen(['explorer.exe', '/select,', str(dest)])
         self._log('로그 파일을 만들었습니다. 열린 폴더의 압축 파일을 관리자에게 보내 주세요.')
 
-    def _maybe_update(self) -> None:
-        while not self._stop.is_set():
+    def _restart_bridge(self) -> None:
+        if self._proc and self._proc.poll() is None:
+            self._proc.terminate()
             try:
-                self._install_update_if_due()
-            except Exception as exc:
-                self._log(f'업데이트 확인에 실패했습니다. ({exc})')
-            if self._stop.wait(_UPDATE_CHECK_SEC):
+                self._proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self._kill_port()
+        self._proc = None
+        self._start_server()
+
+    def _maybe_update(self) -> None:
+        waited = 0
+        while not self._stop.is_set():
+            from desktop.config import UPDATE_FLAG_PATH
+
+            if UPDATE_FLAG_PATH.is_file() or waited >= _UPDATE_CHECK_SEC:
+                UPDATE_FLAG_PATH.unlink(missing_ok=True)
+                try:
+                    self._install_update_if_due()
+                except Exception as exc:
+                    self._log(f'업데이트 확인에 실패했습니다. ({exc})')
+                waited = 0
+            if self._stop.wait(5):
                 return
+            waited += 5
 
     def _install_update_if_due(self) -> None:
         manifest = fetch_manifest()
@@ -226,6 +243,11 @@ class TrayApp:
                     last_beat = now
                 if consume_show_emulator_request():
                     self._show_phone_from_crm()
+                from desktop.bridge_control import RESTART_FLAG_PATH
+
+                if RESTART_FLAG_PATH.is_file():
+                    RESTART_FLAG_PATH.unlink(missing_ok=True)
+                    self._restart_bridge()
                 if now - last_quiet >= 1:
                     hide_miso_consoles()
                     self._sync_phone_window()
