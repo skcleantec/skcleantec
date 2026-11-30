@@ -12,6 +12,7 @@ export type CrmSettingsTab =
   | 'soomgo'
   | 'soomgo-presets'
   | 'soomgo-auto'
+  | 'miso-presets'
   | 'quote-learning'
   | 'response-cards';
 export type CrmCatalogScope = 'shared' | 'personal';
@@ -27,6 +28,7 @@ const SETTINGS_TABS: CrmSettingsTab[] = [
   'soomgo',
   'soomgo-presets',
   'soomgo-auto',
+  'miso-presets',
 ];
 
 function parseSettingsTab(raw: string | null): CrmSettingsTab {

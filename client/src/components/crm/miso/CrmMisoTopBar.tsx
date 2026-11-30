@@ -4,6 +4,7 @@ import { josa, misoPhoneName } from '../../../api/misoBridge';
 import { CrmIconMiso } from '../crmUi';
 import { CrmMisoSetupGuideModal, CrmMisoSetupPanel } from './CrmMisoSetupGuide';
 import { MISO_SETUP_STEPS, misoSetupStep } from './misoSetupSteps';
+import type { MisoAutoSendState } from './useMisoNewRoomAutoSend';
 
 /** 「견적 제출 · 이사청소/입주청소 11월 30일(월)」 → 「이사청소/입주청소 11월 30일(월)」 */
 function serviceOf(raw: string | null | undefined): string {
@@ -40,6 +41,8 @@ export function CrmMisoTopBar({
   onExtractCurrent,
   onArrange,
   alerts = [],
+  onOpenAlert,
+  autoSend,
   onAckAlerts,
 }: {
   open: boolean;
@@ -72,7 +75,11 @@ export function CrmMisoTopBar({
   onArrange?: () => void;
   /** 새 채팅·새 메시지 (지금 연 방이 아닌 방) */
   alerts?: MisoChatAlert[];
-  onAckAlerts?: () => void;
+  /** 0.7.4~: 그 방을 바로 열고 정보 갖고오기까지 */
+  onOpenAlert?: (alert: MisoChatAlert) => void;
+  /** 새 방 자동 메시지 상태 */
+  autoSend?: MisoAutoSendState;
+  onAckAlerts?: (chatIds?: string[]) => void;
 }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [chatQuery, setChatQuery] = useState('');
@@ -88,6 +95,10 @@ export function CrmMisoTopBar({
   const ready = bridgeUp && !sizeWrong && (stage === 'ready' || stage == null);
   const setupStep = misoSetupStep(status, bridgeUp);
   const room = status?.room ?? null;
+  /** 새 방은 자동 메시지가 켜져 있으면 위 보라 줄이 맡고, 꺼져 있으면 「바로 열기」로 보인다 */
+  const replyAlerts = alerts.filter((a) => a.kind !== 'new_room');
+  const roomAlerts = autoSend?.active ? [] : alerts.filter((a) => a.kind === 'new_room');
+  const shownAlerts = replyAlerts.length > 0 ? replyAlerts : roomAlerts;
   /** 켜져는 있는데 대답이 없음 · LD플레이어 멈춤 · 화면을 1분 넘게 못 읽음 — 처음 설정 안내보다 먼저 보인다 */
   const unresponsive = !bridgeUp && Boolean(status?.bridgeUnresponsive);
   const frozen = bridgeUp && stage === 'phone_frozen';
@@ -319,19 +330,43 @@ export function CrmMisoTopBar({
       {bridgeUp && !sizeWrong && !setupMode && note && !automationActive && !busyLabel && !note.includes('동작 중') ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">{note}</p>
       ) : null}
-      {roomMode && alerts.length > 0 ? (
+      {roomMode && autoSend?.active && (autoSend.sendingTitle || autoSend.waiting.length > 0) ? (
+        <p className="border-t border-violet-200 bg-violet-50 px-4 py-1.5 text-fluid-2xs text-violet-950" role="status">
+          {autoSend.sendingTitle
+            ? `새 고객 「${autoSend.sendingTitle}」에게 자동 메시지를 보내는 중입니다. ${phone}를 건드리지 마세요.`
+            : `새 고객 ${autoSend.waiting.length}명 자동 메시지 대기 중 — ${autoSend.waiting
+                .slice(0, 3)
+                .map((w) => w.title)
+                .join(', ')}${inRoom ? ' (상담을 마치고 목록으로 나오면 보냅니다)' : ''}`}
+        </p>
+      ) : null}
+      {roomMode && shownAlerts.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-rose-200 bg-rose-50 px-4 py-1.5 text-fluid-2xs text-rose-900" role="status">
-          <b className="shrink-0">미소 새 메시지 {alerts.length}건</b>
-          <span className="min-w-0 flex-1 truncate">
-            {alerts
-              .slice(0, 3)
-              .map((a) => `${a.title}${a.preview ? ` — ${a.preview}` : ''}`)
-              .join('  ·  ')}
-          </span>
+          <b className="shrink-0">{replyAlerts.length > 0 ? `고객 반응 ${replyAlerts.length}건` : `새 고객 ${shownAlerts.length}명`}</b>
+          <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            {shownAlerts.slice(0, 3).map((a) => (
+              <li key={a.alertId ?? a.chatId} className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 max-w-[16rem] truncate">
+                  {a.title}
+                  {a.preview ? ` — ${a.preview}` : ''}
+                </span>
+                {onOpenAlert && a.alertId ? (
+                  <button
+                    type="button"
+                    disabled={Boolean(busyLabel)}
+                    onClick={() => onOpenAlert(a)}
+                    className="shrink-0 rounded-md bg-rose-600 px-2 py-0.5 font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                  >
+                    바로 열기
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
           {onAckAlerts ? (
             <button
               type="button"
-              onClick={() => onAckAlerts()}
+              onClick={() => onAckAlerts(shownAlerts.map((a) => a.chatId))}
               className="shrink-0 rounded-lg border border-rose-200 bg-white px-2 py-0.5 font-semibold text-rose-800 hover:bg-rose-100"
             >
               확인

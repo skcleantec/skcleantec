@@ -6,7 +6,7 @@ import type {
   MisoSendSequenceResult,
   MisoSendStep,
 } from '@shared/misoBridge';
-import type { SoomgoSplitScreenBounds } from '../utils/crmSoomgoSplitLayout';
+import type { MisoSplitScreenBounds } from '../components/crm/miso/misoSplitLayout';
 import { MISO_BRIDGE_BASE_URL, MISO_BRIDGE_MIN_VERSION } from '@shared/misoBridge';
 
 export const MISO_BRIDGE_NOT_RUNNING_MESSAGE =
@@ -22,6 +22,9 @@ export function misoBridgeUserMessage(code: string | null | undefined, fallback?
   if (code === 'ROOM_MISMATCH') return 'LD플레이어에 열린 채팅방이 바뀌었습니다. 보낼 방을 다시 확인해 주세요.';
   if (code === 'CHAT_NOT_FOUND') return MISO_CHAT_NOT_FOUND_MESSAGE;
   if (code === 'CHAT_REQUIRED') return MISO_CHAT_REQUIRED_MESSAGE;
+  if (code === 'NOT_ON_FIRST_SCREEN') return 'LD플레이어 목록 첫 화면에 그 방이 없습니다. 목록 맨 위로 올린 뒤 다시 눌러 주세요.';
+  if (code === 'SAME_NAME') return '같은 이름의 방이 여러 개라 열지 않았습니다. LD플레이어에서 직접 열어 주세요.';
+  if (code === 'BUSY_IN_ROOM') return '상담 중인 채팅방이 열려 있어 기다립니다. 미소 목록으로 나오면 보냅니다.';
   const text = (fallback ?? '').replace(/\bCHAT_NOT_FOUND\b|\bCHAT_REQUIRED\b/g, '').trim();
   return text || '미소 연동 프로그램 요청에 실패했습니다.';
 }
@@ -315,7 +318,7 @@ export async function fetchMisoBridgePublicManifest(): Promise<MisoBridgePublicM
 }
 
 /** LD플레이어 창을 CRM 오른쪽에 붙인다(숨고 창과 같은 배치). 0.7.0부터 */
-export async function arrangeMisoLayout(screen: SoomgoSplitScreenBounds): Promise<{ ok: boolean; error?: string }> {
+export async function arrangeMisoLayout(screen: MisoSplitScreenBounds): Promise<{ ok: boolean; error?: string }> {
   try {
     return await bridgeFetch<{ ok: boolean; error?: string }>('/arrange-layout', {
       method: 'POST',
@@ -336,10 +339,16 @@ export async function returnMisoToList(): Promise<{ ok: boolean; error?: string;
 }
 
 /** 글·사진을 차례로 보낸다(지금 열린 방, chatId 를 주면 그 방일 때만). 0.7.0부터 */
-export async function sendMisoSequence(steps: MisoSendStep[], chatId?: string | null): Promise<MisoSendSequenceResult> {
+export async function sendMisoSequence(
+  steps: MisoSendStep[],
+  chatId?: string | null,
+  options?: { fromList?: boolean },
+): Promise<MisoSendSequenceResult> {
   try {
-    const body: { steps: MisoSendStep[]; chatId?: string } = { steps };
+    const body: { steps: MisoSendStep[]; chatId?: string; fromList?: boolean } = { steps };
     if (chatId?.trim()) body.chatId = chatId.trim();
+    // 0.7.4~: 목록에서 대기 중일 때만 그 방을 열어 보내고 목록으로 돌아온다(방 안이면 409 BUSY_IN_ROOM)
+    if (options?.fromList) body.fromList = true;
     const res = await bridgeFetch<MisoSendSequenceResult>('/send-sequence', { method: 'POST', body: JSON.stringify(body) }, 240_000);
     return { ...res, ok: Boolean(res.ok) };
   } catch (e) {
@@ -398,4 +407,18 @@ export function restartMisoBridge() {
 /** 멈춘 LD플레이어만 다시 켜고 미소 채팅 목록까지 연다. 0.7.1부터 */
 export function rebootMisoLdPlayer() {
   return bridgePostDirect('/ldplayer/reboot', 15_000);
+}
+
+/** 0.7.4~: 새 메시지·알림 항목으로 그 방을 바로 연다(첫 화면에서만, 스크롤 없음) */
+export async function openMisoAlert(alertId: string): Promise<{ ok: boolean; chatId?: string; title?: string; error?: string; code?: string }> {
+  try {
+    const res = await bridgeFetch<{ ok: boolean; chatId?: string; title?: string; error?: string; code?: string }>(
+      '/chat/open-alert',
+      { method: 'POST', body: JSON.stringify({ alertId }) },
+      30_000,
+    );
+    return { ...res, ok: Boolean(res.ok) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : '채팅방을 열지 못했습니다.' };
+  }
 }

@@ -50,11 +50,13 @@ import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePag
 import type { SoomgoExtractedChat, SoomgoBridgeManifest, SoomgoChatAlert, SoomgoChatListSnapshotRow } from '@shared/soomgoBridge';
 import { useCrmSoomgoBridge } from '../../../hooks/useCrmSoomgoBridge';
 import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
-import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
+import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
-import { isMisoBridgeReachable } from '../../../api/misoBridge';
+import { isMisoBridgeReachable, misoBridgeUserMessage, openMisoAlert } from '../../../api/misoBridge';
+import type { MisoChatAlert } from '@shared/misoBridge';
+import { useMisoNewRoomAutoSend } from '../../../components/crm/miso/useMisoNewRoomAutoSend';
 import { isSoomgoBridgeUpdateNoticeVisible, isSoomgoBridgeReachable, isSoomgoBridgeUseBlocked, SOOMGO_BRIDGE_NOT_RUNNING_MESSAGE, soomgoBridgeOutdatedMessage } from '../../../api/soomgoBridge';
 import { waitForSoomgoInChatRoom } from '../../../utils/crmSoomgoBridgeWait';
 import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
@@ -383,7 +385,7 @@ export function CrmPage() {
   const lookupChatOpenedKeyRef = useRef<string | null>(null);
   /** CRM이 숨고 창을 옮긴 직후 12초. 다른 방으로 연 것만 접수란 비우기에서 뺀다. */
   const soomgoSelfNavRef = useRef<{ until: number; kind: SoomgoSelfNavKind } | null>(null);
-  const misoSelfNavRef = useRef<{ until: number; kind: SoomgoSelfNavKind } | null>(null);
+  const misoSelfNavRef = useRef<MisoSelfNav | null>(null);
   const [soomgoLeaveNotice, setSoomgoLeaveNotice] = useState<string | null>(null);
 
   const resetQuotePricingState = useCallback(() => {
@@ -1614,35 +1616,13 @@ export function CrmPage() {
     openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
 
-  // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 숨고처럼 접수란을 비운다
-  const misoRoomStatus = useMemo<SoomgoBridgeStatus | null>(() => {
-    if (!misoBarOpen || !misoStatus?.bridgeRunning || !misoRoom) return null;
-    return {
-      bridgeRunning: true,
-      inChatRoom: misoRoom.pageMode === 'chat_room',
-      pageMode: misoRoom.pageMode === 'chat_room' ? 'chat_room' : misoRoom.pageMode === 'chat_list' ? 'chat_list' : 'other',
-      chatId: misoRoom.chatId,
-    } as SoomgoBridgeStatus;
-  }, [misoBarOpen, misoStatus?.bridgeRunning, misoRoom]);
-  const refreshMisoRoomStatus = useCallback(
-    async (options?: { lite?: boolean }) => {
-      const s = await refreshMisoStatus(options);
-      const r = s.room;
-      return {
-        bridgeRunning: Boolean(s.bridgeRunning),
-        inChatRoom: r?.pageMode === 'chat_room',
-        pageMode: r?.pageMode === 'chat_room' ? 'chat_room' : r?.pageMode === 'chat_list' ? 'chat_list' : 'other',
-        chatId: r?.chatId ?? null,
-      } as SoomgoBridgeStatus;
-    },
-    [refreshMisoStatus],
-  );
-  useCrmSoomgoRoomLeave({
-    status: misoRoomStatus,
+  // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 접수란을 비운다(미소 전용 훅)
+  useMisoRoomLeave({
+    status: misoBarOpen && misoStatus?.bridgeRunning && misoRoom ? misoStatus : null,
     busy: misoBusyAction === 'extract' || misoBusyAction === 'send',
     selfNavRef: misoSelfNavRef,
     buildDraft: buildCurrentIntakeDraft,
-    refreshStatus: refreshMisoRoomStatus,
+    refreshStatus: refreshMisoStatus,
     onRoomSeen: (chatId) => {
       lastIntakeChatIdRef.current = chatId;
     },
@@ -1655,6 +1635,39 @@ export function CrmPage() {
       );
     },
   });
+
+  // 미소 새 방 자동 메시지: 목록에서 대기 중일 때만 새 고객 방에 한 번 보낸다(상담 중이면 기다림)
+  const misoAutoSend = useMisoNewRoomAutoSend({
+    enabled: misoBarOpen && !isMobileApp && misoPlatformEnabled,
+    operatingCompanyId: activeOperatingCompanyId ?? null,
+    status: misoStatus,
+    busy: misoBusyAction != null,
+    selfNavRef: misoSelfNavRef,
+    refreshStatus: refreshMisoStatus,
+    notify: showDispatchNotice,
+  });
+
+  // 고객 반응 「바로 열기」: 그 방을 열고 정보 갖고오기까지. 쓰던 접수 내용은 되살리기로 남긴다.
+  const openMisoAlertRoom = useCallback(
+    async (alert: MisoChatAlert) => {
+      if (!alert.alertId) return;
+      const draft = buildCurrentIntakeDraft();
+      misoSelfNavRef.current = { until: Date.now() + 30_000, kind: 'open-room' };
+      const res = await openMisoAlert(alert.alertId);
+      if (!res.ok) {
+        showDispatchNotice(misoBridgeUserMessage(res.code, res.error));
+        return;
+      }
+      if (draft) {
+        resetIntakeFormState(null);
+        saveCrmIntakeRecoverDraft(draft);
+        setRecoverableDraft(draft);
+      }
+      await ackMisoAlerts([alert.chatId]);
+      await extractMiso();
+    },
+    [buildCurrentIntakeDraft, showDispatchNotice, resetIntakeFormState, ackMisoAlerts, extractMiso],
+  );
 
   // 미소 바를 열면 LD플레이어를 CRM 오른쪽에 붙인다(숨고 창처럼). 연동 프로그램이 화면 감지를 지원할 때만.
   const misoArrangedRef = useRef(false);
@@ -2497,7 +2510,9 @@ export function CrmPage() {
                     onExtractCurrent={() => void extractMiso()}
                     onArrange={() => void arrangeMisoWindow({ resizeCrm: isPopup })}
                     alerts={misoChatAlerts}
-                    onAckAlerts={() => void ackMisoAlerts()}
+                    onAckAlerts={(ids) => void ackMisoAlerts(ids)}
+                    onOpenAlert={(a) => void openMisoAlertRoom(a)}
+                    autoSend={misoAutoSend}
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />
@@ -2965,6 +2980,9 @@ export function CrmPage() {
             onTabChange={setSettingsTab}
             onCatalogScopeChange={setCatalogScope}
             onClose={handleCloseSettings}
+            misoEnabled={misoPlatformEnabled}
+            workBrandId={activeOperatingCompanyId ?? null}
+            workBrandName={workBrandActive?.displayName ?? null}
           />
         ) : null}
         {canOrderIssue ? (
@@ -3133,6 +3151,15 @@ export function CrmPage() {
                 bridgeStatus={misoStatus}
                 onSend={sendMisoMessage}
                 onSendSteps={sendMisoSteps}
+                operatingCompanyId={activeOperatingCompanyId ?? null}
+                onOpenSettings={
+                  canOpenSettings
+                    ? () => {
+                        setMisoDrawerOpen(false);
+                        openSettings('miso-presets', canSharedSettings ? 'shared' : 'personal');
+                      }
+                    : undefined
+                }
               />
             ) : null}
           </>

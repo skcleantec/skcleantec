@@ -1,21 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { MisoBridgeStatus, MisoSendStep } from '@shared/misoBridge';
-import type { SoomgoMessagePresetDto } from '@shared/soomgoMessagePresets';
-import { fetchTelecrmSoomgoMessagePresets } from '../../../api/telecrmSoomgoMessagePresets';
+import {
+  fetchMisoMessagePresets,
+  markMisoPresetUsed,
+  misoPresetToSendSteps,
+  type MisoMessagePresetDto,
+} from '../../../api/telecrmMisoMessagePresets';
 import { getToken } from '../../../stores/auth';
 import { CrmSlideDrawer } from '../layout/CrmSlideDrawer';
 
-/** 저장 문구(숨고와 같은 목록)를 미소 보내기 순서로 바꾼다 — 사진 묶음은 한 장씩 */
-function presetToMisoSteps(p: SoomgoMessagePresetDto): MisoSendStep[] {
-  const out: MisoSendStep[] = [];
-  for (const st of p.steps) {
-    if (st.type === 'text') {
-      if (st.text.trim()) out.push({ type: 'text', text: st.text });
-    } else {
-      for (const url of st.urls) if (url) out.push({ type: 'image', url });
-    }
-  }
-  return out;
+/** 미소 저장 문구(숨고와 따로)를 보내기 순서로 바꾼다 — 사진 묶음은 한 장씩 */
+function presetToMisoSteps(p: MisoMessagePresetDto): MisoSendStep[] {
+  return misoPresetToSendSteps(p.steps);
 }
 
 function presetSummary(steps: MisoSendStep[]): string {
@@ -31,6 +27,8 @@ export function CrmMisoDrawer({
   bridgeStatus,
   onSend,
   onSendSteps,
+  operatingCompanyId,
+  onOpenSettings,
 }: {
   open: boolean;
   onClose: () => void;
@@ -39,22 +37,27 @@ export function CrmMisoDrawer({
   onSend: (message: string) => Promise<boolean>;
   /** 0.7.0~: 저장 문구(글·사진 여러 개)를 차례로 보내기 */
   onSendSteps?: (steps: MisoSendStep[]) => Promise<boolean>;
+  /** 지금 작업 브랜드 — 미소 저장 문구는 브랜드별이다 */
+  operatingCompanyId?: string | null;
+  /** 「미소 문구 관리」 설정 열기 */
+  onOpenSettings?: () => void;
 }) {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [presets, setPresets] = useState<SoomgoMessagePresetDto[]>([]);
-  const [picked, setPicked] = useState<SoomgoMessagePresetDto | null>(null);
+  const [presets, setPresets] = useState<MisoMessagePresetDto[]>([]);
+  const [picked, setPicked] = useState<MisoMessagePresetDto | null>(null);
   const [presetError, setPresetError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || !onSendSteps) return;
+    if (!open || !onSendSteps || !operatingCompanyId) return;
     const token = getToken();
     if (!token) return;
     let alive = true;
-    fetchTelecrmSoomgoMessagePresets(token)
-      .then((r) => {
-        if (alive) setPresets(r.presets.filter((p) => p.isActive && !p.triggerKind));
+    setPresetError(null);
+    fetchMisoMessagePresets(token, operatingCompanyId, { scope: 'work' })
+      .then((list) => {
+        if (alive) setPresets(list.filter((p) => p.isActive));
       })
       .catch((e) => {
         if (alive) setPresetError(e instanceof Error ? e.message : '저장 문구를 불러오지 못했어요.');
@@ -62,7 +65,7 @@ export function CrmMisoDrawer({
     return () => {
       alive = false;
     };
-  }, [open, onSendSteps]);
+  }, [open, onSendSteps, operatingCompanyId]);
 
   const room = bridgeStatus?.room ?? null;
   const roomKnown = Boolean(room);
@@ -87,6 +90,8 @@ export function CrmMisoDrawer({
       try {
         const ok = await onSendSteps(pickedSteps);
         if (ok) {
+          const token = getToken();
+          if (token && operatingCompanyId) void markMisoPresetUsed(token, operatingCompanyId, picked.id).catch(() => undefined);
           setPicked(null);
           onClose();
         }
@@ -125,7 +130,14 @@ export function CrmMisoDrawer({
 
         {onSendSteps ? (
           <div className="min-h-0">
-            <p className="mb-1 text-fluid-2xs font-semibold text-slate-700">저장 문구 (숨고와 같은 목록)</p>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <p className="text-fluid-2xs font-semibold text-slate-700">미소 저장 문구</p>
+              {onOpenSettings ? (
+                <button type="button" onClick={onOpenSettings} className="text-fluid-2xs font-medium text-violet-700 hover:underline">
+                  문구 관리
+                </button>
+              ) : null}
+            </div>
             {presetError ? <p className="text-fluid-2xs text-rose-600">{presetError}</p> : null}
             <ul className="max-h-44 space-y-1 overflow-y-auto">
               {presets.map((p) => {
@@ -150,7 +162,9 @@ export function CrmMisoDrawer({
                   </li>
                 );
               })}
-              {presets.length === 0 && !presetError ? <li className="text-fluid-2xs text-slate-500">저장 문구가 없습니다.</li> : null}
+              {presets.length === 0 && !presetError ? (
+                <li className="text-fluid-2xs text-slate-500">미소 저장 문구가 없습니다. 「문구 관리」에서 만들어 주세요.</li>
+              ) : null}
             </ul>
           </div>
         ) : null}

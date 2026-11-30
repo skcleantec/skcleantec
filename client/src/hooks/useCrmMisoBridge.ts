@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MisoBridgeStatus, MisoChatListItem, MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
-import { applyTelecrmSoomgoSplitLayout } from '../utils/crmSoomgoSplitLayout';
+import { applyMisoSplitLayout } from '../components/crm/miso/misoSplitLayout';
 import { captureMisoQuickSchedule } from '../utils/crmQuickScheduleCapture';
 import {
   extractMisoCurrentChat,
@@ -290,7 +290,7 @@ export function useCrmMisoBridge({
   const arrange = useCallback(
     async (options?: { resizeCrm?: boolean; quiet?: boolean }) => {
       let failed: string | null = null;
-      await applyTelecrmSoomgoSplitLayout(
+      await applyMisoSplitLayout(
         async (screen) => {
           const res = await arrangeMisoLayout(screen);
           if (!res.ok) failed = res.error ?? '창을 옮기지 못했습니다.';
