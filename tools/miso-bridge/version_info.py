@@ -1,5 +1,5 @@
 """Miso bridge version — API contract + package semver."""
 
-APP_VERSION = '0.7.4'
+APP_VERSION = '0.7.5'
 BRIDGE_API_VERSION = 1
 APP_DISPLAY_NAME = '청소비서 미소 연동'

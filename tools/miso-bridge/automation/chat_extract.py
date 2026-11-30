@@ -50,11 +50,42 @@ LABEL_FIELDS: dict[str, str] = {
     '평 수': 'areaPyung',
     '서비스 타입': 'serviceTypeDetail',
     '방 개수': 'roomLayout',
+    '욕실': 'bathroomCount',
+    '욕실 개수': 'bathroomCount',
+    '화장실': 'bathroomCount',
     '거주지 종류': 'residenceType',
     '거주지 종...': 'residenceType',
     '서비스 주소': 'serviceAddress',
     '복층 여부': 'duplexFlag',
 }
+
+_SECTION_LABELS = frozenset({'견적 정보', '주문 정보'})
+_ACTION_EXACT = frozenset({
+    '전화하기',
+    '채팅하기',
+    '견적서 보기',
+    '견적 보내기',
+    '견적서보기',
+    '견적 보기',
+    '통화하기',
+    '전화',
+    '채팅',
+    '복사',
+    '공유하기',
+    '공유',
+    '닫기',
+    '확인',
+    '취소',
+    '뒤로',
+    '뒤로가기',
+})
+_AREA_VALUE_RE = re.compile(
+    r'^\d+(?:[.,]\d+)?(?:\s*(?:평|㎡|m²|m2))?(?:\s*\([^)]{1,20}\))?$'
+)
+_COUNT_VALUE_RE = re.compile(r'^\d+(?:[.,]\d+)?(?:\s*개)?$')
+_DATE_VALUE_RE = re.compile(r'\d+\s*월\s*\d+\s*일|\d{4}[-./]\d{1,2}[-./]\d{1,2}')
+_PRICE_ONLY_RE = re.compile(r'^(?:[₩￦]\s*)?\d[\d,]*(?:\s*원)?$|^\d[\d,]*\s*원$')
+_PLACE_RE = re.compile(r'[시군구도로길동읍면리]')
 
 STATUS_TO_CODE: dict[str, str] = {
     '기한 만료': 'EXPIRED',
@@ -171,24 +202,143 @@ def merge_detail_texts(primary: list[str], secondary: list[str]) -> list[str]:
     return out
 
 
+def is_action_label(text: str) -> bool:
+    """버튼·안내 글자. 평수·주소 값으로 넣지 않는다."""
+    raw = (text or '').strip()
+    if raw in _ACTION_EXACT:
+        return True
+    if not raw or re.search(r'\d', raw) or len(raw) > 12:
+        return False
+    return raw.endswith('하기') or raw.endswith('보기')
+
+
+def is_area_value(text: str) -> bool:
+    """숫자, 숫자+단위(33평·84㎡), 숫자+괄호(24 (전용))."""
+    return bool(_AREA_VALUE_RE.match((text or '').strip()))
+
+
+def is_room_value(text: str) -> bool:
+    raw = (text or '').strip()
+    if is_action_label(raw) or not re.search(r'\d', raw):
+        return False
+    if _COUNT_VALUE_RE.match(raw):
+        return True
+    return bool(re.search(r'방|거실', raw))
+
+
+def is_bath_value(text: str) -> bool:
+    raw = (text or '').strip()
+    if is_action_label(raw) or not re.search(r'\d', raw):
+        return False
+    if _COUNT_VALUE_RE.match(raw):
+        return True
+    return '욕실' in raw or '화장실' in raw
+
+
+def is_quote_value(text: str) -> bool:
+    raw = (text or '').strip()
+    if not raw or is_action_label(raw):
+        return False
+    if any(token in raw for token in ('상담', '결정', '협의')):
+        return True
+    return bool(re.search(r'\d', raw) and re.search(r'[₩￦원]', raw))
+
+
+def is_schedule_value(text: str) -> bool:
+    raw = (text or '').strip()
+    return bool(raw) and not is_action_label(raw) and bool(_DATE_VALUE_RE.search(raw))
+
+
+def is_plain_detail_value(text: str) -> bool:
+    """주소·서비스·거주지. 버튼·금액만·날짜만은 버린다."""
+    raw = (text or '').strip()
+    if not raw or is_action_label(raw) or raw in LABEL_FIELDS or raw in _SECTION_LABELS:
+        return False
+    if raw.startswith('메모') or _PRICE_ONLY_RE.match(raw):
+        return False
+    if _DATE_VALUE_RE.search(raw) and not _PLACE_RE.search(raw):
+        return False
+    return True
+
+
+def accept_field_value(key: str, text: str) -> bool:
+    raw = (text or '').strip()
+    if not raw or is_action_label(raw):
+        return False
+    if key == 'areaPyung':
+        return is_area_value(raw)
+    if key == 'roomLayout':
+        return is_room_value(raw)
+    if key == 'bathroomCount':
+        return is_bath_value(raw)
+    if key == 'quoteAmount':
+        return is_quote_value(raw)
+    if key in ('quoteSubmittedAt', 'serviceDate'):
+        return is_schedule_value(raw)
+    if key in ('serviceAddress', 'serviceTypeDetail', 'residenceType', 'duplexFlag'):
+        return is_plain_detail_value(raw)
+    return is_plain_detail_value(raw)
+
+
+def _is_skippable_detail_text(text: str) -> bool:
+    raw = (text or '').strip()
+    return raw == '자동' or is_action_label(raw)
+
+
+def _is_detail_stop(text: str) -> bool:
+    raw = (text or '').strip()
+    return raw in LABEL_FIELDS or raw in _SECTION_LABELS or raw.startswith('메모')
+
+
+def _value_after_texts(texts: list[str], index: int, key: str) -> str:
+    for nxt in texts[index + 1 :]:
+        if _is_skippable_detail_text(nxt):
+            continue
+        if _is_detail_stop(nxt):
+            return ''
+        return nxt if accept_field_value(key, nxt) else ''
+    return ''
+
+
+def _value_below_label(
+    rows: list[tuple[str, tuple[int, int, int, int] | None]],
+    index: int,
+    key: str,
+    bounds: tuple[int, int, int, int],
+) -> str:
+    """라벨 바로 아래 글자만 본다. 위쪽 버튼(전화하기)은 건너뛴다."""
+    label_top = min(bounds[1], bounds[3])
+    label_bottom = max(bounds[1], bounds[3])
+    for text, row_bounds in rows[index + 1 :]:
+        if row_bounds:
+            top = min(row_bounds[1], row_bounds[3])
+            if top + 8 < label_top:
+                continue
+            if top - label_bottom > 180:
+                return ''
+        if _is_skippable_detail_text(text):
+            continue
+        if _is_detail_stop(text):
+            return ''
+        return text if accept_field_value(key, text) else ''
+    return ''
+
+
 def parse_order_detail(texts: list[str]) -> dict[str, Any]:
     detail: dict[str, Any] = {'quoteSubmittedAuto': '자동' in texts}
-    if texts and '청소' in texts[0]:
+    if texts and '청소' in texts[0] and not is_action_label(texts[0]):
         detail['screenTitle'] = texts[0]
+    filled: set[str] = set()
     for i, t in enumerate(texts):
         key = LABEL_FIELDS.get(t)
-        if not key:
+        if not key or key in filled:
             continue
-        for j in range(i + 1, len(texts)):
-            nxt = texts[j]
-            if nxt in LABEL_FIELDS or nxt in ('견적 정보', '주문 정보', '자동'):
-                continue
-            if nxt.startswith('메모'):
-                continue
-            detail[key] = nxt
-            break
+        filled.add(key)
+        value = _value_after_texts(texts, i, key)
+        if value:
+            detail[key] = value
     for t in texts:
-        if re.match(r'\d+월 \d+일', t):
+        if is_schedule_value(t):
             detail.setdefault('serviceDate', t)
             break
     for t in texts:
@@ -197,6 +347,54 @@ def parse_order_detail(texts: list[str]) -> dict[str, Any]:
             detail.setdefault('statusCode', STATUS_TO_CODE[t])
             break
     return detail
+
+
+def parse_order_nodes(root) -> dict[str, Any]:
+    """요청 정보 화면에서 라벨 바로 아래 값만 읽는다."""
+    rows: list[tuple[str, tuple[int, int, int, int] | None]] = []
+    for node in collect_nodes(root):
+        text = (node.text or '').strip()
+        if not text or len(text) >= 500:
+            continue
+        rows.append((text, parse_bounds(node.bounds)))
+    texts = [text for text, _bounds in rows]
+    detail: dict[str, Any] = {'quoteSubmittedAuto': '자동' in texts}
+    if texts and '청소' in texts[0] and not is_action_label(texts[0]):
+        detail['screenTitle'] = texts[0]
+    filled: set[str] = set()
+    for index, (text, bounds) in enumerate(rows):
+        key = LABEL_FIELDS.get(text)
+        if not key or key in filled:
+            continue
+        filled.add(key)
+        if bounds:
+            value = _value_below_label(rows, index, key, bounds)
+        else:
+            value = _value_after_texts(texts, index, key)
+        if value:
+            detail[key] = value
+    for text in texts:
+        if is_schedule_value(text):
+            detail.setdefault('serviceDate', text)
+            break
+    for text in texts:
+        if text in STATUS_TO_CODE:
+            detail.setdefault('statusLabel', text)
+            detail.setdefault('statusCode', STATUS_TO_CODE[text])
+            break
+    return detail
+
+
+def merge_order_detail(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    """스크롤 전 화면의 값을 유지하고, 비어 있는 칸만 스크롤 후 값으로 채운다."""
+    merged = dict(base)
+    for key, value in extra.items():
+        if key == 'quoteSubmittedAuto':
+            merged[key] = bool(merged.get(key) or value)
+            continue
+        if value and not merged.get(key):
+            merged[key] = value
+    return merged
 
 
 def parse_customer_name(root) -> str:
@@ -541,6 +739,44 @@ def _ensure_chat_detail(
     return target, root
 
 
+_DETAIL_VALUE_KEYS = (
+    'areaPyung',
+    'roomLayout',
+    'bathroomCount',
+    'quoteAmount',
+    'quoteSubmittedAt',
+    'serviceDate',
+    'serviceAddress',
+    'serviceTypeDetail',
+    'residenceType',
+    'duplexFlag',
+)
+
+
+def _sanitize_order_detail(order_detail: dict[str, Any]) -> dict[str, Any]:
+    cleaned = dict(order_detail)
+    for key in _DETAIL_VALUE_KEYS:
+        value = cleaned.get(key)
+        if isinstance(value, str) and value and not accept_field_value(key, value):
+            cleaned.pop(key, None)
+    return cleaned
+
+
+def _summary_part(key: str, value: object) -> str:
+    text = str(value or '').strip()
+    if not text or is_action_label(text) or not accept_field_value(key, text):
+        return ''
+    return text
+
+
+def _clean_quote(detail_quote: object, header_quote: object) -> str | None:
+    for candidate in (detail_quote, header_quote):
+        text = str(candidate or '').strip()
+        if is_quote_value(text):
+            return text
+    return None
+
+
 def build_extract_payload(
     *,
     chat_id: str,
@@ -552,13 +788,21 @@ def build_extract_payload(
     phone_note: str | None,
     messages_preview: str | None,
 ) -> dict[str, Any]:
+    order_detail = _sanitize_order_detail(order_detail)
     summary_parts = [
-        order_detail.get('serviceTypeDetail'),
-        order_detail.get('areaPyung'),
-        order_detail.get('roomLayout'),
+        _summary_part('serviceTypeDetail', order_detail.get('serviceTypeDetail')),
+        _summary_part('areaPyung', order_detail.get('areaPyung')),
+        _summary_part('roomLayout', order_detail.get('roomLayout')),
     ]
     summary = ' / '.join(p for p in summary_parts if p)
     status_code = header.get('statusCode') or order_detail.get('statusCode') or 'UNKNOWN'
+    address = order_detail.get('serviceAddress') or ''
+    if not is_plain_detail_value(str(address)):
+        address = ''
+    quote = _clean_quote(order_detail.get('quoteAmount'), header.get('priceHint'))
+    scheduled = order_detail.get('serviceDate') or header.get('serviceDate') or ''
+    if scheduled and not is_schedule_value(str(scheduled)):
+        scheduled = header.get('serviceDate') if is_schedule_value(str(header.get('serviceDate') or '')) else ''
     payload: dict[str, Any] = {
         'ok': True,
         'source': 'miso',
@@ -568,12 +812,12 @@ def build_extract_payload(
         'phone': phone,
         'phoneAvailable': phone_available,
         'requestSummary': summary or header.get('serviceType') or '',
-        'serviceAddress': order_detail.get('serviceAddress') or None,
-        'address': order_detail.get('serviceAddress') or None,
+        'serviceAddress': address or None,
+        'address': address or None,
         'statusLabel': header.get('statusLabel') or order_detail.get('statusLabel'),
         'statusCode': status_code,
-        'quoteAmount': order_detail.get('quoteAmount') or header.get('priceHint'),
-        'scheduledAt': order_detail.get('serviceDate') or header.get('serviceDate'),
+        'quoteAmount': quote,
+        'scheduledAt': scheduled or None,
         'rawStatusText': header.get('rawStatusText') or order_detail.get('statusLabel'),
         'messagesPreview': messages_preview,
         'orderDetail': order_detail,
@@ -684,15 +928,14 @@ def _extract_open_room() -> dict[str, Any]:
             if _left(detail_root):
                 _step(steps, 'detail', started)
                 return _mismatch(steps)
-            texts = collect_texts(detail_root)
+            order_detail = parse_order_nodes(detail_root)
             if time.monotonic() + 6 < deadline and _on_order_detail(detail_root):
                 scroll_order_detail(serial)
                 try:
                     scrolled = _dump('miso-extract-detail-scroll')
                 except ScreenReadError:
                     scrolled = detail_root
-                texts = merge_detail_texts(texts, collect_texts(scrolled))
-            order_detail = parse_order_detail(texts)
+                order_detail = merge_order_detail(order_detail, parse_order_nodes(scrolled))
             _step(steps, 'detail', started)
             if _on_order_detail(detail_root) and time.monotonic() < deadline:
                 started = time.monotonic()
@@ -861,11 +1104,9 @@ def _extract_named_chat(chat_id: str | None = None) -> dict[str, Any]:
         time.sleep(1.2)
 
         detail_root = dump_ui(serial, 'miso-extract-detail')
-        texts = collect_texts(detail_root)
         scroll_order_detail(serial)
         scrolled_root = dump_ui(serial, 'miso-extract-detail-scroll')
-        texts = merge_detail_texts(texts, collect_texts(scrolled_root))
-        order_detail = parse_order_detail(texts)
+        order_detail = merge_order_detail(parse_order_nodes(detail_root), parse_order_nodes(scrolled_root))
 
         _tap_detail_back(serial, detail_root)
         time.sleep(0.6)
