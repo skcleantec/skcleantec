@@ -19,6 +19,8 @@ export type MisoSetupStage =
   | 'warming'
   | 'phone_busy'
   | 'phone_frozen'
+  /** 0.7.2~: adb 서버만 응답이 없을 때. LD플레이어는 끄지 않는다 */
+  | 'adb_stuck'
   | 'no_miso'
   | 'miso_logged_out'
   | 'ready';
@@ -76,6 +78,8 @@ export type MisoBridgeStatus = {
   bridgeRunning?: boolean;
   /** CRM 편의 — 연동 프로그램은 켜져 있는데 상태 조회가 시간 안에 오지 않음 */
   bridgeUnresponsive?: boolean;
+  /** 0.7.2~: 제한 시간 안에 새로 읽지 못해 마지막 값을 그대로 준 경우 */
+  stale?: boolean;
 };
 
 export type MisoChatListItem = {

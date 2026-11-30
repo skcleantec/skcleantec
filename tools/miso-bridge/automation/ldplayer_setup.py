@@ -108,6 +108,12 @@ def run_setup_once() -> None:
         _mark('adb', 'doing')
         current = read_instance_config(install, index)
         write_instance_config(config_path(install, index), patch_phone_settings(current))
+        from automation.ldplayer import modify_resolution
+
+        code, out, err = modify_resolution(install, index)
+        if code != 0:
+            _mark('size', 'failed')
+            return
         _mark('size', 'done')
         _mark('adb', 'done')
         _mark('boot', 'doing')

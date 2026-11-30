@@ -237,11 +237,10 @@ def start_selected_phone() -> tuple[bool, str]:
         if not ok:
             return True, FIX_RESOLUTION_NOTE
         return True, 'LD플레이어가 이미 켜져 있습니다. 잠시 후 「다시 확인」을 눌러 주세요.'
-    if not ok:
-        code, out, err = modify_resolution(install, index)
-        if code != 0:
-            detail = (err or out).strip() or '창 크기를 바꾸지 못했습니다.'
-            return False, detail
+    code, out, err = modify_resolution(install, index)
+    if code != 0:
+        detail = (err or out).strip() or '창 크기를 바꾸지 못했습니다.'
+        return False, detail
     code, out, err = launch(install, index)
     if code != 0:
         detail = (err or out).strip() or 'LD플레이어를 켜지 못했습니다.'
@@ -286,4 +285,7 @@ def fix_phone_resolution() -> tuple[bool, str]:
         detail = (err or out).strip() or 'LD플레이어를 다시 켜지 못했습니다.'
         return False, detail
     reset_phone_cache()
-    return True, 'LD플레이어 창 크기를 모바일(900×1600)로 맞추고 다시 켰습니다.'
+    from automation.ldplayer_reboot import continue_after_launch
+
+    continue_after_launch()
+    return True, 'LD플레이어 창 크기를 모바일(900×1600)로 맞추고 다시 켰습니다. 미소 채팅 목록을 여는 중입니다.'

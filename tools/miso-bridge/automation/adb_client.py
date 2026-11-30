@@ -61,8 +61,17 @@ def output_has_server_mismatch(text: str) -> bool:
     )
 
 
-def list_devices() -> list[AdbDevice]:
-    code, out, _ = _run(['devices'])
+def list_devices(timeout: float = 5.0) -> list[AdbDevice]:
+    code, out, _ = _run(['devices'], timeout=timeout)
+    if code == 124:
+        from automation.phone_health import note_adb_server_timeout
+
+        note_adb_server_timeout()
+        return []
+    if code == 0:
+        from automation.phone_health import note_adb_server_ok
+
+        note_adb_server_ok()
     if code != 0:
         return []
     devices: list[AdbDevice] = []

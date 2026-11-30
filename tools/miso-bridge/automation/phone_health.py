@@ -4,6 +4,7 @@ from __future__ import annotations
 import time
 
 FROZEN_NOTE = 'LD플레이어가 멈췄습니다. 다시 켜 주세요.'
+ADB_STUCK_NOTE = '연동 연결이 멈췄습니다. 연결만 다시 맞춥니다.'
 FAILURES_TO_FREEZE = 2
 CLOCK_SKEW_SEC = 10 * 60
 FAST_FAILURE_SPAN_SEC = 45.0
@@ -20,6 +21,8 @@ _frozen_since: str | None = None
 _last_miso: bool | None = None
 _last_work = 0.0
 _last_wall = 0.0
+_adb_server_timeouts = 0
+_last_adb_recover = 0.0
 
 
 def judge_phone_frozen(
@@ -39,12 +42,14 @@ def judge_phone_frozen(
 def reset_health() -> None:
     """시험·다시 켜기 시작 때 판정만 비운다."""
     global _slow_failures, _fast_failures, _fail_started, _last_fail_at, _device_unix, _frozen_since
+    global _adb_server_timeouts
     _slow_failures = 0
     _fast_failures = 0
     _fail_started = 0.0
     _last_fail_at = 0.0
     _device_unix = None
     _frozen_since = None
+    _adb_server_timeouts = 0
 
 
 def touch_work() -> None:
@@ -114,7 +119,43 @@ def health_view() -> dict:
         'frozen': frozen,
         'frozenSince': _frozen_since,
         'misoKnown': _last_miso,
+        'adbStuck': adb_server_stuck(),
     }
+
+
+def note_adb_server_ok() -> None:
+    global _adb_server_timeouts
+    _adb_server_timeouts = 0
+
+
+def note_adb_server_timeout() -> None:
+    """adb devices 자체가 시간 초과면 기기보다 adb 서버가 굳은 것이다."""
+    global _adb_server_timeouts
+    _adb_server_timeouts += 1
+
+
+def adb_server_stuck() -> bool:
+    return _adb_server_timeouts >= FAILURES_TO_FREEZE
+
+
+def maybe_restart_adb_server() -> None:
+    """adb 서버만 다시 띄운다. LD플레이어는 끄지 않는다."""
+    global _last_adb_recover, _adb_server_timeouts
+    if not adb_server_stuck():
+        return
+    now = time.time()
+    if now - _last_adb_recover < 60:
+        return
+    _last_adb_recover = now
+    try:
+        from automation.ldplayer import reclaim_bridge_adb
+        from automation.phone_source import ldplayer_install
+
+        install, _how = ldplayer_install()
+        reclaim_bridge_adb(install)
+    except Exception:
+        return
+    _adb_server_timeouts = 0
 
 
 def settle_automation() -> bool:

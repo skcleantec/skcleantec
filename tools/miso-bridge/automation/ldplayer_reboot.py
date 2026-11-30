@@ -95,6 +95,48 @@ def _wait_boot(install, index: int) -> bool:
     return False
 
 
+def continue_after_launch() -> None:
+    """크기 맞춘 뒤 다시 켠 다음, 부팅을 기다려 미소 채팅 목록까지 연다."""
+    global _worker
+    with _lock:
+        if _worker is not None and _worker.is_alive():
+            return
+        thread = threading.Thread(target=_after_launch, name='ldplayer-after-launch', daemon=True)
+        _worker = thread
+    thread.start()
+
+
+def _after_launch() -> None:
+    from automation.ldplayer_setup import begin_progress, end_progress, mark_step
+    from automation.phone_health import touch_work
+
+    owned = begin_progress()
+    try:
+        install, index = _our_instance()
+        if install is None:
+            return
+        if owned:
+            mark_step('boot', 'doing')
+            mark_step('adb', 'doing')
+        if not _wait_boot(install, index):
+            if owned:
+                mark_step('boot', 'failed')
+                mark_step('adb', 'failed')
+            return
+        if owned:
+            mark_step('adb', 'done')
+            mark_step('boot', 'done')
+        touch_work()
+        _open_chat_list()
+    except Exception:
+        logger.exception('open chat list after launch failed')
+        if owned:
+            mark_step('boot', 'failed')
+    finally:
+        if owned:
+            end_progress()
+
+
 def _open_chat_list() -> None:
     from automation.chat_list import open_chats
     from automation.emulator_launcher import open_miso_app

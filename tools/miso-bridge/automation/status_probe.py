@@ -183,6 +183,14 @@ def _with_phone(payload: dict, *, serial: str | None, locale: str, timezone: str
 
 
 def build_status_payload(*, lite: bool = False) -> dict:
+    """lite 는 2초, full 은 5초 안에 답한다. 못 읽으면 마지막 값에 stale 을 붙인다."""
+    from automation.status_budget import cached_answer
+
+    budget = 2.0 if lite else 5.0
+    return cached_answer(budget, lambda: _compose_status(lite=lite))
+
+
+def _compose_status(*, lite: bool = False) -> dict:
     """lite=1 — 폴링용 경량 조회(dumpsys·uiautomator 없음, 에뮬 마우스 방해 최소)."""
     global _full_cache
 
@@ -338,7 +346,15 @@ def _player_running() -> bool:
 
 def _finish_status(payload: dict) -> dict:
     from automation.ldplayer_setup import setup_active
-    from automation.phone_health import FROZEN_NOTE, health_view, maybe_reconnect_after_pause, settle_automation
+    from automation.phone_health import (
+        ADB_STUCK_NOTE,
+        FROZEN_NOTE,
+        adb_server_stuck,
+        health_view,
+        maybe_reconnect_after_pause,
+        maybe_restart_adb_server,
+        settle_automation,
+    )
 
     maybe_reconnect_after_pause()
     running = _player_running()
@@ -348,12 +364,17 @@ def _finish_status(payload: dict) -> dict:
     notes = [
         note
         for note in (payload.get('notes') or [])
-        if '동작 중' not in note and note != FROZEN_NOTE
+        if '동작 중' not in note and note not in (FROZEN_NOTE, ADB_STUCK_NOTE)
     ]
     if active:
         notes.append('연동 프로그램이 동작 중입니다. 화면을 건드리지 말고 끝날 때까지 기다려 주세요.')
     health = health_view()
-    if health['frozen'] and running and not setup_active():
+    if adb_server_stuck() and not setup_active():
+        payload['setupStage'] = 'adb_stuck'
+        if ADB_STUCK_NOTE not in notes:
+            notes.insert(0, ADB_STUCK_NOTE)
+        maybe_restart_adb_server()
+    elif health['frozen'] and running and not setup_active():
         payload['setupStage'] = 'phone_frozen'
         payload['frozenSince'] = health['frozenSince']
         if FROZEN_NOTE not in notes:
