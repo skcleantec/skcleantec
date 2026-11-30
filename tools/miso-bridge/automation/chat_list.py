@@ -546,6 +546,11 @@ def hold_screen(active: bool) -> None:
         _hold_screen.clear()
 
 
+def screen_held() -> bool:
+    """보내기·열기처럼 사람이 시킨 작업이 화면을 잡고 있는지. 배경 화면 읽기는 아니다."""
+    return _hold_screen.is_set()
+
+
 def is_automation_active() -> bool:
     return _adb_lock.locked() or _hold_screen.is_set()
 

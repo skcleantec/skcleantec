@@ -37,18 +37,20 @@ def _open_listed(alert: dict[str, Any]) -> dict[str, Any]:
     from automation.chat_list import (
         _adb_lock,
         classify_miso_screen,
-        is_automation_active,
+        hold_screen,
         normalize_customer_name,
         parse_list_rows,
+        screen_held,
         tap_chat_row,
     )
     from automation.chat_watch import ack_chat_ids, pause_watch, pick_first_screen_row
     from automation.room_watch import read_room
     from automation.uiautomator import dump_ui, press_back
 
-    if is_automation_active():
+    if screen_held():
         return _busy('BUSY_IN_ROOM', BUSY_MESSAGE)
     pause_watch(30)
+    hold_screen(True)
     try:
         with _adb_lock:
             device = first_online_emulator()
@@ -85,6 +87,7 @@ def _open_listed(alert: dict[str, Any]) -> dict[str, Any]:
         ack_chat_ids([str(alert.get('alertId') or ''), wanted])
         return {'ok': True, 'chatId': snap.get('chatId') or wanted, 'title': snap.get('title')}
     finally:
+        hold_screen(False)
         pause_watch(10)
 
 
@@ -137,10 +140,11 @@ def send_from_list(*, steps: list[dict[str, Any]], chat_id: str, gap_ms: int | N
     from automation.chat_list import (
         _adb_lock,
         classify_miso_screen,
-        is_automation_active,
+        hold_screen,
         normalize_customer_name,
         parse_list_rows,
         return_to_chat_list,
+        screen_held,
         tap_chat_row,
     )
     from automation.chat_send import send_chat_image, send_chat_message
@@ -148,11 +152,12 @@ def send_from_list(*, steps: list[dict[str, Any]], chat_id: str, gap_ms: int | N
     from automation.room_watch import read_room
     from automation.uiautomator import dump_ui, press_back
 
-    if not list_is_idle(page_mode='chat_list', automation=is_automation_active()):
+    if screen_held():
         return _busy('BUSY_IN_ROOM', BUSY_MESSAGE)
     if not isinstance(steps, list) or not steps or not chat_id:
         return {'ok': False, 'sent': 0, 'steps': [], 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
     pause_watch(30)
+    hold_screen(True)
     opened = False
     step_results: list[dict[str, Any]] = []
     try:
@@ -215,4 +220,5 @@ def send_from_list(*, steps: list[dict[str, Any]], chat_id: str, gap_ms: int | N
     finally:
         if opened:
             return_to_chat_list()
+        hold_screen(False)
         pause_watch(10)

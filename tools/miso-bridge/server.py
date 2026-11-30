@@ -145,14 +145,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 lite = qs.get('lite', [''])[0] in ('1', 'true', 'yes')
                 payload = build_status_payload(lite=lite)
                 payload['crmConnected'] = crm_status_recent()
-                from automation.chat_list import is_automation_active
+                from automation.chat_list import screen_held
                 from automation.chat_watch import watch_view
                 from automation.room_watch import room_view
 
                 room = room_view()
                 payload['chatAlerts'] = list(watch_view().get('chatAlerts') or [])
                 payload['room'] = room
-                payload['idleOnList'] = room.get('pageMode') == 'chat_list' and not is_automation_active()
+                payload['idleOnList'] = room.get('pageMode') == 'chat_list' and not screen_held()
                 _json_response(self, 200, payload)
             except Exception as e:
                 logger.exception('status failed')
