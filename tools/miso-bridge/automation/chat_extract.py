@@ -377,19 +377,64 @@ def is_on_miso_chat_screen(root) -> bool:
     return False
 
 
+_SERVICE_KINDS = ('이사청소/입주청소', '입주청소', '이사청소', '거주청소')
+
+
+def _service_kind(text: str) -> str:
+    blob = text or ''
+    for phrase in _SERVICE_KINDS:
+        if phrase in blob:
+            return phrase
+    return ''
+
+
+def _kind_near_header(root) -> str:
+    for node in collect_nodes(root):
+        bounds = parse_bounds(node.bounds)
+        if not bounds or bounds[1] > 520:
+            continue
+        kind = _service_kind(f'{node.text} {node.content_desc}')
+        if kind:
+            return kind
+    return ''
+
+
+def room_service_summary(root) -> str:
+    """목록과 같이 서비스 종류와 날짜를 붙인다. 날짜만 있으면 목록에서 본 문구를 쓴다."""
+    _box, desc = find_date_summary_box(root)
+    if not desc:
+        _box, desc = find_header_box(root)
+    header = parse_header_summary(desc) if desc else {}
+    date = str(header.get('serviceDate') or '')
+    kind = _service_kind(str(header.get('serviceType') or '')) or _service_kind(desc or '')
+    if not kind:
+        kind = _kind_near_header(root)
+    summary = canonical_service_summary(f'{kind} {date}'.strip())
+    if kind:
+        return summary
+    from automation.chat_list import summary_matching_room
+
+    remembered = summary_matching_room(parse_customer_name(root), date)
+    return remembered or summary
+
+
 def open_room_chat_id(root) -> str:
     """열린 방의 고객명·서비스 요약으로 목록과 같은 구분값을 만든다."""
     name = normalize_customer_name(parse_customer_name(root))
     if not name:
         return ''
-    _box, desc = find_date_summary_box(root)
-    if not desc:
-        _box, desc = find_header_box(root)
-    header = parse_header_summary(desc) if desc else {}
-    summary = canonical_service_summary(
-        f"{header.get('serviceType') or ''} {header.get('serviceDate') or ''}"
-    )
-    return stable_chat_id(name, summary)
+    return stable_chat_id(name, room_service_summary(root))
+
+
+def other_screen_than(expected_name: str, *, page_mode: str, current_name: str, on_detail: bool) -> bool:
+    """요청 정보·전화 창이 아니면, 목록이나 다른 방이면 읽기를 멈춘다."""
+    if on_detail:
+        return False
+    if page_mode != 'chat_room':
+        return True
+    expected = normalize_customer_name(expected_name)
+    current = normalize_customer_name(current_name)
+    return bool(current) and current != expected
 
 
 def _leave_open_chat(serial: str | None) -> None:
@@ -537,7 +582,209 @@ def build_extract_payload(
     return payload
 
 
+_EXTRACT_BUDGET_SEC = 30.0
+ROOM_MISMATCH_MESSAGE = '다른 화면이 열려 읽기를 멈췄습니다.'
+
+
+def _on_order_detail(root) -> bool:
+    blob = '\n'.join(collect_texts(root))
+    return any(key in blob for key in ('서비스 주소', '평 수', '서비스 타입', '견적 금액', '방 개수'))
+
+
+def _step(steps: list[dict[str, int | str]], name: str, started: float) -> None:
+    steps.append({'name': name, 'ms': int((time.monotonic() - started) * 1000)})
+
+
+def _mismatch(steps: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        'ok': False,
+        'error': ROOM_MISMATCH_MESSAGE,
+        'code': 'ROOM_MISMATCH',
+        'stepMs': steps,
+    }
+
+
+def _extract_open_room() -> dict[str, Any]:
+    """지금 열린 방만 읽는다. 목록으로 나가지 않고, 다른 방을 열지 않는다."""
+    from automation.chat_list import classify_miso_screen
+
+    with _adb_lock:
+        device = first_online_emulator()
+        if not device:
+            from automation.phone_source import phone_offline_message
+
+            return {
+                'ok': False,
+                'error': phone_offline_message('에뮬레이터(adb)가 연결되지 않았습니다.'),
+                'code': 'BRIDGE_NOT_READY',
+            }
+        serial = device.serial
+        blocked = ensure_emulator_responsive(serial)
+        if blocked:
+            return {'ok': False, 'error': blocked, 'code': 'ADB_ANR'}
+        deadline = time.monotonic() + _EXTRACT_BUDGET_SEC
+        steps: list[dict[str, Any]] = []
+        try:
+            started = time.monotonic()
+            root = dump_ui(serial, 'miso-extract-room')
+            _step(steps, 'screen', started)
+        except ScreenReadError as exc:
+            return {'ok': False, 'error': str(exc), 'code': exc.code, 'stepMs': steps}
+        mode = classify_miso_screen(root)
+        if mode != 'chat_room' or not is_on_miso_chat_screen(root):
+            return {
+                'ok': False,
+                'error': '미소 채팅방을 먼저 여세요.',
+                'code': 'NOT_IN_ROOM',
+                'stepMs': steps,
+            }
+        expected = normalize_customer_name(parse_customer_name(root))
+        if not expected:
+            return {
+                'ok': False,
+                'error': '미소 채팅방을 먼저 여세요.',
+                'code': 'NOT_IN_ROOM',
+                'stepMs': steps,
+            }
+        room_id = open_room_chat_id(root)
+        customer = parse_customer_name(root)
+        messages_preview = parse_messages_preview(root)
+        _box, header_desc = find_date_summary_box(root)
+        if not header_desc:
+            _box, header_desc = find_header_box(root)
+        header = parse_header_summary(header_desc) if header_desc else {}
+
+        def _left(current) -> bool:
+            return other_screen_than(
+                expected,
+                page_mode=classify_miso_screen(current),
+                current_name=parse_customer_name(current),
+                on_detail=_on_order_detail(current) or is_phone_modal_open(current),
+            )
+
+        order_detail: dict[str, Any] = {}
+        if time.monotonic() < deadline:
+            started = time.monotonic()
+            if _box:
+                tap_bounds(serial, _box)
+            else:
+                tap(serial, *HEADER_BOX_FALLBACK_CENTER)
+            time.sleep(0.8)
+            try:
+                detail_root = dump_ui(serial, 'miso-extract-detail')
+            except ScreenReadError as exc:
+                return {'ok': False, 'error': str(exc), 'code': exc.code, 'stepMs': steps}
+            if _left(detail_root):
+                _step(steps, 'detail', started)
+                return _mismatch(steps)
+            texts = collect_texts(detail_root)
+            if time.monotonic() + 8 < deadline and _on_order_detail(detail_root):
+                scroll_order_detail(serial)
+                try:
+                    scrolled = dump_ui(serial, 'miso-extract-detail-scroll')
+                except ScreenReadError:
+                    scrolled = detail_root
+                texts = merge_detail_texts(texts, collect_texts(scrolled))
+            order_detail = parse_order_detail(texts)
+            _step(steps, 'detail', started)
+            if _on_order_detail(detail_root) and time.monotonic() < deadline:
+                started = time.monotonic()
+                _tap_detail_back(serial, detail_root)
+                time.sleep(0.5)
+                try:
+                    back_root = dump_ui(serial, 'miso-extract-back')
+                except ScreenReadError as exc:
+                    return {'ok': False, 'error': str(exc), 'code': exc.code, 'stepMs': steps}
+                _step(steps, 'back', started)
+                if _left(back_root):
+                    return _mismatch(steps)
+                root = back_root
+
+        phone = None
+        phone_available = False
+        phone_note = None
+        if time.monotonic() < deadline:
+            started = time.monotonic()
+            try:
+                phone_root = dump_ui(serial, 'miso-phone-chat')
+            except ScreenReadError:
+                phone_root = root
+            if _left(phone_root):
+                _step(steps, 'phone', started)
+                return _mismatch(steps)
+            try:
+                icon = find_phone_icon_bounds(phone_root)
+                if not icon:
+                    phone_note = None
+                else:
+                    tap_bounds(serial, icon)
+                    time.sleep(0.8)
+                    modal = dump_ui(serial, 'miso-phone-modal')
+                    if looks_like_live_call(modal):
+                        press_back(serial, 1)
+                        phone_note = '통화 화면이 떠서 닫았습니다.'
+                    elif is_phone_modal_open(modal):
+                        found = parse_phones(modal)
+                        dismiss_phone_modal(serial)
+                        if found:
+                            phone, phone_available = found[0], True
+                        elif any(k in '\n'.join(collect_texts(modal)) for k in ('고용', '표시되지', '없습니다')):
+                            phone_note = '고용·상담 상태에 따라 연락처가 표시되지 않습니다.'
+                    else:
+                        phone_note = None
+                after = dump_ui(serial, 'miso-extract-after')
+            except (ScreenReadError, RuntimeError, OSError):
+                after = root
+            _step(steps, 'phone', started)
+            if _left(after):
+                return _mismatch(steps)
+
+        has_order = any(
+            order_detail.get(key)
+            for key in (
+                'serviceTypeDetail',
+                'areaPyung',
+                'roomLayout',
+                'quoteAmount',
+                'serviceDate',
+                'serviceAddress',
+            )
+        )
+        if not customer and not header.get('serviceDate') and not has_order:
+            return {
+                'ok': False,
+                'error': '요청 정보를 읽지 못했습니다. 날짜 요약 박스가 보이는 채팅방인지 확인해 주세요.',
+                'code': 'UI_CHANGED',
+                'stepMs': steps,
+            }
+        payload = build_extract_payload(
+            chat_id=room_id,
+            customer_name=customer,
+            header=header,
+            order_detail=order_detail,
+            phone=phone,
+            phone_available=phone_available,
+            phone_note=phone_note,
+            messages_preview=messages_preview,
+        )
+        payload['stepMs'] = steps
+        return payload
+
+
 def extract_current_chat(*, chat_id: str | None = None) -> dict[str, Any]:
+    """정보 갖고오기. 방 번호가 없으면 지금 열린 방만 읽고 그 방에 둔다."""
+    from automation.chat_watch import pause_watch
+
+    pause_watch(30)
+    try:
+        if not (chat_id or '').strip():
+            return _extract_open_room()
+        return _extract_named_chat(chat_id)
+    finally:
+        pause_watch(10)
+
+
+def _extract_named_chat(chat_id: str | None = None) -> dict[str, Any]:
     with _adb_lock:
         device = first_online_emulator()
         if not device:

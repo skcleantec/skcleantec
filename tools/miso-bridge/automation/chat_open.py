@@ -34,6 +34,16 @@ def matching_chat_ids(
     return found
 
 
+def already_in_requested_room(header_id: str, requested: str, name_ids: set[str]) -> bool:
+    """지금 방이 그 번호면 목록으로 나가지 않는다. 같은 이름의 다른 방은 그대로 두지 않는다."""
+    wanted = (requested or '').strip()
+    if not wanted:
+        return False
+    if (header_id or '') == wanted:
+        return True
+    return wanted in name_ids and len(name_ids) == 1
+
+
 def open_named_chat(
     *,
     chat_id: str | None = None,
@@ -57,10 +67,18 @@ def open_named_chat(
         if not listed.get('ok'):
             return listed
         return {'ok': True, 'chatId': listed.get('chatId')}
+    from automation.chat_extract import open_room_chat_id, parse_customer_name
+    from automation.chat_list import list_ids_for_name
     from automation.emulator_launcher import our_emulator_serial
+    from automation.uiautomator import dump_ui
 
+    serial = our_emulator_serial()
     try:
-        open_chat_by_id(our_emulator_serial(), chosen)
+        current = dump_ui(serial, 'miso-open-by-id')
+        title = parse_customer_name(current)
+        if already_in_requested_room(open_room_chat_id(current), chosen, list_ids_for_name(title)):
+            return {'ok': True, 'chatId': chosen}
+        open_chat_by_id(serial, chosen)
     except MisoChatError as exc:
         return {'ok': False, 'error': str(exc), 'code': getattr(exc, 'code', 'CHAT_NOT_FOUND')}
     return {'ok': True, 'chatId': chosen}

@@ -55,8 +55,8 @@ def _page_mode(kind: str) -> str:
 
 
 def read_room(root) -> dict[str, Any]:
-    from automation.chat_extract import find_date_summary_box, find_header_box, open_room_chat_id, parse_customer_name, parse_header_summary
-    from automation.chat_list import canonical_service_summary, classify_miso_screen, list_ids_for_name, _now_iso
+    from automation.chat_extract import open_room_chat_id, parse_customer_name, room_service_summary
+    from automation.chat_list import classify_miso_screen, list_ids_for_name, _now_iso
 
     kind = classify_miso_screen(root)
     page = _page_mode(kind)
@@ -65,13 +65,7 @@ def read_room(root) -> dict[str, Any]:
     chat_id = None
     if page == 'chat_room':
         title = parse_customer_name(root) or None
-        _box, desc = find_date_summary_box(root)
-        if not desc:
-            _box, desc = find_header_box(root)
-        header = parse_header_summary(desc) if desc else {}
-        summary = canonical_service_summary(
-            f"{header.get('serviceType') or ''} {header.get('serviceDate') or ''}"
-        ) or None
+        summary = room_service_summary(root) or None
         header_id = open_room_chat_id(root)
         known = list_ids_for_name(title or '')
         chat_id = (next(iter(known)) if len(known) == 1 else header_id) or None

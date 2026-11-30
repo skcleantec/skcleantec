@@ -173,17 +173,20 @@ def _assemble_row(
     preview: str,
     status_line: str,
     unread: bool,
+    unread_count: int = 0,
     raw: str,
     bounds: str,
 ) -> dict[str, Any]:
     summary = service_summary_from_status(status_line)
+    count = unread_count if unread_count > 0 else (1 if unread else 0)
     return {
         'chatId': stable_chat_id(name, summary),
         'title': name or '고객',
         'preview': preview or None,
         'updatedAt': time_label or None,
         'updatedAtLabel': time_label or None,
-        'unread': unread,
+        'unread': count > 0,
+        'unreadCount': count,
         'statusLabel': _parse_status_label(status_line) or None,
         'rawStatusText': status_line or None,
         'serviceSummary': summary,
@@ -222,9 +225,20 @@ def _row_from_csv(desc: str, bounds: str) -> dict[str, Any]:
         preview=preview,
         status_line=status_line,
         unread=unread,
+        unread_count=_unread_count(parts, desc),
         raw=desc,
         bounds=bounds,
     )
+
+
+def _unread_count(parts: list[str], raw: str) -> int:
+    """안 읽음 숫자. 글자만 있으면 1, 없으면 0."""
+    for part in parts:
+        if part.isdigit():
+            return int(part)
+    if '안읽음' in raw or '안 읽음' in raw or '읽지 않음' in raw:
+        return 1
+    return 0
 
 
 def _row_from_boxes(row) -> dict[str, Any] | None:
@@ -285,6 +299,7 @@ def _row_from_boxes(row) -> dict[str, Any] | None:
         preview=_join_preview([blob for _y, blob in preview_parts]),
         status_line=status_blob or '',
         unread=unread,
+        unread_count=_unread_count([blob for blob, _box in pieces], raw),
         raw=raw,
         bounds=row_bounds,
     )
@@ -318,18 +333,40 @@ def parse_list_rows(root) -> list[dict[str, Any]]:
 
 
 _ids_by_name: dict[str, set[str]] = {}
+_summaries_by_name: dict[str, set[str]] = {}
 
 
 def remember_list_rows(rows: list[dict[str, Any]]) -> None:
     for row in rows:
         name = normalize_customer_name(str(row.get('title') or ''))
         chat_id = str(row.get('chatId') or '')
+        summary = str(row.get('serviceSummary') or '')
         if name and chat_id:
             _ids_by_name.setdefault(name, set()).add(chat_id)
+        if name and summary:
+            _summaries_by_name.setdefault(name, set()).add(summary)
 
 
 def list_ids_for_name(name: str) -> set[str]:
     return set(_ids_by_name.get(normalize_customer_name(name), set()))
+
+
+def summary_matching_room(name: str, date: str) -> str:
+    """목록에 기억한 서비스 종류+날짜. 날짜가 하나와만 맞을 때 그 문구를 쓴다."""
+    options = _summaries_by_name.get(normalize_customer_name(name), set())
+    if not options:
+        return ''
+    compact = re.sub(r'\s+', '', date or '')
+    if compact:
+        hits = [item for item in options if compact in re.sub(r'\s+', '', item)]
+        if len(hits) == 1:
+            return hits[0]
+        return ''
+    if len(options) == 1:
+        only = next(iter(options))
+        if '청소' in only or '이사' in only:
+            return only
+    return ''
 
 
 def _looks_like_login_screen(root) -> bool:
@@ -565,6 +602,26 @@ def _open_chats_body(
         }
 
     if classify_miso_screen(root) == 'chat_room':
+        if seek_id:
+            from automation.chat_extract import open_room_chat_id, parse_customer_name
+            from automation.chat_open import already_in_requested_room
+
+            title = parse_customer_name(root)
+            if already_in_requested_room(
+                open_room_chat_id(root),
+                seek_id,
+                list_ids_for_name(title),
+            ):
+                return {
+                    'ok': True,
+                    'alreadyOpen': True,
+                    'items': [{'chatId': seek_id, 'title': title}],
+                    'count': 1,
+                    'hasMore': False,
+                    'chatId': seek_id,
+                    'openedAt': _now_iso(),
+                    'screen': 'chat_room',
+                }
         if match is not None:
             from automation.chat_extract import open_room_chat_id, parse_customer_name
 
@@ -763,6 +820,8 @@ def open_chat_by_id(serial: str | None, chat_id: str, known_root=None, *, trust_
             str(result.get('error') or CHAT_NOT_FOUND_MESSAGE),
             str(result.get('code') or 'CHAT_NOT_FOUND'),
         )
+    if result.get('alreadyOpen'):
+        return {'chatId': chat_id, 'title': str((result.get('items') or [{}])[0].get('title') or '')}
     rows: list[dict[str, Any]] = list(result.get('items') or [])
     row = find_row_by_chat_id(rows, chat_id)
     if not row:

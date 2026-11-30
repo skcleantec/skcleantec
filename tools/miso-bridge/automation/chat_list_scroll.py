@@ -403,6 +403,10 @@ def seek_chat_row(
     target = (chat_id or '').strip()
     if not target:
         return None
+    root, page = _read_or_settle(serial, root, read_rows, 'miso-chat-list-seek')
+    found = _row_on_page(page, target)
+    if found is not None:
+        return found
     hint = screen_index_for(target)
     if hint is not None:
         found = _seek_remembered(

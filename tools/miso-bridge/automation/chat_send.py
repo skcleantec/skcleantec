@@ -69,6 +69,16 @@ def _current_room(serial: str | None):
 
 
 def send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, Any]:
+    from automation.chat_watch import pause_watch
+
+    pause_watch(30)
+    try:
+        return _send_chat_message(message=message, chat_id=chat_id)
+    finally:
+        pause_watch(10)
+
+
+def _send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, Any]:
     text = message.strip()
     if not text:
         return {'ok': False, 'error': 'message 필드가 필요합니다.', 'code': 'BAD_REQUEST'}
@@ -155,6 +165,10 @@ def _deliver_text(serial: str | None, root, text: str, target: str) -> dict[str,
                 'code': 'UI_CHANGED',
             }
 
+        from automation.chat_watch import pause_watch, remember_outgoing
+
+        remember_outgoing(text)
+        pause_watch(10)
         return {
             'ok': True,
             'sentAt': _now_iso(),
@@ -175,6 +189,9 @@ _PICK_WORDS = ('갤러리', '앨범', '사진첩', '사진 보관함', '라이�
 
 def send_sequence(*, steps: list[dict[str, Any]], chat_id: str | None = None, gap_ms: int | None = None) -> dict[str, Any]:
     from automation.chat_list import hold_screen
+    from automation.chat_watch import pause_watch
+
+    pause_watch(30)
 
     if not isinstance(steps, list) or not steps:
         return {'ok': False, 'sent': 0, 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
@@ -206,9 +223,20 @@ def send_sequence(*, steps: list[dict[str, Any]], chat_id: str | None = None, ga
         return {'ok': True, 'sent': sent}
     finally:
         hold_screen(False)
+        pause_watch(10)
 
 
 def send_chat_image(*, url: str, chat_id: str | None = None) -> dict[str, Any]:
+    from automation.chat_watch import pause_watch
+
+    pause_watch(30)
+    try:
+        return _send_chat_image(url=url, chat_id=chat_id)
+    finally:
+        pause_watch(10)
+
+
+def _send_chat_image(*, url: str, chat_id: str | None = None) -> dict[str, Any]:
     target = (chat_id or '').strip()
     with _adb_lock:
         device = first_online_emulator()
