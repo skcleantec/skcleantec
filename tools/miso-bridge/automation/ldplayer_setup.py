@@ -22,6 +22,27 @@ def setup_active() -> bool:
         return _active
 
 
+def begin_progress() -> bool:
+    """다시 켜기처럼 사람이 누른 진행. 이미 맞추는 중이면 시작하지 않는다."""
+    global _active
+    with _lock:
+        if _active or (_worker is not None and _worker.is_alive()):
+            return False
+        _active = True
+        return True
+
+
+def end_progress() -> None:
+    global _active
+    with _lock:
+        _active = False
+
+
+def mark_step(name: str, value: str) -> None:
+    if name in _STEPS:
+        _mark(name, value)
+
+
 def observe_and_maybe_start(
     *,
     installed: bool,

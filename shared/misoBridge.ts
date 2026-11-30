@@ -18,6 +18,7 @@ export type MisoSetupStage =
   | 'locale_pending'
   | 'warming'
   | 'phone_busy'
+  | 'phone_frozen'
   | 'no_miso'
   | 'miso_logged_out'
   | 'ready';
@@ -28,6 +29,8 @@ export type MisoBridgeStatus = {
   appVersion?: string | null;
   phase?: MisoBridgePhase | string | null;
   setupStage?: MisoSetupStage | null;
+  /** 0.7.1~: LD플레이어가 멈춘 시각 */
+  frozenSince?: string | null;
   host?: string;
   port?: number;
   avdName?: string | null;
@@ -183,6 +186,8 @@ export type MisoRoomState = {
   title: string | null;
   serviceSummary?: string | null;
   checkedAt?: string | null;
+  /** 0.7.1~: 방 정보를 60초 넘게 갱신하지 못함 */
+  stale?: boolean;
 };
 
 /** 0.7.0~: 여러 개 차례로 보내기 */

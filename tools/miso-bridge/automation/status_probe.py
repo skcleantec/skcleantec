@@ -13,7 +13,6 @@ from automation.adb_client import (
     get_package_version,
     get_page_size,
     is_miso_package,
-    is_package_installed,
     list_devices,
     shell,
 )
@@ -63,6 +62,7 @@ def resolve_setup_stage(
     phone_busy: bool,
     miso_installed: bool,
     logged_in: bool | None,
+    phone_frozen: bool = False,
 ) -> str:
     if install_phase in ('downloading', 'installer_open'):
         return 'ldplayer_installing'
@@ -72,6 +72,8 @@ def resolve_setup_stage(
         return 'ldplayer_setup'
     if not player_running:
         return 'ldplayer_off'
+    if phone_frozen:
+        return 'phone_frozen'
     if not online:
         return 'booting'
     if phone_busy:
@@ -191,14 +193,15 @@ def build_status_payload(*, lite: bool = False) -> dict:
     adb_ok = online is not None or our_serial is not None
 
     if lite:
-        miso_installed = is_package_installed(serial) if serial else False
         booted = bool(serial) and _boot_completed(serial)
+        stage_miso, miso_installed, unknown_miso = _miso_for_status(serial, booted)
+        _probe_clock(serial, booted)
         locale_value = _locale_for_status(our_serial, booted and our_serial == serial)
         timezone = read_timezone(our_serial) if our_serial and booted else ''
-        busy = phone_is_busy()
-        logged_in = _probe_logged_in(serial) if serial and booted and miso_installed else None
+        busy = phone_is_busy() or unknown_miso
+        logged_in = _probe_logged_in(serial) if serial and booted and stage_miso and miso_installed else None
         notes = _stage_notes(busy)
-        return _apply_stage(
+        return _finish_status(_apply_stage(
             _with_phone(
             {
             **_base_payload(
@@ -225,28 +228,28 @@ def build_status_payload(*, lite: bool = False) -> dict:
             booted=booted,
             locale=locale_value,
             timezone=timezone,
-            miso_installed=miso_installed,
+            miso_installed=stage_miso,
             logged_in=logged_in,
             busy=busy,
-        )
+        ))
 
     now = time.time()
     if _full_cache and now - _full_cache[0] < FULL_CACHE_TTL_SEC:
         cached = dict(_full_cache[1])
-        cached['automationActive'] = is_automation_active()
         cached['cached'] = True
-        return cached
+        return _finish_status(cached)
 
-    miso_installed = is_package_installed(serial) if serial else False
+    booted = bool(serial) and _boot_completed(serial)
+    stage_miso, miso_installed, unknown_miso = _miso_for_status(serial, booted)
+    _probe_clock(serial, booted)
     miso_version = get_package_version(serial) if miso_installed else None
     foreground = get_foreground_package(serial) if serial else None
     page_size = get_page_size(serial) if serial else None
     miso_foreground = is_miso_package(foreground) if foreground else False
 
-    booted = bool(serial) and _boot_completed(serial)
     locale_value = _locale_for_status(our_serial, booted and our_serial == serial)
     timezone = read_timezone(our_serial) if our_serial and booted else ''
-    busy = phone_is_busy()
+    busy = phone_is_busy() or unknown_miso
     logged_in = _probe_logged_in(serial) if serial and booted and miso_installed else None
     notes = _stage_notes(busy)
 
@@ -281,11 +284,83 @@ def build_status_payload(*, lite: bool = False) -> dict:
         booted=booted,
         locale=locale_value,
         timezone=timezone,
-        miso_installed=miso_installed,
+        miso_installed=stage_miso,
         logged_in=logged_in,
         busy=busy,
     )
     _full_cache = (now, payload)
+    return _finish_status(payload)
+
+
+def _miso_for_status(serial: str | None, booted: bool) -> tuple[bool, bool | None, bool]:
+    """단계용 설치 여부, 응답에 넣을 값, 아직 몰라서 바쁨으로 둘지."""
+    if not serial or not booted:
+        return False, False, False
+    state = _probe_miso(serial)
+    if state is None:
+        return True, None, True
+    return state, state, False
+
+
+def _probe_miso(serial: str | None) -> bool | None:
+    """True/False 는 대답이 있을 때. 시간 초과면 None (없다고 보지 않음)."""
+    from automation.adb_client import AdbTimeout, probe_miso_package
+    from automation.phone_health import remember_miso
+
+    if not serial:
+        return None
+    try:
+        installed = probe_miso_package(serial, timeout=8) is not None
+    except AdbTimeout:
+        return None
+    remember_miso(installed)
+    return installed
+
+
+def _probe_clock(serial: str | None, booted: bool) -> None:
+    from automation.adb_client import AdbTimeout, shell
+    from automation.phone_health import note_device_unix
+
+    if not serial or not booted:
+        return
+    try:
+        raw = shell(serial, 'date +%s', timeout=8).strip()
+        note_device_unix(int(raw))
+    except (AdbTimeout, RuntimeError, ValueError):
+        return
+
+
+def _player_running() -> bool:
+    from automation.phone_source import player_installed, player_running
+
+    return player_installed() and player_running()
+
+
+def _finish_status(payload: dict) -> dict:
+    from automation.ldplayer_setup import setup_active
+    from automation.phone_health import FROZEN_NOTE, health_view, maybe_reconnect_after_pause, settle_automation
+
+    maybe_reconnect_after_pause()
+    running = _player_running()
+    active = settle_automation()
+    payload['automationActive'] = active
+    payload['phase'] = 'motion' if active else 'release'
+    notes = [
+        note
+        for note in (payload.get('notes') or [])
+        if '동작 중' not in note and note != FROZEN_NOTE
+    ]
+    if active:
+        notes.append('연동 프로그램이 동작 중입니다. 화면을 건드리지 말고 끝날 때까지 기다려 주세요.')
+    health = health_view()
+    if health['frozen'] and running and not setup_active():
+        payload['setupStage'] = 'phone_frozen'
+        payload['frozenSince'] = health['frozenSince']
+        if FROZEN_NOTE not in notes:
+            notes.insert(0, FROZEN_NOTE)
+        if payload.get('misoInstalled') is False and health['misoKnown'] is not False:
+            payload['misoInstalled'] = health['misoKnown']
+    payload['notes'] = notes
     return payload
 
 

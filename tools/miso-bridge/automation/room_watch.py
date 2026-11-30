@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from datetime import datetime
 from typing import Any
 
 _lock = threading.Lock()
@@ -16,9 +18,25 @@ _room: dict[str, Any] = {
 }
 
 
+_started = time.time()
+
+
 def room_view() -> dict[str, Any]:
     with _lock:
-        return dict(_room)
+        snap = dict(_room)
+    snap['stale'] = _is_stale(snap.get('checkedAt'))
+    return snap
+
+
+def _is_stale(checked_at: str | None) -> bool:
+    if not checked_at:
+        return time.time() - _started >= 60
+    try:
+        moment = datetime.fromisoformat(str(checked_at))
+    except ValueError:
+        return True
+    now = datetime.now(moment.tzinfo) if moment.tzinfo else datetime.now()
+    return (now - moment).total_seconds() >= 60
 
 
 def current_chat_id() -> str:
@@ -94,6 +112,10 @@ def ensure_started() -> None:
 def _loop() -> None:
     while not _stop.is_set():
         try:
+            from automation.phone_health import maybe_reconnect_after_pause, settle_automation
+
+            maybe_reconnect_after_pause()
+            settle_automation()
             refresh_room()
         except Exception:
             pass

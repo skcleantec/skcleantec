@@ -40,6 +40,16 @@ class StageTest(unittest.TestCase):
                     'player_installed': True,
                     'install_phase': 'installed',
                     'player_running': True,
+                    'online': False,
+                    'phone_frozen': True,
+                },
+                'phone_frozen',
+            ),
+            (
+                {
+                    'player_installed': True,
+                    'install_phase': 'installed',
+                    'player_running': True,
                     'online': True,
                     'miso_installed': False,
                 },

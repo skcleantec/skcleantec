@@ -268,6 +268,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
             _json_response(self, 200, {'ok': ok, 'message': detail})
             return
 
+        if path == '/ldplayer/reboot':
+            from automation.ldplayer_reboot import request_reboot
+
+            ok, detail = request_reboot()
+            _json_response(self, 200 if ok else 503, {'ok': ok, 'message': detail})
+            return
+
         if path == '/phone/fix-resolution':
             from automation.phone_source import fix_phone_resolution
 

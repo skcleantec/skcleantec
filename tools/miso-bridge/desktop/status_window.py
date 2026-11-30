@@ -23,6 +23,7 @@ _GUIDE = {
     'booting': 'LD플레이어가 켜지는 중입니다. 잠시만 기다려 주세요.',
     'phone_busy': 'LD플레이어가 아직 바빠요, 잠시 뒤 다시 확인',
     'no_miso': 'LD플레이어에 미소를 설치해 주세요 → 「미소 설치 화면 열기」',
+    'phone_frozen': 'LD플레이어가 멈췄습니다. 다시 켜 주세요.',
     'miso_logged_out': '미소에 로그인해 주세요 → 「LD플레이어 화면 보기」',
     'ready': '미소 연동이 준비되었습니다.',
 }
@@ -42,6 +43,8 @@ def describe_status(data: dict | None) -> tuple[str, str, str, str, str]:
         phone = '켜지는 중'
     elif stage == 'phone_busy':
         phone = '아직 바쁨'
+    elif stage == 'phone_frozen':
+        phone = '멈춤'
     elif stage in ('no_miso', 'miso_logged_out', 'ready') or data.get('emulatorReady') is True:
         phone = '준비됨' if stage != 'ldplayer_off' else '꺼짐'
     elif stage in ('no_ldplayer', 'ldplayer_installing'):
@@ -50,7 +53,9 @@ def describe_status(data: dict | None) -> tuple[str, str, str, str, str]:
         phone = '꺼짐'
     if stage == 'ldplayer_off':
         phone = '꺼짐'
-    if stage in ('miso_logged_out', 'ready') or data.get('misoInstalled') is True:
+    if stage == 'phone_frozen':
+        miso = '확인 안 됨'
+    elif stage in ('miso_logged_out', 'ready') or data.get('misoInstalled') is True:
         miso = '설치됨'
     elif stage == 'no_miso' or data.get('misoInstalled') is False:
         miso = '미설치'

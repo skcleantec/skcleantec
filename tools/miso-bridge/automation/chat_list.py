@@ -513,6 +513,13 @@ def is_automation_active() -> bool:
     return _adb_lock.locked() or _hold_screen.is_set()
 
 
+def release_stuck_automation() -> None:
+    """동작 표시만 푼다. 새 작업은 새 잠금을 쓰고, 플레이어는 끄지 않는다."""
+    global _adb_lock
+    hold_screen(False)
+    _adb_lock = threading.Lock()
+
+
 def _open_chats_body(
     serial: str,
     *,
