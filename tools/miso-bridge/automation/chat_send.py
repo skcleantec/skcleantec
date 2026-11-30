@@ -220,7 +220,7 @@ def _deliver_text(
                     }
             else:
                 confirmed = open_room_chat_id(confirm)
-                if confirmed and confirmed != target:
+                if target and confirmed and confirmed != target:
                     logger.info('text refused ROOM_MISMATCH')
                     return {
                         'ok': False,
