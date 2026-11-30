@@ -8,7 +8,7 @@ from typing import Any
 logger = logging.getLogger('miso-bridge')
 
 from automation.adb_client import first_online_emulator
-from automation.chat_extract import is_chat_detail, open_room_chat_id
+from automation.chat_extract import is_chat_detail, open_room_chat_id, same_send_room, send_room_mark
 from automation.chat_list import (
     _adb_lock,
     _now_iso,
@@ -68,17 +68,27 @@ def _current_room(serial: str | None):
     return root, current, None
 
 
-def send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, Any]:
+def send_chat_message(
+    *,
+    message: str,
+    chat_id: str | None = None,
+    room_mark: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
     from automation.chat_watch import pause_watch
 
     pause_watch(30)
     try:
-        return _send_chat_message(message=message, chat_id=chat_id)
+        return _send_chat_message(message=message, chat_id=chat_id, room_mark=room_mark)
     finally:
         pause_watch(10)
 
 
-def _send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str, Any]:
+def _send_chat_message(
+    *,
+    message: str,
+    chat_id: str | None = None,
+    room_mark: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
     text = message.strip()
     if not text:
         return {'ok': False, 'error': 'message 필드가 필요합니다.', 'code': 'BAD_REQUEST'}
@@ -101,8 +111,19 @@ def _send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str,
         except RuntimeError as e:
             return {'ok': False, 'error': str(e), 'code': 'UI_CHANGED'}
         if blocked:
+            logger.info('text refused %s', blocked.get('code'))
             return blocked
-        if target and not _same_open_room(target, current, chat_root):
+        if room_mark is not None:
+            if not same_send_room(room_mark, chat_root):
+                logger.info('text refused ROOM_MISMATCH')
+                return {
+                    'ok': False,
+                    'error': '지금 열린 방이 아닙니다.',
+                    'code': 'ROOM_MISMATCH',
+                    'chatId': current or None,
+                }
+        elif target and not _same_open_room(target, current, chat_root):
+            logger.info('text refused ROOM_MISMATCH')
             return {
                 'ok': False,
                 'error': '지금 열린 방이 아닙니다.',
@@ -112,16 +133,26 @@ def _send_chat_message(*, message: str, chat_id: str | None = None) -> dict[str,
 
         root = chat_root
         target = current
-        sent = _deliver_text(serial, root, text, target)
+        sent = _deliver_text(serial, root, text, target, room_mark=room_mark)
+        if sent.get('ok'):
+            logger.info('text ok')
         return sent
 
 
-def _deliver_text(serial: str | None, root, text: str, target: str) -> dict[str, Any]:
+def _deliver_text(
+    serial: str | None,
+    root,
+    text: str,
+    target: str,
+    *,
+    room_mark: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
         input_node = find_message_input(root)
         if not input_node:
             root = dump_ui(serial, 'miso-send-check')
             input_node = find_message_input(root)
         if not input_node:
+            logger.info('text refused UI_CHANGED')
             return {
                 'ok': False,
                 'error': '채팅 입력창을 찾지 못했습니다. 채팅방 화면인지 확인해 주세요.',
@@ -131,17 +162,29 @@ def _deliver_text(serial: str | None, root, text: str, target: str) -> dict[str,
         tap_node(serial, input_node)
         time.sleep(0.4)
         confirm = dump_ui(serial, 'miso-send-precheck')
-        confirmed = open_room_chat_id(confirm)
-        if confirmed and confirmed != target:
-            return {
-                'ok': False,
-                'error': '지금 열린 방이 아닙니다.',
-                'code': 'ROOM_MISMATCH',
-                'chatId': confirmed,
-            }
+        if room_mark is not None:
+            if not same_send_room(room_mark, confirm):
+                logger.info('text refused ROOM_MISMATCH')
+                return {
+                    'ok': False,
+                    'error': '지금 열린 방이 아닙니다.',
+                    'code': 'ROOM_MISMATCH',
+                    'chatId': open_room_chat_id(confirm) or None,
+                }
+        else:
+            confirmed = open_room_chat_id(confirm)
+            if confirmed and confirmed != target:
+                logger.info('text refused ROOM_MISMATCH')
+                return {
+                    'ok': False,
+                    'error': '지금 열린 방이 아닙니다.',
+                    'code': 'ROOM_MISMATCH',
+                    'chatId': confirmed,
+                }
         try:
             type_into_field(serial, text)
         except RuntimeError as e:
+            logger.info('text refused UI_CHANGED')
             return {
                 'ok': False,
                 'error': f'메시지 입력 실패: {e}',
@@ -158,7 +201,16 @@ def _deliver_text(serial: str | None, root, text: str, target: str) -> dict[str,
         time.sleep(0.8)
 
         after = dump_ui(serial, 'miso-send-after')
+        if room_mark is not None and not same_send_room(room_mark, after):
+            logger.info('text refused ROOM_MISMATCH')
+            return {
+                'ok': False,
+                'error': '지금 열린 방이 아닙니다.',
+                'code': 'ROOM_MISMATCH',
+                'chatId': open_room_chat_id(after) or None,
+            }
         if not is_chat_detail(after):
+            logger.info('text refused UI_CHANGED')
             return {
                 'ok': False,
                 'error': '전송 후 채팅 화면을 확인하지 못했습니다.',
@@ -198,15 +250,55 @@ def send_sequence(*, steps: list[dict[str, Any]], chat_id: str | None = None, ga
     gap = 0.8 if gap_ms is None else max(0, int(gap_ms)) / 1000
     hold_screen(True)
     sent = 0
+    room_mark = None
     try:
+        with _adb_lock:
+            device = first_online_emulator()
+            if not device:
+                return {
+                    'ok': False,
+                    'sent': 0,
+                    'error': '에뮬레이터(adb)가 연결되지 않았습니다.',
+                    'code': 'BRIDGE_NOT_READY',
+                }
+            try:
+                chat_root, current, blocked = _current_room(device.serial)
+            except ScreenReadError as exc:
+                return {'ok': False, 'sent': 0, 'error': str(exc), 'code': exc.code}
+            if blocked:
+                _log_step(steps[0] if isinstance(steps[0], dict) else {}, blocked.get('code') or 'NOT_IN_ROOM')
+                return {'ok': False, 'sent': 0, **blocked}
+            target = (chat_id or '').strip()
+            if target and chat_root is not None and not _same_open_room(target, current, chat_root):
+                _log_step(steps[0] if isinstance(steps[0], dict) else {}, 'ROOM_MISMATCH')
+                return {
+                    'ok': False,
+                    'sent': 0,
+                    'error': '지금 열린 방이 아닙니다.',
+                    'code': 'ROOM_MISMATCH',
+                    'chatId': current or None,
+                }
+            room_mark = send_room_mark(chat_root) if chat_root is not None else None
+            if room_mark is None:
+                _log_step(steps[0] if isinstance(steps[0], dict) else {}, 'NOT_IN_ROOM')
+                return {
+                    'ok': False,
+                    'sent': 0,
+                    'error': '미소 채팅방을 먼저 여세요.',
+                    'code': 'NOT_IN_ROOM',
+                }
         for index, step in enumerate(steps):
             if not isinstance(step, dict):
                 return {'ok': False, 'sent': sent, 'failedAt': index, 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
             kind = str(step.get('type') or '')
             if kind == 'text':
-                result = send_chat_message(message=str(step.get('text') or ''), chat_id=chat_id)
+                result = send_chat_message(
+                    message=str(step.get('text') or ''),
+                    chat_id=chat_id,
+                    room_mark=room_mark,
+                )
             elif kind == 'image':
-                result = send_chat_image(url=str(step.get('url') or ''), chat_id=chat_id)
+                result = send_chat_image(url=str(step.get('url') or ''), chat_id=chat_id, room_mark=room_mark)
             else:
                 result = {'ok': False, 'error': '보낼 내용이 없습니다.', 'code': 'BAD_REQUEST'}
             if not result.get('ok'):
@@ -226,17 +318,33 @@ def send_sequence(*, steps: list[dict[str, Any]], chat_id: str | None = None, ga
         pause_watch(10)
 
 
-def send_chat_image(*, url: str, chat_id: str | None = None) -> dict[str, Any]:
+def _log_step(step: dict[str, Any], reason: str) -> None:
+    kind = str(step.get('type') or '')
+    label = kind if kind in ('text', 'image') else 'text'
+    logger.info('%s refused %s', label, reason)
+
+
+def send_chat_image(
+    *,
+    url: str,
+    chat_id: str | None = None,
+    room_mark: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
     from automation.chat_watch import pause_watch
 
     pause_watch(30)
     try:
-        return _send_chat_image(url=url, chat_id=chat_id)
+        return _send_chat_image(url=url, chat_id=chat_id, room_mark=room_mark)
     finally:
         pause_watch(10)
 
 
-def _send_chat_image(*, url: str, chat_id: str | None = None) -> dict[str, Any]:
+def _send_chat_image(
+    *,
+    url: str,
+    chat_id: str | None = None,
+    room_mark: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
     target = (chat_id or '').strip()
     with _adb_lock:
         device = first_online_emulator()
@@ -252,19 +360,30 @@ def _send_chat_image(*, url: str, chat_id: str | None = None) -> dict[str, Any]:
         if blocked:
             logger.info('image refused %s', blocked.get('code'))
             return blocked
-        if target and not _same_open_room(target, current, _root):
+        if room_mark is not None:
+            if not same_send_room(room_mark, _root):
+                logger.info('image refused ROOM_MISMATCH')
+                return {'ok': False, 'error': '지금 열린 방이 아닙니다.', 'code': 'ROOM_MISMATCH', 'chatId': current or None}
+        elif target and not _same_open_room(target, current, _root):
             logger.info('image refused ROOM_MISMATCH')
             return {'ok': False, 'error': '지금 열린 방이 아닙니다.', 'code': 'ROOM_MISMATCH', 'chatId': current or None}
+        started = time.monotonic()
         try:
-            sent = _deliver_image(serial, url, current)
-            logger.info('image sent ok')
+            sent = _deliver_image(serial, url, current, room_mark=room_mark)
+            logger.info('image ok %.1fs', time.monotonic() - started)
             return sent
         except RuntimeError as exc:
-            logger.info('image failed %s', getattr(exc, 'code', 'UI_CHANGED'))
+            logger.info('image refused %s', getattr(exc, 'code', 'UI_CHANGED'))
             return {'ok': False, 'error': str(exc), 'code': 'UI_CHANGED', 'chatId': current}
 
 
-def _deliver_image(serial: str | None, url: str, target: str) -> dict[str, Any]:
+def _deliver_image(
+    serial: str | None,
+    url: str,
+    target: str,
+    *,
+    room_mark: tuple[str, str, str] | None = None,
+) -> dict[str, Any]:
     import os
     import tempfile
     import urllib.request
@@ -340,6 +459,10 @@ def _deliver_image(serial: str | None, url: str, target: str) -> dict[str, Any]:
                 press_back(serial, 2)
                 raise RuntimeError('통화 화면이 떠서 닫았습니다.')
             if is_chat_detail(after):
+                if room_mark is not None and not same_send_room(room_mark, after):
+                    mismatch = RuntimeError('다른 방이 열려 사진 보내기를 멈췄습니다.')
+                    mismatch.code = 'ROOM_MISMATCH'  # type: ignore[attr-defined]
+                    raise mismatch
                 return {'ok': True, 'sentAt': _now_iso(), 'chatId': target}
         if _picker_open(after):
             press_back(serial, 1)

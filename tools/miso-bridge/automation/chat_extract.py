@@ -623,6 +623,53 @@ def open_room_chat_id(root) -> str:
     return stable_chat_id(name, room_service_summary(root))
 
 
+def _top_header_box(root) -> tuple[tuple[int, int, int, int] | None, str]:
+    """머리글에서 가장 위에 있는 날짜 상자. 아래 새 메시지는 고르지 않는다."""
+    best: tuple[int, tuple[int, int, int, int], str] | None = None
+    for node in collect_nodes(root):
+        desc = node.content_desc
+        if not desc or not DATE_IN_DESC_RE.search(desc):
+            continue
+        bounds = parse_bounds(node.bounds)
+        if not bounds or bounds[1] > 520:
+            continue
+        if best is None or bounds[1] < best[0]:
+            best = (bounds[1], bounds, desc)
+    if best:
+        return best[1], best[2]
+    return None, ''
+
+
+def send_room_mark(root) -> tuple[str, str, str] | None:
+    """보내기 동안의 방. 이름, 서비스, 날짜. 새 메시지 문구는 넣지 않는다."""
+    if not is_chat_detail(root):
+        return None
+    name = normalize_customer_name(parse_customer_name(root))
+    if not name:
+        return None
+    box, desc = _top_header_box(root)
+    header = parse_header_summary(desc) if desc else {}
+    date = re.sub(r'\s+', '', str(header.get('serviceDate') or ''))
+    service = _service_kind(str(header.get('serviceType') or '')) or _service_kind(desc or '')
+    if not service and box:
+        limit = box[3] + 8
+        for node in collect_nodes(root):
+            bounds = parse_bounds(node.bounds)
+            if not bounds or bounds[1] > limit:
+                continue
+            service = _service_kind(f'{node.text} {node.content_desc}')
+            if service:
+                break
+    return (name, service, date)
+
+
+def same_send_room(mark: tuple[str, str, str] | None, root) -> bool:
+    """같은 보내기 안에서는 이름·서비스·날짜가 같으면 같은 방이다."""
+    if not mark:
+        return False
+    return send_room_mark(root) == mark
+
+
 def other_screen_than(expected_name: str, *, page_mode: str, current_name: str, on_detail: bool) -> bool:
     """목록이나 다른 방이면 읽기를 멈춘다. 요청 정보 화면은 같은 읽기로 본다."""
     if page_mode == 'chat_list':
