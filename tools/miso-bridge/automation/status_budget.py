@@ -21,36 +21,30 @@ def reset_status_cache() -> None:
 
 
 def cached_answer(budget: float, refresh) -> dict:
-    """budget 초 안에 새 값이 없으면 마지막 값에 stale 을 붙여 바로 돌려준다."""
-    global _inflight, _snapshot, _snapshot_at
-    with _lock:
-        age = time.time() - _snapshot_at if _snapshot is not None else None
-        if _snapshot is not None and age is not None and age <= budget:
-            out = dict(_snapshot)
-            out.pop('_at', None)
-            out['stale'] = False
-            return out
-        if _inflight is None or not _inflight.is_alive():
-            _inflight = threading.Thread(
-                target=_refresh,
-                args=(refresh,),
-                name='status-refresh',
-                daemon=True,
-            )
-            _inflight.start()
-        inflight = _inflight
-        previous = dict(_snapshot) if _snapshot is not None else None
-    if previous is not None:
+    """캐시만 읽어 바로 답한다. adb 가 끝날 때까지 기다리지 않는다."""
+    global _inflight
+    snap = _snapshot
+    at = _snapshot_at
+    if isinstance(snap, dict) and (time.time() - at) <= budget:
+        out = dict(snap)
+        out.pop('_at', None)
+        out['stale'] = False
+        return out
+    if _inflight is None or not _inflight.is_alive():
+        with _lock:
+            if _inflight is None or not _inflight.is_alive():
+                _inflight = threading.Thread(
+                    target=_refresh,
+                    args=(refresh,),
+                    name='status-refresh',
+                    daemon=True,
+                )
+                _inflight.start()
+    if isinstance(snap, dict):
+        previous = dict(snap)
         previous.pop('_at', None)
         previous['stale'] = True
         return previous
-    inflight.join(budget)
-    with _lock:
-        if _snapshot is not None:
-            out = dict(_snapshot)
-            out.pop('_at', None)
-            out['stale'] = False
-            return out
     return {
         'ok': True,
         'stale': True,

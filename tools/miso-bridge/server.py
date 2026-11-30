@@ -1,10 +1,12 @@
 """Miso bridge HTTP server — port 17891 (skeleton phase)."""
 from __future__ import annotations
 
+import faulthandler
 import json
 import logging
 import signal
 import sys
+import threading
 import time
 from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,7 +39,7 @@ _crm_status_at = 0.0
 
 def _action_status(payload: dict) -> int:
     code = str(payload.get('code') or '')
-    if code in ('NOT_IN_ROOM', 'ROOM_MISMATCH', 'DRAFT_IN_CHAT'):
+    if code in ('NOT_IN_ROOM', 'ROOM_MISMATCH', 'DRAFT_IN_CHAT', 'BUSY_IN_ROOM', 'NOT_ON_FIRST_SCREEN', 'SAME_NAME'):
         return 409
     if payload.get('ok'):
         return 200
@@ -60,6 +62,21 @@ def note_crm_status_request() -> None:
 
 def crm_status_recent() -> bool:
     return (time.time() - _crm_status_at) <= 60
+
+
+def _dump_status_hang() -> None:
+    """상태 조회가 5초를 넘으면 모든 스레드 스택을 로그에 남긴다."""
+    from desktop.config import APP_DATA_DIR
+
+    path = APP_DATA_DIR / 'status-hang.log'
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(f'\n--- status hang {time.strftime("%H:%M:%S")} ---\n')
+            faulthandler.dump_traceback(handle, all_threads=True)
+    except OSError:
+        logger.exception('status hang dump failed')
+    logger.error('status hung over 5s; stacks in %s', path)
 
 
 def _request_is_from_crm(handler: BaseHTTPRequestHandler) -> bool:
@@ -118,6 +135,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path.rstrip('/') or '/'
         if path == '/status':
+            hang = threading.Timer(5.0, _dump_status_hang)
+            hang.daemon = True
+            hang.start()
             try:
                 if _request_is_from_crm(self):
                     note_crm_status_request()
@@ -125,12 +145,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 lite = qs.get('lite', [''])[0] in ('1', 'true', 'yes')
                 payload = build_status_payload(lite=lite)
                 payload['crmConnected'] = crm_status_recent()
+                from automation.chat_list import is_automation_active
                 from automation.chat_watch import watch_view
-
-                payload['chatAlerts'] = watch_view()['chatAlerts']
                 from automation.room_watch import room_view
 
-                payload['room'] = room_view()
+                room = room_view()
+                payload['chatAlerts'] = list(watch_view().get('chatAlerts') or [])
+                payload['room'] = room
+                payload['idleOnList'] = room.get('pageMode') == 'chat_list' and not is_automation_active()
                 _json_response(self, 200, payload)
             except Exception as e:
                 logger.exception('status failed')
@@ -143,6 +165,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                         'code': 'BRIDGE_NOT_READY',
                     },
                 )
+            finally:
+                hang.cancel()
             return
         _json_response(self, 404, {'ok': False, 'error': 'not found', 'code': 'NOT_FOUND'})
 
@@ -314,6 +338,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         if path == '/send-sequence':
             from automation.chat_send import send_sequence
+            from automation.list_actions import send_from_list
 
             steps = body.get('steps') if isinstance(body.get('steps'), list) else []
             chat_id = str(body.get('chatId') or '').strip() or None
@@ -321,7 +346,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 gap = int(body['gapMs']) if body.get('gapMs') is not None else None
             except (TypeError, ValueError):
                 gap = None
-            payload = send_sequence(steps=steps, chat_id=chat_id, gap_ms=gap)
+            if body.get('fromList'):
+                payload = send_from_list(steps=steps, chat_id=chat_id or '', gap_ms=gap)
+            else:
+                payload = send_sequence(steps=steps, chat_id=chat_id, gap_ms=gap)
             _json_response(self, _action_status(payload), payload)
             return
 
@@ -365,6 +393,13 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 logger.exception('transcript failed')
                 _json_response(self, 500, {'ok': False, 'error': '대화 내용을 읽지 못했습니다.', 'code': 'UI_CHANGED'})
+            return
+
+        if path == '/chat/open-alert':
+            from automation.list_actions import open_alert
+
+            payload = open_alert(str(body.get('alertId') or '').strip())
+            _json_response(self, _action_status(payload), payload)
             return
 
         if path == '/chat/open':

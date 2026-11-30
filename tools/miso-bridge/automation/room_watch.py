@@ -21,11 +21,20 @@ _room: dict[str, Any] = {
 _started = time.time()
 
 
+_published: dict[str, Any] = dict(_room)
+
+
 def room_view() -> dict[str, Any]:
-    with _lock:
-        snap = dict(_room)
-    snap['stale'] = _is_stale(snap.get('checkedAt'))
-    return snap
+    snap = _published
+    out = {
+        'pageMode': snap.get('pageMode'),
+        'chatId': snap.get('chatId'),
+        'title': snap.get('title'),
+        'serviceSummary': snap.get('serviceSummary'),
+        'checkedAt': snap.get('checkedAt'),
+    }
+    out['stale'] = _is_stale(out.get('checkedAt'))
+    return out
 
 
 def _is_stale(checked_at: str | None) -> bool:
@@ -89,9 +98,12 @@ def refresh_room() -> None:
     with _adb_lock:
         root = dump_ui(serial, 'miso-room')
         snap = read_room(root)
+    global _published
+    published = dict(snap)
     with _lock:
         _room.clear()
         _room.update(snap)
+        _published = published
 
 
 def ensure_started() -> None:

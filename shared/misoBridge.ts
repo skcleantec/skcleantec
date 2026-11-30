@@ -80,6 +80,8 @@ export type MisoBridgeStatus = {
   bridgeUnresponsive?: boolean;
   /** 0.7.2~: 제한 시간 안에 새로 읽지 못해 마지막 값을 그대로 준 경우 */
   stale?: boolean;
+  /** 0.7.4~: 미소 채팅 목록이고 연동 작업이 없을 때 */
+  idleOnList?: boolean;
 };
 
 export type MisoChatListItem = {
@@ -152,7 +154,7 @@ export type MisoExtractPayload = {
   code?: string;
 };
 
-export type MisoChatAlertKind = 'new_chat' | 'new_message';
+export type MisoChatAlertKind = 'new_chat' | 'new_message' | 'new_room' | 'reply' | 'notification' | 'list_top';
 
 export type MisoChatAlert = {
   chatId: string;
@@ -161,6 +163,10 @@ export type MisoChatAlert = {
   updatedAtLabel: string;
   unread: boolean;
   kind: MisoChatAlertKind;
+  /** 0.7.4~ */
+  alertId?: string;
+  serviceSummary?: string | null;
+  at?: string | null;
 };
 
 export type MisoChatTranscriptMessage = {

@@ -33,7 +33,7 @@ class WatchDiffTest(unittest.TestCase):
         ]
         alerts, _current = diff_alerts(previous, rows, first=False)
         kinds = {row['chatId']: row['kind'] for row in alerts}
-        self.assertEqual(kinds, {'a': 'new_message'})
+        self.assertEqual(kinds, {'a': 'reply'})
 
 
 class TranscriptReadTest(unittest.TestCase):
