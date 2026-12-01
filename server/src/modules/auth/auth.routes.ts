@@ -69,6 +69,8 @@ import {
   listOAuthIdentitiesForUser,
   unlinkKakaoFromStaffUser,
 } from '../auth-signup/signupOAuthAccountLink.service.js';
+import { buildStaffLoginAuthPayload, mountCrmSessionRenew } from './crmSessionRenew.js';
+import { crmSessionRenewDeps } from './crmSessionRenew.db.js';
 
 const profileOnboardingUpload = multer({
   storage: multer.memoryStorage(),
@@ -265,14 +267,7 @@ async function sendStaffLoginSuccess(
   tenant: Awaited<ReturnType<typeof resolveTenantBySlug>>,
   displayLoginId?: string,
 ) {
-  const payload: AuthPayload = {
-    userId: user.id,
-    email: user.email,
-    role: user.role,
-    tenantId: tenant.id,
-    isTenantOwner: user.role === 'ADMIN' ? user.isTenantOwner ?? undefined : undefined,
-    isPlatformSupportAccess: user.platformSupportAccessId ? true : undefined,
-  };
+  const payload = buildStaffLoginAuthPayload(user, tenant.id);
   const token = jwt.sign(payload, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn,
   } as jwt.SignOptions);
@@ -296,6 +291,9 @@ router.post('/login', loginWithPassword);
 
 /** 하위 호환: 기존 팀장 전용 URL — 동일 처리 */
 router.post('/team-login', loginWithPassword);
+
+/** CRM을 켜 둔 관리자·마케터만. 만료는 CRM_SESSION_TTL(30d). 다른 로그인 만료는 바꾸지 않는다. */
+mountCrmSessionRenew(router, crmSessionRenewDeps);
 
 router.post('/oauth/google', async (req, res) => {
   try {
