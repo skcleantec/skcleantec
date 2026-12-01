@@ -1,10 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { MisoBridgeStatus, MisoChatAlert, MisoChatListItem } from '@shared/misoBridge';
 import { josa, misoPhoneName } from '../../../api/misoBridge';
 import { CrmIconMiso } from '../crmUi';
 import { CrmMisoSetupGuideModal, CrmMisoSetupPanel } from './CrmMisoSetupGuide';
 import { MISO_SETUP_STEPS, misoSetupStep } from './misoSetupSteps';
 import type { MisoAutoSendState } from './useMisoNewRoomAutoSend';
+
+/**
+ * 연동 프로그램은 새 메시지를 보러 20초쯤마다 2~3초씩 「동작 중」이 된다.
+ * 그때마다 안내를 띄우면 늘 떠 있는 것처럼 보이므로, 8초 넘게 이어질 때만 true.
+ */
+function useLongTrue(value: boolean, ms: number): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLong(value), value ? ms : 0);
+    return () => window.clearTimeout(t);
+  }, [value, ms]);
+  return value && long;
+}
 
 /** 「견적 제출 · 이사청소/입주청소 11월 30일(월)」 → 「이사청소/입주청소 11월 30일(월)」 */
 function serviceOf(raw: string | null | undefined): string {
@@ -83,6 +96,7 @@ export function CrmMisoTopBar({
 }) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [chatQuery, setChatQuery] = useState('');
+  const automationLong = useLongTrue(Boolean(status?.automationActive), 8000);
   if (!open) return null;
 
   const listCount = chatItems.length;
@@ -374,7 +388,7 @@ export function CrmMisoTopBar({
           ) : null}
         </div>
       ) : null}
-      {automationActive ? (
+      {automationLong ? (
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-fluid-2xs font-medium text-amber-900">
           연동 프로그램이 동작 중입니다. {phone} 화면을 건드리지 말고 끝날 때까지 기다려 주세요.
         </p>
