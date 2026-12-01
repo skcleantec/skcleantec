@@ -197,6 +197,8 @@ function sameIntakeDraftCustomer(a: CrmIntakeDraft, b: CrmIntakeDraft): boolean 
 export function CrmPage() {
   const [searchParams] = useSearchParams();
   const isPopup = searchParams.get('popup') === '1';
+  /** www.cbiseo.com/crm 으로 들어온 CRM 전용 창 — 관리자로 나가는 버튼 대신 스케줄을 새 창으로 */
+  const isStandalone = searchParams.get('standalone') === '1';
   const isMobileApp =
     searchParams.get('mobile') === '1' ||
     searchParams.get('app') === '1' ||
@@ -2649,7 +2651,16 @@ export function CrmPage() {
                   >
                     창 닫기
                   </button>
-                ) : isMobileApp ? null : (
+                ) : isMobileApp ? null : isStandalone ? (
+                  <button
+                    type="button"
+                    onClick={() => window.open('/admin/schedule', 'cbiseo-main')}
+                    title="청소비서 스케줄을 다른 창에서 엽니다. 이 CRM 창은 그대로 있습니다."
+                    className="inline-flex h-8 shrink-0 items-center rounded-xl bg-white/10 px-3 text-fluid-xs font-medium whitespace-nowrap hover:bg-white/20"
+                  >
+                    스케줄 ↗
+                  </button>
+                ) : (
                   <Link
                     to="/admin/dashboard"
                     className="inline-flex h-8 shrink-0 items-center rounded-xl bg-white/10 px-3 text-fluid-xs font-medium whitespace-nowrap hover:bg-white/20"
