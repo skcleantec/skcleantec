@@ -69,8 +69,10 @@ export function OrderFormGuideAgreeModal(props: {
     const el = scrollRef.current;
     if (!el) return;
     const leftover = el.scrollHeight - el.scrollTop - el.clientHeight;
-    // 내용이 뷰보다 짧거나, 모바일 바운스로 끝 근처면 동의 가능
-    setScrolledToEnd(el.scrollHeight <= el.clientHeight + 48 || leftover <= 48);
+    // 내용이 뷰보다 짧거나, 모바일 바운스로 끝 근처면 동의 가능.
+    // 한 번 끝까지 읽었으면 다시 잠그지 않는다 — 성함을 적을 때 휴대폰 자판이 올라오며
+    // 화면이 밀리면 「맨 아래까지 내려 주세요」로 서명칸이 다시 잠기던 문제.
+    if (el.scrollHeight <= el.clientHeight + 48 || leftover <= 48) setScrolledToEnd(true);
   }, []);
 
   useEffect(() => {
