@@ -37,6 +37,8 @@ export function CrmPopupEntry() {
 
   useEffect(() => {
     if (new URLSearchParams(location.search).get('popup') !== '1') return;
+    // 미소 연동 중에는 창 배치를 미소 쪽(CrmPage)이 맡는다 — 여기서 꽉 채우면 줄인 창이 도로 커진다.
+    if (new URLSearchParams(location.search).get('misoBar') === '1') return;
     const soomgoBar = new URLSearchParams(location.search).get('soomgoBar') === '1';
     const run = () => {
       if (soomgoBar) {
