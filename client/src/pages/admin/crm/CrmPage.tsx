@@ -444,6 +444,7 @@ export function CrmPage() {
     setSoomgoBarOpen,
     misoBarOpen,
     setMisoBarOpen,
+    setIntegrationBar,
   } = useCrmPanelUrl();
 
   const { openInquiryEdit, layer: inquiryEditLayer } = useCrmInquiryEdit(canView, () => {
@@ -1856,20 +1857,16 @@ export function CrmPage() {
   // 숨고 모드와 미소 모드는 하나만 — 한쪽을 켜면 다른 쪽 바·메뉴는 숨긴다
   const handleToggleSoomgoBar = useCallback(() => {
     const next = !soomgoBarOpen;
-    setSoomgoBarOpen(next);
-    if (next) setMisoBarOpen(false);
+    setIntegrationBar(next ? 'soomgo' : null);
     if (next) void openSoomgo();
     else if (isPopup) fitCrmPopupWindow();
-  }, [isPopup, soomgoBarOpen, setSoomgoBarOpen, setMisoBarOpen, openSoomgo]);
+  }, [isPopup, soomgoBarOpen, setIntegrationBar, openSoomgo]);
 
   const handleToggleMisoBar = useCallback(() => {
     const next = !misoBarOpen;
-    setMisoBarOpen(next);
-    if (next) {
-      setSoomgoBarOpen(false);
-      void refreshMisoStatus();
-    }
-  }, [misoBarOpen, setMisoBarOpen, setSoomgoBarOpen, refreshMisoStatus]);
+    setIntegrationBar(next ? 'miso' : null);
+    if (next) void refreshMisoStatus();
+  }, [misoBarOpen, setIntegrationBar, refreshMisoStatus]);
 
   /** 미소 바가 열려 있으면 미소 모드(숨고 메뉴 숨김), 숨고 바가 열려 있으면 숨고 모드(미소 메뉴 숨김) */
   const misoModeOn = !isMobileApp && misoPlatformEnabled && misoBarOpen;
@@ -2460,7 +2457,7 @@ export function CrmPage() {
                       void refreshManifest();
                       void refreshSoomgoStatus();
                     }}
-                    onOpenSoomgoBar={() => setSoomgoBarOpen(true)}
+                    onOpenSoomgoBar={() => setIntegrationBar('soomgo')}
                   />
                 ) : null}
                 {!isMobileApp && soomgoPlatformEnabled ? (
