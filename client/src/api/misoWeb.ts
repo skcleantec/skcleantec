@@ -108,8 +108,29 @@ export async function misoWebExtract(): Promise<MisoExtractPayload> {
   return res as MisoExtractPayload;
 }
 
+function photoName(mime: string): string {
+  const ext = mime.split('/')[1]?.split(';')[0]?.replace('jpeg', 'jpg') || 'jpg';
+  return `photo.${ext}`;
+}
+
+/**
+ * 사진 받아 오기 — 사진 저장소가 다른 주소라 화면에서 바로 못 받는 경우가 많아
+ * 확장 프로그램(0.2.2~)에 맡기고, 안 되면 화면에서 직접 받아 본다.
+ */
 async function imageToBase64(url: string): Promise<{ base64: string; mime: string; name: string }> {
-  const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  const viaExt = await misoWebRequest<{ base64: string; mime: string }>('fetchImage', { url }, 30000);
+  if (viaExt.ok && viaExt.base64) {
+    const mime = viaExt.mime || 'image/jpeg';
+    return { base64: viaExt.base64, mime, name: photoName(mime) };
+  }
+  let res: Response;
+  try {
+    res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  } catch {
+    throw new Error(
+      viaExt.ok ? '사진을 불러오지 못했습니다.' : viaExt.error ?? '사진을 불러오지 못했습니다. 크롬 확장을 최신으로 업데이트해 주세요.',
+    );
+  }
   if (!res.ok) throw new Error(`사진을 불러오지 못했습니다. (${res.status})`);
   const blob = await res.blob();
   const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -120,8 +141,7 @@ async function imageToBase64(url: string): Promise<{ base64: string; mime: strin
   });
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
   const mime = blob.type || 'image/jpeg';
-  const ext = mime.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
-  return { base64, mime, name: `photo.${ext}` };
+  return { base64, mime, name: photoName(mime) };
 }
 
 /**
