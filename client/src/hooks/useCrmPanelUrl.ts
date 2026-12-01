@@ -217,7 +217,24 @@ export function useCrmPanelUrl() {
     [patchParams],
   );
 
+  /**
+   * 숨고·미소 연동은 하나만 — 한 번에 주소를 고친다.
+   * (setSoomgoBarOpen·setMisoBarOpen 을 연달아 부르면 두 번째가 첫 번째 값을 덮어써서 켜지지 않는다)
+   */
+  const setIntegrationBar = useCallback(
+    (bar: 'soomgo' | 'miso' | null) => {
+      patchParams((next) => {
+        if (bar === 'soomgo') next.set('soomgoBar', '1');
+        else next.delete('soomgoBar');
+        if (bar === 'miso') next.set('misoBar', '1');
+        else next.delete('misoBar');
+      });
+    },
+    [patchParams],
+  );
+
   return {
+    setIntegrationBar,
     panel,
     settingsTab,
     catalogScope,
