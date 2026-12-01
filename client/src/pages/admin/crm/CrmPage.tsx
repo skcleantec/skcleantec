@@ -52,6 +52,10 @@ import { useCrmSoomgoBridge } from '../../../hooks/useCrmSoomgoBridge';
 import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
+import { useMisoWeb } from '../../../hooks/useMisoWeb';
+import { misoWebExtract, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
+import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
 import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
 import { isMisoBridgeReachable, misoBridgeUserMessage, openMisoAlert } from '../../../api/misoBridge';
@@ -114,7 +118,7 @@ import {
   resolveMisoAddress,
   summarizeMisoImport,
 } from '../../../utils/crmMisoImport';
-import type { MisoExtractPayload } from '@shared/misoBridge';
+import type { MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
 import { BRIDGE_INQUIRY_LEAD_SOURCE_LABEL } from '@shared/inquiryLeadSourceDefaults';
 import { useCrmConsultationQuote } from '../../../hooks/useCrmConsultationQuote';
 import { telecrmQuotePayloadHasContent } from '@shared/telecrmConsultationQuote';
@@ -1619,6 +1623,12 @@ export function CrmPage() {
     openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
 
+  // 미소 웹(크롬 확장 「청소비서 미소 연동」)이 깔려 있으면 LD 대신 미소 웹 창으로 일한다
+  const misoWeb = useMisoWeb(!isMobileApp && misoPlatformEnabled && misoBarOpen);
+  const misoWebMode = !isMobileApp && misoPlatformEnabled && misoBarOpen && misoWeb.available;
+  const misoWebRoom = misoWeb.status?.room ?? null;
+  const [misoWebBusy, setMisoWebBusy] = useState<'extract' | 'send' | null>(null);
+
   // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 접수란을 비운다(미소 전용 훅)
   useMisoRoomLeave({
     status: misoBarOpen && misoStatus?.bridgeRunning && misoRoom ? misoStatus : null,
@@ -1676,6 +1686,7 @@ export function CrmPage() {
   // ① 미소 바가 켜지는 순간(새로고침 포함) CRM 창을 줄인다 — 연동 프로그램이 꺼져 있어도.
   // ② 연동 프로그램이 켜져 있으면 LD플레이어를 옆에 붙인다. 프로그램이 나중에 켜지면 그때 한 번 더.
   const misoLayoutDoneRef = useRef<{ bar: boolean; bridge: boolean }>({ bar: false, bridge: false });
+  const misoWebPlace = misoWeb.place;
   useEffect(() => {
     const done = misoLayoutDoneRef.current;
     if (!misoBarOpen || isMobileApp) {
@@ -1683,11 +1694,18 @@ export function CrmPage() {
       done.bridge = false;
       return;
     }
+    if (misoWebMode) {
+      // 미소 웹: CRM을 줄이고 미소 창(좁은 화면)을 오른쪽에 — LD플레이어는 건드리지 않는다
+      if (done.bar) return;
+      done.bar = true;
+      void misoWebPlace({ resizeCrm: isPopup });
+      return;
+    }
     if (done.bar && (done.bridge || !misoBridgeUp)) return;
     done.bar = true;
     if (misoBridgeUp) done.bridge = true;
     void arrangeMisoWindow({ resizeCrm: isPopup, quiet: true });
-  }, [misoBarOpen, misoBridgeUp, isMobileApp, arrangeMisoWindow, isPopup]);
+  }, [misoBarOpen, misoBridgeUp, isMobileApp, arrangeMisoWindow, isPopup, misoWebMode, misoWebPlace]);
 
   const openSoomgoChatForNickname = useCallback(
     async (snapshot: Pick<CrmFollowupApplySnapshot, 'nickname' | 'customerName' | 'address'>) => {
@@ -1703,7 +1721,58 @@ export function CrmPage() {
     [openChatByNickname, soomgoBarOpen],
   );
 
+  const extractFromMisoWeb = useCallback(async () => {
+    setMisoWebBusy('extract');
+    try {
+      const data = await misoWebExtract();
+      if (!data.ok) {
+        showDispatchNotice(data.error ?? '미소 정보 가져오기에 실패했습니다.');
+        return null;
+      }
+      handleMisoImport(data);
+      captureMisoQuickSchedule(activeOperatingCompanyId, data);
+      showDispatchNotice(
+        data.phoneAvailable && data.phone
+          ? '미소에서 고객 정보를 가져왔습니다.'
+          : `미소에서 고객 정보를 가져왔습니다. (${data.phoneNote?.trim() || '전화번호가 표시되지 않았습니다.'})`,
+      );
+      return data;
+    } finally {
+      setMisoWebBusy(null);
+    }
+  }, [activeOperatingCompanyId, handleMisoImport, showDispatchNotice]);
+
+  /** 미소 웹 창의 열린 방으로 글·사진 보내기 */
+  const sendMisoWebSteps = useCallback(
+    async (steps: MisoSendStep[]) => {
+      const room = (await misoWeb.refresh())?.room ?? null;
+      if (!room) {
+        showDispatchNotice('미소 창에서 보낼 고객 채팅방을 먼저 열어 주세요.');
+        return false;
+      }
+      setMisoWebBusy('send');
+      try {
+        const res = await misoWebSendSteps(room.customerId, steps);
+        if (!res.ok) {
+          showDispatchNotice(
+            res.sent > 0 ? `${res.sent}개 보낸 뒤 멈췄습니다. ${res.error ?? ''}`.trim() : res.error ?? '보내지 못했습니다.',
+          );
+          return false;
+        }
+        showDispatchNotice(`미소로 보냈습니다. (${res.sent}개)`);
+        return true;
+      } finally {
+        setMisoWebBusy(null);
+      }
+    },
+    [misoWeb, showDispatchNotice],
+  );
+
   const extractFromBridge = useCallback(async () => {
+    if (misoBarOpen && misoWebMode) {
+      await extractFromMisoWeb();
+      return;
+    }
     if (misoBarOpen) {
       const miso = await refreshMisoStatus();
       if (isMisoBridgeReachable(miso)) {
@@ -1739,6 +1808,8 @@ export function CrmPage() {
   }, [
     extract,
     extractMiso,
+    extractFromMisoWeb,
+    misoWebMode,
     intakeIdentity.nickname,
     intakeIdentity.customerName,
     intakeIdentity.address,
@@ -1752,7 +1823,7 @@ export function CrmPage() {
   ]);
 
   const bridgeExtractBusy =
-    misoBusyAction === 'extract' || soomgoBusyAction === 'extract';
+    misoBusyAction === 'extract' || soomgoBusyAction === 'extract' || misoWebBusy === 'extract';
 
   const importSoomgoForAiSummary = useCallback(async () => {
     if (!soomgoBarOpen) {
@@ -2497,6 +2568,19 @@ export function CrmPage() {
                   />
                 ) : null}
                 {!isMobileApp && misoPlatformEnabled ? (
+                  misoWebMode ? (
+                    <CrmMisoWebBar
+                      onClose={() => setMisoBarOpen(false)}
+                      version={misoWeb.version}
+                      status={misoWeb.status}
+                      busyLabel={
+                        misoWebBusy === 'extract' ? '정보 갖고오는 중…' : misoWebBusy === 'send' ? '보내는 중…' : null
+                      }
+                      onShow={() => void misoWebShow()}
+                      onPlace={() => void misoWeb.place({ resizeCrm: isPopup, focus: true })}
+                      onExtract={() => void extractFromMisoWeb()}
+                    />
+                  ) : (
                   <CrmMisoTopBar
                     open={misoBarOpen}
                     onClose={() => setMisoBarOpen(false)}
@@ -2529,6 +2613,7 @@ export function CrmPage() {
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />
+                  )
                 ) : null}
               </>
             ) : undefined
@@ -3169,10 +3254,21 @@ export function CrmPage() {
               <CrmMisoDrawer
                 open={misoDrawerOpen}
                 onClose={() => setMisoDrawerOpen(false)}
-                busy={misoBusy}
-                bridgeStatus={misoStatus}
-                onSend={sendMisoMessage}
-                onSendSteps={sendMisoSteps}
+                busy={misoWebMode ? misoWebBusy != null : misoBusy}
+                bridgeStatus={
+                  misoWebMode
+                    ? ({
+                        bridgeRunning: true,
+                        room: {
+                          pageMode: misoWebRoom ? 'chat_room' : 'chat_list',
+                          chatId: misoWebRoom?.customerId ?? null,
+                          title: misoWebRoom ? `${misoWebRoom.title} (${misoWebRoom.customerId})` : null,
+                        },
+                      } as typeof misoStatus)
+                    : misoStatus
+                }
+                onSend={misoWebMode ? (text: string) => sendMisoWebSteps([{ type: 'text', text }]) : sendMisoMessage}
+                onSendSteps={misoWebMode ? sendMisoWebSteps : sendMisoSteps}
                 operatingCompanyId={activeOperatingCompanyId ?? null}
                 onOpenSettings={
                   canOpenSettings
