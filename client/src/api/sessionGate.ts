@@ -45,6 +45,16 @@ function rememberResume() {
   }
 }
 
+/** 로그인 화면으로 보내기 전에 「로그인 후 돌아올 곳」을 직접 남긴다 (카카오 로그인처럼 화면을 다녀와도 유지). */
+export function rememberResumeTarget(pathname: string, search = '', hash = '') {
+  try {
+    if (typeof window === 'undefined') return;
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify({ pathname, search, hash }));
+  } catch {
+    /* ignore */
+  }
+}
+
 export function readResumeLocation():
   | { pathname: string; search: string; hash: string }
   | null {

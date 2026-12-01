@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCrmSessionKeepAlive } from '../../hooks/useCrmSessionKeepAlive';
 import { useSearchParams } from 'react-router-dom';
 import { useCrmWorkBrand } from '../../hooks/useCrmWorkBrand';
 import { useMarketerPermissions } from '../../hooks/useMarketerPermissions';
@@ -52,6 +53,7 @@ export function QuoteHelperPage() {
   const [customerQuery, setCustomerQuery] = useState('');
   /** 청소비서 앱·휴대폰 화면 위에 겹쳐 열린 경우 */
   const embedded = typeof window !== 'undefined' && window.parent !== window;
+  useCrmSessionKeepAlive();
   const headRef = useRef<HTMLDivElement>(null);
   const [headH, setHeadH] = useState(96);
 

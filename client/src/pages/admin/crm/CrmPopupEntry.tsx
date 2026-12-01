@@ -11,6 +11,7 @@ import { isCbiseoStaffNativeApp } from '../../../utils/cbiseoNativeApp';
 import { registerTelecrmPopupWindow } from '../../../utils/openTelecrmWindow';
 import { BankDepositLiveToast } from '../../../components/bank-deposit/BankDepositLiveToast';
 import { CrmPage } from './CrmPage';
+import { useCrmSessionKeepAlive } from '../../../hooks/useCrmSessionKeepAlive';
 
 /**
  * 텔레CRM 전용 진입 — 팝업·세션 만료 시 로그인 후 `/admin/crm?popup=1` 복귀.
@@ -20,6 +21,7 @@ export function CrmPopupEntry() {
   const location = useLocation();
   const token = useSyncExternalStore(subscribeAdminAuth, getToken, () => null);
   const tenantCapabilities = useStandaloneTenantCapabilities(token);
+  useCrmSessionKeepAlive(Boolean(token));
 
   useEffect(() => {
     registerTelecrmPopupWindow();
