@@ -1672,18 +1672,22 @@ export function CrmPage() {
     [buildCurrentIntakeDraft, showDispatchNotice, resetIntakeFormState, ackMisoAlerts, extractMiso],
   );
 
-  // 미소 바를 열면 LD플레이어를 CRM 오른쪽에 붙인다(숨고 창처럼). 연동 프로그램이 화면 감지를 지원할 때만.
-  const misoArrangedRef = useRef(false);
-  const misoCanArrange = misoBarOpen && Boolean(misoStatus?.bridgeRunning) && Boolean(misoRoom);
+  // 미소 바를 열면 숨고처럼 CRM 창을 왼쪽으로 줄이고 LD플레이어를 오른쪽에 붙인다(모니터 하나에 둘 다).
+  // ① 미소 바가 켜지는 순간(새로고침 포함) CRM 창을 줄인다 — 연동 프로그램이 꺼져 있어도.
+  // ② 연동 프로그램이 켜져 있으면 LD플레이어를 옆에 붙인다. 프로그램이 나중에 켜지면 그때 한 번 더.
+  const misoLayoutDoneRef = useRef<{ bar: boolean; bridge: boolean }>({ bar: false, bridge: false });
   useEffect(() => {
-    if (!misoCanArrange) {
-      if (!misoBarOpen) misoArrangedRef.current = false;
+    const done = misoLayoutDoneRef.current;
+    if (!misoBarOpen || isMobileApp) {
+      done.bar = false;
+      done.bridge = false;
       return;
     }
-    if (misoArrangedRef.current) return;
-    misoArrangedRef.current = true;
+    if (done.bar && (done.bridge || !misoBridgeUp)) return;
+    done.bar = true;
+    if (misoBridgeUp) done.bridge = true;
     void arrangeMisoWindow({ resizeCrm: isPopup, quiet: true });
-  }, [misoCanArrange, misoBarOpen, arrangeMisoWindow, isPopup]);
+  }, [misoBarOpen, misoBridgeUp, isMobileApp, arrangeMisoWindow, isPopup]);
 
   const openSoomgoChatForNickname = useCallback(
     async (snapshot: Pick<CrmFollowupApplySnapshot, 'nickname' | 'customerName' | 'address'>) => {
@@ -1866,7 +1870,8 @@ export function CrmPage() {
     const next = !misoBarOpen;
     setIntegrationBar(next ? 'miso' : null);
     if (next) void refreshMisoStatus();
-  }, [misoBarOpen, setIntegrationBar, refreshMisoStatus]);
+    else if (isPopup) fitCrmPopupWindow();
+  }, [misoBarOpen, setIntegrationBar, refreshMisoStatus, isPopup]);
 
   /** 미소 바가 열려 있으면 미소 모드(숨고 메뉴 숨김), 숨고 바가 열려 있으면 숨고 모드(미소 메뉴 숨김) */
   const misoModeOn = !isMobileApp && misoPlatformEnabled && misoBarOpen;
