@@ -2850,21 +2850,41 @@ export function CrmPage() {
                         aria-modal="true"
                         aria-labelledby="miso-leave-title"
                       >
-                        <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
-                          <h2 id="miso-leave-title" className="text-fluid-sm font-bold text-slate-900">
+                        <div className="w-full max-w-[340px] rounded-2xl bg-white px-6 pb-5 pt-6 text-center shadow-2xl">
+                          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                              <path d="M5 4h11l3 3v13H5z" strokeLinejoin="round" />
+                              <path d="M8 4v5h7V4M8 20v-6h8v6" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                          <h2 id="miso-leave-title" className="mt-3 text-fluid-base font-bold text-slate-900">
                             내용을 저장하시겠습니까?
                           </h2>
-                          <p className="mt-1.5 text-fluid-xs text-slate-600">
-                            {misoLeaveAsk.nextId
-                              ? '미소 창에서 다른 고객 방으로 바뀌었습니다. 지금 접수란 내용을 저장할까요?'
-                              : '미소 창에서 채팅 목록으로 나왔습니다. 지금 접수란 내용을 저장할까요?'}
+                          <p className="mx-auto mt-2 max-w-[16rem] text-fluid-xs leading-relaxed text-slate-600 [text-wrap:balance]">
+                            {misoLeaveAsk.nextId ? (
+                              <>
+                                미소에서 다른 고객 방으로 바뀌었어요.
+                                <br />
+                                지금 적힌 내용을 저장할까요?
+                              </>
+                            ) : (
+                              <>
+                                미소 채팅 목록으로 나왔어요.
+                                <br />
+                                지금 적힌 내용을 저장할까요?
+                              </>
+                            )}
                           </p>
-                          <p className="mt-1 text-fluid-2xs text-slate-400">「아니오」를 눌러도 「이전 입력 복구」로 되살릴 수 있습니다.</p>
-                          <div className="mt-4 flex justify-end gap-2">
+                          <p className="mt-2 text-fluid-2xs text-slate-400">
+                            「아니오」를 눌러도 「이전 입력 복구」로
+                            <br />
+                            되살릴 수 있어요.
+                          </p>
+                          <div className="mt-5 flex justify-center gap-2">
                             <button
                               type="button"
                               onClick={() => answerMisoLeave(false)}
-                              className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+                              className="h-10 min-w-[6.5rem] rounded-xl border border-slate-200 bg-white px-4 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
                             >
                               아니오
                             </button>
@@ -2872,7 +2892,7 @@ export function CrmPage() {
                               type="button"
                               autoFocus
                               onClick={() => answerMisoLeave(true)}
-                              className="rounded-lg bg-emerald-600 px-4 py-2 text-fluid-xs font-semibold text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2"
+                              className="h-10 min-w-[6.5rem] rounded-xl bg-emerald-600 px-4 text-fluid-xs font-semibold text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2"
                             >
                               네, 저장
                             </button>
