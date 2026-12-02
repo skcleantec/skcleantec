@@ -3156,7 +3156,13 @@ export function CrmPage() {
                         {
                           id: 'miso-message',
                           label: '미소 메시지',
-                          icon: <CrmIconMiso />,
+                          // 「정보 갖고오기」(미소 아이콘)와 겹치지 않게 말풍선
+                          icon: (
+                            <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
+                              <path d="M4 5.5h16v10H9.5L5 19.5V15.5H4z" strokeLinejoin="round" />
+                              <path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01" strokeLinecap="round" strokeWidth={2.6} />
+                            </svg>
+                          ),
                           active: misoDrawerOpen,
                           loading: misoBusyAction === 'send',
                           disabled: misoBusy && misoBusyAction !== 'send',
@@ -3246,6 +3252,8 @@ export function CrmPage() {
                 pyeong={pyeong}
                 onPyeongChange={onUserPyeong}
                 externalNameSearch={misoSavedSearch}
+                namesFirst={misoBarOpen}
+                defaultLeadSource={misoBarOpen ? BRIDGE_INQUIRY_LEAD_SOURCE_LABEL.miso : undefined}
                 pyeongNote={pyeongNote}
                 onOpenInquiryEdit={openInquiryEdit}
                 lookupRefreshKey={lookupRefreshKey}

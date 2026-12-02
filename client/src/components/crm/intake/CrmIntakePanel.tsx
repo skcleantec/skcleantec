@@ -146,6 +146,8 @@ export function CrmIntakePanel({
   onSaved,
   soomgoBridgeStatus = null,
   externalNameSearch = null,
+  namesFirst = false,
+  defaultLeadSource,
   initialFormDraft,
   onFormChange,
   skipAutoFillPhone,
@@ -212,12 +214,17 @@ export function CrmIntakePanel({
   soomgoBridgeStatus?: SoomgoBridgeStatus | null;
   /** 미소 웹: 저장된 고객을 닉네임(미소 고객번호)으로 찾아 불러오기 — key 가 바뀔 때마다 한 번 */
   externalNameSearch?: { key: number; text: string } | null;
+  /** 미소 연동 중: 닉네임·고객명을 안심번호 위로 */
+  namesFirst?: boolean;
+  /** 미소 연동 중: 유입 경로 기본값 */
+  defaultLeadSource?: string;
 }) {
   const outboundPhone = resolveCrmOutboundPhone(contactPhone, safePhone);
   const token = getToken();
   const { userName } = useAdminStaffSession();
   const [searchMode, setSearchMode] = useState<CrmCustomerSearchMode>('phone');
   const [hotSlotHost, setHotSlotHost] = useState<HTMLDivElement | null>(null);
+  const [nameSlotHost, setNameSlotHost] = useState<HTMLDivElement | null>(null);
   const [nameSearch, setNameSearch] = useState('');
   const searchText = searchMode === 'phone' ? outboundPhone : nameSearch;
   const lookupEnabled =
@@ -594,6 +601,7 @@ export function CrmIntakePanel({
           </>
         ) : (
           <div className="space-y-3">
+          {namesFirst ? <div ref={setNameSlotHost} /> : null}
           <CrmPhoneField
             label="안심번호"
             value={safePhone}
@@ -672,6 +680,8 @@ export function CrmIntakePanel({
             hotEditable={followupImport?.snapshot.myHotMarkEditable !== false}
             hotLinkKey={followupImport?.key ?? 0}
             hotSlotHost={hotSlotHost}
+            nameSlotHost={namesFirst && mode === 'new' ? nameSlotHost : null}
+            defaultLeadSource={defaultLeadSource}
             onSaveFlash={(flash) => setSaveFlash({ id: Date.now(), tone: flash.tone, text: flash.text })}
           />
           <CrmIntakeSaveNotice notice={saveFlash} onDone={() => setSaveFlash(null)} />
