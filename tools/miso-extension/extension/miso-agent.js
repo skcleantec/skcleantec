@@ -247,6 +247,94 @@
     return { ok: false, code: 'BAD_STEP', error: '보낼 내용이 없습니다.' };
   }
 
+
+  // ── 채팅 목록 지켜보기 (0.4.0) ──────────────────────────────
+  // 목록이 바뀌면 CRM에 지금 목록(위 20줄)을 알려 준다. 고르는 것·판단은 CRM이 한다.
+  // 방을 열거나 누르지 않는다(안 읽음 표시가 그대로 남게).
+  function rowOf(label) {
+    let el = label;
+    for (let i = 0; i < 6 && el.parentElement; i++) {
+      const up = el.parentElement;
+      const ids = [...up.querySelectorAll('label')].filter((l) => ID_RE.test(l.textContent.trim()));
+      if (ids.length > 1) break;
+      el = up;
+    }
+    return el;
+  }
+
+  function readRow(label, index) {
+    const titleText = label.textContent.trim();
+    const customerId = titleText.match(ID_RE)[1];
+    const row = rowOf(label);
+    const leaves = [...row.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim());
+    const texts = leaves.map((e) => e.textContent.trim());
+    const timeLabel = texts.find((t) => t !== titleText && /(전|어제|\d{1,2}:\d{2}|\d+월|\d+\.\d+)$/.test(t) && t.length <= 12) || '';
+    let unread = 0;
+    for (const t of texts) {
+      if (t === timeLabel || t === titleText) continue;
+      const m = t.match(/^(\d{1,3})\+?$/);
+      if (m) unread = Math.max(unread, parseInt(m[1], 10));
+    }
+    const preview = texts
+      .filter((t) => t !== titleText && t !== timeLabel && !/^\d{1,3}\+?$/.test(t))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .slice(0, 160);
+    return {
+      index,
+      customerId,
+      title: titleText.replace(ID_RE, '').trim(),
+      timeLabel,
+      preview,
+      unread,
+    };
+  }
+
+  function listSnapshot() {
+    if (!location.pathname.includes('/partner-web/chat')) return { ok: true, active: false, rows: [] };
+    const search = searchInput();
+    // 고객 ID 검색 중이면 목록이 걸러져 있으므로 보내지 않는다
+    if (search && search.value.trim()) return { ok: true, active: false, filtered: true, rows: [] };
+    const tab = document.querySelector('[role="tab"][aria-selected="true"], button[aria-selected="true"]');
+    const rows = listRows()
+      .slice(0, 30)
+      .map((r, i) => readRow(r.label, i));
+    return { ok: true, active: true, tab: tab ? tab.textContent.trim() : '', rows, at: Date.now() };
+  }
+
+  let lastSig = '';
+  let observed = null;
+  let observer = null;
+  let pushTimer = null;
+  function pushList(force) {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => {
+      const snap = listSnapshot();
+      if (!snap.active) return;
+      const sig = snap.rows.map((r) => `${r.customerId}|${r.unread}|${r.preview}`).join('\n');
+      if (!force && sig === lastSig) return;
+      lastSig = sig;
+      try {
+        chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'list', ...snap } });
+      } catch (e) {
+        /* 확장이 다시 깔렸으면 조용히 멈춘다 */
+      }
+    }, 400);
+  }
+  function ensureObserver() {
+    const body = listBody();
+    if (body === observed) return;
+    if (observer) observer.disconnect();
+    observed = body;
+    if (!body) return;
+    observer = new MutationObserver(() => pushList(false));
+    observer.observe(body, { childList: true, subtree: true, characterData: true });
+    pushList(true);
+  }
+  setInterval(ensureObserver, 1500);
+  // 안전망: 30초마다 한 번은 지금 목록을 다시 보낸다(CRM을 늦게 연 경우 등)
+  setInterval(() => pushList(true), 30000);
+
   function status() {
     return {
       ok: true,
@@ -268,6 +356,8 @@
           return extract();
         case 'sendStep':
           return sendStep(msg.args);
+        case 'listSnapshot':
+          return listSnapshot();
         default:
           return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${msg.cmd}` };
       }

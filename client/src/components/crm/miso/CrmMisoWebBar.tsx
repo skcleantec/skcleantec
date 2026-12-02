@@ -1,4 +1,5 @@
 import type { MisoWebStatus } from '../../../api/misoWeb';
+import type { MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
 import { CrmIconMiso } from '../crmUi';
 
 const btn =
@@ -18,6 +19,10 @@ export function CrmMisoWebBar({
   onShow,
   onPlace,
   onExtract,
+  alerts = [],
+  openingId = null,
+  onOpenAlert,
+  onDismissAlerts,
 }: {
   onClose: () => void;
   version: string | null;
@@ -26,6 +31,11 @@ export function CrmMisoWebBar({
   onShow: () => void;
   onPlace: () => void;
   onExtract: () => void;
+  /** 확장 0.4.0~: 미소 창 목록에서 고른 새 문의·새 메시지 */
+  alerts?: MisoWebAlert[];
+  openingId?: string | null;
+  onOpenAlert?: (alert: MisoWebAlert) => void;
+  onDismissAlerts?: (customerIds?: string[]) => void;
 }) {
   const noWindow = status != null && !status.ok && (status.code === 'NO_MISO_WINDOW' || status.code === 'MISO_NOT_READY');
   const loggedOut = status?.ok === true && status.loggedIn === false;
@@ -89,6 +99,90 @@ export function CrmMisoWebBar({
           </button>
         </div>
       </div>
+      {alerts.length > 0 ? (
+        <MisoWebAlertStrip alerts={alerts} openingId={openingId} onOpen={onOpenAlert} onDismiss={onDismissAlerts} />
+      ) : null}
+    </div>
+  );
+}
+
+function MisoWebAlertStrip({
+  alerts,
+  openingId,
+  onOpen,
+  onDismiss,
+}: {
+  alerts: MisoWebAlert[];
+  openingId: string | null;
+  onOpen?: (alert: MisoWebAlert) => void;
+  onDismiss?: (customerIds?: string[]) => void;
+}) {
+  const inquiries = alerts.filter((a) => a.kind === 'new_inquiry').length;
+  const messages = alerts.length - inquiries;
+  const head = [inquiries ? `새 문의 ${inquiries}` : '', messages ? `새 메시지 ${messages}` : ''].filter(Boolean).join(' · ');
+  return (
+    <div className="border-t border-rose-200 bg-rose-50 px-3 py-2 sm:px-4" role="status" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="relative flex h-2.5 w-2.5 shrink-0">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-75 motion-reduce:animate-none" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500" />
+        </span>
+        <b className="text-fluid-xs text-rose-900">{head}</b>
+        <span className="text-fluid-2xs text-rose-700/80">미소 창 목록 기준 · 「바로 열기」를 누르면 그 고객 방이 열립니다</span>
+        {onDismiss ? (
+          <button
+            type="button"
+            onClick={() => onDismiss()}
+            className="ml-auto rounded-lg px-2 py-0.5 text-fluid-2xs font-semibold text-rose-800 hover:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+          >
+            모두 확인
+          </button>
+        ) : null}
+      </div>
+      <ul className="mt-1.5 flex flex-col gap-1">
+        {alerts.slice(0, 4).map((a) => (
+          <li
+            key={a.customerId}
+            className="flex min-w-0 items-center gap-2 rounded-lg border border-rose-200/80 bg-white px-2.5 py-1.5"
+          >
+            <span
+              className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                a.kind === 'new_inquiry' ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-900'
+              }`}
+            >
+              {a.kind === 'new_inquiry' ? '새 문의' : a.unread > 0 ? `메시지 ${a.unread}` : '새 메시지'}
+            </span>
+            <span className="shrink-0 text-fluid-2xs font-semibold text-slate-900">
+              {a.title} <span className="font-normal tabular-nums text-slate-500">({a.customerId})</span>
+            </span>
+            <span className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-600" title={a.preview}>
+              {a.preview}
+            </span>
+            {a.timeLabel ? <span className="shrink-0 text-[10px] text-slate-400">{a.timeLabel}</span> : null}
+            {onOpen ? (
+              <button
+                type="button"
+                disabled={openingId != null}
+                onClick={() => onOpen(a)}
+                className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-fluid-2xs font-semibold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-1 disabled:opacity-50"
+              >
+                {openingId === a.customerId ? '여는 중…' : '바로 열기'}
+              </button>
+            ) : null}
+            {onDismiss ? (
+              <button
+                type="button"
+                onClick={() => onDismiss([a.customerId])}
+                aria-label={`${a.title} 알림 확인`}
+                className="shrink-0 rounded-md px-1.5 py-1 text-fluid-2xs text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+              >
+                ✕
+              </button>
+            ) : null}
+          </li>
+        ))}
+        {alerts.length > 4 ? <li className="px-1 text-[10px] text-rose-700">외 {alerts.length - 4}건</li> : null}
+      </ul>
     </div>
   );
 }

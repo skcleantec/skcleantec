@@ -53,7 +53,8 @@ import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
-import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebOpenRoom, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
 import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
 import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebInstallHint';
@@ -1632,6 +1633,10 @@ export function CrmPage() {
   const misoWebMode = !isMobileApp && misoPlatformEnabled && misoBarOpen && misoWeb.available;
   const misoWebRoom = misoWeb.status?.room ?? null;
   const [misoWebBusy, setMisoWebBusy] = useState<'extract' | 'send' | null>(null);
+  const misoWebAlerts = useMisoWebAlerts(misoWebMode);
+  const misoWebDismiss = misoWebAlerts.dismiss;
+  const misoWebRefresh = misoWeb.refresh;
+  const [misoWebOpeningId, setMisoWebOpeningId] = useState<string | null>(null);
 
   // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 접수란을 비운다(미소 전용 훅)
   useMisoRoomLeave({
@@ -1745,6 +1750,26 @@ export function CrmPage() {
       setMisoWebBusy(null);
     }
   }, [activeOperatingCompanyId, handleMisoImport, showDispatchNotice]);
+
+  /** 알림의 「바로 열기」 — 미소 창에서 그 고객 방을 연다. 정보 갖고오기는 상담사가 누른다. */
+  const openMisoWebAlert = useCallback(
+    async (alert: MisoWebAlert) => {
+      setMisoWebOpeningId(alert.customerId);
+      try {
+        const res = await misoWebOpenRoom(alert.customerId);
+        if (!res.ok) {
+          showDispatchNotice(res.error ?? '미소 창에서 방을 열지 못했습니다.');
+          return;
+        }
+        misoWebDismiss([alert.customerId]);
+        await misoWebRefresh();
+        showDispatchNotice(`${alert.title} 방을 열었습니다. 「정보 갖고오기」를 누르면 CRM에 채워집니다.`);
+      } finally {
+        setMisoWebOpeningId(null);
+      }
+    },
+    [misoWebRefresh, misoWebDismiss, showDispatchNotice],
+  );
 
   /** 미소 웹 창의 열린 방으로 글·사진 보내기 */
   const sendMisoWebSteps = useCallback(
@@ -2583,6 +2608,10 @@ export function CrmPage() {
                       onShow={() => void misoWebShow()}
                       onPlace={() => void misoWeb.place({ resizeCrm: isPopup, focus: true })}
                       onExtract={() => void extractFromMisoWeb()}
+                      alerts={misoWebAlerts.alerts}
+                      openingId={misoWebOpeningId}
+                      onOpenAlert={(a) => void openMisoWebAlert(a)}
+                      onDismissAlerts={misoWebAlerts.dismiss}
                     />
                   ) : (
                   <>
