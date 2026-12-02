@@ -1,3 +1,4 @@
+import { useFitZoom } from '../../../hooks/useFitZoom';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TelecrmCustomerCandidateDto, TelecrmCustomerLookupDto } from '../../../api/telecrm';
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
@@ -241,6 +242,8 @@ export function CrmIntakePanel({
     address: '',
   });
   const autoFilledKeyRef = useRef<string | null>(null);
+  // 칸이 좁아지면 글자·버튼까지 같이 줄인다(296px 이 원래 크기)
+  const intakeFitRef = useFitZoom<HTMLDivElement>(296, 0.74);
   const [lookupImport, setLookupImport] = useState<{
     key: number;
     draft: Partial<CrmIntakeFormSnapshot>;
@@ -491,7 +494,7 @@ export function CrmIntakePanel({
         ) : null
       }
     >
-      <div className="space-y-3" data-crm-intake-root>
+      <div ref={intakeFitRef} className="space-y-3" data-crm-intake-root>
         {workBrandBar ? <div className="min-w-0">{workBrandBar}</div> : null}
         <CrmSegment accent="intake" className="w-full flex flex-wrap">
           <CrmSegmentItem
