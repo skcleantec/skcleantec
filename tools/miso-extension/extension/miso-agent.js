@@ -450,9 +450,19 @@
   }
 
   // 방이 바뀌면 CRM에 알린다(→ CRM이 자동으로 정보 갖고오기) + 안내를 기억
+  // 좁은 화면에서는 「← 목록」을 눌러도 미소 쪽 대화는 화면 뒤에 그대로 남아 있다(우리가 숨기기만 함).
+  // 그래서 「지금 상담사 눈에 방이 보이는가」로 판단한다: 좁은 화면이면 cb-open 일 때만 방이 열린 것.
+  function visibleRoom() {
+    const room = currentRoom();
+    if (!room) return null;
+    const html = document.documentElement;
+    if (html.classList.contains('cb-compact') && !html.classList.contains('cb-open')) return null;
+    return room;
+  }
+
   let lastRoomId = '';
   setInterval(() => {
-    const room = currentRoom();
+    const room = visibleRoom();
     const id = room ? room.customerId : '';
     if (room) {
       const n = roomNotices();
@@ -474,7 +484,7 @@
     }
     // 방 내용이 그려질 시간을 조금 준다
     setTimeout(() => {
-      const again = currentRoom();
+      const again = visibleRoom();
       if (!again || again.customerId !== id) return;
       try {
         chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'room', room: again, notices: roomNotices() } });
@@ -580,7 +590,8 @@
       ok: true,
       loggedIn: loggedIn(),
       page: location.pathname.replace('/partner-web', '') || '/',
-      room: currentRoom(),
+      // 상담사 눈에 보이는 방만 「열린 방」 (좁은 화면에서 목록으로 나왔으면 없음)
+      room: visibleRoom(),
     };
   }
 

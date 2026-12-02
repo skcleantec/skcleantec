@@ -1910,8 +1910,11 @@ export function CrmPage() {
       const prev = misoWebRoomIdRef.current;
       misoWebRoomIdRef.current = nextId ?? '';
       if (prev === (nextId ?? '')) return;
-      if (prev && intakeHasContent()) {
-        setMisoLeaveAsk({ nextId });
+      // 접수란에 「지금 들어간 방이 아닌」 고객 내용이 남아 있으면 먼저 저장 여부를 묻는다.
+      // (목록으로 나왔을 때 = 다음 방 없음, 다른 방으로 바로 들어갔을 때 = 다음 방 있음)
+      const loadedNo = lastIntakeChatIdRef.current ?? '';
+      if (intakeHasContent() && loadedNo !== (nextId ?? '')) {
+        setMisoLeaveAsk({ nextId }); // 묻는 중에 방이 또 바뀌면 마지막 방을 기준으로
         return;
       }
       if (nextId) autoExtractMisoRoom(nextId);
