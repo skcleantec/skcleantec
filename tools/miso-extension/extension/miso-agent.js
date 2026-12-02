@@ -301,6 +301,15 @@
     document.documentElement.classList.remove('cb-info');
   }
 
+  // 사진이 아직 올라가는 중인지 — 올리는 동안 미소는 내 PC의 임시 그림(blob:)을 먼저 보여 준다
+  function pendingUploads() {
+    const conv = document.querySelector('.sendbird-conversation');
+    if (!conv) return 0;
+    let n = 0;
+    for (const img of conv.querySelectorAll('img')) { const src = img.getAttribute('src') || ''; if (src.startsWith('blob:') || src.startsWith('data:image')) n++; }
+    return n;
+  }
+
   async function sendStep(args) {
     if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
     const want = String(args?.customerId || '').replace(/\D/g, '');
@@ -311,6 +320,11 @@
     }
     ensureRoomVisible();
     await sleep(120);
+    // 앞 사진이 다 올라가기 전에 다음 글을 보내면 순서가 뒤바뀐다 → 끝날 때까지 기다림
+    if (pendingUploads() > 0) {
+      const done = await waitFor(() => pendingUploads() === 0, 45000, 250);
+      if (!done) return { ok: false, code: 'UPLOAD_SLOW', error: '앞 사진이 아직 올라가는 중입니다. 잠시 뒤 다시 보내 주세요.' };
+    }
     const step = args?.step || {};
     if (step.type === 'text') {
       const box = document.querySelector('.sendbird-message-input--textarea');
@@ -332,6 +346,7 @@
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
       const sent = await waitFor(() => norm(box.innerText) === '', 6000);
       if (!sent) return { ok: false, code: 'SEND_TIMEOUT', error: '글을 보냈는지 확인하지 못했습니다. 미소 창을 확인해 주세요.' };
+      await sleep(500);
       return { ok: true };
     }
     if (step.type === 'image') {
@@ -355,6 +370,11 @@
       inp.dispatchEvent(new Event('change', { bubbles: true }));
       const ok = await waitFor(() => imgCount() > before, 20000, 250);
       if (!ok) return { ok: false, code: 'IMAGE_TIMEOUT', error: '사진을 보냈는지 확인하지 못했습니다. 미소 창을 확인해 주세요.' };
+      // 화면에 먼저 뜬 건 임시 그림 — 실제로 다 올라갈 때까지 기다려야 다음 글이 뒤에 붙는다
+      await sleep(300);
+      const uploaded = await waitFor(() => pendingUploads() === 0, 45000, 250);
+      if (!uploaded) return { ok: false, code: 'UPLOAD_SLOW', error: '사진이 아직 올라가는 중입니다. 미소 창을 확인해 주세요.' };
+      await sleep(400);
       return { ok: true };
     }
     return { ok: false, code: 'BAD_STEP', error: '보낼 내용이 없습니다.' };
