@@ -631,6 +631,52 @@
   // 안전망: 30초마다 한 번은 지금 목록을 다시 보낸다(CRM을 늦게 연 경우 등)
   setInterval(() => pushList(true), 30000);
 
+
+  // ── 스캔 (0.6.2) — CRM 「스캔」 메뉴가 쓰는 도구 ─────────────────
+  // 목록을 아래로 내려 고객 줄을 원하는 개수만큼 모은다(방은 열지 않음)
+  async function collectList(args) {
+    const want = Math.max(1, Math.min(200, Number(args?.count) || 20));
+    if (!location.pathname.includes('/partner-web/chat')) return { ok: false, code: 'NOT_CHAT_PAGE', error: '미소 「내 채팅」 화면에서 해 주세요.' };
+    const search = searchInput();
+    if (search && search.value.trim()) setInputValue(search, '');
+    const body = listBody();
+    if (!body) return { ok: false, code: 'NO_LIST', error: '미소 채팅 목록을 찾지 못했습니다.' };
+    const scroller = (() => {
+      let el = body;
+      while (el && el !== document.body) {
+        const cs = getComputedStyle(el);
+        if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 4) return el;
+        el = el.parentElement;
+      }
+      return body;
+    })();
+    const seen = new Map();
+    const take = () => {
+      for (const r of listRows()) {
+        if (seen.has(r.customerId)) continue;
+        const row = readRow(r.label, seen.size);
+        seen.set(r.customerId, row);
+      }
+    };
+    take();
+    let still = 0;
+    while (seen.size < want && still < 3) {
+      const before = seen.size;
+      scroller.scrollTop = scroller.scrollHeight;
+      await sleep(700);
+      take();
+      still = seen.size === before ? still + 1 : 0;
+    }
+    scroller.scrollTop = 0;
+    return { ok: true, rows: [...seen.values()].slice(0, want), total: seen.size };
+  }
+
+  // 방에서 목록 화면으로 (좁은 화면 「← 목록」과 같음)
+  function backToList() {
+    document.documentElement.classList.remove('cb-open', 'cb-info');
+    return { ok: true };
+  }
+
   function status() {
     return {
       ok: true,
@@ -657,6 +703,10 @@
           return listSnapshot();
         case 'phoneDebug':
           return phoneDebug();
+        case 'collectList':
+          return collectList(msg.args);
+        case 'backToList':
+          return backToList();
         default:
           return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${msg.cmd}` };
       }

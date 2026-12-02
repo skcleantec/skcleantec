@@ -198,3 +198,15 @@ export function misoWebSplitBounds(): { crmWidth: number; miso: MisoWebWindowBou
     miso: { left: availLeft + crmWidth, top: availTop, width: availWidth - crmWidth, height: availHeight },
   };
 }
+
+export type MisoWebListRowLite = { index: number; customerId: string; title: string; timeLabel: string; preview: string; unread: number };
+
+/** 스캔: 미소 목록을 내려 고객 줄을 count 개까지 모은다(방은 열지 않음) */
+export function misoWebCollectList(count: number) {
+  return misoWebRequest<{ rows: MisoWebListRowLite[]; total: number }>('collectList', { count }, 60000);
+}
+
+/** 미소 창을 목록 화면으로 */
+export function misoWebBackToList() {
+  return misoWebRequest<object>('backToList', null, 5000);
+}

@@ -46,7 +46,7 @@ import { CrmSoomgoTopBar } from '../../../components/crm/soomgo/CrmSoomgoTopBar'
 import { CrmSoomgoUpdateStrip } from '../../../components/crm/soomgo/CrmSoomgoUpdateStrip';
 import { CrmMisoTopBar } from '../../../components/crm/miso/CrmMisoTopBar';
 import { CrmMisoDrawer } from '../../../components/crm/miso/CrmMisoDrawer';
-import { CrmIconPhone, CrmIconMiso, CrmIconSoomgo, CrmIconReset } from '../../../components/crm/crmUi';
+import { CrmIconPhone, CrmIconMiso, CrmIconSoomgo, CrmIconReset, CrmIconSearch } from '../../../components/crm/crmUi';
 import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePageTitle';
 import type { SoomgoExtractedChat, SoomgoBridgeManifest, SoomgoChatAlert, SoomgoChatListSnapshotRow } from '@shared/soomgoBridge';
 import { useCrmSoomgoBridge } from '../../../hooks/useCrmSoomgoBridge';
@@ -60,6 +60,7 @@ import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord }
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
 import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
 import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebInstallHint';
+import { CrmMisoScanDrawer } from '../../../components/crm/miso/CrmMisoScanDrawer';
 import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
 import { isMisoBridgeReachable, misoBridgeUserMessage, openMisoAlert } from '../../../api/misoBridge';
@@ -1890,6 +1891,9 @@ export function CrmPage() {
    * 네: 저장(저장 단추와 같음) 뒤 비움 / 아니오: 되살리기로 남기고 비움. 다음 방이 있으면 이어서 정보 갖고오기.
    */
   const [misoLeaveAsk, setMisoLeaveAsk] = useState<{ nextId: string | null } | null>(null);
+  const [misoScanOpen, setMisoScanOpen] = useState(false);
+  /** 스캔 중에는 미소 방이 차례로 열리므로 자동 정보 갖고오기·저장 질문을 쉬게 한다 */
+  const misoScanningRef = useRef(false);
   const misoWebRoomIdRef = useRef<string>('');
   const misoAfterSaveNextRef = useRef<string | null | undefined>(undefined);
   const intakeHasContent = useCallback(() => {
@@ -1916,6 +1920,7 @@ export function CrmPage() {
     (nextId: string | null) => {
       const prev = misoWebRoomIdRef.current;
       misoWebRoomIdRef.current = nextId ?? '';
+      if (misoScanningRef.current) return;
       if (prev === (nextId ?? '')) return;
       // 접수란에 「지금 들어간 방이 아닌」 고객 내용이 남아 있으면 먼저 저장 여부를 묻는다.
       // (목록으로 나왔을 때 = 다음 방 없음, 다른 방으로 바로 들어갔을 때 = 다음 방 있음)
@@ -2848,6 +2853,24 @@ export function CrmPage() {
                       onOpenAlert={(a) => void openMisoWebAlert(a)}
                       onDismissAlerts={misoWebAlerts.dismiss}
                     />
+                    <CrmMisoScanDrawer
+                      open={misoScanOpen}
+                      onClose={() => setMisoScanOpen(false)}
+                      onScanStart={() => {
+                        misoScanningRef.current = true;
+                      }}
+                      onScanEnd={() => {
+                        window.setTimeout(() => {
+                          misoScanningRef.current = false;
+                          misoWebRoomIdRef.current = '';
+                        }, 1500);
+                      }}
+                      onOpenRoom={(id) => {
+                        void misoWebOpenRoom(id).then((r) => {
+                          if (!r.ok) showDispatchNotice(r.error ?? '미소 창에서 방을 열지 못했습니다.');
+                        });
+                      }}
+                    />
                     {misoLeaveAsk ? (
                       <div
                         className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 px-4"
@@ -3139,6 +3162,17 @@ export function CrmPage() {
                           disabled: misoBusy && misoBusyAction !== 'send',
                           onClick: () => setMisoDrawerOpen(true),
                         },
+                        ...(misoWebMode
+                          ? [
+                              {
+                                id: 'miso-scan',
+                                label: '스캔',
+                                icon: <CrmIconSearch className="h-[18px] w-[18px]" />,
+                                active: misoScanOpen,
+                                onClick: () => setMisoScanOpen(true),
+                              },
+                            ]
+                          : []),
                       ]
                     : []),
                   ...((soomgoPlatformEnabled || misoPlatformEnabled)
