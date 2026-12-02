@@ -112,6 +112,73 @@
     return pairs;
   }
 
+
+  // 전화번호 찾기 — 글자·입력칸 값·tel 링크를 모두 본다
+  function phoneTexts(root) {
+    if (!root) return '';
+    const parts = [root.textContent || ''];
+    for (const el of root.querySelectorAll('input, textarea')) if (el.value) parts.push(el.value);
+    for (const a of root.querySelectorAll('a[href^="tel:"]')) parts.push(a.getAttribute('href').slice(4));
+    return parts.join(' ');
+  }
+  function phoneBlock(detail) {
+    const label = [...detail.querySelectorAll('*')].find(
+      (e) => e.childElementCount === 0 && /^(고객\s*)?(전화번호|연락처|휴대폰)$/.test(e.textContent.trim()),
+    );
+    if (!label) return null;
+    let blk = label.parentElement;
+    // 라벨만 있는 칸이면 한 단계 위까지
+    for (let i = 0; i < 2 && blk && blk.textContent.trim().length <= label.textContent.trim().length + 6; i++) blk = blk.parentElement;
+    return blk;
+  }
+  function findPhoneIn(text) {
+    const cleaned = String(text || '').replace(/(제출한 견적|견적 제출 일시|계약금)[^\n]*/g, ' ');
+    const m = cleaned.match(PHONE_RE);
+    if (!m) return null;
+    const d = m[0].replace(/\D/g, '');
+    // 날짜·금액 같은 숫자 줄은 빼고 전화번호 모양만
+    if (!/^(01[016789]|050\d|0[2-6]\d?|070|080)/.test(d)) return null;
+    return formatPhone(m[0]);
+  }
+  async function readPhone(detail, area) {
+    const blk = phoneBlock(detail);
+    const refresh = [...detail.querySelectorAll('button')].find((b) => b.textContent.replace(/\s/g, '') === '새로고침');
+    let phone = findPhoneIn(phoneTexts(blk));
+    if (!phone && refresh) {
+      refresh.click();
+      phone = await waitFor(() => findPhoneIn(phoneTexts(blk || detail)), 7000, 200);
+    }
+    if (!phone) phone = findPhoneIn(phoneTexts(blk)) || null;
+    const note = blk
+      ? blk.textContent.replace(/전화번호|연락처|새로고침/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+      : '';
+    return { phone, note, found: Boolean(blk), hadRefresh: Boolean(refresh) };
+  }
+
+  // 전화번호 칸 모양 보기(숫자는 가림) — 고칠 때만 쓴다
+  function phoneDebug() {
+    const room = currentRoom();
+    const area = roomArea();
+    const detail = area && area.children[1] ? area.children[1].children[0] : null;
+    if (!room || !detail) return { ok: false, code: 'NO_ROOM' };
+    const blk = phoneBlock(detail);
+    const mask = (t) => String(t || '').replace(/\d/g, '#');
+    const tree = (e, d = 0) =>
+      d > 5
+        ? ''
+        : `${'  '.repeat(d)}<${e.tagName.toLowerCase()}${e.value ? ` value="${mask(e.value)}"` : ''}>${
+            e.childElementCount === 0 ? ' ' + mask(e.textContent.trim()).slice(0, 40) : ''
+          }\n` + [...e.children].map((c) => tree(c, d + 1)).join('');
+    return {
+      ok: true,
+      found: Boolean(blk),
+      blockTree: blk ? tree(blk).slice(0, 1500) : '',
+      detailHasPhoneShape: Boolean(findPhoneIn(phoneTexts(detail))),
+      areaHasPhoneShape: Boolean(findPhoneIn(phoneTexts(area))),
+      buttons: [...detail.querySelectorAll('button')].map((b) => b.textContent.trim()).slice(0, 12),
+    };
+  }
+
   async function extract() {
     if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
     const room = currentRoom();
@@ -123,16 +190,9 @@
     }
 
     // 전화번호: 「새로고침」으로 불러온다(누르는 것은 이 단추 하나)
-    const refresh = [...detail.querySelectorAll('button')].find((b) => b.textContent.trim() === '새로고침');
-    let phoneBlockText = '';
-    if (refresh) {
-      const blk = refresh.parentElement && refresh.parentElement.parentElement;
-      refresh.click();
-      await waitFor(() => blk && PHONE_RE.test(blk.textContent), 5000);
-      phoneBlockText = blk ? blk.textContent.replace('전화번호', '').replace('새로고침', '').trim() : '';
-    }
-    const pm = phoneBlockText.match(PHONE_RE);
-    const phone = pm ? formatPhone(pm[0]) : null;
+    const phoneInfo = await readPhone(detail, area);
+    const phone = phoneInfo.phone;
+    const phoneBlockText = phoneInfo.note;
 
     const pairs = readDetailPairs(detail);
     const status = (() => {
@@ -358,6 +418,8 @@
           return sendStep(msg.args);
         case 'listSnapshot':
           return listSnapshot();
+        case 'phoneDebug':
+          return phoneDebug();
         default:
           return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${msg.cmd}` };
       }

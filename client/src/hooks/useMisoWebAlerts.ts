@@ -31,7 +31,7 @@ const ACK_KEY = 'cb.misoWeb.ackUnread.v1';
 const KNOWN_MAX = 800;
 
 /** 고객이 남기는 첫 문의 글 — 「안녕하세요. 이사청소 견적 문의드립니다.」 등 */
-export const MISO_INQUIRY_RE = /(이사|입주|거주|부분)?\s*청소\s*견적\s*문의/;
+export const MISO_INQUIRY_RE = /청소\s*견적\s*문의\s*드립니다|견적\s*문의\s*드립니다/;
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -107,6 +107,9 @@ export function useMisoWebAlerts(enabled: boolean) {
     for (const r of next) {
       if (!known.has(r.customerId)) {
         known.add(r.customerId);
+        // 처음 보는 고객이라도 마지막 글이 고객의 견적 문의일 때만 「새 문의」.
+        // 우리가 보낸 글(재접촉 등)로 목록 위에 올라온 예전 고객은 기억만 하고 알리지 않는다.
+        if (!MISO_INQUIRY_RE.test(r.preview)) continue;
         fresh.push({
           kind: 'new_inquiry',
           customerId: r.customerId,
