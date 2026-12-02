@@ -465,6 +465,25 @@
     return room;
   }
 
+  // 상담사가 이 미소 창을 만지면 「지금 일하는 창」으로 알리고, 지금 보이는 방을 다시 알려 CRM과 맞춘다
+  let lastTouch = 0;
+  function touch() {
+    const now = Date.now();
+    if (now - lastTouch < 1500) return;
+    lastTouch = now;
+    try {
+      chrome.runtime.sendMessage({ kind: 'touch' }, (res) => {
+        void chrome.runtime.lastError;
+        if (res && res.changed) lastRoomId = '\u0000'; // 다음 확인 때 지금 방을 다시 알림
+      });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  window.addEventListener('pointerdown', touch, true);
+  window.addEventListener('keydown', touch, true);
+  window.addEventListener('focus', touch);
+
   let lastRoomId = '';
   setInterval(() => {
     const room = visibleRoom();
@@ -478,7 +497,7 @@
     lastRoomId = id;
     if (!room) {
       // 방에서 목록으로 나옴 → CRM이 「저장할까요?」를 묻고 접수란을 비운다
-      if (prevId) {
+      if (prevId && prevId !== '\u0000') {
         try {
           chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'room', room: null, left: prevId } });
         } catch (e) {

@@ -14,7 +14,22 @@ async function getStoredWindowId() {
   return typeof v.misoWindowId === 'number' ? v.misoWindowId : null;
 }
 
+// 상담사가 마지막으로 만진 미소 탭 — 미소 창이 여러 개 열려 있어도 「보고 있는 그 창」과 이야기한다
+async function getActiveMisoTabId() {
+  const v = await chrome.storage.session.get('activeMisoTabId');
+  return typeof v.activeMisoTabId === 'number' ? v.activeMisoTabId : null;
+}
+
 async function findMisoTab() {
+  const activeId = await getActiveMisoTabId();
+  if (activeId != null) {
+    try {
+      const t = await chrome.tabs.get(activeId);
+      if (t && (t.url || '').startsWith('https://miso.kr/partner-web')) return t;
+    } catch {
+      /* 닫힌 탭 */
+    }
+  }
   const wid = await getStoredWindowId();
   if (wid != null) {
     try {
@@ -70,6 +85,12 @@ async function placeMisoWindow(args) {
   }
   const w = await chrome.windows.create({ url: MISO_URL, type: 'popup', focused: Boolean(args?.focus), ...bounds });
   await chrome.storage.session.set({ misoWindowId: w.id });
+  try {
+    const [t] = await chrome.tabs.query({ windowId: w.id });
+    if (t && t.id != null) await chrome.storage.session.set({ activeMisoTabId: t.id });
+  } catch {
+    /* ignore */
+  }
   return { ok: true, created: true };
 }
 
@@ -212,13 +233,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     handle(msg).then(sendResponse, (e) => sendResponse({ ok: false, code: 'EXT_ERROR', error: String(e?.message || e) }));
     return true;
   }
+  if (msg.kind === 'touch') {
+    // 상담사가 이 미소 탭을 만졌다 → 이 탭이 「지금 일하는 미소 창」
+    const tabId = sender && sender.tab ? sender.tab.id : null;
+    if (tabId != null) {
+      getActiveMisoTabId().then((cur) => {
+        if (cur !== tabId) chrome.storage.session.set({ activeMisoTabId: tabId });
+        sendResponse({ ok: true, changed: cur !== tabId });
+      });
+      return true;
+    }
+    return false;
+  }
   if (msg.kind === 'miso-event') {
-    // 미소 창 → 열려 있는 CRM 화면들로 전달
-    chrome.tabs.query({ url: CRM_MATCH }).then((tabs) => {
+    // 미소 창 → 열려 있는 CRM 화면들로 전달. 미소 탭이 여러 개면 「지금 일하는 창」의 신호만.
+    const fromTab = sender && sender.tab ? sender.tab.id : null;
+    (async () => {
+      const active = await findMisoTab();
+      if (active && fromTab != null && active.id !== fromTab) return;
+      const tabs = await chrome.tabs.query({ url: CRM_MATCH });
       for (const t of tabs) {
         if (t.id != null) chrome.tabs.sendMessage(t.id, { kind: 'event', event: msg.event }).catch(() => {});
       }
-    });
+    })();
     return false;
   }
   return false;
