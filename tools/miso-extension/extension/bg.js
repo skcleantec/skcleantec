@@ -25,8 +25,25 @@ async function findMisoTab() {
       /* 창이 닫힘 */
     }
   }
+  // 확장이 다시 깔리면 기억해 둔 창 번호가 지워진다 → CRM 옆 미소 창(팝업 창)을 먼저 찾아 다시 기억한다.
+  // 일반 크롬 탭에 미소를 따로 열어 둔 경우 그 탭과 헷갈리지 않게.
   const all = await chrome.tabs.query({ url: MISO_MATCH });
-  return all[0] || null;
+  if (!all.length) return null;
+  let popupTab = null;
+  for (const t of all) {
+    try {
+      const w = await chrome.windows.get(t.windowId);
+      if (w.type === 'popup') {
+        popupTab = t;
+        break;
+      }
+    } catch {
+      /* 닫힌 창 */
+    }
+  }
+  const pick = popupTab || all.find((t) => (t.url || '').includes('/partner-web/chat')) || all[0];
+  if (popupTab) await chrome.storage.session.set({ misoWindowId: popupTab.windowId });
+  return pick;
 }
 
 function clampBounds(b) {
