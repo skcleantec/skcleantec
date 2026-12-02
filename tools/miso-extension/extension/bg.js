@@ -227,3 +227,47 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.windows.onRemoved.addListener(async (id) => {
   if ((await getStoredWindowId()) === id) await chrome.storage.session.remove('misoWindowId');
 });
+
+
+// ── 새 버전 알아채기 (0.5.3) ─────────────────────────────
+// - 웹 스토어 확장: 크롬이 새 버전을 받아 두면 onUpdateAvailable 이 온다 + 1시간마다 확인 요청
+// - 폴더 확장(개발용): 폴더의 manifest.json 버전이 지금 도는 버전과 다르면
+// 알게 된 새 버전은 storage.local 'cbExtUpdate' 에 두고, 미소 창 위쪽 줄이 「업데이트」로 바뀐다.
+async function setUpdate(latest) {
+  const running = chrome.runtime.getManifest().version;
+  const next = latest && latest !== running ? { latest, running, at: Date.now() } : null;
+  const cur = (await chrome.storage.local.get('cbExtUpdate')).cbExtUpdate || null;
+  if (JSON.stringify(cur && { latest: cur.latest, running: cur.running }) === JSON.stringify(next && { latest: next.latest, running: next.running })) return;
+  await chrome.storage.local.set({ cbExtUpdate: next });
+}
+chrome.runtime.onUpdateAvailable.addListener((details) => {
+  void setUpdate(details && details.version);
+});
+async function checkFolderVersion() {
+  if (chrome.runtime.getManifest().update_url) return; // 스토어 확장
+  try {
+    const res = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
+    const m = await res.json();
+    await setUpdate(m && m.version);
+  } catch (e) {
+    /* ignore */
+  }
+}
+function checkStore() {
+  if (!chrome.runtime.getManifest().update_url) return;
+  try {
+    chrome.runtime.requestUpdateCheck((status, details) => {
+      if (status === 'update_available') void setUpdate(details && details.version);
+    });
+  } catch (e) {
+    /* 너무 자주 물으면 크롬이 막는다 — 다음에 */
+  }
+}
+chrome.runtime.onInstalled.addListener(() => void setUpdate(null));
+chrome.alarms?.create?.('cbExtUpdate', { periodInMinutes: 60 });
+chrome.alarms?.onAlarm?.addListener((a) => {
+  if (a.name === 'cbExtUpdate') checkStore();
+});
+// 서비스 워커가 깨어 있을 때 폴더 버전은 자주 본다(가벼움)
+setInterval(checkFolderVersion, 15000);
+void checkFolderVersion();

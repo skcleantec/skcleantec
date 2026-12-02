@@ -22,6 +22,30 @@
   } catch (e) {
     /* ignore */
   }
+  // 새 버전이 있으면 「업데이트」로 바뀐다
+  const reloadBtn = bar.querySelector('.cb-ext-reload');
+  const extBox = bar.querySelector('.cb-ext');
+  function showUpdate(u) {
+    let running = '';
+    try {
+      running = chrome.runtime.getManifest().version;
+    } catch (e) {
+      /* ignore */
+    }
+    const has = Boolean(u && u.latest && u.latest !== running);
+    bar.classList.toggle('cb-has-update', has);
+    reloadBtn.textContent = has ? '업데이트' : '새로고침';
+    reloadBtn.title = has ? `새 버전 ${u.latest} 이(가) 있습니다. 눌러서 바꿉니다.` : '확장 프로그램을 새 버전으로 다시 읽습니다';
+    extBox.querySelector('.cb-ext-ver').textContent = has ? `${running} → ${u.latest} 새 버전` : running;
+  }
+  try {
+    chrome.storage.local.get('cbExtUpdate', (v) => showUpdate(v && v.cbExtUpdate));
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.cbExtUpdate) showUpdate(ch.cbExtUpdate.newValue);
+    });
+  } catch (e) {
+    /* ignore */
+  }
   bar.querySelector('.cb-ext-reload').addEventListener('click', () => {
     const btn = bar.querySelector('.cb-ext-reload');
     btn.disabled = true;
