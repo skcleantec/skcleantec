@@ -212,8 +212,12 @@ async function handle(msg) {
       const map = msg.args && typeof msg.args.badges === 'object' ? msg.args.badges : {};
       const clean = {};
       for (const [id, b] of Object.entries(map)) {
-        if (!/^\d{5,10}$/.test(id) || !b || typeof b.label !== 'string') continue;
-        clean[id] = { label: b.label.slice(0, 12), tone: typeof b.tone === 'string' ? b.tone : 'crm' };
+        if (!/^\d{5,10}$/.test(id) || !b || (typeof b.label !== 'string' && !b.phone)) continue;
+        clean[id] = {
+          label: typeof b.label === 'string' ? b.label.slice(0, 12) : '',
+          tone: typeof b.tone === 'string' ? b.tone : 'crm',
+          phone: Boolean(b.phone),
+        };
       }
       const cur = (await chrome.storage.local.get('cbMisoCrmBadges')).cbMisoCrmBadges || {};
       const next = msg.args && msg.args.replace ? clean : { ...cur, ...clean };

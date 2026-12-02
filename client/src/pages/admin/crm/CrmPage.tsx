@@ -1643,7 +1643,7 @@ export function CrmPage() {
   const misoBadgeAskedRef = useRef<Map<string, number>>(new Map());
   const pushMisoBadges = useCallback((records: MisoCustomerRecord[]) => {
     if (!records.length) return;
-    const badges: Record<string, { label: string; tone: string }> = {};
+    const badges: Record<string, { label: string; tone: string; phone?: boolean }> = {};
     for (const r of records) {
       const tone =
         r.status === 'OTHER_COMPANY_HIRED'
@@ -1655,7 +1655,12 @@ export function CrmPage() {
               : r.status === 'ABSENT' || r.status === 'ON_HOLD'
                 ? 'warn'
                 : 'crm';
-      badges[r.customerId] = { label: r.kind === 'inquiry' ? `예약 · ${r.statusLabel}` : r.statusLabel, tone };
+      badges[r.customerId] = {
+        label: r.kind === 'inquiry' ? `예약 · ${r.statusLabel}` : r.statusLabel,
+        tone,
+        // 청소비서에 번호가 저장된 고객 → 미소 목록에 📞
+        phone: Boolean(r.customerPhone?.trim()),
+      };
     }
     void misoWebRequest<object>('setBadges', { badges }, 5000);
   }, []);

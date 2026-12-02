@@ -283,7 +283,7 @@
       orderDetail,
       platformNotice: (() => {
         const n = roomNotices();
-        rememberNotes(room.customerId, n);
+        rememberNotes(room.customerId, { ...n, phone: Boolean(phone) });
         return n;
       })(),
     };
@@ -398,10 +398,16 @@
     /* 저장소를 못 쓰면 딱지 없이 */
   }
   function rememberNotes(customerId, n) {
-    if (!customerId || (!n.hired && !n.contract)) return;
+    if (!customerId) return;
     const cur = notes[customerId] || {};
-    if (cur.hired === n.hired && cur.contract === n.contract) return;
-    notes = { ...notes, [customerId]: { hired: n.hired || cur.hired || false, contract: n.contract || cur.contract || false, at: Date.now() } };
+    const next = {
+      hired: Boolean(n.hired || cur.hired),
+      contract: Boolean(n.contract || cur.contract),
+      phone: Boolean(n.phone || cur.phone),
+    };
+    if (!next.hired && !next.contract && !next.phone) return;
+    if (cur.hired === next.hired && cur.contract === next.contract && Boolean(cur.phone) === next.phone) return;
+    notes = { ...notes, [customerId]: { ...next, at: Date.now() } };
     const ids = Object.keys(notes);
     if (ids.length > 3000) for (const id of ids.slice(0, ids.length - 3000)) delete notes[id];
     try {
@@ -411,6 +417,7 @@
     }
   }
 
+
   // 목록 딱지 — 미소 기억(A) + 청소비서 저장 상태(B)
   const TONE = {
     hired: 'background:#fee2e2;color:#991b1b',
@@ -418,10 +425,14 @@
     crm: 'background:#ede9fe;color:#5b21b6',
     warn: 'background:#fef3c7;color:#92400e',
     done: 'background:#e2e8f0;color:#334155',
+    phone: 'background:#dbeafe;color:#1d4ed8',
   };
   function badgeList(customerId) {
     const out = [];
     const n = notes[customerId];
+    const c0 = crmBadges[customerId];
+    // 전화 가능(미소에서 번호를 본 적 있음, 또는 청소비서에 번호가 저장됨)
+    if ((n && n.phone) || (c0 && c0.phone)) out.push({ text: '📞', tone: 'phone', title: '전화 가능' });
     if (n && n.hired) out.push({ text: '다른업체고용', tone: 'hired' });
     else if (n && n.contract) out.push({ text: '계약확정', tone: 'contract' });
     const c = crmBadges[customerId];
@@ -454,6 +465,7 @@
         for (const b of want) {
           const el = document.createElement('span');
           el.textContent = b.text;
+          if (b.title) el.title = b.title;
           el.style.cssText =
             (TONE[b.tone] || TONE.crm) + ';font:700 10px/1 system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap;';
           box.appendChild(el);
