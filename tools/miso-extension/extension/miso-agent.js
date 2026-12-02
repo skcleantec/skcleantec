@@ -325,7 +325,8 @@
 
 
   // ── 방 안 안내 읽기 (0.5.0) — 「다른 업체 고용」 「계약 확정」 ─────────────
-  const HIRED_RE = /다른\s*(업체|곳|분|고수)[을를과와에]?\s*(고용|선택|계약|맡기)/;
+  // 미소 안내 예: 「다른 파트너가 선택되어 채팅이 종료되었습니다.」, 고객 글 예: 「다른 곳과 계약했습니다」
+  const HIRED_RE = /다른\s*(업체|곳|분|고수|파트너)[을를과와에가이]?\s*(고용|선택|계약|맡기)/;
   const CONTRACT_RE = /계약이\s*확정/;
   function roomNotices() {
     const conv = document.querySelector('.sendbird-conversation');
