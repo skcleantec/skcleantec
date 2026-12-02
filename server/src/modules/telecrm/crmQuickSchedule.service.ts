@@ -14,7 +14,7 @@ const BOOKED_INQUIRY_STATUSES: InquiryStatus[] = [
   'IN_PROGRESS',
 ];
 
-const CLOSED_FOLLOWUP_STATUSES: OrderFollowupStatus[] = ['RESERVED', 'FULFILLED'];
+const CLOSED_FOLLOWUP_STATUSES: OrderFollowupStatus[] = ['RESERVED', 'FULFILLED', 'OTHER_COMPANY_HIRED'];
 
 export type QuickScheduleLeadInput = {
   operatingCompanyId: string;

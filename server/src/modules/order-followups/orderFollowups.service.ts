@@ -112,8 +112,19 @@ export function parseStatus(raw: unknown): OrderFollowupStatus | null {
     'ON_HOLD',
     'RESERVED',
     'FULFILLED',
+    'OTHER_COMPANY_HIRED',
   ];
   return (allowed as string[]).includes(u) ? (u as OrderFollowupStatus) : null;
+}
+
+/**
+ * 끝난 부재·보류. 진행 중 목록·건수·48시간 안심번호·재접촉(가망·부재 누적)에서는
+ * 처리 완료와 같이 뺀다. 열린 상태 목록에는 넣지 않는다.
+ */
+export const FINISHED_FOLLOWUP_STATUSES = ['FULFILLED', 'OTHER_COMPANY_HIRED'] as const satisfies readonly OrderFollowupStatus[];
+
+export function isFinishedFollowupStatus(status: string | null | undefined): boolean {
+  return status != null && (FINISHED_FOLLOWUP_STATUSES as readonly string[]).includes(status);
 }
 
 /** 부재·보류 목록에 남아 있는 상태 — 동일 연락처 재저장 시 덮어쓰기 대상 */
@@ -219,6 +230,7 @@ const FOLLOWUP_STATUS_LABEL_KO: Record<string, string> = {
   ON_HOLD: '보류·고민',
   RESERVED: '입금 완료',
   FULFILLED: '처리 완료',
+  OTHER_COMPANY_HIRED: '다른업체고용',
 };
 
 const INQUIRY_STATUS_LABEL_KO: Record<string, string> = {

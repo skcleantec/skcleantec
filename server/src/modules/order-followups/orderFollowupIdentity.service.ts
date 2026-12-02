@@ -79,6 +79,7 @@ export function targetFollowupRejectReason(row: {
     return '이 브랜드에서 이어 쓸 부재·보류를 찾지 못했어요.';
   }
   if (row.status === 'FULFILLED') return '이미 처리 완료된 건이라 이어 저장할 수 없어요.';
+  if (row.status === 'OTHER_COMPANY_HIRED') return '다른 업체를 고용한 건이라 이어 저장할 수 없어요.';
   return null;
 }
 
@@ -90,7 +91,7 @@ export function preferHigherFollowupStatus(
   const rank = (st: OrderFollowupStatus) => {
     if (st === 'DEPOSIT_PENDING') return 2;
     if (st === 'RESERVED') return 3;
-    if (st === 'FULFILLED') return 4;
+    if (st === 'FULFILLED' || st === 'OTHER_COMPANY_HIRED') return 4;
     return 1;
   };
   return rank(requested) < rank(current) ? current : requested;
