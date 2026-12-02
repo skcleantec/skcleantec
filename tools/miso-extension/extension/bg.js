@@ -170,6 +170,22 @@ async function handle(msg) {
       await chrome.windows.update(tab.windowId, { focused: true, state: 'normal' });
       return { ok: true };
     }
+    case 'selfUpdate': {
+      // 폴더로 깐 확장(개발용)은 파일을 다시 읽고, 웹 스토어 확장은 새 버전이 있으면 받아서 다시 시작
+      const fromStore = Boolean(chrome.runtime.getManifest().update_url);
+      if (fromStore) {
+        const r = await new Promise((resolve) => {
+          try {
+            chrome.runtime.requestUpdateCheck((status, details) => resolve({ status, details }));
+          } catch (e) {
+            resolve({ status: 'error' });
+          }
+        });
+        if (r.status !== 'update_available') return { ok: true, reloading: false, status: r.status, version };
+      }
+      setTimeout(() => chrome.runtime.reload(), 150);
+      return { ok: true, reloading: true, version };
+    }
     case 'setBadges': {
       // 청소비서 저장 상태(B) — { 고객번호: { label, tone } } 를 미소 창이 읽는 저장소에 둔다
       const map = msg.args && typeof msg.args.badges === 'object' ? msg.args.badges : {};

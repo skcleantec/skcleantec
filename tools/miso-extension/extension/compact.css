@@ -55,3 +55,11 @@ html.cb-compact.cb-chat .sendbird-channel-list__body > div > div { width: 100% !
 
 /* 0.1.2 — 위쪽 빈 칸(미소가 비워 둔 자리) 없애기 */
 html.cb-compact.cb-chat main > div > div > div:empty { display: none !important; }
+
+/* 0.5.2 — 확장 버전·새로고침 (목록 화면에서만) */
+#cb-bar .cb-only-list { display: inline-flex; align-items: center; }
+html.cb-open #cb-bar .cb-only-list { display: none; }
+#cb-bar .cb-ext { gap: 4px; font: 600 11px/1 system-ui, sans-serif; color: #6d28d9; white-space: nowrap; }
+#cb-bar .cb-ext-ver { font-weight: 800; }
+#cb-bar .cb-ext-reload { border-color: #ddd6fe; color: #5b21b6; }
+#cb-bar .cb-ext-reload:disabled { opacity: .6; cursor: default; }
