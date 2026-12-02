@@ -8,7 +8,8 @@ import { CrmPyeongResolveHint } from '../../../components/crm/intake/CrmPyeongRe
 import { getToken } from '../../../stores/auth';
 import { useMarketerPermissions } from '../../../hooks/useMarketerPermissions';
 import { useCrmInquiryEdit } from '../../../hooks/useCrmInquiryEdit';
-import { fetchTelecrmPricingCatalog } from '../../../api/telecrm';
+import { fetchTelecrmCustomerLookup, fetchTelecrmPricingCatalog } from '../../../api/telecrm';
+import { ORDER_FOLLOWUP_STATUS_LABEL, type OrderFollowupStatus } from '../../../constants/orderFollowupStatus';
 import { CrmShell } from '../../../components/crm/layout/CrmShell';
 import { CrmContactHistoryDrawer } from '../../../components/crm/contact/CrmContactHistoryDrawer';
 import { useCrmContactTimeline } from '../../../hooks/useCrmContactTimeline';
@@ -1730,26 +1731,104 @@ export function CrmPage() {
     [openChatByNickname, soomgoBarOpen],
   );
 
-  const extractFromMisoWeb = useCallback(async () => {
-    setMisoWebBusy('extract');
-    try {
-      const data = await misoWebExtract();
-      if (!data.ok) {
-        showDispatchNotice(data.error ?? '미소 정보 가져오기에 실패했습니다.');
+  /** 미소 고객번호(닉네임)로 청소비서에 저장된 기록 찾기 */
+  const findSavedMisoCustomer = useCallback(
+    async (customerNo: string) => {
+      const token = getToken();
+      if (!token || !activeOperatingCompanyId || !/^\d{5,10}$/.test(customerNo)) return null;
+      try {
+        const r = await fetchTelecrmCustomerLookup(token, { name: customerNo }, activeOperatingCompanyId);
+        const inquiry = (r.inquiries ?? []).find((row) => row.nickname?.trim() === customerNo) ?? null;
+        const followup = (r.followups ?? []).find((row) => row.nickname?.trim() === customerNo) ?? null;
+        if (!inquiry && !followup) return null;
+        const statusLabel = followup
+          ? ORDER_FOLLOWUP_STATUS_LABEL[followup.status as OrderFollowupStatus] ?? followup.status
+          : '접수됨';
+        return { inquiry, followup, statusLabel };
+      } catch {
         return null;
       }
-      handleMisoImport(data);
-      captureMisoQuickSchedule(activeOperatingCompanyId, data);
-      showDispatchNotice(
-        data.phoneAvailable && data.phone
-          ? '미소에서 고객 정보를 가져왔습니다.'
-          : `미소에서 고객 정보를 가져왔습니다. (${data.phoneNote?.trim() || '전화번호가 표시되지 않았습니다.'})`,
-      );
-      return data;
-    } finally {
-      setMisoWebBusy(null);
-    }
-  }, [activeOperatingCompanyId, handleMisoImport, showDispatchNotice]);
+    },
+    [activeOperatingCompanyId],
+  );
+
+  const [misoSavedSearch, setMisoSavedSearch] = useState<{ key: number; text: string } | null>(null);
+  const lastMisoAutoRef = useRef<{ id: string; at: number } | null>(null);
+
+  /**
+   * 미소 웹 정보 갖고오기.
+   * - 청소비서에 저장된 고객(닉네임 = 미소 고객번호)이면 저장된 내용을 불러온다(기존 고객).
+   * - 처음 보는 고객이면 미소 정보로 새 접수란을 채운다.
+   */
+  const extractFromMisoWeb = useCallback(
+    async (opts?: { auto?: boolean }) => {
+      setMisoWebBusy('extract');
+      try {
+        const data = await misoWebExtract();
+        if (!data.ok) {
+          if (!opts?.auto) showDispatchNotice(data.error ?? '미소 정보 가져오기에 실패했습니다.');
+          return null;
+        }
+        const customerNo = data.chatId?.trim() ?? '';
+        const saved = await findSavedMisoCustomer(customerNo);
+        const notice = (data as { platformNotice?: { hired?: boolean; contract?: boolean } }).platformNotice;
+        const noticeText = notice?.hired ? ' · 미소: 다른 업체 고용' : notice?.contract ? ' · 미소: 계약 확정' : '';
+        if (saved) {
+          work.noteLoad('miso');
+          lastIntakeChatIdRef.current = customerNo;
+          resetQuotePricingState();
+          setMode('existing');
+          setMisoSavedSearch({ key: Date.now(), text: customerNo });
+          const phoneNote =
+            data.phone && !(saved.followup?.customerPhone || saved.inquiry?.customerPhone)
+              ? ` · 미소에 전화번호가 새로 보입니다 (${data.phone})`
+              : '';
+          showDispatchNotice(`청소비서에 저장된 고객입니다 (${saved.statusLabel})${noticeText}${phoneNote}`);
+          return data;
+        }
+        handleMisoImport(data);
+        captureMisoQuickSchedule(activeOperatingCompanyId, data);
+        showDispatchNotice(
+          (data.phoneAvailable && data.phone
+            ? '미소에서 고객 정보를 가져왔습니다.'
+            : `미소에서 고객 정보를 가져왔습니다. (${data.phoneNote?.trim() || '전화번호가 표시되지 않았습니다.'})`) + noticeText,
+        );
+        return data;
+      } finally {
+        setMisoWebBusy(null);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- work 는 렌더마다 새로 만들어지는 기록 도우미
+    [activeOperatingCompanyId, findSavedMisoCustomer, handleMisoImport, resetQuotePricingState, showDispatchNotice],
+  );
+
+  /** 미소 창에서 방이 열리면 자동으로 정보 갖고오기 (같은 방은 20초 안에 다시 안 함) */
+  const autoExtractMisoRoom = useCallback(
+    (customerId: string) => {
+      if (!customerId) return;
+      const last = lastMisoAutoRef.current;
+      if (last && last.id === customerId && Date.now() - last.at < 20000) return;
+      lastMisoAutoRef.current = { id: customerId, at: Date.now() };
+      void extractFromMisoWeb({ auto: true });
+    },
+    [extractFromMisoWeb],
+  );
+
+  useEffect(() => {
+    if (!misoWebMode) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as { __cbMiso?: string; event?: { type?: string; room?: { customerId?: string } } } | null;
+      if (!d || d.__cbMiso !== 'event' || d.event?.type !== 'room') return;
+      const id = d.event.room?.customerId?.trim();
+      if (id) {
+        void misoWebRefresh();
+        autoExtractMisoRoom(id);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [misoWebMode, autoExtractMisoRoom, misoWebRefresh]);
 
   /** 알림의 「바로 열기」 — 미소 창에서 그 고객 방을 연다. 정보 갖고오기는 상담사가 누른다. */
   const openMisoWebAlert = useCallback(
@@ -1763,7 +1842,7 @@ export function CrmPage() {
         }
         misoWebDismiss([alert.customerId]);
         await misoWebRefresh();
-        showDispatchNotice(`${alert.title} 방을 열었습니다. 「정보 갖고오기」를 누르면 CRM에 채워집니다.`);
+        showDispatchNotice(`${alert.title} 방을 열었습니다. 정보를 가져오는 중…`);
       } finally {
         setMisoWebOpeningId(null);
       }
@@ -2918,6 +2997,7 @@ export function CrmPage() {
                 onCustomerNameChange={setCustomerName}
                 pyeong={pyeong}
                 onPyeongChange={onUserPyeong}
+                externalNameSearch={misoSavedSearch}
                 pyeongNote={pyeongNote}
                 onOpenInquiryEdit={openInquiryEdit}
                 lookupRefreshKey={lookupRefreshKey}

@@ -236,6 +236,11 @@
       memo: memoEl ? memoEl.value.trim() || null : null,
       deposit: pairs['계약금'] || null,
       orderDetail,
+      platformNotice: (() => {
+        const n = roomNotices();
+        rememberNotes(room.customerId, n);
+        return n;
+      })(),
     };
   }
 
@@ -308,6 +313,137 @@
   }
 
 
+
+  // ── 방 안 안내 읽기 (0.5.0) — 「다른 업체 고용」 「계약 확정」 ─────────────
+  const HIRED_RE = /다른\s*(업체|곳|분|고수)[을를과와에]?\s*(고용|선택|계약|맡기)/;
+  const CONTRACT_RE = /계약이\s*확정/;
+  function roomNotices() {
+    const conv = document.querySelector('.sendbird-conversation');
+    if (!conv) return { hired: false, contract: false, text: '' };
+    // 방 아래쪽(최근) 글만 본다
+    const tail = (conv.textContent || '').replace(/\s+/g, ' ').slice(-2500);
+    const hm = tail.match(new RegExp('[^.!?]{0,30}' + HIRED_RE.source + '[^.!?]{0,30}'));
+    const cm = tail.match(new RegExp('[^.!?]{0,20}' + CONTRACT_RE.source + '[^.!?]{0,20}'));
+    return {
+      hired: Boolean(hm),
+      contract: Boolean(cm),
+      text: ((hm && hm[0]) || (cm && cm[0]) || '').trim().slice(0, 120),
+    };
+  }
+
+  // 본 것을 기억 (A) — 이 PC의 크롬에만
+  const NOTE_KEY = 'cbMisoNotes';
+  const CRM_KEY = 'cbMisoCrmBadges';
+  let notes = {};
+  let crmBadges = {};
+  try {
+    chrome.storage.local.get([NOTE_KEY, CRM_KEY], (v) => {
+      notes = (v && v[NOTE_KEY]) || {};
+      crmBadges = (v && v[CRM_KEY]) || {};
+      renderBadges();
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[NOTE_KEY]) notes = changes[NOTE_KEY].newValue || {};
+      if (changes[CRM_KEY]) crmBadges = changes[CRM_KEY].newValue || {};
+      renderBadges();
+    });
+  } catch (e) {
+    /* 저장소를 못 쓰면 딱지 없이 */
+  }
+  function rememberNotes(customerId, n) {
+    if (!customerId || (!n.hired && !n.contract)) return;
+    const cur = notes[customerId] || {};
+    if (cur.hired === n.hired && cur.contract === n.contract) return;
+    notes = { ...notes, [customerId]: { hired: n.hired || cur.hired || false, contract: n.contract || cur.contract || false, at: Date.now() } };
+    const ids = Object.keys(notes);
+    if (ids.length > 3000) for (const id of ids.slice(0, ids.length - 3000)) delete notes[id];
+    try {
+      chrome.storage.local.set({ [NOTE_KEY]: notes });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  // 목록 딱지 — 미소 기억(A) + 청소비서 저장 상태(B)
+  const TONE = {
+    hired: 'background:#fee2e2;color:#991b1b',
+    contract: 'background:#dcfce7;color:#166534',
+    crm: 'background:#ede9fe;color:#5b21b6',
+    warn: 'background:#fef3c7;color:#92400e',
+    done: 'background:#e2e8f0;color:#334155',
+  };
+  function badgeList(customerId) {
+    const out = [];
+    const n = notes[customerId];
+    if (n && n.hired) out.push({ text: '다른업체고용', tone: 'hired' });
+    else if (n && n.contract) out.push({ text: '계약확정', tone: 'contract' });
+    const c = crmBadges[customerId];
+    if (c && c.label && !(c.label === '다른업체고용' && n && n.hired)) out.push({ text: c.label, tone: TONE[c.tone] ? c.tone : 'crm' });
+    return out;
+  }
+  let rendering = false;
+  function renderBadges() {
+    const body = listBody();
+    if (!body || rendering) return;
+    rendering = true;
+    try {
+      for (const { label, customerId } of listRows()) {
+        const want = badgeList(customerId);
+        const sig = want.map((b) => b.tone + ':' + b.text).join('|');
+        let box = label.nextElementSibling && label.nextElementSibling.classList && label.nextElementSibling.classList.contains('cb-badges')
+          ? label.nextElementSibling
+          : null;
+        if ((box ? box.dataset.sig : '') === sig) continue;
+        if (!want.length) {
+          if (box) box.remove();
+          continue;
+        }
+        if (!box) {
+          box = document.createElement('span');
+          box.className = 'cb-badges';
+          box.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;';
+          label.insertAdjacentElement('afterend', box);
+        }
+        box.dataset.sig = sig;
+        box.textContent = '';
+        for (const b of want) {
+          const el = document.createElement('span');
+          el.textContent = b.text;
+          el.style.cssText =
+            (TONE[b.tone] || TONE.crm) + ';font:700 10px/1 system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap;';
+          box.appendChild(el);
+        }
+      }
+    } finally {
+      rendering = false;
+    }
+  }
+
+  // 방이 바뀌면 CRM에 알린다(→ CRM이 자동으로 정보 갖고오기) + 안내를 기억
+  let lastRoomId = '';
+  setInterval(() => {
+    const room = currentRoom();
+    const id = room ? room.customerId : '';
+    if (room) {
+      const n = roomNotices();
+      rememberNotes(room.customerId, n);
+    }
+    if (id === lastRoomId) return;
+    lastRoomId = id;
+    if (!room) return;
+    // 방 내용이 그려질 시간을 조금 준다
+    setTimeout(() => {
+      const again = currentRoom();
+      if (!again || again.customerId !== id) return;
+      try {
+        chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'room', room: again, notices: roomNotices() } });
+      } catch (e) {
+        /* ignore */
+      }
+    }, 900);
+  }, 700);
+
   // ── 채팅 목록 지켜보기 (0.4.0) ──────────────────────────────
   // 목록이 바뀌면 CRM에 지금 목록(위 20줄)을 알려 준다. 고르는 것·판단은 CRM이 한다.
   // 방을 열거나 누르지 않는다(안 읽음 표시가 그대로 남게).
@@ -326,7 +462,7 @@
     const titleText = label.textContent.trim();
     const customerId = titleText.match(ID_RE)[1];
     const row = rowOf(label);
-    const leaves = [...row.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim());
+    const leaves = [...row.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim() && !e.closest('.cb-badges'));
     const texts = leaves.map((e) => e.textContent.trim());
     const timeLabel = texts.find((t) => t !== titleText && /(전|어제|\d{1,2}:\d{2}|\d+월|\d+\.\d+)$/.test(t) && t.length <= 12) || '';
     let unread = 0;
@@ -387,7 +523,10 @@
     if (observer) observer.disconnect();
     observed = body;
     if (!body) return;
-    observer = new MutationObserver(() => pushList(false));
+    observer = new MutationObserver(() => {
+      renderBadges();
+      pushList(false);
+    });
     observer.observe(body, { childList: true, subtree: true, characterData: true });
     pushList(true);
   }

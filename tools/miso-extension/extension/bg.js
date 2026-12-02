@@ -170,6 +170,21 @@ async function handle(msg) {
       await chrome.windows.update(tab.windowId, { focused: true, state: 'normal' });
       return { ok: true };
     }
+    case 'setBadges': {
+      // 청소비서 저장 상태(B) — { 고객번호: { label, tone } } 를 미소 창이 읽는 저장소에 둔다
+      const map = msg.args && typeof msg.args.badges === 'object' ? msg.args.badges : {};
+      const clean = {};
+      for (const [id, b] of Object.entries(map)) {
+        if (!/^\d{5,10}$/.test(id) || !b || typeof b.label !== 'string') continue;
+        clean[id] = { label: b.label.slice(0, 12), tone: typeof b.tone === 'string' ? b.tone : 'crm' };
+      }
+      const cur = (await chrome.storage.local.get('cbMisoCrmBadges')).cbMisoCrmBadges || {};
+      const next = msg.args && msg.args.replace ? clean : { ...cur, ...clean };
+      const ids = Object.keys(next);
+      if (ids.length > 3000) for (const id of ids.slice(0, ids.length - 3000)) delete next[id];
+      await chrome.storage.local.set({ cbMisoCrmBadges: next });
+      return { ok: true, count: Object.keys(clean).length };
+    }
     default:
       return forwardToMiso(msg.cmd, msg.args);
   }

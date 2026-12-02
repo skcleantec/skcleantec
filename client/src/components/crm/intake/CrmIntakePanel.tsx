@@ -144,6 +144,7 @@ export function CrmIntakePanel({
   lookupRefreshKey,
   onSaved,
   soomgoBridgeStatus = null,
+  externalNameSearch = null,
   initialFormDraft,
   onFormChange,
   skipAutoFillPhone,
@@ -208,6 +209,8 @@ export function CrmIntakePanel({
   workBrandBar?: ReactNode;
   /** CRM 이 폴링한 숨고 연동 상태 — 자동 안내 전송 전 다시 묻지 않도록 */
   soomgoBridgeStatus?: SoomgoBridgeStatus | null;
+  /** 미소 웹: 저장된 고객을 닉네임(미소 고객번호)으로 찾아 불러오기 — key 가 바뀔 때마다 한 번 */
+  externalNameSearch?: { key: number; text: string } | null;
 }) {
   const outboundPhone = resolveCrmOutboundPhone(contactPhone, safePhone);
   const token = getToken();
@@ -281,6 +284,14 @@ export function CrmIntakePanel({
       if (operatingCompanyId) void resolveByPhone(dial);
     }
   }, [followupImport?.key, operatingCompanyId, resolveByPhone]);
+
+  useEffect(() => {
+    if (!externalNameSearch?.text.trim() || mode !== 'existing') return;
+    autoFilledKeyRef.current = null;
+    setSearchMode('name');
+    setNameSearch(externalNameSearch.text.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key 가 바뀔 때만
+  }, [externalNameSearch?.key, mode]);
 
   useEffect(() => {
     if (mode !== 'new') return;
