@@ -54,8 +54,9 @@ import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
-import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebOpenRoom, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
 import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
+import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord } from '../../../api/misoCustomers';
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
 import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
 import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebInstallHint';
@@ -1637,6 +1638,51 @@ export function CrmPage() {
   const misoWebAlerts = useMisoWebAlerts(misoWebMode);
   const misoWebDismiss = misoWebAlerts.dismiss;
   const misoWebRefresh = misoWeb.refresh;
+
+  /** 미소 목록 딱지(B) — 보이는 줄의 고객번호로 청소비서 저장 상태를 묻고 확장에 넘긴다 (번호마다 1분에 한 번) */
+  const misoBadgeAskedRef = useRef<Map<string, number>>(new Map());
+  const pushMisoBadges = useCallback((records: MisoCustomerRecord[]) => {
+    if (!records.length) return;
+    const badges: Record<string, { label: string; tone: string }> = {};
+    for (const r of records) {
+      const tone =
+        r.status === 'OTHER_COMPANY_HIRED'
+          ? 'hired'
+          : r.kind === 'inquiry' || r.status === 'RESERVED'
+            ? 'contract'
+            : r.status === 'FULFILLED'
+              ? 'done'
+              : r.status === 'ABSENT' || r.status === 'ON_HOLD'
+                ? 'warn'
+                : 'crm';
+      badges[r.customerId] = { label: r.kind === 'inquiry' ? `예약 · ${r.statusLabel}` : r.statusLabel, tone };
+    }
+    void misoWebRequest<object>('setBadges', { badges }, 5000);
+  }, []);
+  const refreshMisoBadges = useCallback(
+    async (ids: string[], force = false) => {
+      const token = getToken();
+      if (!token || !activeOperatingCompanyId) return;
+      const now = Date.now();
+      const asked = misoBadgeAskedRef.current;
+      const want = [...new Set(ids.filter((id) => /^\d{5,10}$/.test(id)))].filter(
+        (id) => force || now - (asked.get(id) ?? 0) > 60000,
+      );
+      if (!want.length) return;
+      for (const id of want) asked.set(id, now);
+      try {
+        const res = await lookupMisoCustomers(token, want.slice(0, 50), activeOperatingCompanyId);
+        pushMisoBadges(res.customers ?? []);
+      } catch {
+        /* 딱지는 못 붙여도 일은 계속 */
+      }
+    },
+    [activeOperatingCompanyId, pushMisoBadges],
+  );
+  useEffect(() => {
+    if (!misoWebMode || !misoWebAlerts.rows.length) return;
+    void refreshMisoBadges(misoWebAlerts.rows.map((r) => r.customerId));
+  }, [misoWebMode, misoWebAlerts.rows, refreshMisoBadges]);
   const [misoWebOpeningId, setMisoWebOpeningId] = useState<string | null>(null);
 
   // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 접수란을 비운다(미소 전용 훅)
@@ -1770,9 +1816,28 @@ export function CrmPage() {
           return null;
         }
         const customerNo = data.chatId?.trim() ?? '';
+        const notice = (data as { platformNotice?: { hired?: boolean; contract?: boolean; text?: string } }).platformNotice;
+        let noticeText = notice?.hired ? ' · 미소: 다른 업체 고용' : notice?.contract ? ' · 미소: 계약 확정' : '';
+        // 미소에 「다른 업체 고용」이 보이면 저장된 부재·보류를 자동으로 다른업체고용으로 (서버가 끝나지 않은 것만 바꿈)
+        if (notice?.hired && /^\d{5,10}$/.test(customerNo) && activeOperatingCompanyId) {
+          const token = getToken();
+          if (token) {
+            try {
+              const r = await applyMisoPlatformStatus(
+                token,
+                customerNo,
+                { status: 'OTHER_COMPANY_HIRED', noticeText: notice.text?.slice(0, 200) },
+                activeOperatingCompanyId,
+              );
+              if (r.changed) noticeText = ' · 미소 안내로 「다른업체고용」으로 바꿨습니다';
+              else if (r.conflict) noticeText = ' · 미소엔 다른 업체 고용으로 나오지만 입금·예약된 기록이라 그대로 두었습니다. 확인해 주세요';
+              pushMisoBadges(r.records ?? []);
+            } catch {
+              noticeText = ' · 미소: 다른 업체 고용 (상태 자동 변경 실패)';
+            }
+          }
+        }
         const saved = await findSavedMisoCustomer(customerNo);
-        const notice = (data as { platformNotice?: { hired?: boolean; contract?: boolean } }).platformNotice;
-        const noticeText = notice?.hired ? ' · 미소: 다른 업체 고용' : notice?.contract ? ' · 미소: 계약 확정' : '';
         if (saved) {
           work.noteLoad('miso');
           lastIntakeChatIdRef.current = customerNo;
@@ -1799,7 +1864,7 @@ export function CrmPage() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- work 는 렌더마다 새로 만들어지는 기록 도우미
-    [activeOperatingCompanyId, findSavedMisoCustomer, handleMisoImport, resetQuotePricingState, showDispatchNotice],
+    [activeOperatingCompanyId, findSavedMisoCustomer, handleMisoImport, pushMisoBadges, resetQuotePricingState, showDispatchNotice],
   );
 
   /** 미소 창에서 방이 열리면 자동으로 정보 갖고오기 (같은 방은 20초 안에 다시 안 함) */
@@ -2060,6 +2125,9 @@ export function CrmPage() {
     (meta?: CrmIntakeSavedMeta) => {
       clearCrmIntakeDraft();
       setHasUnsavedDraft(false);
+      // 미소 고객을 저장했으면 미소 목록 딱지를 바로 새로
+      const misoNo = lastIntakeChatIdRef.current ?? '';
+      if (misoWebMode && /^\d{5,10}$/.test(misoNo)) window.setTimeout(() => void refreshMisoBadges([misoNo], true), 800);
       setLookupRefreshKey((k) => k + 1);
       setStatsRefreshKey((k) => k + 1);
       if (!meta?.freshStart) return;
@@ -2078,7 +2146,7 @@ export function CrmPage() {
         }
       }
     },
-    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList],
+    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList, misoWebMode, refreshMisoBadges],
   );
 
   const pyeongNum = parseFloat(pyeong.replace(/,/g, ''));
