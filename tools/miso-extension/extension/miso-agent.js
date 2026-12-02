@@ -459,8 +459,19 @@
       rememberNotes(room.customerId, n);
     }
     if (id === lastRoomId) return;
+    const prevId = lastRoomId;
     lastRoomId = id;
-    if (!room) return;
+    if (!room) {
+      // 방에서 목록으로 나옴 → CRM이 「저장할까요?」를 묻고 접수란을 비운다
+      if (prevId) {
+        try {
+          chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'room', room: null, left: prevId } });
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      return;
+    }
     // 방 내용이 그려질 시간을 조금 준다
     setTimeout(() => {
       const again = currentRoom();

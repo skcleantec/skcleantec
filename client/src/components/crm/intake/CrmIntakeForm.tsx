@@ -870,6 +870,7 @@ export function CrmIntakeForm({
       <div className="sticky -bottom-2.5 z-10 -mx-2.5 flex flex-nowrap gap-1.5 border-t border-slate-200 bg-white px-2.5 py-2">
         <button
           type="button"
+          data-crm-intake-save
           disabled={saving || permissionsLoading || !canSave}
           onClick={() => void submit({ keepForm: false })}
           className="inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-emerald-600 bg-emerald-600 px-3 text-fluid-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
