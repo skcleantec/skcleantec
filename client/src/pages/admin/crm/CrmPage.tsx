@@ -1898,11 +1898,12 @@ export function CrmPage() {
     (notice: string) => {
       const draft = buildCurrentIntakeDraft();
       resetIntakeFormState(null);
+      // 따로 안내 창은 띄우지 않는다(표마왕 요청). 지운 내용은 접수란의 「이전 입력 복구」로 되살릴 수 있게만 남긴다.
+      void notice;
       if (draft) {
         saveCrmIntakeRecoverDraft(draft);
         setRecoverableDraft(draft);
       }
-      setSoomgoLeaveNotice(notice);
     },
     [buildCurrentIntakeDraft, resetIntakeFormState],
   );
