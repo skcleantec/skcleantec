@@ -131,15 +131,37 @@
     for (const a of root.querySelectorAll('a[href^="tel:"]')) parts.push(a.getAttribute('href').slice(4));
     return parts.join(' ');
   }
-  function phoneBlock(detail) {
-    const label = [...detail.querySelectorAll('*')].find(
-      (e) => e.childElementCount === 0 && /^(고객\s*)?(전화번호|연락처|휴대폰)$/.test(e.textContent.trim()),
-    );
-    if (!label) return null;
-    let blk = label.parentElement;
-    // 라벨만 있는 칸이면 한 단계 위까지
-    for (let i = 0; i < 2 && blk && blk.textContent.trim().length <= label.textContent.trim().length + 6; i++) blk = blk.parentElement;
-    return blk;
+  // 전화번호 칸 — 「전화번호 [새로고침]」 줄과 그 아래 값 줄을 함께 감싼 칸만 본다(엄격)
+  function ownText(el) {
+    let t = '';
+    for (const n of el.childNodes) if (n.nodeType === 3) t += n.textContent;
+    return t.replace(/\s+/g, '').trim();
+  }
+  function phoneParts(detail) {
+    const refresh = [...detail.querySelectorAll('button')].find((b) => b.textContent.replace(/\s/g, '') === '새로고침') || null;
+    let label = [...detail.querySelectorAll('*')].find((e) => /^(고객)?(전화번호|연락처|휴대폰)$/.test(ownText(e)) || (e.childElementCount === 0 && /^(고객\s*)?(전화번호|연락처|휴대폰)$/.test(e.textContent.trim())));
+    // 머리줄: 라벨과 새로고침 단추를 함께 가진 가장 작은 칸
+    let head = null;
+    if (refresh) {
+      head = refresh.parentElement;
+      while (head && head !== detail && !/전화번호|연락처|휴대폰/.test(head.textContent)) head = head.parentElement;
+    } else if (label) {
+      head = label;
+    }
+    if (!head || head === detail) return { head: null, block: null, refresh };
+    // 값 줄까지 담은 칸: 머리줄의 부모(머리줄 바로 아래 형제가 값)
+    const block = head.parentElement && head.parentElement !== detail ? head.parentElement : head;
+    return { head, block, refresh };
+  }
+  function phoneValueText(parts) {
+    if (!parts.block) return '';
+    if (parts.block === parts.head) return phoneTexts(parts.block);
+    // 머리줄(라벨·단추) 글자는 빼고 나머지 형제들만
+    // 머리줄 바로 다음 칸(값 줄)만 — 다른 항목 숫자를 잘못 읽지 않게
+    let el = parts.head;
+    while (el && el.parentElement !== parts.block) el = el.parentElement;
+    const next = el ? el.nextElementSibling : null;
+    return next ? phoneTexts(next) : '';
   }
   function findPhoneIn(text) {
     const cleaned = String(text || '').replace(/(제출한 견적|견적 제출 일시|계약금)[^\n]*/g, ' ');
@@ -150,19 +172,15 @@
     if (!/^(01[016789]|050\d|0[2-6]\d?|070|080)/.test(d)) return null;
     return formatPhone(m[0]);
   }
-  async function readPhone(detail, area) {
-    const blk = phoneBlock(detail);
-    const refresh = [...detail.querySelectorAll('button')].find((b) => b.textContent.replace(/\s/g, '') === '새로고침');
-    let phone = findPhoneIn(phoneTexts(blk));
-    if (!phone && refresh) {
-      refresh.click();
-      phone = await waitFor(() => findPhoneIn(phoneTexts(blk || detail)), 7000, 200);
+  async function readPhone(detail) {
+    const parts = phoneParts(detail);
+    let phone = findPhoneIn(phoneValueText(parts));
+    if (!phone && parts.refresh) {
+      parts.refresh.click();
+      phone = await waitFor(() => findPhoneIn(phoneValueText(phoneParts(detail))), 7000, 200);
     }
-    if (!phone) phone = findPhoneIn(phoneTexts(blk)) || null;
-    const note = blk
-      ? blk.textContent.replace(/전화번호|연락처|새로고침/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
-      : '';
-    return { phone, note, found: Boolean(blk), hadRefresh: Boolean(refresh) };
+    const note = parts.block ? phoneValueText(phoneParts(detail)).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh) };
   }
 
   // 전화번호 칸 모양 보기(숫자는 가림) — 고칠 때만 쓴다
@@ -171,23 +189,25 @@
     const area = roomArea();
     const detail = area && area.children[1] ? area.children[1].children[0] : null;
     if (!room || !detail) return { ok: false, code: 'NO_ROOM' };
-    const blk = phoneBlock(detail);
+    const parts = phoneParts(detail);
     const mask = (t) => String(t || '').replace(/\d/g, '#');
     const tree = (e, d = 0) =>
-      d > 5
+      d > 6
         ? ''
-        : `${'  '.repeat(d)}<${e.tagName.toLowerCase()}${e.value ? ` value="${mask(e.value)}"` : ''}>${
-            e.childElementCount === 0 ? ' ' + mask(e.textContent.trim()).slice(0, 40) : ''
+        : `${'  '.repeat(d)}<${e.tagName.toLowerCase()}${e === parts.head ? ' HEAD' : ''}${e.value ? ` value="${mask(e.value)}"` : ''}>${
+            ownText(e) ? ' ' + mask(ownText(e)).slice(0, 40) : ''
           }\n` + [...e.children].map((c) => tree(c, d + 1)).join('');
+    const top = parts.block ? parts.block.parentElement || parts.block : null;
     return {
       ok: true,
-      found: Boolean(blk),
-      blockTree: blk ? tree(blk).slice(0, 1500) : '',
-      detailHasPhoneShape: Boolean(findPhoneIn(phoneTexts(detail))),
-      areaHasPhoneShape: Boolean(findPhoneIn(phoneTexts(area))),
-      buttons: [...detail.querySelectorAll('button')].map((b) => b.textContent.trim()).slice(0, 12),
+      found: Boolean(parts.block),
+      hasRefresh: Boolean(parts.refresh),
+      valueShape: mask(phoneValueText(parts)).slice(0, 60),
+      phoneFound: Boolean(findPhoneIn(phoneValueText(parts))),
+      blockTree: top ? tree(top).slice(0, 2500) : '',
     };
   }
+
 
   async function extract() {
     if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
@@ -200,7 +220,7 @@
     }
 
     // 전화번호: 「새로고침」으로 불러온다(누르는 것은 이 단추 하나)
-    const phoneInfo = await readPhone(detail, area);
+    const phoneInfo = await readPhone(detail);
     const phone = phoneInfo.phone;
     const phoneBlockText = phoneInfo.note;
 
