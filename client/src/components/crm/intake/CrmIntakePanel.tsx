@@ -1,3 +1,4 @@
+import { useFitZoom } from '../../../hooks/useFitZoom';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TelecrmCustomerCandidateDto, TelecrmCustomerLookupDto } from '../../../api/telecrm';
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
@@ -144,6 +145,9 @@ export function CrmIntakePanel({
   lookupRefreshKey,
   onSaved,
   soomgoBridgeStatus = null,
+  externalNameSearch = null,
+  namesFirst = false,
+  defaultLeadSource,
   initialFormDraft,
   onFormChange,
   skipAutoFillPhone,
@@ -157,6 +161,7 @@ export function CrmIntakePanel({
   soomgoImportBanner = null,
   soomgoImportFlashKey = 0,
   soomgoHiredOther = false,
+  misoHiredOther = false,
   onIntakeReset,
   operatingCompanyId = null,
   followupImport = null,
@@ -193,6 +198,8 @@ export function CrmIntakePanel({
   soomgoImportBanner?: string | null;
   soomgoImportFlashKey?: number;
   soomgoHiredOther?: boolean;
+  /** 미소 방 안내에 「다른 파트너가 선택되어…」가 보이는 고객 */
+  misoHiredOther?: boolean;
   onIntakeReset?: () => void;
   operatingCompanyId?: string | null;
   followupImport?: { key: number; snapshot: CrmFollowupApplySnapshot } | null;
@@ -208,12 +215,19 @@ export function CrmIntakePanel({
   workBrandBar?: ReactNode;
   /** CRM 이 폴링한 숨고 연동 상태 — 자동 안내 전송 전 다시 묻지 않도록 */
   soomgoBridgeStatus?: SoomgoBridgeStatus | null;
+  /** 미소 웹: 저장된 고객을 닉네임(미소 고객번호)으로 찾아 불러오기 — key 가 바뀔 때마다 한 번 */
+  externalNameSearch?: { key: number; text: string } | null;
+  /** 미소 연동 중: 닉네임·고객명을 안심번호 위로 */
+  namesFirst?: boolean;
+  /** 미소 연동 중: 유입 경로 기본값 */
+  defaultLeadSource?: string;
 }) {
   const outboundPhone = resolveCrmOutboundPhone(contactPhone, safePhone);
   const token = getToken();
   const { userName } = useAdminStaffSession();
   const [searchMode, setSearchMode] = useState<CrmCustomerSearchMode>('phone');
   const [hotSlotHost, setHotSlotHost] = useState<HTMLDivElement | null>(null);
+  const [nameSlotHost, setNameSlotHost] = useState<HTMLDivElement | null>(null);
   const [nameSearch, setNameSearch] = useState('');
   const searchText = searchMode === 'phone' ? outboundPhone : nameSearch;
   const lookupEnabled =
@@ -238,6 +252,8 @@ export function CrmIntakePanel({
     address: '',
   });
   const autoFilledKeyRef = useRef<string | null>(null);
+  // 칸이 좁아지면 글자·버튼까지 같이 줄인다(296px 이 원래 크기)
+  const intakeFitRef = useFitZoom<HTMLDivElement>(296, 0.74);
   const [lookupImport, setLookupImport] = useState<{
     key: number;
     draft: Partial<CrmIntakeFormSnapshot>;
@@ -281,6 +297,14 @@ export function CrmIntakePanel({
       if (operatingCompanyId) void resolveByPhone(dial);
     }
   }, [followupImport?.key, operatingCompanyId, resolveByPhone]);
+
+  useEffect(() => {
+    if (!externalNameSearch?.text.trim() || mode !== 'existing') return;
+    autoFilledKeyRef.current = null;
+    setSearchMode('name');
+    setNameSearch(externalNameSearch.text.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key 가 바뀔 때만
+  }, [externalNameSearch?.key, mode]);
 
   useEffect(() => {
     if (mode !== 'new') return;
@@ -422,6 +446,14 @@ export function CrmIntakePanel({
       });
       if (!ok) return;
     }
+    if (misoHiredOther) {
+      const ok = await confirmDialog({
+        title: '미소에서 「다른 업체 고용」 고객입니다.',
+        body: '미소 채팅방에 다른 파트너가 선택되었다는 안내가 있습니다. 그래도 통화하시겠습니까?',
+        confirmLabel: '통화하기',
+      });
+      if (!ok) return;
+    }
     const matchedInquiry = data?.inquiries?.find((inq) => inq.id === activeInquiryId);
     const dispatchInquiryId =
       resolveTelecrmDispatchInquiryId(
@@ -480,7 +512,7 @@ export function CrmIntakePanel({
         ) : null
       }
     >
-      <div className="space-y-3" data-crm-intake-root>
+      <div ref={intakeFitRef} className="space-y-3" data-crm-intake-root>
         {workBrandBar ? <div className="min-w-0">{workBrandBar}</div> : null}
         <CrmSegment accent="intake" className="w-full flex flex-wrap">
           <CrmSegmentItem
@@ -580,6 +612,7 @@ export function CrmIntakePanel({
           </>
         ) : (
           <div className="space-y-3">
+          {namesFirst ? <div ref={setNameSlotHost} /> : null}
           <CrmPhoneField
             label="안심번호"
             value={safePhone}
@@ -658,6 +691,8 @@ export function CrmIntakePanel({
             hotEditable={followupImport?.snapshot.myHotMarkEditable !== false}
             hotLinkKey={followupImport?.key ?? 0}
             hotSlotHost={hotSlotHost}
+            nameSlotHost={namesFirst && mode === 'new' ? nameSlotHost : null}
+            defaultLeadSource={defaultLeadSource}
             onSaveFlash={(flash) => setSaveFlash({ id: Date.now(), tone: flash.tone, text: flash.text })}
           />
           <CrmIntakeSaveNotice notice={saveFlash} onDone={() => setSaveFlash(null)} />

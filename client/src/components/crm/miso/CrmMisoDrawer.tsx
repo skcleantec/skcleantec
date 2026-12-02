@@ -85,6 +85,7 @@ export function CrmMisoDrawer({
   onSendSteps,
   operatingCompanyId,
   onOpenSettings,
+  viaWeb = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -97,6 +98,8 @@ export function CrmMisoDrawer({
   operatingCompanyId?: string | null;
   /** 설정 › 미소 메시지 열기(문구 만들기·고치기) */
   onOpenSettings?: () => void;
+  /** 미소 웹(크롬 확장) 모드 — 안내 문구만 바뀐다 */
+  viaWeb?: boolean;
 }) {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -112,7 +115,9 @@ export function CrmMisoDrawer({
   const target = inRoom
     ? `보낼 방: ${room?.title || '이름 확인 중'}${room?.serviceSummary ? ` · ${room.serviceSummary}` : ''}`
     : roomKnown
-      ? 'LD플레이어에서 보낼 미소 채팅방을 먼저 여세요.'
+      ? viaWeb
+        ? '오른쪽 미소 창에서 보낼 고객의 채팅방을 먼저 여세요.'
+        : 'LD플레이어에서 보낼 미소 채팅방을 먼저 여세요.'
       : bridgeStatus?.currentChatTitle?.trim() || '채팅방을 연 뒤 보내세요.';
   const sendDisabled = Boolean(busy) || sending || presetBusyId != null || (roomKnown && !inRoom);
 
@@ -190,7 +195,7 @@ export function CrmMisoDrawer({
       open={open}
       onClose={onClose}
       title="미소 메시지"
-      subtitle="LD플레이어에 열린 미소 채팅방으로 보냅니다."
+      subtitle={viaWeb ? '미소 창(크롬)에 열린 채팅방으로 보냅니다.' : 'LD플레이어에 열린 미소 채팅방으로 보냅니다.'}
       widthClass="w-[min(500px,calc(94vw-3rem))]"
       bodyLayout="split"
       dockAfterToolNav

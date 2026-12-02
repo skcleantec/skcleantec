@@ -1,0 +1,129 @@
+// 청소비서 미소 웹 좁은 화면 (시험판) — 화면 모양만 바꾼다. 미소에 아무것도 보내지 않는다.
+(() => {
+  if (window.__cbMisoCompact) return;
+  // 오토봇(자동화 크롬)이 이 표시를 남긴 프로필에서는 아무것도 하지 않는다
+  try { if (localStorage.getItem('cbiseo.automation') === '1') return; } catch (e) { /* 못 읽으면 평소대로 */ }
+  window.__cbMisoCompact = true;
+  const root = document.documentElement;
+  const COMPACT_MAX = 1000;
+
+  const bar = document.createElement('div');
+  bar.id = 'cb-bar';
+  bar.innerHTML =
+    '<button type="button" class="cb-menu" title="미소 메뉴 펼치기">☰ 메뉴</button>' +
+    '<button type="button" class="cb-back cb-only-open">← 목록</button>' +
+    '<span class="cb-title">미소</span>' +
+    '<button type="button" class="cb-info-btn cb-only-open" title="주문 상세 정보 보기">정보</button>' +
+    '<span class="cb-ext cb-only-list"><span class="cb-ext-name">청소비서 미소 연동</span> <b class="cb-ext-ver"></b></span>' +
+    '<button type="button" class="cb-ext-reload cb-only-list" title="확장 프로그램을 새 버전으로 다시 읽습니다">새로고침</button>';
+  document.body.appendChild(bar);
+  try {
+    bar.querySelector('.cb-ext-ver').textContent = chrome.runtime.getManifest().version;
+  } catch (e) {
+    /* ignore */
+  }
+  // 새 버전이 있으면 「업데이트」로 바뀐다
+  const reloadBtn = bar.querySelector('.cb-ext-reload');
+  const extBox = bar.querySelector('.cb-ext');
+  function showUpdate(u) {
+    let running = '';
+    try {
+      running = chrome.runtime.getManifest().version;
+    } catch (e) {
+      /* ignore */
+    }
+    const has = Boolean(u && u.latest && u.latest !== running);
+    bar.classList.toggle('cb-has-update', has);
+    reloadBtn.textContent = has ? '업데이트' : '새로고침';
+    reloadBtn.title = has ? `새 버전 ${u.latest} 이(가) 있습니다. 눌러서 바꿉니다.` : '확장 프로그램을 새 버전으로 다시 읽습니다';
+    extBox.querySelector('.cb-ext-ver').textContent = has ? `${running} → ${u.latest} 새 버전` : running;
+  }
+  try {
+    chrome.storage.local.get('cbExtUpdate', (v) => showUpdate(v && v.cbExtUpdate));
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.cbExtUpdate) showUpdate(ch.cbExtUpdate.newValue);
+    });
+  } catch (e) {
+    /* ignore */
+  }
+  bar.querySelector('.cb-ext-reload').addEventListener('click', () => {
+    const btn = bar.querySelector('.cb-ext-reload');
+    btn.disabled = true;
+    btn.textContent = '확인 중…';
+    try {
+      chrome.runtime.sendMessage({ kind: 'req', cmd: 'selfUpdate', args: null }, (res) => {
+        void chrome.runtime.lastError;
+        if (res && res.ok && res.reloading) {
+          btn.textContent = '다시 읽는 중…';
+          return; // 확장이 다시 읽히면 이 화면도 새로 읽힌다
+        }
+        btn.disabled = false;
+        btn.textContent = res && res.ok ? '최신 버전' : '새로고침';
+        setTimeout(() => (btn.textContent = '새로고침'), 2500);
+      });
+    } catch (e) {
+      // 확장이 이미 바뀌어 연결이 끊긴 화면 → 화면만 새로 읽으면 새 버전으로 붙는다
+      location.reload();
+    }
+  });
+  const titleEl = bar.querySelector('.cb-title');
+
+  const listCol = () => document.querySelector('main > div > div > div > div:first-child');
+  const roomTitle = () => {
+    const el = document.querySelector('main > div > div > div > div:nth-child(2) > div:first-child');
+    return el ? el.innerText.trim() : '';
+  };
+  const pageTitle = () => {
+    const el = document.querySelector('main > div > div > label');
+    return el ? el.innerText.trim() : '미소';
+  };
+
+  function refresh() {
+    root.classList.toggle('cb-compact', window.innerWidth < COMPACT_MAX);
+    const onChat = location.pathname.includes('/partner-web/chat');
+    root.classList.toggle('cb-chat', onChat);
+    if (!onChat) root.classList.remove('cb-open', 'cb-info');
+    titleEl.textContent = root.classList.contains('cb-open') ? roomTitle() || '채팅' : pageTitle();
+  }
+
+  bar.querySelector('.cb-menu').addEventListener('click', () => root.classList.toggle('cb-nav-open'));
+  bar.querySelector('.cb-back').addEventListener('click', () => {
+    root.classList.remove('cb-open', 'cb-info');
+    refresh();
+  });
+  bar.querySelector('.cb-info-btn').addEventListener('click', () => root.classList.toggle('cb-info'));
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const t = e.target;
+      if (!(t instanceof Element)) return;
+      // 펼친 메뉴 바깥을 누르거나 메뉴를 고르면 접는다
+      if (root.classList.contains('cb-nav-open') && !t.closest('#cb-bar .cb-menu')) {
+        if (!t.closest('#left') || t.closest('#left a')) root.classList.remove('cb-nav-open');
+      }
+      // 채팅 목록에서 고객을 누르면 채팅만 보이게
+      const col = listCol();
+      if (root.classList.contains('cb-chat') && col && col.contains(t) && !t.closest('input, button, label')) {
+        setTimeout(() => {
+          root.classList.add('cb-open');
+          root.classList.remove('cb-info');
+          refresh();
+        }, 60);
+      }
+    },
+    true,
+  );
+
+  window.addEventListener('resize', refresh);
+  // 미소 웹은 화면 이동 때 페이지를 새로 읽지 않으므로 주소·제목을 가끔 다시 본다
+  let lastPath = location.pathname;
+  setInterval(() => {
+    if (location.pathname !== lastPath) {
+      lastPath = location.pathname;
+      root.classList.remove('cb-open', 'cb-info');
+    }
+    refresh();
+  }, 700);
+  refresh();
+})();

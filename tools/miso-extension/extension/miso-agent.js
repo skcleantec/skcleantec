@@ -1,0 +1,741 @@
+// 청소비서 미소 연동 — 미소 파트너 웹 안에서 CRM 요청을 처리한다.
+// 누르는 것: 고객 ID 검색칸, 채팅 목록 줄, 전화번호 「새로고침」뿐. 금액 수정·계약금 단추는 절대 누르지 않는다.
+(() => {
+  if (window.__cbMisoAgent) return;
+  // 오토봇(자동화 크롬)이 이 표시를 남긴 프로필에서는 아무것도 하지 않는다
+  try { if (localStorage.getItem('cbiseo.automation') === '1') return; } catch (e) { /* 못 읽으면 평소대로 */ }
+  window.__cbMisoAgent = true;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ID_RE = /\((\d{5,10})\)\s*$/;
+  // 010-1234-5678, 0504-1234-5678(안심번호), 02-123-4567 모두
+  const PHONE_RE = /(0\d{1,3})[-\s.]?(\d{3,4})[-\s.]?(\d{4})(?!\d)/;
+
+
+  function formatPhone(raw) {
+    const d = String(raw).replace(/\D/g, '');
+    if (d.startsWith('02')) return d.length === 9 ? `${d.slice(0, 2)}-${d.slice(2, 5)}-${d.slice(5)}` : `${d.slice(0, 2)}-${d.slice(2, 6)}-${d.slice(6)}`;
+    if (d.length === 12) return `${d.slice(0, 4)}-${d.slice(4, 8)}-${d.slice(8)}`;
+    if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+    if (d.length === 10) return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+    return d;
+  }
+
+  const listBody = () => document.querySelector('.sendbird-channel-list__body');
+  const roomArea = () => document.querySelector('main > div > div > div > div:nth-child(2)');
+  const searchInput = () => document.getElementById('customerId');
+
+  function loggedIn() {
+    return !location.pathname.includes('/login');
+  }
+
+  function currentRoom() {
+    const area = roomArea();
+    if (!area || !document.querySelector('.sendbird-conversation')) return null;
+    const head = area.children[0];
+    const text = head ? head.textContent.trim() : '';
+    const m = text.match(ID_RE);
+    if (!m) return null;
+    return { customerId: m[1], title: text.replace(ID_RE, '').trim() };
+  }
+
+  function setInputValue(el, value) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // 목록 줄 이름표 글자 — 우리가 붙인 딱지(.cb-badges)는 빼고
+  function labelText(l) {
+    let t = '';
+    for (const n of l.childNodes) {
+      if (n.nodeType === 3) t += n.textContent;
+      else if (!(n.classList && n.classList.contains('cb-badges'))) t += n.textContent;
+    }
+    return t.trim();
+  }
+
+  function listRows() {
+    const body = listBody();
+    if (!body) return [];
+    return [...body.querySelectorAll('label')]
+      .filter((l) => ID_RE.test(labelText(l)))
+      .map((l) => ({ label: l, customerId: labelText(l).match(ID_RE)[1] }));
+  }
+
+  async function waitFor(fn, timeoutMs, stepMs = 150) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      const v = fn();
+      if (v) return v;
+      await sleep(stepMs);
+    }
+    return null;
+  }
+
+  async function openRoom(args) {
+    const id = String(args?.customerId || '').replace(/\D/g, '');
+    if (!id) return { ok: false, code: 'BAD_ID', error: '고객 ID가 없습니다.' };
+    if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
+    const now = currentRoom();
+    if (now && now.customerId === id) {
+      // 미소에는 이미 그 방이 떠 있다(좁은 화면에서 목록으로 나와 숨겨 둔 경우 포함) → 다시 보이게만
+      document.documentElement.classList.add('cb-open');
+      document.documentElement.classList.remove('cb-info');
+      return { ok: true, room: now, already: true };
+    }
+    if (!location.pathname.includes('/partner-web/chat')) {
+      const link = document.querySelector('#left a[href*="chat"]');
+      if (!link) return { ok: false, code: 'NOT_CHAT_PAGE', error: '미소 「내 채팅」 화면을 열 수 없습니다.' };
+      link.click();
+      await waitFor(() => location.pathname.includes('/partner-web/chat') && searchInput(), 8000);
+    }
+    // 방 안에 있으면(좁은 화면) 먼저 목록 화면으로 — 숨은 목록에서는 검색·누르기가 잘 안 먹는다
+    document.documentElement.classList.remove('cb-open', 'cb-info');
+    await sleep(80);
+    const inp = await waitFor(searchInput, 8000);
+    if (!inp) return { ok: false, code: 'NO_SEARCH', error: '미소 화면이 바뀌어 고객 ID 검색칸을 찾지 못했습니다.' };
+    setInputValue(inp, id);
+    const row = await waitFor(() => {
+      const rows = listRows();
+      return rows.length > 0 && rows.every((r) => r.customerId === id) ? rows[0] : null;
+    }, 8000);
+    if (!row) {
+      setInputValue(inp, '');
+      return { ok: false, code: 'NOT_FOUND', error: `미소에서 고객 ID ${id} 채팅방을 찾지 못했습니다.` };
+    }
+    row.label.click();
+    const opened = await waitFor(() => {
+      const r = currentRoom();
+      return r && r.customerId === id ? r : null;
+    }, 8000);
+    setInputValue(inp, '');
+    if (!opened) return { ok: false, code: 'OPEN_FAILED', error: '채팅방을 열지 못했습니다. 다시 눌러 주세요.' };
+    document.documentElement.classList.add('cb-open');
+    document.documentElement.classList.remove('cb-info');
+    return { ok: true, room: opened };
+  }
+
+  /** 주문 상세 정보 칸: 「항목 이름 → 값」 */
+  function readDetailPairs(detail) {
+    const pairs = {};
+    for (const d of detail.querySelectorAll('div')) {
+      if (d.children.length !== 2) continue;
+      const k = d.children[0];
+      if (k.childElementCount !== 0) continue;
+      const key = k.textContent.trim();
+      if (!key || key.length > 20 || key in pairs) continue;
+      pairs[key] = d.children[1].textContent.trim();
+    }
+    return pairs;
+  }
+
+
+  // 전화번호 찾기 — 글자·입력칸 값·tel 링크를 모두 본다
+  function phoneTexts(root) {
+    if (!root) return '';
+    const parts = [root.textContent || ''];
+    for (const el of root.querySelectorAll('input, textarea')) if (el.value) parts.push(el.value);
+    for (const a of root.querySelectorAll('a[href^="tel:"]')) parts.push(a.getAttribute('href').slice(4));
+    return parts.join(' ');
+  }
+  // 전화번호 칸 — 「전화번호 [새로고침]」 줄과 그 아래 값 줄을 함께 감싼 칸만 본다(엄격)
+  function ownText(el) {
+    let t = '';
+    for (const n of el.childNodes) if (n.nodeType === 3) t += n.textContent;
+    return t.replace(/\s+/g, '').trim();
+  }
+  function phoneParts(detail) {
+    const refresh = [...detail.querySelectorAll('button')].find((b) => b.textContent.replace(/\s/g, '') === '새로고침') || null;
+    let label = [...detail.querySelectorAll('*')].find((e) => /^(고객)?(전화번호|연락처|휴대폰)$/.test(ownText(e)) || (e.childElementCount === 0 && /^(고객\s*)?(전화번호|연락처|휴대폰)$/.test(e.textContent.trim())));
+    // 머리줄: 라벨과 새로고침 단추를 함께 가진 가장 작은 칸
+    let head = null;
+    if (refresh) {
+      head = refresh.parentElement;
+      while (head && head !== detail && !/전화번호|연락처|휴대폰/.test(head.textContent)) head = head.parentElement;
+    } else if (label) {
+      head = label;
+    }
+    if (!head || head === detail) return { head: null, block: null, refresh };
+    // 값 줄까지 담은 칸: 머리줄의 부모(머리줄 바로 아래 형제가 값)
+    const block = head.parentElement && head.parentElement !== detail ? head.parentElement : head;
+    return { head, block, refresh };
+  }
+  function phoneValueText(parts) {
+    if (!parts.block) return '';
+    if (parts.block === parts.head) return phoneTexts(parts.block);
+    // 머리줄(라벨·단추) 글자는 빼고 나머지 형제들만
+    // 머리줄 바로 다음 칸(값 줄)만 — 다른 항목 숫자를 잘못 읽지 않게
+    let el = parts.head;
+    while (el && el.parentElement !== parts.block) el = el.parentElement;
+    const next = el ? el.nextElementSibling : null;
+    return next ? phoneTexts(next) : '';
+  }
+  function findPhoneIn(text) {
+    const cleaned = String(text || '').replace(/(제출한 견적|견적 제출 일시|계약금)[^\n]*/g, ' ');
+    const m = cleaned.match(PHONE_RE);
+    if (!m) return null;
+    const d = m[0].replace(/\D/g, '');
+    // 날짜·금액 같은 숫자 줄은 빼고 전화번호 모양만
+    if (!/^(01[016789]|050\d|0[2-6]\d?|070|080)/.test(d)) return null;
+    return formatPhone(m[0]);
+  }
+  async function readPhone(detail) {
+    const parts = phoneParts(detail);
+    const valueNow = phoneValueText(parts).replace(/\s+/g, ' ').trim();
+    let phone = findPhoneIn(valueNow);
+    // 「새로고침」은 번호 칸이 비었거나 번호를 불러오라는 안내일 때만 누른다.
+    // 「채팅 상담을 원하는 고객이에요」처럼 번호를 안 주는 고객이면 기다리지 않는다(느려지는 원인).
+    const noPhoneCustomer = /채팅\s*상담|전화\s*(상담)?\s*(을|를)?\s*원하지|비공개|번호\s*없/.test(valueNow);
+    if (!phone && parts.refresh && !noPhoneCustomer) {
+      parts.refresh.click();
+      phone = await waitFor(() => findPhoneIn(phoneValueText(phoneParts(detail))), 3000, 150);
+    }
+    const note = parts.block ? phoneValueText(phoneParts(detail)).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+    return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh) };
+  }
+
+
+  // 전화번호 칸 모양 보기(숫자는 가림) — 고칠 때만 쓴다
+  function phoneDebug() {
+    const room = currentRoom();
+    const area = roomArea();
+    const detail = area && area.children[1] ? area.children[1].children[0] : null;
+    if (!room || !detail) return { ok: false, code: 'NO_ROOM' };
+    const parts = phoneParts(detail);
+    const mask = (t) => String(t || '').replace(/\d/g, '#');
+    const tree = (e, d = 0) =>
+      d > 6
+        ? ''
+        : `${'  '.repeat(d)}<${e.tagName.toLowerCase()}${e === parts.head ? ' HEAD' : ''}${e.value ? ` value="${mask(e.value)}"` : ''}>${
+            ownText(e) ? ' ' + mask(ownText(e)).slice(0, 40) : ''
+          }\n` + [...e.children].map((c) => tree(c, d + 1)).join('');
+    const top = parts.block ? parts.block.parentElement || parts.block : null;
+    return {
+      ok: true,
+      found: Boolean(parts.block),
+      hasRefresh: Boolean(parts.refresh),
+      valueShape: mask(phoneValueText(parts)).slice(0, 60),
+      phoneFound: Boolean(findPhoneIn(phoneValueText(parts))),
+      blockTree: top ? tree(top).slice(0, 2500) : '',
+    };
+  }
+
+
+  async function extract() {
+    if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
+    const room = currentRoom();
+    if (!room) return { ok: false, code: 'NO_ROOM', error: '미소 창에서 고객 채팅방을 먼저 열어 주세요.' };
+    // 방을 막 열었으면 주문 상세 정보가 그려질 때까지 잠깐(최대 3초) 기다린다
+    const detail = await waitFor(() => {
+      const a = roomArea();
+      const d = a && a.children[1] ? a.children[1].children[0] : null;
+      return d && d.textContent.includes('주문 상세 정보') ? d : null;
+    }, 3000, 100);
+    const area = roomArea();
+    if (!detail) {
+      return { ok: false, code: 'NO_DETAIL', error: '미소 화면이 바뀌어 주문 상세 정보를 찾지 못했습니다.' };
+    }
+
+    // 전화번호: 「새로고침」으로 불러온다(누르는 것은 이 단추 하나)
+    const phoneInfo = await readPhone(detail);
+    const phone = phoneInfo.phone;
+    const phoneBlockText = phoneInfo.note;
+
+    const pairs = readDetailPairs(detail);
+    const status = (() => {
+      const head = [...detail.querySelectorAll('*')].find((e) => e.childElementCount === 0 && e.textContent.trim() === '주문 상세 정보');
+      const badge = head && head.parentElement ? [...head.parentElement.children].find((c) => c !== head) : null;
+      return badge ? badge.textContent.trim() : null;
+    })();
+    // 「이사청소/입주청소」 아래 날짜 줄
+    const serviceKey = Object.keys(pairs).find((k) => /청소|이사|폐기물|탄성|코트/.test(k) && /\d{4}년|\d+월/.test(pairs[k]));
+    const serviceDate = serviceKey ? pairs[serviceKey] : null;
+    const memoEl = detail.querySelector('textarea');
+
+    const orderDetail = {
+      screenTitle: serviceKey || null,
+      serviceDate,
+      quoteAmount: pairs['제출한 견적'] || null,
+      quoteSubmittedAt: pairs['견적 제출 일시'] || null,
+      areaPyung: pairs['평 수'] || pairs['평수'] || null,
+      serviceTypeDetail: pairs['서비스 타입'] || null,
+      roomLayout: pairs['방개수'] || pairs['방 개수'] || null,
+      residenceType: pairs['거주지 종류'] || null,
+      serviceAddress: pairs['서비스 주소'] || null,
+      statusLabel: status,
+    };
+    return {
+      ok: true,
+      source: 'miso',
+      via: 'web',
+      extractedAt: new Date().toISOString(),
+      chatId: room.customerId,
+      customerName: room.title.replace(/\s*고객님\s*$/, '').trim() || null,
+      phone,
+      phoneAvailable: Boolean(phone),
+      phoneNote: phone ? null : phoneBlockText || '전화번호가 표시되지 않았습니다.',
+      requestSummary: [serviceKey, serviceDate].filter(Boolean).join(' · ') || null,
+      serviceAddress: orderDetail.serviceAddress,
+      address: orderDetail.serviceAddress,
+      statusLabel: status,
+      quoteAmount: orderDetail.quoteAmount,
+      scheduledAt: serviceDate,
+      memo: memoEl ? memoEl.value.trim() || null : null,
+      deposit: pairs['계약금'] || null,
+      orderDetail,
+      platformNotice: (() => {
+        const n = roomNotices();
+        rememberNotes(room.customerId, { ...n, phone: Boolean(phone) });
+        return n;
+      })(),
+    };
+  }
+
+
+  // ── 보내기: 열린 방이 대상 고객과 같을 때만 ──
+  const norm = (t) => String(t || '').replace(/ /g, ' ').replace(/\r/g, '').replace(/\n+$/, '').trim();
+
+  function ensureRoomVisible() {
+    document.documentElement.classList.add('cb-open');
+    document.documentElement.classList.remove('cb-info');
+  }
+
+  // 사진이 아직 올라가는 중인지 — 올리는 동안 미소는 내 PC의 임시 그림(blob:)을 먼저 보여 준다
+  function pendingUploads(prefix = 'blob:') {
+    const conv = document.querySelector('.sendbird-conversation');
+    if (!conv) return 0;
+    let n = 0;
+    for (const img of conv.querySelectorAll('img')) if ((img.getAttribute('src') || '').startsWith(prefix)) n++;
+    return n;
+  }
+
+  async function sendStep(args) {
+    if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
+    const want = String(args?.customerId || '').replace(/\D/g, '');
+    const room = currentRoom();
+    if (!room) return { ok: false, code: 'NO_ROOM', error: '미소 창에 열린 채팅방이 없습니다.' };
+    if (!want || room.customerId !== want) {
+      return { ok: false, code: 'ROOM_MISMATCH', error: '미소 창에 열린 방이 보낼 고객과 다릅니다. 보내지 않았습니다.' };
+    }
+    ensureRoomVisible();
+    await sleep(120);
+    // 앞 사진이 다 올라가기 전에 다음 글을 보내면 순서가 뒤바뀐다 → 끝날 때까지 기다림
+    if (pendingUploads() > 0) {
+      const done = await waitFor(() => pendingUploads() === 0, 45000, 250);
+      if (!done) return { ok: false, code: 'UPLOAD_SLOW', error: '앞 사진이 아직 올라가는 중입니다. 잠시 뒤 다시 보내 주세요.' };
+    }
+    const step = args?.step || {};
+    if (step.type === 'text') {
+      const box = document.querySelector('.sendbird-message-input--textarea');
+      if (!box) return { ok: false, code: 'NO_INPUT', error: '미소 화면이 바뀌어 입력칸을 찾지 못했습니다.' };
+      const text = String(step.text || '');
+      if (!norm(text)) return { ok: true, skipped: true };
+      box.replaceChildren();
+      text.split('\n').forEach((line, i) => {
+        if (i > 0) box.appendChild(document.createElement('br'));
+        box.appendChild(document.createTextNode(line));
+      });
+      box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      await sleep(250);
+      if (norm(box.innerText) !== norm(text)) {
+        box.replaceChildren();
+        box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        return { ok: false, code: 'TEXT_MISMATCH', error: '입력칸 글이 보낼 글과 달라 보내지 않았습니다.' };
+      }
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      const sent = await waitFor(() => norm(box.innerText) === '', 6000);
+      if (!sent) return { ok: false, code: 'SEND_TIMEOUT', error: '글을 보냈는지 확인하지 못했습니다. 미소 창을 확인해 주세요.' };
+      await sleep(500);
+      return { ok: true };
+    }
+    if (step.type === 'image') {
+      const inp = document.querySelector('.sendbird-message-input--attach-input');
+      if (!inp) return { ok: false, code: 'NO_ATTACH', error: '미소 화면이 바뀌어 사진 첨부를 찾지 못했습니다.' };
+      let bytes;
+      try {
+        const bin = atob(String(step.base64 || ''));
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } catch {
+        return { ok: false, code: 'BAD_IMAGE', error: '사진 자료가 올바르지 않습니다.' };
+      }
+      if (!bytes.length) return { ok: false, code: 'BAD_IMAGE', error: '사진 자료가 비어 있습니다.' };
+      const file = new File([bytes], String(step.name || 'photo.jpg'), { type: String(step.mime || 'image/jpeg') });
+      const imgCount = () => document.querySelectorAll('.sendbird-conversation img').length;
+      const before = imgCount();
+      const dataBefore = pendingUploads('data:image');
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      const ok = await waitFor(() => imgCount() > before, 20000, 250);
+      if (!ok) return { ok: false, code: 'IMAGE_TIMEOUT', error: '사진을 보냈는지 확인하지 못했습니다. 미소 창을 확인해 주세요.' };
+      // 화면에 먼저 뜬 건 임시 그림 — 실제로 다 올라갈 때까지 기다려야 다음 글이 뒤에 붙는다
+      await sleep(300);
+      const uploaded = await waitFor(() => pendingUploads() === 0 && pendingUploads('data:image') <= dataBefore, 45000, 250);
+      if (!uploaded) return { ok: false, code: 'UPLOAD_SLOW', error: '사진이 아직 올라가는 중입니다. 미소 창을 확인해 주세요.' };
+      await sleep(400);
+      return { ok: true };
+    }
+    return { ok: false, code: 'BAD_STEP', error: '보낼 내용이 없습니다.' };
+  }
+
+
+
+  // ── 방 안 안내 읽기 (0.5.0) — 「다른 업체 고용」 「계약 확정」 ─────────────
+  // 미소 안내 예: 「다른 파트너가 선택되어 채팅이 종료되었습니다.」, 고객 글 예: 「다른 곳과 계약했습니다」
+  const HIRED_RE = /다른\s*(업체|곳|분|고수|파트너)[을를과와에가이]?\s*(고용|선택|계약|맡기)/;
+  const CONTRACT_RE = /계약이\s*확정/;
+  function roomNotices() {
+    const conv = document.querySelector('.sendbird-conversation');
+    if (!conv) return { hired: false, contract: false, text: '' };
+    // 방 아래쪽(최근) 글만 본다
+    const tail = (conv.textContent || '').replace(/\s+/g, ' ').slice(-2500);
+    const hm = tail.match(new RegExp('[^.!?]{0,30}' + HIRED_RE.source + '[^.!?]{0,30}'));
+    const cm = tail.match(new RegExp('[^.!?]{0,20}' + CONTRACT_RE.source + '[^.!?]{0,20}'));
+    return {
+      hired: Boolean(hm),
+      contract: Boolean(cm),
+      text: ((hm && hm[0]) || (cm && cm[0]) || '').trim().slice(0, 120),
+    };
+  }
+
+  // 본 것을 기억 (A) — 이 PC의 크롬에만
+  const NOTE_KEY = 'cbMisoNotes';
+  const CRM_KEY = 'cbMisoCrmBadges';
+  let notes = {};
+  let crmBadges = {};
+  try {
+    chrome.storage.local.get([NOTE_KEY, CRM_KEY], (v) => {
+      notes = (v && v[NOTE_KEY]) || {};
+      crmBadges = (v && v[CRM_KEY]) || {};
+      renderBadges();
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[NOTE_KEY]) notes = changes[NOTE_KEY].newValue || {};
+      if (changes[CRM_KEY]) crmBadges = changes[CRM_KEY].newValue || {};
+      renderBadges();
+    });
+  } catch (e) {
+    /* 저장소를 못 쓰면 딱지 없이 */
+  }
+  function rememberNotes(customerId, n) {
+    if (!customerId) return;
+    const cur = notes[customerId] || {};
+    const next = {
+      hired: Boolean(n.hired || cur.hired),
+      contract: Boolean(n.contract || cur.contract),
+      phone: Boolean(n.phone || cur.phone),
+    };
+    if (!next.hired && !next.contract && !next.phone) return;
+    if (cur.hired === next.hired && cur.contract === next.contract && Boolean(cur.phone) === next.phone) return;
+    notes = { ...notes, [customerId]: { ...next, at: Date.now() } };
+    const ids = Object.keys(notes);
+    if (ids.length > 3000) for (const id of ids.slice(0, ids.length - 3000)) delete notes[id];
+    try {
+      chrome.storage.local.set({ [NOTE_KEY]: notes });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+
+  // 목록 딱지 — 미소 기억(A) + 청소비서 저장 상태(B)
+  const TONE = {
+    hired: 'background:#fee2e2;color:#991b1b',
+    contract: 'background:#dcfce7;color:#166534',
+    crm: 'background:#ede9fe;color:#5b21b6',
+    warn: 'background:#fef3c7;color:#92400e',
+    done: 'background:#e2e8f0;color:#334155',
+    phone: 'background:#dbeafe;color:#1d4ed8',
+  };
+  function badgeList(customerId) {
+    const out = [];
+    const n = notes[customerId];
+    const c0 = crmBadges[customerId];
+    // 전화 가능(미소에서 번호를 본 적 있음, 또는 청소비서에 번호가 저장됨)
+    if ((n && n.phone) || (c0 && c0.phone)) out.push({ text: '📞', tone: 'phone', title: '전화 가능' });
+    if (n && n.hired) out.push({ text: '다른업체고용', tone: 'hired' });
+    else if (n && n.contract) out.push({ text: '계약확정', tone: 'contract' });
+    const c = crmBadges[customerId];
+    if (c && c.label && !(c.label === '다른업체고용' && n && n.hired)) out.push({ text: c.label, tone: TONE[c.tone] ? c.tone : 'crm' });
+    return out;
+  }
+  let rendering = false;
+  function renderBadges() {
+    const body = listBody();
+    if (!body || rendering) return;
+    rendering = true;
+    try {
+      for (const { label, customerId } of listRows()) {
+        const want = badgeList(customerId);
+        const sig = want.map((b) => b.tone + ':' + b.text).join('|');
+        let box = label.querySelector(':scope > .cb-badges');
+        if ((box ? box.dataset.sig : '') === sig) continue;
+        if (!want.length) {
+          if (box) box.remove();
+          continue;
+        }
+        if (!box) {
+          box = document.createElement('span');
+          box.className = 'cb-badges';
+          box.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;';
+          label.appendChild(box);
+        }
+        box.dataset.sig = sig;
+        box.textContent = '';
+        for (const b of want) {
+          const el = document.createElement('span');
+          el.textContent = b.text;
+          if (b.title) el.title = b.title;
+          el.style.cssText =
+            (TONE[b.tone] || TONE.crm) + ';font:700 10px/1 system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap;';
+          box.appendChild(el);
+        }
+      }
+    } finally {
+      rendering = false;
+    }
+  }
+
+  // 방이 바뀌면 CRM에 알린다(→ CRM이 자동으로 정보 갖고오기) + 안내를 기억
+  // 좁은 화면에서는 「← 목록」을 눌러도 미소 쪽 대화는 화면 뒤에 그대로 남아 있다(우리가 숨기기만 함).
+  // 그래서 「지금 상담사 눈에 방이 보이는가」로 판단한다: 좁은 화면이면 cb-open 일 때만 방이 열린 것.
+  function visibleRoom() {
+    const room = currentRoom();
+    if (!room) return null;
+    const html = document.documentElement;
+    if (html.classList.contains('cb-compact') && !html.classList.contains('cb-open')) return null;
+    return room;
+  }
+
+  // 상담사가 이 미소 창을 만지면 「지금 일하는 창」으로 알리고, 지금 보이는 방을 다시 알려 CRM과 맞춘다
+  let lastTouch = 0;
+  function touch() {
+    const now = Date.now();
+    if (now - lastTouch < 1500) return;
+    lastTouch = now;
+    try {
+      chrome.runtime.sendMessage({ kind: 'touch' }, (res) => {
+        void chrome.runtime.lastError;
+        if (res && res.changed) lastRoomId = '\u0000'; // 다음 확인 때 지금 방을 다시 알림
+      });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  window.addEventListener('pointerdown', touch, true);
+  window.addEventListener('keydown', touch, true);
+  window.addEventListener('focus', touch);
+
+  let lastRoomId = '';
+  setInterval(() => {
+    const room = visibleRoom();
+    const id = room ? room.customerId : '';
+    if (room) {
+      const n = roomNotices();
+      rememberNotes(room.customerId, n);
+    }
+    if (id === lastRoomId) return;
+    const prevId = lastRoomId;
+    lastRoomId = id;
+    if (!room) {
+      // 방에서 목록으로 나옴 → CRM이 「저장할까요?」를 묻고 접수란을 비운다
+      if (prevId && prevId !== '\u0000') {
+        try {
+          chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'room', room: null, left: prevId } });
+        } catch (e) {
+          /* ignore */
+        }
+      }
+      return;
+    }
+    // 방 내용이 그려질 시간을 조금 준다
+    setTimeout(() => {
+      const again = visibleRoom();
+      if (!again || again.customerId !== id) return;
+      try {
+        chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'room', room: again, notices: roomNotices() } });
+      } catch (e) {
+        /* ignore */
+      }
+    }, 300);
+  }, 300);
+
+  // ── 채팅 목록 지켜보기 (0.4.0) ──────────────────────────────
+  // 목록이 바뀌면 CRM에 지금 목록(위 20줄)을 알려 준다. 고르는 것·판단은 CRM이 한다.
+  // 방을 열거나 누르지 않는다(안 읽음 표시가 그대로 남게).
+  function rowOf(label) {
+    let el = label;
+    for (let i = 0; i < 6 && el.parentElement; i++) {
+      const up = el.parentElement;
+      const ids = [...up.querySelectorAll('label')].filter((l) => ID_RE.test(labelText(l)));
+      if (ids.length > 1) break;
+      el = up;
+    }
+    return el;
+  }
+
+  function readRow(label, index) {
+    const titleText = labelText(label);
+    const customerId = titleText.match(ID_RE)[1];
+    const row = rowOf(label);
+    const leaves = [...row.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim() && !e.closest('.cb-badges'));
+    const texts = leaves.map((e) => e.textContent.trim());
+    const timeLabel = texts.find((t) => t !== titleText && /(전|어제|\d{1,2}:\d{2}|\d+월|\d+\.\d+)$/.test(t) && t.length <= 12) || '';
+    let unread = 0;
+    for (const t of texts) {
+      if (t === timeLabel || t === titleText) continue;
+      const m = t.match(/^(\d{1,3})\+?$/);
+      if (m) unread = Math.max(unread, parseInt(m[1], 10));
+    }
+    const preview = texts
+      .filter((t) => t !== titleText && t !== timeLabel && !/^\d{1,3}\+?$/.test(t))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .slice(0, 160);
+    return {
+      index,
+      customerId,
+      title: titleText.replace(ID_RE, '').trim(),
+      timeLabel,
+      preview,
+      unread,
+    };
+  }
+
+  function listSnapshot() {
+    if (!location.pathname.includes('/partner-web/chat')) return { ok: true, active: false, rows: [] };
+    const search = searchInput();
+    // 고객 ID 검색 중이면 목록이 걸러져 있으므로 보내지 않는다
+    if (search && search.value.trim()) return { ok: true, active: false, filtered: true, rows: [] };
+    const tab = document.querySelector('[role="tab"][aria-selected="true"], button[aria-selected="true"]');
+    const rows = listRows()
+      .slice(0, 30)
+      .map((r, i) => readRow(r.label, i));
+    return { ok: true, active: true, tab: tab ? tab.textContent.trim() : '', rows, at: Date.now() };
+  }
+
+  let lastSig = '';
+  let observed = null;
+  let observer = null;
+  let pushTimer = null;
+  function pushList(force) {
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => {
+      const snap = listSnapshot();
+      if (!snap.active) return;
+      const sig = snap.rows.map((r) => `${r.customerId}|${r.unread}|${r.preview}`).join('\n');
+      if (!force && sig === lastSig) return;
+      lastSig = sig;
+      try {
+        chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'list', ...snap } });
+      } catch (e) {
+        /* 확장이 다시 깔렸으면 조용히 멈춘다 */
+      }
+    }, 400);
+  }
+  function ensureObserver() {
+    const body = listBody();
+    renderBadges();
+    if (body === observed) return;
+    if (observer) observer.disconnect();
+    observed = body;
+    if (!body) return;
+    observer = new MutationObserver(() => {
+      renderBadges();
+      pushList(false);
+    });
+    observer.observe(body, { childList: true, subtree: true, characterData: true });
+    pushList(true);
+  }
+  setInterval(ensureObserver, 1500);
+  // 안전망: 30초마다 한 번은 지금 목록을 다시 보낸다(CRM을 늦게 연 경우 등)
+  setInterval(() => pushList(true), 30000);
+
+
+  // ── 스캔 (0.6.2) — CRM 「스캔」 메뉴가 쓰는 도구 ─────────────────
+  // 목록을 아래로 내려 고객 줄을 원하는 개수만큼 모은다(방은 열지 않음)
+  async function collectList(args) {
+    const want = Math.max(1, Math.min(200, Number(args?.count) || 20));
+    if (!location.pathname.includes('/partner-web/chat')) return { ok: false, code: 'NOT_CHAT_PAGE', error: '미소 「내 채팅」 화면에서 해 주세요.' };
+    const search = searchInput();
+    if (search && search.value.trim()) setInputValue(search, '');
+    const body = listBody();
+    if (!body) return { ok: false, code: 'NO_LIST', error: '미소 채팅 목록을 찾지 못했습니다.' };
+    const scroller = (() => {
+      let el = body;
+      while (el && el !== document.body) {
+        const cs = getComputedStyle(el);
+        if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 4) return el;
+        el = el.parentElement;
+      }
+      return body;
+    })();
+    const seen = new Map();
+    const take = () => {
+      for (const r of listRows()) {
+        if (seen.has(r.customerId)) continue;
+        const row = readRow(r.label, seen.size);
+        seen.set(r.customerId, row);
+      }
+    };
+    take();
+    let still = 0;
+    while (seen.size < want && still < 3) {
+      const before = seen.size;
+      scroller.scrollTop = scroller.scrollHeight;
+      await sleep(700);
+      take();
+      still = seen.size === before ? still + 1 : 0;
+    }
+    scroller.scrollTop = 0;
+    return { ok: true, rows: [...seen.values()].slice(0, want), total: seen.size };
+  }
+
+  // 방에서 목록 화면으로 (좁은 화면 「← 목록」과 같음)
+  function backToList() {
+    document.documentElement.classList.remove('cb-open', 'cb-info');
+    return { ok: true };
+  }
+
+  function status() {
+    return {
+      ok: true,
+      loggedIn: loggedIn(),
+      page: location.pathname.replace('/partner-web', '') || '/',
+      // 상담사 눈에 보이는 방만 「열린 방」 (좁은 화면에서 목록으로 나왔으면 없음)
+      room: visibleRoom(),
+    };
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || msg.kind !== 'cmd') return false;
+    const run = async () => {
+      switch (msg.cmd) {
+        case 'status':
+          return status();
+        case 'openRoom':
+          return openRoom(msg.args);
+        case 'extract':
+          return extract();
+        case 'sendStep':
+          return sendStep(msg.args);
+        case 'listSnapshot':
+          return listSnapshot();
+        case 'phoneDebug':
+          return phoneDebug();
+        case 'collectList':
+          return collectList(msg.args);
+        case 'backToList':
+          return backToList();
+        default:
+          return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${msg.cmd}` };
+      }
+    };
+    run().then(sendResponse, (e) => sendResponse({ ok: false, code: 'AGENT_ERROR', error: String(e?.message || e) }));
+    return true;
+  });
+})();

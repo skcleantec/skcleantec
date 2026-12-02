@@ -17,8 +17,10 @@ import { orderFollowupIdsMatchingKstHour } from '../ops-analytics/kstHourFilterQ
 import {
   appendFollowupLog,
   findOpenFollowupForPhones,
+  FINISHED_FOLLOWUP_STATUSES,
   followupExistingSaveSummary,
   FOLLOWUP_INCLUDE,
+  isFinishedFollowupStatus,
   mergeFollowupMemo,
   OPEN_FOLLOWUP_MERGE_STATUSES,
   parseStatus,
@@ -89,6 +91,7 @@ function followupStatusRank(st: string): number {
     case 'RESERVED':
       return 3;
     case 'FULFILLED':
+    case 'OTHER_COMPANY_HIRED':
       return 4;
     default:
       return 1;
@@ -407,7 +410,7 @@ router.get('/', async (req, res) => {
     /** 부재·보류 화면 기본: 완료만 제외(부재/보류 안에서) */
     const listExtraAnd: import('@prisma/client').Prisma.OrderFollowupWhereInput[] = [];
     if (!includeFulfilled) {
-      listExtraAnd.push({ NOT: { status: 'FULFILLED' } });
+      listExtraAnd.push({ status: { notIn: [...FINISHED_FOLLOWUP_STATUSES] } });
     }
     const prevAnd = where.AND
       ? Array.isArray(where.AND)
@@ -1525,7 +1528,7 @@ router.post('/:id/defer', async (req, res) => {
     res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
     return;
   }
-  if (prev.status === 'FULFILLED') {
+  if (isFinishedFollowupStatus(prev.status)) {
     res.status(400).json({ error: '처리 완료된 건에는 부재 누적을 할 수 없습니다.' });
     return;
   }

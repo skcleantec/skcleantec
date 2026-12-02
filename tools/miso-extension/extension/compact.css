@@ -1,0 +1,69 @@
+/* 청소비서 미소 웹 좁은 화면 — html.cb-compact 일 때만 적용 (창 폭 1000 미만) */
+html.cb-compact, html.cb-compact body { overflow-x: hidden; }
+html.cb-compact #__next, html.cb-compact #__next > div { width: 100% !important; max-width: 100% !important; min-width: 0 !important; }
+
+/* 왼쪽 메뉴: 접어 두고 ☰ 로 펼침 */
+html.cb-compact #left {
+  position: fixed !important; left: 0; top: 0; bottom: 0; z-index: 2147483000;
+  background: #fff; box-shadow: 4px 0 16px rgba(15, 23, 42, .18);
+  transform: translateX(-105%); transition: transform .18s ease;
+}
+html.cb-compact.cb-nav-open #left { transform: none; }
+html.cb-compact main { width: 100% !important; min-width: 0 !important; margin-left: 0 !important; padding-top: 44px !important; }
+#cb-bar { display: none; }
+html.cb-compact #cb-bar {
+  display: flex; align-items: center; gap: 6px; position: fixed; top: 0; left: 0; right: 0; height: 40px;
+  padding: 0 8px; z-index: 2147482000; background: #fff; border-bottom: 1px solid #e5e7eb;
+  font: 600 13px/1 system-ui, sans-serif; color: #0f172a;
+}
+#cb-bar button {
+  height: 28px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
+  font: 600 12px/1 system-ui, sans-serif; color: #0f172a; cursor: pointer; white-space: nowrap;
+}
+#cb-bar button:hover { background: #f1f5f9; }
+#cb-bar .cb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
+#cb-bar .cb-only-open { display: none; }
+html.cb-open #cb-bar .cb-only-open { display: inline-flex; align-items: center; }
+html.cb-info #cb-bar .cb-info-btn { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+/* 내 채팅: 목록 또는 채팅 하나만 */
+html.cb-compact.cb-chat main > div > div > label { display: none !important; }
+html.cb-compact.cb-chat main > div > div > div { display: block !important; width: 100% !important; height: calc(100vh - 44px) !important; }
+html.cb-compact.cb-chat main > div > div > div > div:first-child { width: 100% !important; max-width: none !important; min-width: 0 !important; height: 100% !important; }
+html.cb-compact.cb-chat main > div > div > div > div:first-child * { max-width: 100%; }
+html.cb-compact.cb-chat:not(.cb-open) main > div > div > div > div:nth-child(2) { display: none !important; }
+html.cb-compact.cb-chat.cb-open main > div > div > div > div:first-child { display: none !important; }
+html.cb-compact.cb-chat.cb-open main > div > div > div > div:nth-child(2) { width: 100% !important; height: 100% !important; }
+/* 방 안: 위 고객 이름 줄은 우리 줄로 대신, 주문 상세 정보는 「정보」를 눌렀을 때만 */
+html.cb-compact.cb-chat.cb-open main > div > div > div > div:nth-child(2) > div:first-child { display: none !important; }
+html.cb-compact.cb-chat.cb-open main > div > div > div > div:nth-child(2) > div:nth-child(2) { height: 100% !important; }
+html.cb-compact.cb-chat.cb-open:not(.cb-info) main > div > div > div > div:nth-child(2) > div:nth-child(2) > div:first-child { display: none !important; }
+html.cb-compact.cb-chat.cb-open.cb-info main > div > div > div > div:nth-child(2) > div:nth-child(2) > div:first-child { width: 100% !important; max-width: none !important; }
+html.cb-compact.cb-chat.cb-open.cb-info .sendbird-conversation { display: none !important; }
+html.cb-compact.cb-chat.cb-open .sendbird-conversation { width: 100% !important; max-width: none !important; }
+
+/* 내 일정·내 수입: 표는 옆으로 밀어서 봄 */
+html.cb-compact:not(.cb-chat) main table { font-size: 12px; }
+html.cb-compact:not(.cb-chat) main > div { overflow-x: auto; }
+
+/* 0.1.1 — 채팅 목록을 창 폭에 꽉 차게 (미소 목록은 원래 320 고정) */
+html.cb-compact.cb-chat .sendbird-channel-list { width: 100% !important; max-width: none !important; }
+html.cb-compact.cb-chat .sendbird-channel-list__header,
+html.cb-compact.cb-chat .sendbird-channel-list__body,
+html.cb-compact.cb-chat .sendbird-channel-list__body > div,
+html.cb-compact.cb-chat .sendbird-channel-list__body > div > div { width: 100% !important; max-width: none !important; }
+
+/* 0.1.2 — 위쪽 빈 칸(미소가 비워 둔 자리) 없애기 */
+html.cb-compact.cb-chat main > div > div > div:empty { display: none !important; }
+
+/* 0.5.2 — 확장 버전·새로고침 (목록 화면에서만) */
+#cb-bar .cb-only-list { display: inline-flex; align-items: center; }
+html.cb-open #cb-bar .cb-only-list { display: none; }
+#cb-bar .cb-ext { gap: 4px; font: 600 11px/1 system-ui, sans-serif; color: #6d28d9; white-space: nowrap; }
+#cb-bar .cb-ext-ver { font-weight: 800; }
+#cb-bar .cb-ext-reload { border-color: #ddd6fe; color: #5b21b6; }
+#cb-bar .cb-ext-reload:disabled { opacity: .6; cursor: default; }
+#cb-bar.cb-has-update .cb-ext { color: #be123c; }
+#cb-bar.cb-has-update .cb-ext-reload { background: #e11d48; border-color: #e11d48; color: #fff; animation: cbPulse 1.6s ease-in-out infinite; }
+@keyframes cbPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(225,29,72,.45); } 50% { box-shadow: 0 0 0 5px rgba(225,29,72,0); } }
+@media (prefers-reduced-motion: reduce) { #cb-bar.cb-has-update .cb-ext-reload { animation: none; } }

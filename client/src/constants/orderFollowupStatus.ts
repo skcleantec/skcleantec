@@ -5,7 +5,8 @@ export type OrderFollowupStatus =
   | 'DEPOSIT_PENDING'
   | 'ON_HOLD'
   | 'RESERVED'
-  | 'FULFILLED';
+  | 'FULFILLED'
+  | 'OTHER_COMPANY_HIRED';
 
 export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = {
   REQUESTED: '요청',
@@ -14,6 +15,7 @@ export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = 
   ON_HOLD: '보류·고민',
   RESERVED: '입금 완료',
   FULFILLED: '처리 완료',
+  OTHER_COMPANY_HIRED: '다른업체고용',
 };
 
 export const ORDER_FOLLOWUP_STATUS_OPTIONS: { value: OrderFollowupStatus; label: string }[] = [
@@ -23,4 +25,5 @@ export const ORDER_FOLLOWUP_STATUS_OPTIONS: { value: OrderFollowupStatus; label:
   { value: 'ON_HOLD', label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
   { value: 'RESERVED', label: ORDER_FOLLOWUP_STATUS_LABEL.RESERVED },
   { value: 'FULFILLED', label: ORDER_FOLLOWUP_STATUS_LABEL.FULFILLED },
+  { value: 'OTHER_COMPANY_HIRED', label: ORDER_FOLLOWUP_STATUS_LABEL.OTHER_COMPANY_HIRED },
 ];

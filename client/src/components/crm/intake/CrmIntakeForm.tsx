@@ -119,6 +119,8 @@ export function CrmIntakeForm({
   hotEditable = true,
   hotLinkKey = 0,
   hotSlotHost = null,
+  nameSlotHost = null,
+  defaultLeadSource,
   onSaveFlash,
 }: {
   seed: Partial<CrmIntakeFormValues> & { pyeong?: string };
@@ -153,6 +155,10 @@ export function CrmIntakeForm({
   hotLinkKey?: number;
   /** 연락처·조회 결과 바로 아래. 없으면 그리지 않는다 */
   hotSlotHost?: HTMLElement | null;
+  /** 있으면 닉네임·고객명 칸을 이 자리(연락처 위)에 그린다 — 미소 연동 중 */
+  nameSlotHost?: HTMLElement | null;
+  /** 유입 경로가 비어 있으면 이 값으로 (미소 연동 중 = 미소) */
+  defaultLeadSource?: string;
   /** 폼 초기화 후에도 남도록 접수란 밖에서 띄운다 */
   onSaveFlash: (flash: { tone: 'ok' | 'err'; text: string }) => void;
 }) {
@@ -514,6 +520,52 @@ export function CrmIntakeForm({
     />
   );
 
+  // 유입 경로 기본값(미소 연동 중 = 미소). 다른 초기화 효과보다 뒤에 두어야 마지막에 적용된다.
+  useEffect(() => {
+    if (defaultLeadSource && !leadSource.trim()) setLeadSource(defaultLeadSource);
+  }, [defaultLeadSource, leadSource, formResetKey, initialFormDraft]);
+
+  const namesBlock = (
+    <div className="grid grid-cols-2 gap-2">
+      <div className="block min-w-0">
+        <span className="mb-1 flex items-center gap-1 whitespace-nowrap text-fluid-2xs font-semibold text-slate-700">
+          <label htmlFor="crm-intake-nickname">닉네임 · 호칭</label>
+          <HelpTooltip
+            text="최초 통화는 닉네임만으로 저장 가능합니다. 고객명은 통화·발주서 확인 후 입력하세요."
+            className="[&>div]:-left-20 [&>div]:w-64 [&>div]:font-normal"
+          />
+        </span>
+        <input
+          id="crm-intake-nickname"
+          type="text"
+          value={nickname}
+          onChange={(e) => setNickname(e.target.value)}
+          placeholder="어머님, 관리실"
+          className={`${crmIntakeFieldClass} ${soomgoImportFlashKey > 0 && nickname.trim() ? flashRing : ''}`}
+          disabled={saving}
+        />
+      </div>
+      <label className="block min-w-0">
+        <span className="mb-1 flex flex-nowrap items-center gap-1.5 whitespace-nowrap text-fluid-2xs font-semibold text-slate-700">
+          <span>고객명</span>
+          {soomgoHiredOther ? (
+            <span className="rounded-lg border border-amber-200 bg-amber-100 px-1.5 py-0 text-fluid-2xs font-semibold text-amber-900">
+              다른 고수 고용
+            </span>
+          ) : null}
+        </span>
+        <input
+          type="text"
+          value={customerName}
+          onChange={(e) => setCustomerName(e.target.value)}
+          placeholder="확인 후 입력"
+          className={`${crmIntakeFieldClass} ${soomgoImportFlashKey > 0 && customerName.trim() ? flashRing : ''}`}
+          disabled={saving}
+        />
+      </label>
+    </div>
+  );
+
   return (
     <>
     {hotSlotHost ? createPortal(hotSlot, hotSlotHost) : null}
@@ -525,44 +577,7 @@ export function CrmIntakeForm({
           — 숨고 채팅 목록에 「다른 고수를 고용함」이 표시됩니다. 재연락·통화를 권장하지 않습니다.
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-2">
-        <div className="block min-w-0">
-          <span className="mb-1 flex items-center gap-1 whitespace-nowrap text-fluid-2xs font-semibold text-slate-700">
-            <label htmlFor="crm-intake-nickname">닉네임 · 호칭</label>
-            <HelpTooltip
-              text="최초 통화는 닉네임만으로 저장 가능합니다. 고객명은 통화·발주서 확인 후 입력하세요."
-              className="[&>div]:-left-20 [&>div]:w-64 [&>div]:font-normal"
-            />
-          </span>
-          <input
-            id="crm-intake-nickname"
-            type="text"
-            value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
-            placeholder="어머님, 관리실"
-            className={`${crmIntakeFieldClass} ${soomgoImportFlashKey > 0 && nickname.trim() ? flashRing : ''}`}
-            disabled={saving}
-          />
-        </div>
-        <label className="block min-w-0">
-          <span className="mb-1 flex flex-nowrap items-center gap-1.5 whitespace-nowrap text-fluid-2xs font-semibold text-slate-700">
-            <span>고객명</span>
-            {soomgoHiredOther ? (
-              <span className="rounded-lg border border-amber-200 bg-amber-100 px-1.5 py-0 text-fluid-2xs font-semibold text-amber-900">
-                다른 고수 고용
-              </span>
-            ) : null}
-          </span>
-          <input
-            type="text"
-            value={customerName}
-            onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="확인 후 입력"
-            className={`${crmIntakeFieldClass} ${soomgoImportFlashKey > 0 && customerName.trim() ? flashRing : ''}`}
-            disabled={saving}
-          />
-        </label>
-      </div>
+      {nameSlotHost ? createPortal(namesBlock, nameSlotHost) : namesBlock}
       <fieldset>
         <legend className="mb-1 text-fluid-2xs font-semibold text-slate-700">처리 구분</legend>
         <div className="flex flex-wrap gap-1">
@@ -870,6 +885,7 @@ export function CrmIntakeForm({
       <div className="sticky -bottom-2.5 z-10 -mx-2.5 flex flex-nowrap gap-1.5 border-t border-slate-200 bg-white px-2.5 py-2">
         <button
           type="button"
+          data-crm-intake-save
           disabled={saving || permissionsLoading || !canSave}
           onClick={() => void submit({ keepForm: false })}
           className="inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-emerald-600 bg-emerald-600 px-3 text-fluid-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"

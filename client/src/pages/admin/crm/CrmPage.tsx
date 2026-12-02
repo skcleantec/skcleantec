@@ -8,7 +8,8 @@ import { CrmPyeongResolveHint } from '../../../components/crm/intake/CrmPyeongRe
 import { getToken } from '../../../stores/auth';
 import { useMarketerPermissions } from '../../../hooks/useMarketerPermissions';
 import { useCrmInquiryEdit } from '../../../hooks/useCrmInquiryEdit';
-import { fetchTelecrmPricingCatalog } from '../../../api/telecrm';
+import { fetchTelecrmCustomerLookup, fetchTelecrmPricingCatalog } from '../../../api/telecrm';
+import { ORDER_FOLLOWUP_STATUS_LABEL, type OrderFollowupStatus } from '../../../constants/orderFollowupStatus';
 import { CrmShell } from '../../../components/crm/layout/CrmShell';
 import { CrmContactHistoryDrawer } from '../../../components/crm/contact/CrmContactHistoryDrawer';
 import { useCrmContactTimeline } from '../../../hooks/useCrmContactTimeline';
@@ -45,13 +46,21 @@ import { CrmSoomgoTopBar } from '../../../components/crm/soomgo/CrmSoomgoTopBar'
 import { CrmSoomgoUpdateStrip } from '../../../components/crm/soomgo/CrmSoomgoUpdateStrip';
 import { CrmMisoTopBar } from '../../../components/crm/miso/CrmMisoTopBar';
 import { CrmMisoDrawer } from '../../../components/crm/miso/CrmMisoDrawer';
-import { CrmIconPhone, CrmIconMiso, CrmIconSoomgo, CrmIconReset } from '../../../components/crm/crmUi';
+import { CrmIconPhone, CrmIconMiso, CrmIconSoomgo, CrmIconReset, CrmIconSearch } from '../../../components/crm/crmUi';
 import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePageTitle';
 import type { SoomgoExtractedChat, SoomgoBridgeManifest, SoomgoChatAlert, SoomgoChatListSnapshotRow } from '@shared/soomgoBridge';
 import { useCrmSoomgoBridge } from '../../../hooks/useCrmSoomgoBridge';
 import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
+import { useMisoWeb } from '../../../hooks/useMisoWeb';
+import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
+import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord } from '../../../api/misoCustomers';
+import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
+import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
+import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebInstallHint';
+import { CrmMisoScanDrawer } from '../../../components/crm/miso/CrmMisoScanDrawer';
 import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
 import { isMisoBridgeReachable, misoBridgeUserMessage, openMisoAlert } from '../../../api/misoBridge';
@@ -114,7 +123,7 @@ import {
   resolveMisoAddress,
   summarizeMisoImport,
 } from '../../../utils/crmMisoImport';
-import type { MisoExtractPayload } from '@shared/misoBridge';
+import type { MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
 import { BRIDGE_INQUIRY_LEAD_SOURCE_LABEL } from '@shared/inquiryLeadSourceDefaults';
 import { useCrmConsultationQuote } from '../../../hooks/useCrmConsultationQuote';
 import { telecrmQuotePayloadHasContent } from '@shared/telecrmConsultationQuote';
@@ -1410,6 +1419,9 @@ export function CrmPage() {
       resetQuotePricingState();
       const intakeDefaults = deriveMisoIntakeDefaults(data);
       const name = data.customerName?.trim() || '';
+      // 미소 웹은 고객번호(예: 3882923)로 방을 찾으므로 닉네임 칸에는 고객번호를 넣는다
+      const misoCustomerNo = /^\d{5,10}$/.test(data.chatId?.trim() ?? '') ? data.chatId!.trim() : '';
+      const misoNickname = misoCustomerNo || name;
       const preferredYmd = resolveMisoPreferredDate(data);
       const address = resolveMisoAddress(data);
       const requestMemo = buildMisoRequestMemo(data);
@@ -1431,7 +1443,7 @@ export function CrmPage() {
       setSoomgoImportFlashKey((k) => k + 1);
       setInitialFormDraft({
         customerName: name,
-        nickname: name,
+        nickname: misoNickname,
         address,
         preferredMoveInCleanYmd: preferredYmd,
         requestMemo,
@@ -1453,7 +1465,7 @@ export function CrmPage() {
       });
       setIntakeIdentity({
         customerName: name,
-        nickname: name,
+        nickname: misoNickname,
         address,
       });
       showDispatchNotice(misoImportNoticeText(summary));
@@ -1619,6 +1631,66 @@ export function CrmPage() {
     openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
 
+  // 미소 웹(크롬 확장 「청소비서 미소 연동」)이 깔려 있으면 LD 대신 미소 웹 창으로 일한다
+  const misoWeb = useMisoWeb(!isMobileApp && misoPlatformEnabled && misoBarOpen);
+  const misoWebMode = !isMobileApp && misoPlatformEnabled && misoBarOpen && misoWeb.available;
+  const misoWebRoom = misoWeb.status?.room ?? null;
+  const [misoWebBusy, setMisoWebBusy] = useState<'extract' | 'send' | null>(null);
+  const misoWebAlerts = useMisoWebAlerts(misoWebMode);
+  const misoWebDismiss = misoWebAlerts.dismiss;
+  const misoWebRefresh = misoWeb.refresh;
+
+  /** 미소 목록 딱지(B) — 보이는 줄의 고객번호로 청소비서 저장 상태를 묻고 확장에 넘긴다 (번호마다 1분에 한 번) */
+  const misoBadgeAskedRef = useRef<Map<string, number>>(new Map());
+  const pushMisoBadges = useCallback((records: MisoCustomerRecord[]) => {
+    if (!records.length) return;
+    const badges: Record<string, { label: string; tone: string; phone?: boolean }> = {};
+    for (const r of records) {
+      const tone =
+        r.status === 'OTHER_COMPANY_HIRED'
+          ? 'hired'
+          : r.kind === 'inquiry' || r.status === 'RESERVED'
+            ? 'contract'
+            : r.status === 'FULFILLED'
+              ? 'done'
+              : r.status === 'ABSENT' || r.status === 'ON_HOLD'
+                ? 'warn'
+                : 'crm';
+      badges[r.customerId] = {
+        label: r.kind === 'inquiry' ? `예약 · ${r.statusLabel}` : r.statusLabel,
+        tone,
+        // 청소비서에 번호가 저장된 고객 → 미소 목록에 📞
+        phone: Boolean(r.customerPhone?.trim()),
+      };
+    }
+    void misoWebRequest<object>('setBadges', { badges }, 5000);
+  }, []);
+  const refreshMisoBadges = useCallback(
+    async (ids: string[], force = false) => {
+      const token = getToken();
+      if (!token || !activeOperatingCompanyId) return;
+      const now = Date.now();
+      const asked = misoBadgeAskedRef.current;
+      const want = [...new Set(ids.filter((id) => /^\d{5,10}$/.test(id)))].filter(
+        (id) => force || now - (asked.get(id) ?? 0) > 60000,
+      );
+      if (!want.length) return;
+      for (const id of want) asked.set(id, now);
+      try {
+        const res = await lookupMisoCustomers(token, want.slice(0, 50), activeOperatingCompanyId);
+        pushMisoBadges(res.customers ?? []);
+      } catch {
+        /* 딱지는 못 붙여도 일은 계속 */
+      }
+    },
+    [activeOperatingCompanyId, pushMisoBadges],
+  );
+  useEffect(() => {
+    if (!misoWebMode || !misoWebAlerts.rows.length) return;
+    void refreshMisoBadges(misoWebAlerts.rows.map((r) => r.customerId));
+  }, [misoWebMode, misoWebAlerts.rows, refreshMisoBadges]);
+  const [misoWebOpeningId, setMisoWebOpeningId] = useState<string | null>(null);
+
   // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 접수란을 비운다(미소 전용 훅)
   useMisoRoomLeave({
     status: misoBarOpen && misoStatus?.bridgeRunning && misoRoom ? misoStatus : null,
@@ -1676,6 +1748,7 @@ export function CrmPage() {
   // ① 미소 바가 켜지는 순간(새로고침 포함) CRM 창을 줄인다 — 연동 프로그램이 꺼져 있어도.
   // ② 연동 프로그램이 켜져 있으면 LD플레이어를 옆에 붙인다. 프로그램이 나중에 켜지면 그때 한 번 더.
   const misoLayoutDoneRef = useRef<{ bar: boolean; bridge: boolean }>({ bar: false, bridge: false });
+  const misoWebPlace = misoWeb.place;
   useEffect(() => {
     const done = misoLayoutDoneRef.current;
     if (!misoBarOpen || isMobileApp) {
@@ -1683,11 +1756,18 @@ export function CrmPage() {
       done.bridge = false;
       return;
     }
+    if (misoWebMode) {
+      // 미소 웹: CRM을 줄이고 미소 창(좁은 화면)을 오른쪽에 — LD플레이어는 건드리지 않는다
+      if (done.bar) return;
+      done.bar = true;
+      void misoWebPlace({ resizeCrm: isPopup });
+      return;
+    }
     if (done.bar && (done.bridge || !misoBridgeUp)) return;
     done.bar = true;
     if (misoBridgeUp) done.bridge = true;
     void arrangeMisoWindow({ resizeCrm: isPopup, quiet: true });
-  }, [misoBarOpen, misoBridgeUp, isMobileApp, arrangeMisoWindow, isPopup]);
+  }, [misoBarOpen, misoBridgeUp, isMobileApp, arrangeMisoWindow, isPopup, misoWebMode, misoWebPlace]);
 
   const openSoomgoChatForNickname = useCallback(
     async (snapshot: Pick<CrmFollowupApplySnapshot, 'nickname' | 'customerName' | 'address'>) => {
@@ -1703,7 +1783,257 @@ export function CrmPage() {
     [openChatByNickname, soomgoBarOpen],
   );
 
+  /** 미소 고객번호(닉네임)로 청소비서에 저장된 기록 찾기 */
+  const findSavedMisoCustomer = useCallback(
+    async (customerNo: string) => {
+      const token = getToken();
+      if (!token || !activeOperatingCompanyId || !/^\d{5,10}$/.test(customerNo)) return null;
+      try {
+        const r = await fetchTelecrmCustomerLookup(token, { name: customerNo }, activeOperatingCompanyId);
+        const inquiry = (r.inquiries ?? []).find((row) => row.nickname?.trim() === customerNo) ?? null;
+        const followup = (r.followups ?? []).find((row) => row.nickname?.trim() === customerNo) ?? null;
+        if (!inquiry && !followup) return null;
+        const statusLabel = followup
+          ? ORDER_FOLLOWUP_STATUS_LABEL[followup.status as OrderFollowupStatus] ?? followup.status
+          : '접수됨';
+        return { inquiry, followup, statusLabel };
+      } catch {
+        return null;
+      }
+    },
+    [activeOperatingCompanyId],
+  );
+
+  const [misoSavedSearch, setMisoSavedSearch] = useState<{ key: number; text: string } | null>(null);
+  /** 지금 접수란에 불러온 미소 고객이 「다른 업체 고용」 안내가 있는 고객인지 (전화 걸기 전 확인용) */
+  const [misoHiredCustomerNo, setMisoHiredCustomerNo] = useState<string | null>(null);
+  const lastMisoAutoRef = useRef<{ id: string; at: number } | null>(null);
+
+  /**
+   * 미소 웹 정보 갖고오기.
+   * - 청소비서에 저장된 고객(닉네임 = 미소 고객번호)이면 저장된 내용을 불러온다(기존 고객).
+   * - 처음 보는 고객이면 미소 정보로 새 접수란을 채운다.
+   */
+  const extractFromMisoWeb = useCallback(
+    async (opts?: { auto?: boolean }) => {
+      setMisoWebBusy('extract');
+      try {
+        const data = await misoWebExtract();
+        if (!data.ok) {
+          if (!opts?.auto) showDispatchNotice(data.error ?? '미소 정보 가져오기에 실패했습니다.');
+          return null;
+        }
+        const customerNo = data.chatId?.trim() ?? '';
+        const notice = (data as { platformNotice?: { hired?: boolean; contract?: boolean; text?: string } }).platformNotice;
+        setMisoHiredCustomerNo(notice?.hired ? customerNo : null);
+        let noticeText = notice?.hired ? ' · 미소: 다른 업체 고용' : notice?.contract ? ' · 미소: 계약 확정' : '';
+        // 저장 기록 찾기와 「다른 업체 고용」 자동 변경을 동시에 (차례로 하면 느림)
+        const token = getToken();
+        const hiredPromise =
+          notice?.hired && /^\d{5,10}$/.test(customerNo) && activeOperatingCompanyId && token
+            ? applyMisoPlatformStatus(
+                token,
+                customerNo,
+                { status: 'OTHER_COMPANY_HIRED', noticeText: notice.text?.slice(0, 200) },
+                activeOperatingCompanyId,
+              ).then(
+                (r) => {
+                  if (r.changed) noticeText = ' · 미소 안내로 「다른업체고용」으로 바꿨습니다';
+                  else if (r.conflict) noticeText = ' · 미소엔 다른 업체 고용으로 나오지만 입금·예약된 기록이라 그대로 두었습니다. 확인해 주세요';
+                  pushMisoBadges(r.records ?? []);
+                },
+                () => {
+                  noticeText = ' · 미소: 다른 업체 고용 (상태 자동 변경 실패)';
+                },
+              )
+            : Promise.resolve();
+        const [saved] = await Promise.all([findSavedMisoCustomer(customerNo), hiredPromise]);
+        if (saved) {
+          work.noteLoad('miso');
+          lastIntakeChatIdRef.current = customerNo;
+          resetQuotePricingState();
+          setMode('existing');
+          setMisoSavedSearch({ key: Date.now(), text: customerNo });
+          const phoneNote =
+            data.phone && !(saved.followup?.customerPhone || saved.inquiry?.customerPhone)
+              ? ` · 미소에 전화번호가 새로 보입니다 (${data.phone})`
+              : '';
+          showDispatchNotice(`청소비서에 저장된 고객입니다 (${saved.statusLabel})${noticeText}${phoneNote}`);
+          return data;
+        }
+        handleMisoImport(data);
+        captureMisoQuickSchedule(activeOperatingCompanyId, data);
+        showDispatchNotice(
+          (data.phoneAvailable && data.phone
+            ? '미소에서 고객 정보를 가져왔습니다.'
+            : `미소에서 고객 정보를 가져왔습니다. (${data.phoneNote?.trim() || '전화번호가 표시되지 않았습니다.'})`) + noticeText,
+        );
+        return data;
+      } finally {
+        setMisoWebBusy(null);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- work 는 렌더마다 새로 만들어지는 기록 도우미
+    [activeOperatingCompanyId, findSavedMisoCustomer, handleMisoImport, pushMisoBadges, resetQuotePricingState, showDispatchNotice],
+  );
+
+  /** 미소 창에서 방이 열리면 자동으로 정보 갖고오기 (같은 방은 20초 안에 다시 안 함) */
+  const autoExtractMisoRoom = useCallback(
+    (customerId: string) => {
+      if (!customerId) return;
+      const last = lastMisoAutoRef.current;
+      if (last && last.id === customerId && Date.now() - last.at < 20000) return;
+      lastMisoAutoRef.current = { id: customerId, at: Date.now() };
+      void extractFromMisoWeb({ auto: true });
+    },
+    [extractFromMisoWeb],
+  );
+
+  /**
+   * 미소 창에서 방을 나오거나 다른 방으로 바뀌면 — 접수란에 내용이 있으면 「저장할까요?」를 묻고,
+   * 네: 저장(저장 단추와 같음) 뒤 비움 / 아니오: 되살리기로 남기고 비움. 다음 방이 있으면 이어서 정보 갖고오기.
+   */
+  const [misoLeaveAsk, setMisoLeaveAsk] = useState<{ nextId: string | null } | null>(null);
+  const [misoScanOpen, setMisoScanOpen] = useState(false);
+  /** 스캔 중에는 미소 방이 차례로 열리므로 자동 정보 갖고오기·저장 질문을 쉬게 한다 */
+  const misoScanningRef = useRef(false);
+  const misoWebRoomIdRef = useRef<string>('');
+  const misoAfterSaveNextRef = useRef<string | null | undefined>(undefined);
+  const intakeHasContent = useCallback(() => {
+    const d = buildCurrentIntakeDraft();
+    if (!d) return false;
+    return Boolean(
+      d.contactPhone?.trim() || d.safePhone?.trim() || d.customerName?.trim() || d.nickname?.trim() || d.address?.trim() || d.requestMemo?.trim(),
+    );
+  }, [buildCurrentIntakeDraft]);
+  const clearIntakeForMiso = useCallback(
+    (notice: string) => {
+      const draft = buildCurrentIntakeDraft();
+      resetIntakeFormState(null);
+      // 따로 안내 창은 띄우지 않는다(표마왕 요청). 지운 내용은 접수란의 「이전 입력 복구」로 되살릴 수 있게만 남긴다.
+      void notice;
+      if (draft) {
+        saveCrmIntakeRecoverDraft(draft);
+        setRecoverableDraft(draft);
+      }
+    },
+    [buildCurrentIntakeDraft, resetIntakeFormState],
+  );
+  const handleMisoWebRoomChange = useCallback(
+    (nextId: string | null) => {
+      const prev = misoWebRoomIdRef.current;
+      misoWebRoomIdRef.current = nextId ?? '';
+      if (misoScanningRef.current) return;
+      if (prev === (nextId ?? '')) return;
+      // 접수란에 「지금 들어간 방이 아닌」 고객 내용이 남아 있으면 먼저 저장 여부를 묻는다.
+      // (목록으로 나왔을 때 = 다음 방 없음, 다른 방으로 바로 들어갔을 때 = 다음 방 있음)
+      const loadedNo = lastIntakeChatIdRef.current ?? '';
+      if (intakeHasContent() && loadedNo !== (nextId ?? '')) {
+        setMisoLeaveAsk({ nextId }); // 묻는 중에 방이 또 바뀌면 마지막 방을 기준으로
+        return;
+      }
+      if (nextId) autoExtractMisoRoom(nextId);
+    },
+    [autoExtractMisoRoom, intakeHasContent],
+  );
+  // CRM을 연 순간 이미 열려 있던 방은 한 번만 기억한다(그 뒤로는 미소 창이 알려 주는 방 바뀜만 따른다)
+  const misoWebRoomSeededRef = useRef(false);
+  useEffect(() => {
+    if (misoWebRoomSeededRef.current || !misoWeb.status?.ok) return;
+    misoWebRoomSeededRef.current = true;
+    const id = misoWebRoom?.customerId ?? '';
+    if (id && !misoWebRoomIdRef.current) misoWebRoomIdRef.current = id;
+  }, [misoWeb.status, misoWebRoom?.customerId]);
+
+  const answerMisoLeave = useCallback(
+    (save: boolean) => {
+      const ask = misoLeaveAsk;
+      setMisoLeaveAsk(null);
+      if (!ask) return;
+      if (save) {
+        const btn = document.querySelector<HTMLButtonElement>('[data-crm-intake-save]');
+        if (btn && !btn.disabled) {
+          misoAfterSaveNextRef.current = ask.nextId;
+          btn.click();
+          return;
+        }
+        showDispatchNotice('지금은 저장할 수 없습니다. 접수란을 확인해 주세요.');
+        return;
+      }
+      clearIntakeForMiso(ask.nextId ? '미소 방이 바뀌어 접수란을 비웠어요.' : '미소 채팅 목록으로 나와서 접수란을 비웠어요.');
+      if (ask.nextId) {
+        lastMisoAutoRef.current = null;
+        autoExtractMisoRoom(ask.nextId);
+      }
+    },
+    [misoLeaveAsk, clearIntakeForMiso, autoExtractMisoRoom, showDispatchNotice],
+  );
+
+  useEffect(() => {
+    if (!misoWebMode) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as { __cbMiso?: string; event?: { type?: string; room?: { customerId?: string } | null } } | null;
+      if (!d || d.__cbMiso !== 'event' || d.event?.type !== 'room') return;
+      const id = d.event.room?.customerId?.trim() || null;
+      void misoWebRefresh();
+      handleMisoWebRoomChange(id);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [misoWebMode, handleMisoWebRoomChange, misoWebRefresh]);
+
+  /** 알림의 「바로 열기」 — 미소 창에서 그 고객 방을 연다. 정보 갖고오기는 상담사가 누른다. */
+  const openMisoWebAlert = useCallback(
+    async (alert: MisoWebAlert) => {
+      setMisoWebOpeningId(alert.customerId);
+      try {
+        const res = await misoWebOpenRoom(alert.customerId);
+        if (!res.ok) {
+          showDispatchNotice(res.error ?? '미소 창에서 방을 열지 못했습니다.');
+          return;
+        }
+        misoWebDismiss([alert.customerId]);
+        await misoWebRefresh();
+        showDispatchNotice(`${alert.title} 방을 열었습니다. 정보를 가져오는 중…`);
+      } finally {
+        setMisoWebOpeningId(null);
+      }
+    },
+    [misoWebRefresh, misoWebDismiss, showDispatchNotice],
+  );
+
+  /** 미소 웹 창의 열린 방으로 글·사진 보내기 */
+  const sendMisoWebSteps = useCallback(
+    async (steps: MisoSendStep[]) => {
+      const room = (await misoWeb.refresh())?.room ?? null;
+      if (!room) {
+        showDispatchNotice('미소 창에서 보낼 고객 채팅방을 먼저 열어 주세요.');
+        return false;
+      }
+      setMisoWebBusy('send');
+      try {
+        const res = await misoWebSendSteps(room.customerId, steps);
+        if (!res.ok) {
+          showDispatchNotice(
+            res.sent > 0 ? `${res.sent}개 보낸 뒤 멈췄습니다. ${res.error ?? ''}`.trim() : res.error ?? '보내지 못했습니다.',
+          );
+          return false;
+        }
+        showDispatchNotice(`미소로 보냈습니다. (${res.sent}개)`);
+        return true;
+      } finally {
+        setMisoWebBusy(null);
+      }
+    },
+    [misoWeb, showDispatchNotice],
+  );
+
   const extractFromBridge = useCallback(async () => {
+    if (misoBarOpen && misoWebMode) {
+      await extractFromMisoWeb();
+      return;
+    }
     if (misoBarOpen) {
       const miso = await refreshMisoStatus();
       if (isMisoBridgeReachable(miso)) {
@@ -1739,6 +2069,8 @@ export function CrmPage() {
   }, [
     extract,
     extractMiso,
+    extractFromMisoWeb,
+    misoWebMode,
     intakeIdentity.nickname,
     intakeIdentity.customerName,
     intakeIdentity.address,
@@ -1752,7 +2084,7 @@ export function CrmPage() {
   ]);
 
   const bridgeExtractBusy =
-    misoBusyAction === 'extract' || soomgoBusyAction === 'extract';
+    misoBusyAction === 'extract' || soomgoBusyAction === 'extract' || misoWebBusy === 'extract';
 
   const importSoomgoForAiSummary = useCallback(async () => {
     if (!soomgoBarOpen) {
@@ -1881,10 +2213,20 @@ export function CrmPage() {
     (meta?: CrmIntakeSavedMeta) => {
       clearCrmIntakeDraft();
       setHasUnsavedDraft(false);
+      // 미소 고객을 저장했으면 미소 목록 딱지를 바로 새로
+      const misoNo = lastIntakeChatIdRef.current ?? '';
+      if (misoWebMode && /^\d{5,10}$/.test(misoNo)) window.setTimeout(() => void refreshMisoBadges([misoNo], true), 800);
       setLookupRefreshKey((k) => k + 1);
       setStatsRefreshKey((k) => k + 1);
       if (!meta?.freshStart) return;
       resetIntakeFormState(null);
+      // 미소 「저장할까요? → 네」로 저장한 뒤 다음 방이 있으면 이어서 정보 갖고오기
+      const misoNext = misoAfterSaveNextRef.current;
+      misoAfterSaveNextRef.current = undefined;
+      if (misoNext) {
+        lastMisoAutoRef.current = null;
+        window.setTimeout(() => autoExtractMisoRoom(misoNext), 300);
+      }
       const inSoomgoRoom =
         Boolean(soomgoStatus?.bridgeRunning) &&
         (Boolean(soomgoStatus?.inChatRoom) || soomgoStatus?.pageMode === 'chat_room');
@@ -1899,7 +2241,7 @@ export function CrmPage() {
         }
       }
     },
-    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList],
+    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList, misoWebMode, refreshMisoBadges, autoExtractMisoRoom],
   );
 
   const pyeongNum = parseFloat(pyeong.replace(/,/g, ''));
@@ -2497,6 +2839,102 @@ export function CrmPage() {
                   />
                 ) : null}
                 {!isMobileApp && misoPlatformEnabled ? (
+                  misoWebMode ? (
+                    <>
+                    <CrmMisoWebBar
+                      onClose={() => setMisoBarOpen(false)}
+                      version={misoWeb.version}
+                      status={misoWeb.status}
+                      busyLabel={
+                        misoWebBusy === 'extract' ? '정보 갖고오는 중…' : misoWebBusy === 'send' ? '보내는 중…' : null
+                      }
+                      onShow={() => void misoWebShow()}
+                      onPlace={() => void misoWeb.place({ resizeCrm: isPopup, focus: true })}
+                      onExtract={() => void extractFromMisoWeb()}
+                      alerts={misoWebAlerts.alerts}
+                      openingId={misoWebOpeningId}
+                      onOpenAlert={(a) => void openMisoWebAlert(a)}
+                      onDismissAlerts={misoWebAlerts.dismiss}
+                    />
+                    <CrmMisoScanDrawer
+                      open={misoScanOpen}
+                      onClose={() => setMisoScanOpen(false)}
+                      onScanStart={() => {
+                        misoScanningRef.current = true;
+                      }}
+                      onScanEnd={() => {
+                        window.setTimeout(() => {
+                          misoScanningRef.current = false;
+                          misoWebRoomIdRef.current = '';
+                        }, 1500);
+                      }}
+                      onOpenRoom={(id) => {
+                        void misoWebOpenRoom(id).then((r) => {
+                          if (!r.ok) showDispatchNotice(r.error ?? '미소 창에서 방을 열지 못했습니다.');
+                        });
+                      }}
+                    />
+                    {misoLeaveAsk ? (
+                      <div
+                        className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 px-4"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="miso-leave-title"
+                      >
+                        <div className="w-full max-w-[340px] rounded-2xl bg-white px-6 pb-5 pt-6 text-center shadow-2xl">
+                          <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                              <path d="M5 4h11l3 3v13H5z" strokeLinejoin="round" />
+                              <path d="M8 4v5h7V4M8 20v-6h8v6" strokeLinejoin="round" />
+                            </svg>
+                          </span>
+                          <h2 id="miso-leave-title" className="mt-3 text-fluid-base font-bold text-slate-900">
+                            내용을 저장하시겠습니까?
+                          </h2>
+                          <p className="mx-auto mt-2 max-w-[16rem] text-fluid-xs leading-relaxed text-slate-600 [text-wrap:balance]">
+                            {misoLeaveAsk.nextId ? (
+                              <>
+                                미소에서 다른 고객 방으로 바뀌었어요.
+                                <br />
+                                지금 적힌 내용을 저장할까요?
+                              </>
+                            ) : (
+                              <>
+                                미소 채팅 목록으로 나왔어요.
+                                <br />
+                                지금 적힌 내용을 저장할까요?
+                              </>
+                            )}
+                          </p>
+                          <p className="mt-2 text-fluid-2xs text-slate-400">
+                            「아니오」를 눌러도 「이전 입력 복구」로
+                            <br />
+                            되살릴 수 있어요.
+                          </p>
+                          <div className="mt-5 flex justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => answerMisoLeave(false)}
+                              className="h-10 min-w-[6.5rem] rounded-xl border border-slate-200 bg-white px-4 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                            >
+                              아니오
+                            </button>
+                            <button
+                              type="button"
+                              autoFocus
+                              onClick={() => answerMisoLeave(true)}
+                              className="h-10 min-w-[6.5rem] rounded-xl bg-emerald-600 px-4 text-fluid-xs font-semibold text-white hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2"
+                            >
+                              네, 저장
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                    </>
+                  ) : (
+                  <>
+                  {MISO_WEB_EXTENSION_PUBLISHED && misoBarOpen && !misoWeb.available ? <CrmMisoWebInstallHint /> : null}
                   <CrmMisoTopBar
                     open={misoBarOpen}
                     onClose={() => setMisoBarOpen(false)}
@@ -2529,6 +2967,8 @@ export function CrmPage() {
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />
+                  </>
+                  )
                 ) : null}
               </>
             ) : undefined
@@ -2719,12 +3159,29 @@ export function CrmPage() {
                         {
                           id: 'miso-message',
                           label: '미소 메시지',
-                          icon: <CrmIconMiso />,
+                          // 「정보 갖고오기」(미소 아이콘)와 겹치지 않게 말풍선
+                          icon: (
+                            <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
+                              <path d="M4 5.5h16v10H9.5L5 19.5V15.5H4z" strokeLinejoin="round" />
+                              <path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01" strokeLinecap="round" strokeWidth={2.6} />
+                            </svg>
+                          ),
                           active: misoDrawerOpen,
                           loading: misoBusyAction === 'send',
                           disabled: misoBusy && misoBusyAction !== 'send',
                           onClick: () => setMisoDrawerOpen(true),
                         },
+                        ...(misoWebMode
+                          ? [
+                              {
+                                id: 'miso-scan',
+                                label: '스캔',
+                                icon: <CrmIconSearch className="h-[18px] w-[18px]" />,
+                                active: misoScanOpen,
+                                onClick: () => setMisoScanOpen(true),
+                              },
+                            ]
+                          : []),
                       ]
                     : []),
                   ...((soomgoPlatformEnabled || misoPlatformEnabled)
@@ -2797,6 +3254,10 @@ export function CrmPage() {
                 onCustomerNameChange={setCustomerName}
                 pyeong={pyeong}
                 onPyeongChange={onUserPyeong}
+                externalNameSearch={misoSavedSearch}
+                namesFirst={misoBarOpen}
+                misoHiredOther={Boolean(misoWebMode && misoHiredCustomerNo && misoHiredCustomerNo === (lastIntakeChatIdRef.current ?? ''))}
+                defaultLeadSource={misoBarOpen ? BRIDGE_INQUIRY_LEAD_SOURCE_LABEL.miso : undefined}
                 pyeongNote={pyeongNote}
                 onOpenInquiryEdit={openInquiryEdit}
                 lookupRefreshKey={lookupRefreshKey}
@@ -3169,10 +3630,22 @@ export function CrmPage() {
               <CrmMisoDrawer
                 open={misoDrawerOpen}
                 onClose={() => setMisoDrawerOpen(false)}
-                busy={misoBusy}
-                bridgeStatus={misoStatus}
-                onSend={sendMisoMessage}
-                onSendSteps={sendMisoSteps}
+                busy={misoWebMode ? misoWebBusy != null : misoBusy}
+                bridgeStatus={
+                  misoWebMode
+                    ? ({
+                        bridgeRunning: true,
+                        room: {
+                          pageMode: misoWebRoom ? 'chat_room' : 'chat_list',
+                          chatId: misoWebRoom?.customerId ?? null,
+                          title: misoWebRoom ? `${misoWebRoom.title} (${misoWebRoom.customerId})` : null,
+                        },
+                      } as typeof misoStatus)
+                    : misoStatus
+                }
+                onSend={misoWebMode ? (text: string) => sendMisoWebSteps([{ type: 'text', text }]) : sendMisoMessage}
+                onSendSteps={misoWebMode ? sendMisoWebSteps : sendMisoSteps}
+                viaWeb={misoWebMode}
                 operatingCompanyId={activeOperatingCompanyId ?? null}
                 onOpenSettings={
                   canOpenSettings

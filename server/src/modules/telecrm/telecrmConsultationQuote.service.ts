@@ -18,6 +18,7 @@ import {
   appendFollowupLog,
   findOpenFollowupForPhones,
   FOLLOWUP_INCLUDE,
+  isFinishedFollowupStatus,
   mergeFollowupMemo,
   OPEN_FOLLOWUP_MERGE_STATUSES,
 } from '../order-followups/orderFollowups.service.js';
@@ -490,11 +491,13 @@ export async function finalizeTelecrmConsultationQuote(
           customerPhone2: phone2Input,
           statuses: OPEN_FOLLOWUP_MERGE_STATUSES,
         });
-    if (targetFollowupId && (!existing || existing.status === 'FULFILLED')) {
+    if (targetFollowupId && (!existing || isFinishedFollowupStatus(existing.status))) {
       throw new Error(
         existing?.status === 'FULFILLED'
           ? '이미 처리 완료된 건이라 이어 저장할 수 없어요.'
-          : '이 브랜드에서 이어 쓸 부재·보류를 찾지 못했어요.',
+          : existing?.status === 'OTHER_COMPANY_HIRED'
+            ? '다른 업체를 고용한 건이라 이어 저장할 수 없어요.'
+            : '이 브랜드에서 이어 쓸 부재·보류를 찾지 못했어요.',
       );
     }
     let followup: { id: string };
