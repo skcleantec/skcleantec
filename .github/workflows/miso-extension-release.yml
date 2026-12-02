@@ -1,0 +1,66 @@
+# 청소비서 미소 연동 — 크롬 확장 자동 설치 Setup.exe
+# 트리거: 태그 miso-extension-v* 푸시 또는 workflow_dispatch
+# 숨고 연동(soomgo-bridge-release.yml)과 따로 동작한다.
+
+name: Miso Extension Installer Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semver (예: 1.0.0)'
+        required: true
+        default: '1.0.0'
+  push:
+    tags:
+      - 'miso-extension-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version and extension id
+        id: ver
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          if ($tag -match '^miso-extension-v(.+)$') { $v = $Matches[1] } else { $v = '${{ inputs.version }}' }
+          if (-not $v) { $v = '1.0.0' }
+          $id = (Get-Content tools/miso-extension/extension-id.txt -Raw).Trim()
+          if ($id -notmatch '^[a-p]{32}$') { throw "tools/miso-extension/extension-id.txt 에 웹 스토어 확장 ID(32자)가 없습니다: '$id'" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "extid=$id" >> $env:GITHUB_OUTPUT
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build Setup.exe
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe 없음' }
+          Push-Location tools/miso-extension/installer
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DExtId=${{ steps.ver.outputs.extid }}" miso-extension.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Setup 빌드 실패' }
+          Pop-Location
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: miso-extension-v${{ steps.ver.outputs.version }}
+          name: Miso Extension Installer v${{ steps.ver.outputs.version }}
+          body: |
+            청소비서 미소 연동 — 크롬 확장 자동 설치 v${{ steps.ver.outputs.version }}
+
+            마케터 PC: `MisoExtension-Setup-*.exe` 실행 → 관리자 허용 → 크롬을 다시 열면 확장이 자동으로 깔림.
+            확장 업데이트는 크롬 웹 스토어로 자동. 이 설치 파일은 다시 받을 필요 없음.
+          files: tools/miso-extension/dist/MisoExtension-Setup-${{ steps.ver.outputs.version }}.exe
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

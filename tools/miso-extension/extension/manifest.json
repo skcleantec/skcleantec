@@ -1,0 +1,55 @@
+{
+  "manifest_version": 3,
+  "name": "청소비서 미소 연동",
+  "version": "0.3.0",
+  "description": "청소비서 CRM 전용: 미소 파트너 웹을 CRM 옆에 좁게 띄우고, CRM에서 고객 정보 갖고오기·채팅방 열기·안내 보내기를 할 수 있게 합니다.",
+  "background": {
+    "service_worker": "bg.js"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://miso.kr/*",
+    "https://www.cbiseo.com/*",
+    "https://cbiseo.com/*",
+    "https://clean-solution-staging.up.railway.app/*",
+    "https://www.skcleantec.com/*",
+    "https://skcleantec.com/*",
+    "https://*.r2.dev/*",
+    "https://res.cloudinary.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://miso.kr/partner-web/*"
+      ],
+      "css": [
+        "compact.css"
+      ],
+      "js": [
+        "compact.js",
+        "miso-agent.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.cbiseo.com/*",
+        "https://cbiseo.com/*",
+        "https://clean-solution-staging.up.railway.app/*",
+        "https://www.skcleantec.com/*",
+        "https://skcleantec.com/*"
+      ],
+      "js": [
+        "relay.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

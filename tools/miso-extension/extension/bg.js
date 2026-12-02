@@ -1,0 +1,137 @@
+// 청소비서 미소 연동 — 미소 창 배치와 요청 전달
+const MISO_URL = 'https://miso.kr/partner-web/chat';
+const MISO_MATCH = 'https://miso.kr/partner-web/*';
+const CRM_MATCH = [
+  'https://www.cbiseo.com/*',
+  'https://cbiseo.com/*',
+  'https://clean-solution-staging.up.railway.app/*',
+  'https://www.skcleantec.com/*',
+  'https://skcleantec.com/*',
+];
+
+async function getStoredWindowId() {
+  const v = await chrome.storage.session.get('misoWindowId');
+  return typeof v.misoWindowId === 'number' ? v.misoWindowId : null;
+}
+
+async function findMisoTab() {
+  const wid = await getStoredWindowId();
+  if (wid != null) {
+    try {
+      const tabs = await chrome.tabs.query({ windowId: wid });
+      const t = tabs.find((x) => (x.url || '').startsWith('https://miso.kr/partner-web'));
+      if (t) return t;
+    } catch {
+      /* 창이 닫힘 */
+    }
+  }
+  const all = await chrome.tabs.query({ url: MISO_MATCH });
+  return all[0] || null;
+}
+
+function clampBounds(b) {
+  const r = {};
+  for (const k of ['left', 'top', 'width', 'height']) {
+    const n = Math.round(Number(b?.[k]));
+    if (Number.isFinite(n)) r[k] = n;
+  }
+  if (r.width != null) r.width = Math.max(360, r.width);
+  if (r.height != null) r.height = Math.max(480, r.height);
+  return r;
+}
+
+async function placeMisoWindow(args) {
+  const bounds = clampBounds(args?.bounds);
+  const wid = await getStoredWindowId();
+  if (wid != null) {
+    try {
+      await chrome.windows.update(wid, { ...bounds, state: 'normal', focused: Boolean(args?.focus) });
+      return { ok: true, created: false };
+    } catch {
+      /* 닫힌 창 — 새로 연다 */
+    }
+  }
+  const w = await chrome.windows.create({ url: MISO_URL, type: 'popup', focused: Boolean(args?.focus), ...bounds });
+  await chrome.storage.session.set({ misoWindowId: w.id });
+  return { ok: true, created: true };
+}
+
+async function forwardToMiso(cmd, args) {
+  const tab = await findMisoTab();
+  if (!tab || tab.id == null) {
+    return { ok: false, code: 'NO_MISO_WINDOW', error: '미소 창이 없습니다. 「미소 연동」을 다시 눌러 주세요.' };
+  }
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, { kind: 'cmd', cmd, args });
+    return res || { ok: false, code: 'NO_RESPONSE', error: '미소 창이 대답하지 않습니다. 미소 창을 새로고침해 주세요.' };
+  } catch {
+    return { ok: false, code: 'MISO_NOT_READY', error: '미소 창이 아직 준비되지 않았습니다. 잠시 뒤 다시 눌러 주세요.' };
+  }
+}
+
+
+// 미소로 보낼 사진을 받아 온다 — 청소비서 사진 저장소 주소만
+const IMAGE_HOSTS = [/\.r2\.dev$/, /^res\.cloudinary\.com$/, /(^|\.)cbiseo\.com$/, /(^|\.)skcleantec\.com$/, /^clean-solution-staging\.up\.railway\.app$/];
+async function fetchImage(args) {
+  let u;
+  try {
+    u = new URL(String(args?.url || ''));
+  } catch {
+    return { ok: false, code: 'BAD_URL', error: '사진 주소가 올바르지 않습니다.' };
+  }
+  if (u.protocol !== 'https:' || !IMAGE_HOSTS.some((re) => re.test(u.hostname))) {
+    return { ok: false, code: 'HOST_NOT_ALLOWED', error: '청소비서에 올린 사진만 보낼 수 있습니다.' };
+  }
+  const res = await fetch(u.toString(), { credentials: 'omit' });
+  if (!res.ok) return { ok: false, code: 'FETCH_FAILED', error: `사진을 불러오지 못했습니다. (${res.status})` };
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length > 15 * 1024 * 1024) return { ok: false, code: 'TOO_BIG', error: '사진이 너무 큽니다(15MB 넘음).' };
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  const mime = res.headers.get('content-type') || 'image/jpeg';
+  return { ok: true, base64: btoa(bin), mime };
+}
+
+async function handle(msg) {
+  const version = chrome.runtime.getManifest().version;
+  switch (msg.cmd) {
+    case 'ping': {
+      const tab = await findMisoTab();
+      return { ok: true, version, misoOpen: Boolean(tab) };
+    }
+    case 'place':
+      return placeMisoWindow(msg.args);
+    case 'fetchImage':
+      return fetchImage(msg.args);
+    case 'show': {
+      const tab = await findMisoTab();
+      if (!tab) return placeMisoWindow({ ...(msg.args || {}), focus: true });
+      await chrome.windows.update(tab.windowId, { focused: true, state: 'normal' });
+      return { ok: true };
+    }
+    default:
+      return forwardToMiso(msg.cmd, msg.args);
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg) return false;
+  if (msg.kind === 'req') {
+    handle(msg).then(sendResponse, (e) => sendResponse({ ok: false, code: 'EXT_ERROR', error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg.kind === 'miso-event') {
+    // 미소 창 → 열려 있는 CRM 화면들로 전달
+    chrome.tabs.query({ url: CRM_MATCH }).then((tabs) => {
+      for (const t of tabs) {
+        if (t.id != null) chrome.tabs.sendMessage(t.id, { kind: 'event', event: msg.event }).catch(() => {});
+      }
+    });
+    return false;
+  }
+  return false;
+});
+
+chrome.windows.onRemoved.addListener(async (id) => {
+  if ((await getStoredWindowId()) === id) await chrome.storage.session.remove('misoWindowId');
+});
