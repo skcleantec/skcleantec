@@ -74,23 +74,41 @@ function clampBounds(b) {
 
 async function placeMisoWindow(args) {
   const bounds = clampBounds(args?.bounds);
-  const wid = await getStoredWindowId();
-  if (wid != null) {
+  const focused = Boolean(args?.focus);
+  const remember = async (winId, tabId) => {
+    await chrome.storage.session.set({ misoWindowId: winId, ...(tabId != null ? { activeMisoTabId: tabId } : {}) });
+  };
+  // 1) 이미 있는 미소 창을 쓴다 — 새 창을 또 만들지 않는다(중복 방지)
+  const all = await chrome.tabs.query({ url: MISO_MATCH });
+  const withWin = [];
+  for (const t of all) {
     try {
-      await chrome.windows.update(wid, { ...bounds, state: 'normal', focused: Boolean(args?.focus) });
-      return { ok: true, created: false };
+      withWin.push({ t, w: await chrome.windows.get(t.windowId) });
     } catch {
-      /* 닫힌 창 — 새로 연다 */
+      /* 닫힌 창 */
     }
   }
-  const w = await chrome.windows.create({ url: MISO_URL, type: 'popup', focused: Boolean(args?.focus), ...bounds });
-  await chrome.storage.session.set({ misoWindowId: w.id });
-  try {
-    const [t] = await chrome.tabs.query({ windowId: w.id });
-    if (t && t.id != null) await chrome.storage.session.set({ activeMisoTabId: t.id });
-  } catch {
-    /* ignore */
+  const stored = await getStoredWindowId();
+  const popups = withWin.filter((x) => x.w.type === 'popup');
+  const keep = popups.find((x) => x.w.id === stored) || popups[0] || null;
+  if (keep) {
+    // 미소 팝업 창이 여러 개면 하나만 남기고 닫는다
+    for (const x of popups) if (x !== keep) chrome.windows.remove(x.w.id).catch(() => {});
+    await chrome.windows.update(keep.w.id, { ...bounds, state: 'normal', focused });
+    await remember(keep.w.id, keep.t.id);
+    return { ok: true, created: false };
   }
+  // 2) 일반 크롬 탭에 미소가 떠 있으면 그 탭을 독립 창으로 옮긴다
+  const inTab = withWin.find((x) => (x.t.url || '').includes('/partner-web/chat')) || withWin[0] || null;
+  if (inTab && inTab.t.id != null) {
+    const w = await chrome.windows.create({ tabId: inTab.t.id, type: 'popup', focused, ...bounds });
+    await remember(w.id, inTab.t.id);
+    return { ok: true, created: false, moved: true };
+  }
+  // 3) 없으면 새 독립 창
+  const w = await chrome.windows.create({ url: MISO_URL, type: 'popup', focused, ...bounds });
+  const [t] = await chrome.tabs.query({ windowId: w.id });
+  await remember(w.id, t && t.id != null ? t.id : null);
   return { ok: true, created: true };
 }
 

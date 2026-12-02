@@ -90,6 +90,9 @@
       link.click();
       await waitFor(() => location.pathname.includes('/partner-web/chat') && searchInput(), 8000);
     }
+    // 방 안에 있으면(좁은 화면) 먼저 목록 화면으로 — 숨은 목록에서는 검색·누르기가 잘 안 먹는다
+    document.documentElement.classList.remove('cb-open', 'cb-info');
+    await sleep(80);
     const inp = await waitFor(searchInput, 8000);
     if (!inp) return { ok: false, code: 'NO_SEARCH', error: '미소 화면이 바뀌어 고객 ID 검색칸을 찾지 못했습니다.' };
     setInputValue(inp, id);

@@ -128,6 +128,8 @@ export function CrmMisoScanDrawer({
         } else {
           const opened = await misoWebOpenRoom(t.customerId);
           const data = opened.ok ? await misoWebExtract() : null;
+          // 한 명 읽을 때마다 미소 창을 목록으로 되돌린다
+          await misoWebBackToList();
           if (data && data.ok && data.chatId === t.customerId) {
             out.push(rowFromExtract(data, fallbackName));
           } else {
