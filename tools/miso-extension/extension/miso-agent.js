@@ -2,6 +2,8 @@
 // 누르는 것: 고객 ID 검색칸, 채팅 목록 줄, 전화번호 「새로고침」뿐. 금액 수정·계약금 단추는 절대 누르지 않는다.
 (() => {
   if (window.__cbMisoAgent) return;
+  // 오토봇(자동화 크롬)이 이 표시를 남긴 프로필에서는 아무것도 하지 않는다
+  try { if (localStorage.getItem('cbiseo.automation') === '1') return; } catch (e) { /* 못 읽으면 평소대로 */ }
   window.__cbMisoAgent = true;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

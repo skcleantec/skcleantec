@@ -1,6 +1,8 @@
 // 청소비서 미소 웹 좁은 화면 (시험판) — 화면 모양만 바꾼다. 미소에 아무것도 보내지 않는다.
 (() => {
   if (window.__cbMisoCompact) return;
+  // 오토봇(자동화 크롬)이 이 표시를 남긴 프로필에서는 아무것도 하지 않는다
+  try { if (localStorage.getItem('cbiseo.automation') === '1') return; } catch (e) { /* 못 읽으면 평소대로 */ }
   window.__cbMisoCompact = true;
   const root = document.documentElement;
   const COMPACT_MAX = 1000;
