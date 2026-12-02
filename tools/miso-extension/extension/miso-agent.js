@@ -78,7 +78,12 @@
     if (!id) return { ok: false, code: 'BAD_ID', error: '고객 ID가 없습니다.' };
     if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
     const now = currentRoom();
-    if (now && now.customerId === id) return { ok: true, room: now, already: true };
+    if (now && now.customerId === id) {
+      // 미소에는 이미 그 방이 떠 있다(좁은 화면에서 목록으로 나와 숨겨 둔 경우 포함) → 다시 보이게만
+      document.documentElement.classList.add('cb-open');
+      document.documentElement.classList.remove('cb-info');
+      return { ok: true, room: now, already: true };
+    }
     if (!location.pathname.includes('/partner-web/chat')) {
       const link = document.querySelector('#left a[href*="chat"]');
       if (!link) return { ok: false, code: 'NOT_CHAT_PAGE', error: '미소 「내 채팅」 화면을 열 수 없습니다.' };
