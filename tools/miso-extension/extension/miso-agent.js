@@ -45,12 +45,22 @@
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // 목록 줄 이름표 글자 — 우리가 붙인 딱지(.cb-badges)는 빼고
+  function labelText(l) {
+    let t = '';
+    for (const n of l.childNodes) {
+      if (n.nodeType === 3) t += n.textContent;
+      else if (!(n.classList && n.classList.contains('cb-badges'))) t += n.textContent;
+    }
+    return t.trim();
+  }
+
   function listRows() {
     const body = listBody();
     if (!body) return [];
     return [...body.querySelectorAll('label')]
-      .filter((l) => ID_RE.test(l.textContent.trim()))
-      .map((l) => ({ label: l, customerId: l.textContent.trim().match(ID_RE)[1] }));
+      .filter((l) => ID_RE.test(labelText(l)))
+      .map((l) => ({ label: l, customerId: labelText(l).match(ID_RE)[1] }));
   }
 
   async function waitFor(fn, timeoutMs, stepMs = 150) {
@@ -391,9 +401,7 @@
       for (const { label, customerId } of listRows()) {
         const want = badgeList(customerId);
         const sig = want.map((b) => b.tone + ':' + b.text).join('|');
-        let box = label.nextElementSibling && label.nextElementSibling.classList && label.nextElementSibling.classList.contains('cb-badges')
-          ? label.nextElementSibling
-          : null;
+        let box = label.querySelector(':scope > .cb-badges');
         if ((box ? box.dataset.sig : '') === sig) continue;
         if (!want.length) {
           if (box) box.remove();
@@ -403,7 +411,7 @@
           box = document.createElement('span');
           box.className = 'cb-badges';
           box.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;';
-          label.insertAdjacentElement('afterend', box);
+          label.appendChild(box);
         }
         box.dataset.sig = sig;
         box.textContent = '';
@@ -451,7 +459,7 @@
     let el = label;
     for (let i = 0; i < 6 && el.parentElement; i++) {
       const up = el.parentElement;
-      const ids = [...up.querySelectorAll('label')].filter((l) => ID_RE.test(l.textContent.trim()));
+      const ids = [...up.querySelectorAll('label')].filter((l) => ID_RE.test(labelText(l)));
       if (ids.length > 1) break;
       el = up;
     }
@@ -459,7 +467,7 @@
   }
 
   function readRow(label, index) {
-    const titleText = label.textContent.trim();
+    const titleText = labelText(label);
     const customerId = titleText.match(ID_RE)[1];
     const row = rowOf(label);
     const leaves = [...row.querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent.trim() && !e.closest('.cb-badges'));
@@ -519,6 +527,7 @@
   }
   function ensureObserver() {
     const body = listBody();
+    renderBadges();
     if (body === observed) return;
     if (observer) observer.disconnect();
     observed = body;
