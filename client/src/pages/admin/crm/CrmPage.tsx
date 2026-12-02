@@ -1818,26 +1818,27 @@ export function CrmPage() {
         const customerNo = data.chatId?.trim() ?? '';
         const notice = (data as { platformNotice?: { hired?: boolean; contract?: boolean; text?: string } }).platformNotice;
         let noticeText = notice?.hired ? ' · 미소: 다른 업체 고용' : notice?.contract ? ' · 미소: 계약 확정' : '';
-        // 미소에 「다른 업체 고용」이 보이면 저장된 부재·보류를 자동으로 다른업체고용으로 (서버가 끝나지 않은 것만 바꿈)
-        if (notice?.hired && /^\d{5,10}$/.test(customerNo) && activeOperatingCompanyId) {
-          const token = getToken();
-          if (token) {
-            try {
-              const r = await applyMisoPlatformStatus(
+        // 저장 기록 찾기와 「다른 업체 고용」 자동 변경을 동시에 (차례로 하면 느림)
+        const token = getToken();
+        const hiredPromise =
+          notice?.hired && /^\d{5,10}$/.test(customerNo) && activeOperatingCompanyId && token
+            ? applyMisoPlatformStatus(
                 token,
                 customerNo,
                 { status: 'OTHER_COMPANY_HIRED', noticeText: notice.text?.slice(0, 200) },
                 activeOperatingCompanyId,
-              );
-              if (r.changed) noticeText = ' · 미소 안내로 「다른업체고용」으로 바꿨습니다';
-              else if (r.conflict) noticeText = ' · 미소엔 다른 업체 고용으로 나오지만 입금·예약된 기록이라 그대로 두었습니다. 확인해 주세요';
-              pushMisoBadges(r.records ?? []);
-            } catch {
-              noticeText = ' · 미소: 다른 업체 고용 (상태 자동 변경 실패)';
-            }
-          }
-        }
-        const saved = await findSavedMisoCustomer(customerNo);
+              ).then(
+                (r) => {
+                  if (r.changed) noticeText = ' · 미소 안내로 「다른업체고용」으로 바꿨습니다';
+                  else if (r.conflict) noticeText = ' · 미소엔 다른 업체 고용으로 나오지만 입금·예약된 기록이라 그대로 두었습니다. 확인해 주세요';
+                  pushMisoBadges(r.records ?? []);
+                },
+                () => {
+                  noticeText = ' · 미소: 다른 업체 고용 (상태 자동 변경 실패)';
+                },
+              )
+            : Promise.resolve();
+        const [saved] = await Promise.all([findSavedMisoCustomer(customerNo), hiredPromise]);
         if (saved) {
           work.noteLoad('miso');
           lastIntakeChatIdRef.current = customerNo;

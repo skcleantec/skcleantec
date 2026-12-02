@@ -179,14 +179,19 @@
   }
   async function readPhone(detail) {
     const parts = phoneParts(detail);
-    let phone = findPhoneIn(phoneValueText(parts));
-    if (!phone && parts.refresh) {
+    const valueNow = phoneValueText(parts).replace(/\s+/g, ' ').trim();
+    let phone = findPhoneIn(valueNow);
+    // 「새로고침」은 번호 칸이 비었거나 번호를 불러오라는 안내일 때만 누른다.
+    // 「채팅 상담을 원하는 고객이에요」처럼 번호를 안 주는 고객이면 기다리지 않는다(느려지는 원인).
+    const noPhoneCustomer = /채팅\s*상담|전화\s*(상담)?\s*(을|를)?\s*원하지|비공개|번호\s*없/.test(valueNow);
+    if (!phone && parts.refresh && !noPhoneCustomer) {
       parts.refresh.click();
-      phone = await waitFor(() => findPhoneIn(phoneValueText(phoneParts(detail))), 7000, 200);
+      phone = await waitFor(() => findPhoneIn(phoneValueText(phoneParts(detail))), 3000, 150);
     }
     const note = parts.block ? phoneValueText(phoneParts(detail)).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
     return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh) };
   }
+
 
   // 전화번호 칸 모양 보기(숫자는 가림) — 고칠 때만 쓴다
   function phoneDebug() {
@@ -218,9 +223,14 @@
     if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
     const room = currentRoom();
     if (!room) return { ok: false, code: 'NO_ROOM', error: '미소 창에서 고객 채팅방을 먼저 열어 주세요.' };
+    // 방을 막 열었으면 주문 상세 정보가 그려질 때까지 잠깐(최대 3초) 기다린다
+    const detail = await waitFor(() => {
+      const a = roomArea();
+      const d = a && a.children[1] ? a.children[1].children[0] : null;
+      return d && d.textContent.includes('주문 상세 정보') ? d : null;
+    }, 3000, 100);
     const area = roomArea();
-    const detail = area && area.children[1] ? area.children[1].children[0] : null;
-    if (!detail || !detail.textContent.includes('주문 상세 정보')) {
+    if (!detail) {
       return { ok: false, code: 'NO_DETAIL', error: '미소 화면이 바뀌어 주문 상세 정보를 찾지 못했습니다.' };
     }
 
@@ -515,8 +525,8 @@
       } catch (e) {
         /* ignore */
       }
-    }, 900);
-  }, 700);
+    }, 300);
+  }, 300);
 
   // ── 채팅 목록 지켜보기 (0.4.0) ──────────────────────────────
   // 목록이 바뀌면 CRM에 지금 목록(위 20줄)을 알려 준다. 고르는 것·판단은 CRM이 한다.
