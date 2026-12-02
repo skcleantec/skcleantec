@@ -1918,10 +1918,14 @@ export function CrmPage() {
     },
     [autoExtractMisoRoom, intakeHasContent],
   );
+  // CRM을 연 순간 이미 열려 있던 방은 한 번만 기억한다(그 뒤로는 미소 창이 알려 주는 방 바뀜만 따른다)
+  const misoWebRoomSeededRef = useRef(false);
   useEffect(() => {
+    if (misoWebRoomSeededRef.current || !misoWeb.status?.ok) return;
+    misoWebRoomSeededRef.current = true;
     const id = misoWebRoom?.customerId ?? '';
     if (id && !misoWebRoomIdRef.current) misoWebRoomIdRef.current = id;
-  }, [misoWebRoom?.customerId]);
+  }, [misoWeb.status, misoWebRoom?.customerId]);
 
   const answerMisoLeave = useCallback(
     (save: boolean) => {
