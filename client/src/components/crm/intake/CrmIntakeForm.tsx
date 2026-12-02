@@ -182,9 +182,6 @@ export function CrmIntakeForm({
   const [kind, setKind] = useState<CrmIntakeKind>('absent');
   const [goldDb, setGoldDb] = useState(false);
   const [leadSource, setLeadSource] = useState('');
-  useEffect(() => {
-    if (defaultLeadSource && !leadSource.trim()) setLeadSource(defaultLeadSource);
-  }, [defaultLeadSource, leadSource]);
   const [collaborationMarketerId, setCollaborationMarketerId] = useState('');
   const [extractPlatform, setExtractPlatform] = useState<'miso' | 'soomgo' | undefined>(undefined);
   const collaborationMarketerOptions = useCollaborationMarketerOptions(getToken());
@@ -522,6 +519,11 @@ export function CrmIntakeForm({
       disabled={saving}
     />
   );
+
+  // 유입 경로 기본값(미소 연동 중 = 미소). 다른 초기화 효과보다 뒤에 두어야 마지막에 적용된다.
+  useEffect(() => {
+    if (defaultLeadSource && !leadSource.trim()) setLeadSource(defaultLeadSource);
+  }, [defaultLeadSource, leadSource, formResetKey, initialFormDraft]);
 
   const namesBlock = (
     <div className="grid grid-cols-2 gap-2">
