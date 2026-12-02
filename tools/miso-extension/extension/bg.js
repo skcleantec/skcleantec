@@ -65,9 +65,53 @@ async function forwardToMiso(cmd, args) {
     const res = await chrome.tabs.sendMessage(tab.id, { kind: 'cmd', cmd, args });
     return res || { ok: false, code: 'NO_RESPONSE', error: '미소 창이 대답하지 않습니다. 미소 창을 새로고침해 주세요.' };
   } catch {
+    // 확장이 새로 깔리거나 업데이트되면 열려 있던 미소 창과 연결이 끊긴다 → 미소 창을 한 번 새로 읽고 다시 시도
+    if (tab.status === 'complete' && (await reloadAndWait(tab.id))) {
+      try {
+        const res = await chrome.tabs.sendMessage(tab.id, { kind: 'cmd', cmd, args });
+        if (res) return res;
+      } catch {
+        /* 아래 안내 */
+      }
+    }
     return { ok: false, code: 'MISO_NOT_READY', error: '미소 창이 아직 준비되지 않았습니다. 잠시 뒤 다시 눌러 주세요.' };
   }
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const reloading = new Map();
+function reloadAndWait(tabId) {
+  if (reloading.has(tabId)) return reloading.get(tabId);
+  const p = (async () => {
+    try {
+      await chrome.tabs.reload(tabId);
+    } catch {
+      return false;
+    }
+    for (let i = 0; i < 40; i++) {
+      await sleep(300);
+      try {
+        const r = await chrome.tabs.sendMessage(tabId, { kind: 'cmd', cmd: 'status', args: null });
+        if (r) return true;
+      } catch {
+        /* 아직 */
+      }
+    }
+    return false;
+  })().finally(() => reloading.delete(tabId));
+  reloading.set(tabId, p);
+  return p;
+}
+
+// 확장이 업데이트되면(웹 스토어 자동 업데이트 포함) 열려 있던 미소 창을 새로 읽어 다시 이어 준다
+chrome.runtime.onInstalled.addListener(async () => {
+  try {
+    const tabs = await chrome.tabs.query({ url: MISO_MATCH });
+    for (const t of tabs) if (t.id != null) chrome.tabs.reload(t.id).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+});
 
 
 // 미소로 보낼 사진을 받아 온다 — 청소비서 사진 저장소 주소만
