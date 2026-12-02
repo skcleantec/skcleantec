@@ -302,11 +302,11 @@
   }
 
   // 사진이 아직 올라가는 중인지 — 올리는 동안 미소는 내 PC의 임시 그림(blob:)을 먼저 보여 준다
-  function pendingUploads() {
+  function pendingUploads(prefix = 'blob:') {
     const conv = document.querySelector('.sendbird-conversation');
     if (!conv) return 0;
     let n = 0;
-    for (const img of conv.querySelectorAll('img')) { const src = img.getAttribute('src') || ''; if (src.startsWith('blob:') || src.startsWith('data:image')) n++; }
+    for (const img of conv.querySelectorAll('img')) if ((img.getAttribute('src') || '').startsWith(prefix)) n++;
     return n;
   }
 
@@ -364,6 +364,7 @@
       const file = new File([bytes], String(step.name || 'photo.jpg'), { type: String(step.mime || 'image/jpeg') });
       const imgCount = () => document.querySelectorAll('.sendbird-conversation img').length;
       const before = imgCount();
+      const dataBefore = pendingUploads('data:image');
       const dt = new DataTransfer();
       dt.items.add(file);
       inp.files = dt.files;
@@ -372,7 +373,7 @@
       if (!ok) return { ok: false, code: 'IMAGE_TIMEOUT', error: '사진을 보냈는지 확인하지 못했습니다. 미소 창을 확인해 주세요.' };
       // 화면에 먼저 뜬 건 임시 그림 — 실제로 다 올라갈 때까지 기다려야 다음 글이 뒤에 붙는다
       await sleep(300);
-      const uploaded = await waitFor(() => pendingUploads() === 0, 45000, 250);
+      const uploaded = await waitFor(() => pendingUploads() === 0 && pendingUploads('data:image') <= dataBefore, 45000, 250);
       if (!uploaded) return { ok: false, code: 'UPLOAD_SLOW', error: '사진이 아직 올라가는 중입니다. 미소 창을 확인해 주세요.' };
       await sleep(400);
       return { ok: true };
