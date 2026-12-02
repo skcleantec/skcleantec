@@ -161,6 +161,7 @@ export function CrmIntakePanel({
   soomgoImportBanner = null,
   soomgoImportFlashKey = 0,
   soomgoHiredOther = false,
+  misoHiredOther = false,
   onIntakeReset,
   operatingCompanyId = null,
   followupImport = null,
@@ -197,6 +198,8 @@ export function CrmIntakePanel({
   soomgoImportBanner?: string | null;
   soomgoImportFlashKey?: number;
   soomgoHiredOther?: boolean;
+  /** 미소 방 안내에 「다른 파트너가 선택되어…」가 보이는 고객 */
+  misoHiredOther?: boolean;
   onIntakeReset?: () => void;
   operatingCompanyId?: string | null;
   followupImport?: { key: number; snapshot: CrmFollowupApplySnapshot } | null;
@@ -439,6 +442,14 @@ export function CrmIntakePanel({
       const ok = await confirmDialog({
         title: '숨고에서 「다른 고수를 고용함」 상태입니다.',
         body: '재연락·통화는 권장하지 않습니다. 그래도 통화하시겠습니까?',
+        confirmLabel: '통화하기',
+      });
+      if (!ok) return;
+    }
+    if (misoHiredOther) {
+      const ok = await confirmDialog({
+        title: '미소에서 「다른 업체 고용」 고객입니다.',
+        body: '미소 채팅방에 다른 파트너가 선택되었다는 안내가 있습니다. 그래도 통화하시겠습니까?',
         confirmLabel: '통화하기',
       });
       if (!ok) return;

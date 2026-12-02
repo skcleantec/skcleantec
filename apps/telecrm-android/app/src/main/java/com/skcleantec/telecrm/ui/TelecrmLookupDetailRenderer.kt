@@ -147,7 +147,7 @@ object TelecrmLookupDetailRenderer {
                 context,
                 container,
                 buildString {
-                    append(TelecrmInquiryLabels.statusLabel(row.optString("status")))
+                    append(TelecrmInquiryLabels.followupStatusLabel(row.optString("status")))
                     append(" · ")
                     append(TelecrmDateFormat.dateTime(row.optString("createdAt")))
                     row.optString("address").takeIf { it.isNotBlank() }?.let { append("\n$it") }

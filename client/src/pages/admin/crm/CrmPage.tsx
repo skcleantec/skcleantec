@@ -1805,6 +1805,8 @@ export function CrmPage() {
   );
 
   const [misoSavedSearch, setMisoSavedSearch] = useState<{ key: number; text: string } | null>(null);
+  /** 지금 접수란에 불러온 미소 고객이 「다른 업체 고용」 안내가 있는 고객인지 (전화 걸기 전 확인용) */
+  const [misoHiredCustomerNo, setMisoHiredCustomerNo] = useState<string | null>(null);
   const lastMisoAutoRef = useRef<{ id: string; at: number } | null>(null);
 
   /**
@@ -1823,6 +1825,7 @@ export function CrmPage() {
         }
         const customerNo = data.chatId?.trim() ?? '';
         const notice = (data as { platformNotice?: { hired?: boolean; contract?: boolean; text?: string } }).platformNotice;
+        setMisoHiredCustomerNo(notice?.hired ? customerNo : null);
         let noticeText = notice?.hired ? ' · 미소: 다른 업체 고용' : notice?.contract ? ' · 미소: 계약 확정' : '';
         // 저장 기록 찾기와 「다른 업체 고용」 자동 변경을 동시에 (차례로 하면 느림)
         const token = getToken();
@@ -3253,6 +3256,7 @@ export function CrmPage() {
                 onPyeongChange={onUserPyeong}
                 externalNameSearch={misoSavedSearch}
                 namesFirst={misoBarOpen}
+                misoHiredOther={Boolean(misoWebMode && misoHiredCustomerNo && misoHiredCustomerNo === (lastIntakeChatIdRef.current ?? ''))}
                 defaultLeadSource={misoBarOpen ? BRIDGE_INQUIRY_LEAD_SOURCE_LABEL.miso : undefined}
                 pyeongNote={pyeongNote}
                 onOpenInquiryEdit={openInquiryEdit}

@@ -35,6 +35,23 @@ object TelecrmInquiryLabels {
         else -> StatusBadgeTone.NEUTRAL
     }
 
+    /** 부재·보류(후속 DB) 상태 — PC CRM 처리 구분과 같은 이름 (미소·숨고 고객 대부분이 여기에 저장된다) */
+    private val FOLLOWUP_STATUS = mapOf(
+        "REQUESTED" to "요청",
+        "ABSENT" to "부재",
+        "DEPOSIT_PENDING" to "예약금 대기",
+        "ON_HOLD" to "보류·고민",
+        "RESERVED" to "입금 완료",
+        "FULFILLED" to "처리 완료",
+        "OTHER_COMPANY_HIRED" to "다른업체고용",
+    )
+
+    fun followupStatusLabel(code: String?): String {
+        val key = code?.trim().orEmpty()
+        if (key.isEmpty()) return "-"
+        return FOLLOWUP_STATUS[key] ?: key
+    }
+
     fun matchLabel(match: String?): String = when (match) {
         "existing" -> "기존 고객"
         "new" -> "신규 고객"
