@@ -9,6 +9,17 @@ import type { MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
 
 export const MISO_WEB_MIN_VERSION = '0.2.0';
 
+/**
+ * 크롬 웹 스토어(목록에 안 보임) 확장 — 심사 통과 전에는 false.
+ * true 로 바꾸면 확장이 없는 PC의 미소 모드에 「미소 웹 설치」 안내가 보인다.
+ */
+export const MISO_WEB_EXTENSION_PUBLISHED = false;
+export const MISO_WEB_EXTENSION_ID = 'himajhgkdegfimljjcphkfdnihkknecc';
+export const MISO_WEB_STORE_URL = `https://chromewebstore.google.com/detail/${MISO_WEB_EXTENSION_ID}`;
+/** 마케터 PC 자동 설치 파일 — 크롬에 「항상 설치」 규칙을 넣는다 (tools/miso-extension) */
+export const MISO_WEB_SETUP_URL =
+  'https://github.com/skcleantec/skcleantec/releases/download/miso-extension-v1.0.0/MisoExtension-Setup-1.0.0.exe';
+
 export type MisoWebRoom = { customerId: string; title: string };
 
 export type MisoWebStatus = {

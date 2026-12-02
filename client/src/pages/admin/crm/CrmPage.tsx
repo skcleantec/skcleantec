@@ -53,9 +53,10 @@ import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
-import { misoWebExtract, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
 import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
+import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebInstallHint';
 import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
 import { isMisoBridgeReachable, misoBridgeUserMessage, openMisoAlert } from '../../../api/misoBridge';
@@ -2584,6 +2585,8 @@ export function CrmPage() {
                       onExtract={() => void extractFromMisoWeb()}
                     />
                   ) : (
+                  <>
+                  {MISO_WEB_EXTENSION_PUBLISHED && misoBarOpen && !misoWeb.available ? <CrmMisoWebInstallHint /> : null}
                   <CrmMisoTopBar
                     open={misoBarOpen}
                     onClose={() => setMisoBarOpen(false)}
@@ -2616,6 +2619,7 @@ export function CrmPage() {
                     onExtractChat={(chatId) => void extractMiso(chatId)}
                     extractBusy={misoBusyAction === 'extract'}
                   />
+                  </>
                   )
                 ) : null}
               </>
