@@ -1414,6 +1414,9 @@ export function CrmPage() {
       resetQuotePricingState();
       const intakeDefaults = deriveMisoIntakeDefaults(data);
       const name = data.customerName?.trim() || '';
+      // 미소 웹은 고객번호(예: 3882923)로 방을 찾으므로 닉네임 칸에는 고객번호를 넣는다
+      const misoCustomerNo = /^\d{5,10}$/.test(data.chatId?.trim() ?? '') ? data.chatId!.trim() : '';
+      const misoNickname = misoCustomerNo || name;
       const preferredYmd = resolveMisoPreferredDate(data);
       const address = resolveMisoAddress(data);
       const requestMemo = buildMisoRequestMemo(data);
@@ -1435,7 +1438,7 @@ export function CrmPage() {
       setSoomgoImportFlashKey((k) => k + 1);
       setInitialFormDraft({
         customerName: name,
-        nickname: name,
+        nickname: misoNickname,
         address,
         preferredMoveInCleanYmd: preferredYmd,
         requestMemo,
@@ -1457,7 +1460,7 @@ export function CrmPage() {
       });
       setIntakeIdentity({
         customerName: name,
-        nickname: name,
+        nickname: misoNickname,
         address,
       });
       showDispatchNotice(misoImportNoticeText(summary));
