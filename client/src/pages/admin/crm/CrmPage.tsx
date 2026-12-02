@@ -3276,6 +3276,7 @@ export function CrmPage() {
                 }
                 onSend={misoWebMode ? (text: string) => sendMisoWebSteps([{ type: 'text', text }]) : sendMisoMessage}
                 onSendSteps={misoWebMode ? sendMisoWebSteps : sendMisoSteps}
+                viaWeb={misoWebMode}
                 operatingCompanyId={activeOperatingCompanyId ?? null}
                 onOpenSettings={
                   canOpenSettings
