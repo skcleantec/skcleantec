@@ -5,6 +5,8 @@ $Ext = Join-Path $Root 'extension'
 New-Item -ItemType Directory -Force -Path $Ext | Out-Null
 Copy-Item (Join-Path $PSScriptRoot 'update.ps1') (Join-Path $Root 'update.ps1') -Force
 Copy-Item (Join-Path $PSScriptRoot 'run-hidden.vbs') (Join-Path $Root 'run-hidden.vbs') -Force
+Copy-Item (Join-Path $PSScriptRoot 'host.bat') (Join-Path $Root 'host.bat') -Force
+Copy-Item (Join-Path $PSScriptRoot 'host.ps1') (Join-Path $Root 'host.ps1') -Force
 Get-ChildItem $Root -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
 
 Write-Host ''
@@ -36,9 +38,31 @@ try {
   Write-Host '   새 버전은 이 install.bat 을 다시 실행하면 받아집니다.' -ForegroundColor Yellow
 }
 
+Write-Host '3) 크롬이 새 버전을 바로 받을 수 있게 연결하는 중...' -ForegroundColor Cyan
+try {
+  # 확장 ID 는 manifest 의 key 로 고정되어 있다 (tools/miso-extension/extension-id-folder.txt)
+  $extId = 'lgbfejcdckmcpahidbekmkldgelbdcil'
+  $hostJson = Join-Path $Root 'com.cbiseo.miso_updater.json'
+  $hostObj = [ordered]@{
+    name = 'com.cbiseo.miso_updater'
+    description = 'Cbiseo Miso extension updater'
+    path = (Join-Path $Root 'host.bat')
+    type = 'stdio'
+    allowed_origins = @('chrome-extension://' + $extId + '/')
+  }
+  [IO.File]::WriteAllText($hostJson, (ConvertTo-Json $hostObj), (New-Object Text.UTF8Encoding($false)))
+  $regPath = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.cbiseo.miso_updater'
+  New-Item -Path $regPath -Force | Out-Null
+  Set-Item -Path $regPath -Value $hostJson
+  Write-Host '   연결됨' -ForegroundColor Green
+} catch {
+  Write-Host ('   연결 실패: ' + $_.Exception.Message) -ForegroundColor Yellow
+  Write-Host '   새 버전은 10분마다 자동으로 받아집니다.' -ForegroundColor Yellow
+}
+
 try { Set-Clipboard -Value $Ext } catch {}
 Write-Host ''
-Write-Host '3) 크롬에 넣기 (처음 한 번만)' -ForegroundColor Cyan
+Write-Host '4) 크롬에 넣기 (처음 한 번만)' -ForegroundColor Cyan
 Write-Host '   - 크롬 주소창에  chrome://extensions  입력'
 Write-Host '   - 오른쪽 위 「개발자 모드」 켜기'
 Write-Host '   - 「압축해제된 확장 프로그램을 로드합니다」 누르기'
@@ -46,5 +70,5 @@ Write-Host '   - 폴더 고르는 창 위쪽 주소칸에 붙여넣기(Ctrl+V) �
 Write-Host ('     폴더: ' + $Ext) -ForegroundColor Green
 Write-Host '     (이 폴더 주소는 이미 복사해 두었습니다)'
 Write-Host ''
-Write-Host '이후 새 버전은 자동으로 받아지고, 미소 창 위쪽 버튼이 「업데이트」로 바뀌면 누르기만 하면 됩니다.'
+Write-Host '이후 새 버전이 나오면 1분 안에 받아지고, 미소 창 위쪽 버튼이 「업데이트」로 바뀌면 누르기만 하면 됩니다.'
 Write-Host '같은 PC에 웹 스토어판 「청소비서 미소 연동」이 깔려 있으면 크롬 확장 화면에서 그쪽은 꺼 주세요.'

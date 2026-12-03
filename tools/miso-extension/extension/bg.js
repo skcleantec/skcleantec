@@ -210,8 +210,9 @@ async function handle(msg) {
       return { ok: true };
     }
     case 'selfUpdate': {
-      // 폴더로 깐 확장(개발용)은 파일을 다시 읽고, 웹 스토어 확장은 새 버전이 있으면 받아서 다시 시작
+      // 폴더로 깐 확장은 (도우미가 있으면) 새 파일을 바로 받은 뒤 다시 읽고, 웹 스토어 확장은 새 버전이 있으면 받아서 다시 시작
       const fromStore = Boolean(chrome.runtime.getManifest().update_url);
+      if (!fromStore) await nativeUpdate(true);
       if (fromStore) {
         const r = await new Promise((resolve) => {
           try {
@@ -484,3 +485,62 @@ chrome.runtime.onInstalled.addListener(() => void pullMarks());
   await chrome.storage.session.set({ cbMarksPulledAt: Date.now() });
   void pullMarks();
 })();
+
+
+// ── 폴더판 바로 받기 (0.7.3) ─────────────────────────────
+// 30초마다 배포 파일(latest.json)을 보고 새 버전이 있으면, PC 도우미(설치 묶음이 등록한 com.cbiseo.miso_updater)에게
+// 바로 받아 달라고 한다 → 폴더 파일이 바뀌면 미소 창 위쪽이 「업데이트」로 바뀐다. 도우미가 없으면 10분 작업이 받는다.
+const DIST_URL = 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/miso-extension/dist/latest.json';
+const NATIVE_HOST = 'com.cbiseo.miso_updater';
+let nativeBusy = null;
+function nativeUpdate(force) {
+  if (nativeBusy) return nativeBusy;
+  nativeBusy = (async () => {
+    if (!force) {
+      const v = await chrome.storage.session.get('cbNativeFailAt');
+      if (Date.now() - (Number(v && v.cbNativeFailAt) || 0) < 10 * 60000) return { ok: false, skipped: true };
+    }
+    const r = await new Promise((resolve) => {
+      try {
+        chrome.runtime.sendNativeMessage(NATIVE_HOST, { cmd: 'update' }, (res) => {
+          if (chrome.runtime.lastError || !res) resolve({ ok: false });
+          else resolve(res);
+        });
+      } catch (e) {
+        resolve({ ok: false });
+      }
+    });
+    if (!r.ok) await chrome.storage.session.set({ cbNativeFailAt: Date.now() });
+    await checkFolderVersion();
+    return r;
+  })().finally(() => {
+    nativeBusy = null;
+  });
+  return nativeBusy;
+}
+async function checkRemote() {
+  if (chrome.runtime.getManifest().update_url) return;
+  try {
+    const res = await fetch(DIST_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) return;
+    const j = await res.json();
+    const running = chrome.runtime.getManifest().version;
+    if (!j || typeof j.version !== 'string' || j.version === running) return;
+    // 폴더에 이미 받아져 있으면 도우미를 부를 필요 없음
+    const disk = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+    if (disk && disk.version === j.version) {
+      await setUpdate(disk.version);
+      return;
+    }
+    await nativeUpdate(false);
+  } catch (e) {
+    /* 다음에 */
+  }
+}
+if (!chrome.runtime.getManifest().update_url) {
+  chrome.alarms?.create?.('cbRemoteVer', { periodInMinutes: 0.5 });
+  chrome.alarms?.onAlarm?.addListener((a) => {
+    if (a.name === 'cbRemoteVer') void checkRemote();
+  });
+  void checkRemote();
+}
