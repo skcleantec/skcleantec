@@ -46,6 +46,43 @@ export function lookupMisoCustomers(
   }).then((res) => parseJson(res));
 }
 
+export type MisoAutobotMark = {
+  word?: string;
+  kind?: string;
+  at?: number;
+};
+
+export type MisoMarkWriteItem = {
+  id: string;
+  name: string;
+  hired: boolean;
+  contract: boolean;
+  word?: string;
+};
+
+/** 오토봇에 저장된 미소 딱지. 없는 업체·키 없음이면 marks 는 빈 객체다. */
+export function getMisoMarks(
+  token: string,
+  operatingCompanyId?: string | null,
+): Promise<{ ok: true; marks: Record<string, MisoAutobotMark> }> {
+  return fetch(`${API}/marks${crmWorkBrandQueryString(operatingCompanyId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then((res) => parseJson(res));
+}
+
+/** 오토봇 딱지를 저장한다. 화면에서는 아직 부르지 않는다. */
+export function postMisoMarks(
+  token: string,
+  items: MisoMarkWriteItem[],
+  operatingCompanyId?: string | null,
+): Promise<{ ok: true }> {
+  return fetch(`${API}/marks${crmWorkBrandQueryString(operatingCompanyId)}`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: JSON.stringify({ items }),
+  }).then((res) => parseJson(res));
+}
+
 /** 미소 방 안내를 부재·보류에 반영한다. 계약 확정은 기록만 돌려준다. */
 export function applyMisoPlatformStatus(
   token: string,
