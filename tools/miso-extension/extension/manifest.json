@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "청소비서 미소 연동",
-  "version": "0.7.9",
+  "version": "0.8.0",
   "description": "청소비서 CRM 전용: 미소 파트너 웹을 CRM 옆에 좁게 띄우고, CRM에서 고객 정보 갖고오기·채팅방 열기·안내 보내기를 할 수 있게 합니다.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAty+Rdstd5TRIb9brvrHLoD0wpOz9m8xpK4nlFe6gEiQAiE27fBm5RFR/dHoJYuwiJbdnVfvNtq0XOkZ6QaOxQ5XnFWIKC+CvxCxSmNrbHvmVQ2OsG+7ByW6vY5EKB6RjHrGp5R+aHg6hl4r6TTHWmPrJKDZEnCMugGoz5IKtCkQylymfLvrtWsu+NlORzzB98FVnVimX2raiDwOB0OHNz9F2ADnz6rWRTa9+ErtNCImrhiNvDgWWd9dQy0EZBiNsqTP1msgPn/VLyWePkEhCoQ/Xwvn71ZnXalWXcO9rsL88xtPFGxV9xppmjmdep1nzmmaBOCItmf75e8RMfCxy7QIDAQAB",
   "background": {
@@ -50,6 +50,15 @@
         "relay.js"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://auto.skcleantec.com/miso-alimtalk*"
+      ],
+      "js": [
+        "autobot-link.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
   "options_ui": {

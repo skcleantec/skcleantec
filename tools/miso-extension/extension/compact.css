@@ -88,3 +88,9 @@ html.cb-open #cb-bar .cb-only-list { display: none; }
 [data-cb-bt="warn"]::after { background: #fef3c7; color: #92400e; }
 [data-cb-bt="done"]::after { background: #e2e8f0; color: #334155; }
 [data-cb-bt="phone"]::after { background: #dbeafe; color: #1d4ed8; }
+
+/* 오토봇 딱지 연결 상태 (0.8.0) */
+#cb-bar .cb-link { border: 0; background: transparent; padding: 2px 4px; font: 600 10px/1 system-ui, sans-serif; white-space: nowrap; cursor: pointer; color: #b45309; }
+#cb-bar .cb-link[data-state="ok"] { color: #15803d; cursor: default; }
+#cb-bar .cb-link[data-state="broken"] { color: #be123c; }
+#cb-bar .cb-link:not([data-state="ok"]):hover { text-decoration: underline; background: transparent; }

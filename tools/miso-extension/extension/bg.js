@@ -267,6 +267,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     pushMark(msg.item).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: true }));
     return true;
   }
+  if (msg.kind === 'marks-autolink') {
+    // 오토봇 화면에서만 온다 (manifest 의 autobot-link.js)
+    const url = sender && sender.url ? sender.url : '';
+    if (!/^https:\/\/auto\.skcleantec\.com\/miso-alimtalk/.test(url)) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    autoLink(msg.key).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
   if (msg.kind === 'marks-link') {
     // 설정 화면: 연결 키 저장·확인 (키 글자는 돌려주지 않는다)
     linkCheck(msg.save).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
@@ -354,7 +364,7 @@ void checkFolderVersion();
 
 // ── 오토봇 서버 딱지 (0.7.0) ─────────────────────────────
 // 미소재접촉·미소견적접촉(오토봇)과 이 확장이 같은 고객 딱지를 쓴다.
-// - 읽기: 켜질 때 + 5분마다 → storage.local 'cbMisoServerMarks' (미소 창이 그 값으로 딱지를 그림)
+// - 읽기: 켜질 때 + 1분마다 → storage.local 'cbMisoServerMarks' (미소 창이 그 값으로 딱지를 그림)
 // - 쓰기: 미소 방에서 읽은 다른업체고용·계약확정·끝난 주문 상태
 // - 연결 키(storage.local 'cbMisoLinkKey')가 없거나 서버가 응답하지 않으면 조용히 이 PC 기억만 쓴다.
 // - 키·고객 이름은 콘솔·화면에 찍지 않는다.
@@ -381,7 +391,20 @@ function cleanMarks(raw) {
 }
 
 // 돌려줌: { ok, count } / { ok:false, reason:'nokey'|'auth'|'network' }
+// 연결 상태 (미소 창 위쪽 줄이 읽음): { state: 'ok'|'nokey'|'broken', at, count }
+const LINK_STATE = 'cbMarksLink';
+async function setLinkState(state, count) {
+  const cur = (await chrome.storage.local.get(LINK_STATE))[LINK_STATE] || {};
+  if (cur.state === state && (count == null || cur.count === count)) return;
+  await chrome.storage.local.set({ [LINK_STATE]: { state, at: Date.now(), count: count == null ? cur.count || 0 : count } });
+}
 async function pullMarks() {
+  const r = await pullMarksRaw();
+  if (r.ok) await setLinkState('ok', r.count);
+  else await setLinkState(r.reason === 'nokey' ? 'nokey' : 'broken');
+  return r;
+}
+async function pullMarksRaw() {
   const key = await linkKey();
   if (!key) return { ok: false, reason: 'nokey' };
   try {
@@ -396,6 +419,54 @@ async function pullMarks() {
   } catch (e) {
     return { ok: false, reason: 'network' };
   }
+}
+
+// 연결 직후 한 번: 이 PC에 모아 둔 옛 딱지(다른업체고용·계약확정·끝난 주문)를 200건씩 올린다
+const BULK_DONE = 'cbMarksBulkDone';
+async function uploadLocalNotes() {
+  const key = await linkKey();
+  if (!key) return { ok: false };
+  const done = (await chrome.storage.local.get(BULK_DONE))[BULK_DONE];
+  if (done) return { ok: true, skipped: true };
+  const notes = (await chrome.storage.local.get('cbMisoNotes')).cbMisoNotes || {};
+  const items = [];
+  for (const [id, n] of Object.entries(notes)) {
+    if (!/^\d{5,10}$/.test(id) || !n) continue;
+    const it = { id, name: '', hired: n.hired === true, contract: n.contract === true };
+    if (typeof n.closed === 'string' && n.closed) it.word = n.closed.slice(0, 12);
+    if (it.hired || it.contract || it.word) items.push(it);
+  }
+  const sent = (await chrome.storage.local.get(MARKS_SENT))[MARKS_SENT] || {};
+  for (let i = 0; i < items.length; i += 200) {
+    const chunk = items.slice(i, i + 200);
+    try {
+      const res = await fetch(MARKS_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Miso-Ext-Key': key },
+        body: JSON.stringify({ items: chunk }),
+      });
+      if (res.status === 401 || res.status === 403) {
+        await setLinkState('broken');
+        return { ok: false };
+      }
+      if (!res.ok) return { ok: false }; // 다음 받기 때 다시
+    } catch (e) {
+      return { ok: false };
+    }
+    for (const it of chunk) sent[it.id] = [it.hired ? 1 : 0, it.contract ? 1 : 0, 'word' in it ? it.word : '~'].join('|');
+  }
+  await chrome.storage.local.set({ [BULK_DONE]: Date.now(), [MARKS_SENT]: trimMap(sent) });
+  return { ok: true, count: items.length };
+}
+// 받기 + (처음이면) 옛 딱지 올리기 + 다시 받기
+async function syncMarks() {
+  const r = await pullMarks();
+  if (!r.ok) return r;
+  const done = (await chrome.storage.local.get(BULK_DONE))[BULK_DONE];
+  if (done) return r;
+  const u = await uploadLocalNotes();
+  if (u.ok && !u.skipped && u.count) return pullMarks();
+  return r;
 }
 
 let pushChain = Promise.resolve();
@@ -439,6 +510,7 @@ async function pushMarkNow(raw) {
       headers: { 'Content-Type': 'application/json', 'X-Miso-Ext-Key': key },
       body: JSON.stringify({ items: [item] }),
     });
+    if (res.status === 401 || res.status === 403) await setLinkState('broken');
     if (!res.ok) return; // 401·서버 문제 → 다음에 다시
   } catch (e) {
     return;
@@ -465,31 +537,51 @@ function trimMap(m) {
 async function linkCheck(save) {
   if (typeof save === 'string') {
     const k = save.trim();
-    if (k) await chrome.storage.local.set({ [LINK_KEY]: k, [MARKS_SENT]: {} });
+    if (k) await saveLinkKey(k);
     else {
-      await chrome.storage.local.remove([LINK_KEY, MARKS_SENT]);
+      await chrome.storage.local.remove([LINK_KEY, MARKS_SENT, BULK_DONE]);
       await chrome.storage.local.set({ [SERVER_MARKS]: {} });
+      await setLinkState('nokey');
       return { ok: true, hasKey: false };
     }
   }
   const hasKey = Boolean(await linkKey());
-  if (!hasKey) return { ok: true, hasKey: false };
-  const r = await pullMarks();
+  if (!hasKey) {
+    await setLinkState('nokey');
+    return { ok: true, hasKey: false };
+  }
+  const r = await syncMarks();
   return { ...r, hasKey: true };
 }
+async function saveLinkKey(k) {
+  const cur = await linkKey();
+  if (cur === k) return;
+  // 키가 바뀌면 「보냈음」 기억과 옛 딱지 올리기 기록을 새로 시작
+  await chrome.storage.local.set({ [LINK_KEY]: k, [MARKS_SENT]: {} });
+  await chrome.storage.local.remove(BULK_DONE);
+}
 
-chrome.alarms?.create?.('cbMisoMarks', { periodInMinutes: 5 });
+// 오토봇 「이 PC의 미소 확장 연결하기」 → autobot-link.js 가 보낸 키 (형식: mx_ 로 시작, 20자 이상)
+async function autoLink(key) {
+  const k = typeof key === 'string' ? key.trim() : '';
+  if (!/^mx_[A-Za-z0-9_-]{17,200}$/.test(k)) return { ok: false, reason: 'format' };
+  await saveLinkKey(k);
+  const r = await syncMarks();
+  return { ok: true, linked: Boolean(r.ok) };
+}
+
+chrome.alarms?.create?.('cbMisoMarks', { periodInMinutes: 1 });
 chrome.alarms?.onAlarm?.addListener((a) => {
-  if (a.name === 'cbMisoMarks') void pullMarks();
+  if (a.name === 'cbMisoMarks') void syncMarks();
 });
-chrome.runtime.onStartup?.addListener?.(() => void pullMarks());
-chrome.runtime.onInstalled.addListener(() => void pullMarks());
+chrome.runtime.onStartup?.addListener?.(() => void syncMarks());
+chrome.runtime.onInstalled.addListener(() => void syncMarks());
 // 서비스 워커가 깰 때마다 부르지 않게 1분에 한 번만
 (async () => {
   const v = await chrome.storage.session.get('cbMarksPulledAt');
   if (Date.now() - (Number(v && v.cbMarksPulledAt) || 0) < 60000) return;
   await chrome.storage.session.set({ cbMarksPulledAt: Date.now() });
-  void pullMarks();
+  void syncMarks();
 })();
 
 

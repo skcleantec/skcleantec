@@ -15,6 +15,7 @@
     '<span class="cb-title">미소</span>' +
     '<button type="button" class="cb-info-btn cb-only-open" title="주문 상세 정보 보기">정보</button>' +
     '<span class="cb-ext cb-only-list"><span class="cb-ext-name">청소비서 미소 연동</span> <b class="cb-ext-ver"></b></span>' +
+    '<button type="button" class="cb-link cb-only-list" title="오토봇과 같은 고객 딱지를 쓰는지 보여 줍니다"></button>' +
     '<button type="button" class="cb-ext-reload cb-only-list" title="확장 프로그램을 새 버전으로 다시 읽습니다">새로고침</button>';
   document.body.appendChild(bar);
   try {
@@ -45,6 +46,32 @@
     });
   } catch (e) {
     /* ignore */
+  }
+  // 오토봇 딱지 연결 상태 (bg.js 가 1분마다 갱신)
+  const linkEl = bar.querySelector('.cb-link');
+  function showLink(st) {
+    const state = st && st.state ? st.state : 'nokey';
+    linkEl.dataset.state = state;
+    linkEl.textContent =
+      state === 'ok' ? '오토봇 딱지 연결됨' : state === 'broken' ? '오토봇 딱지 연결 끊김' : '오토봇 딱지 연결 안 됨';
+    linkEl.title =
+      state === 'ok'
+        ? '다른 PC·오토봇과 같은 딱지를 씁니다'
+        : state === 'broken'
+          ? '오토봇 서버에 닿지 않습니다. 지금은 이 PC에서 본 딱지만 보입니다. 누르면 오토봇 연결 화면을 엽니다'
+          : '누르면 오토봇 연결 화면을 엽니다. 「이 PC의 미소 확장 연결하기」를 누르면 끝납니다';
+  }
+  linkEl.addEventListener('click', () => {
+    if (linkEl.dataset.state === 'ok') return;
+    window.open('https://auto.skcleantec.com/miso-alimtalk', '_blank', 'noopener');
+  });
+  try {
+    chrome.storage.local.get('cbMarksLink', (v) => showLink(v && v.cbMarksLink));
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area === 'local' && ch.cbMarksLink) showLink(ch.cbMarksLink.newValue);
+    });
+  } catch (e) {
+    showLink(null);
   }
   bar.querySelector('.cb-ext-reload').addEventListener('click', () => {
     const btn = bar.querySelector('.cb-ext-reload');
