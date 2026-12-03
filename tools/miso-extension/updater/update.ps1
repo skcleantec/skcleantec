@@ -22,7 +22,8 @@ try {
   $tmp = Join-Path $env:TEMP ('cbmiso-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp | Out-Null
   $zip = Join-Path $tmp 'ext.zip'
-  Invoke-WebRequest -Uri ($Base + '/' + $latest.zip) -OutFile $zip -UseBasicParsing -TimeoutSec 90
+  # 막 올린 파일은 GitHub 쪽에 잠깐 「없음」으로 남아 있을 수 있어 주소 끝에 매번 다른 값을 붙인다
+  Invoke-WebRequest -Uri ($Base + '/' + $latest.zip + '?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -OutFile $zip -UseBasicParsing -TimeoutSec 90
   $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
   if ($hash -ne ([string]$latest.sha256).ToLower()) { Write-Log '받은 파일이 깨졌음 — 다음에 다시'; return }
   $out = Join-Path $tmp 'x'

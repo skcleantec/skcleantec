@@ -504,7 +504,7 @@ function nativeUpdate(force) {
   nativeBusy = (async () => {
     if (!force) {
       const v = await chrome.storage.session.get('cbNativeFailAt');
-      if (Date.now() - (Number(v && v.cbNativeFailAt) || 0) < 10 * 60000) return { ok: false, skipped: true };
+      if (Date.now() - (Number(v && v.cbNativeFailAt) || 0) < 60000) return { ok: false, skipped: true };
     }
     const r = await new Promise((resolve) => {
       try {
@@ -516,6 +516,7 @@ function nativeUpdate(force) {
         resolve({ ok: false });
       }
     });
+    if (r.ok && r.version && r.version === chrome.runtime.getManifest().version) r.ok = false, (r.error = r.error || 'not-updated');
     await chrome.storage.session.set({ cbNativeLast: { at: Date.now(), ok: Boolean(r.ok), error: r.error || null, version: r.version || null } });
     if (!r.ok) await chrome.storage.session.set({ cbNativeFailAt: Date.now() });
     await checkFolderVersion();
