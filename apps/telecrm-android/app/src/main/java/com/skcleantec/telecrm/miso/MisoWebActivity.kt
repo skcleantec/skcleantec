@@ -71,14 +71,12 @@ class MisoWebActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = true
-            // 미소 웹은 PC 전용이라 PC 크롬처럼 보이게 하고, 화면 폭은 폰 폭 그대로 써서 「좁은 화면」 모양이 켜지게 한다
+            // 미소 웹은 PC 전용이라 PC 크롬처럼 보이게 한다. 화면 폭은 [applyMode] 가 채팅/그 밖의 화면에 맞게 바꾼다.
             userAgentString = desktopUserAgent(userAgentString)
-            useWideViewPort = false
-            loadWithOverviewMode = false
-            builtInZoomControls = false
-            setSupportZoom(false)
+            displayZoomControls = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
+        applyMode(isChatUrl(START_URL))
         web.addJavascriptInterface(Bridge(), "CbApp")
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -96,6 +94,13 @@ class MisoWebActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 progress.visibility = View.VISIBLE
+                applyMode(isChatUrl(url))
+            }
+
+            // 미소는 한 페이지 안에서 주소만 바뀌기도 한다(로그인·인증 → 채팅). 채팅 ↔ 그 밖 화면이 바뀌면 화면 폭을 맞춰 다시 읽는다.
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (!isReload && applyMode(isChatUrl(url))) view.reload()
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
@@ -171,9 +176,32 @@ class MisoWebActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    /**
+     * 채팅 화면: 폰 폭 그대로(좁은 화면 모양), 확대 없음.
+     * 그 밖(로그인·첫 인증·주문 화면 등): PC 화면을 폰에 맞춰 줄여 보여 주고 손가락으로 확대·이동 가능 — 화면이 잘려 인증을 못 하는 일을 막는다.
+     * 바뀌었으면 true.
+     */
+    private var chatMode: Boolean? = null
+    private fun applyMode(chat: Boolean): Boolean {
+        if (chatMode == chat) return false
+        chatMode = chat
+        web.settings.apply {
+            useWideViewPort = !chat
+            loadWithOverviewMode = !chat
+            setSupportZoom(!chat)
+            builtInZoomControls = !chat
+        }
+        return true
+    }
+
+    private fun isChatUrl(url: String?): Boolean {
+        val u = Uri.parse(url ?: return false)
+        return u.host == "miso.kr" && u.path?.startsWith("/partner-web/chat") == true
+    }
+
     private fun injectScripts(url: String?) {
-        val u = Uri.parse(url ?: return)
-        if (u.host != "miso.kr" || u.path?.startsWith("/partner-web") != true) return
+        // 좁은 화면 모양은 채팅 화면에만 입힌다 (로그인·인증 화면은 미소 원래 모양 그대로)
+        if (!isChatUrl(url)) return
         val css = readAsset("miso/compact.css") + "\n" + readAsset("miso/app-extra.css")
         val js = StringBuilder()
             .append(readAsset("miso/app-shim.js")).append("\n;\n")
@@ -187,9 +215,9 @@ class MisoWebActivity : AppCompatActivity() {
 
     private fun tryOpenPending() {
         val id = pendingCustomerId ?: return
-        if (openTries >= 20) {
+        if (openTries >= 60) {
             pendingCustomerId = null
-            Toast.makeText(this, "미소에서 고객 방을 열지 못했습니다. 로그인했는지 확인해 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "미소에서 고객 방을 열지 못했습니다. 미소 로그인·인증을 마친 뒤 다시 눌러 주세요.", Toast.LENGTH_LONG).show()
             return
         }
         openTries++
