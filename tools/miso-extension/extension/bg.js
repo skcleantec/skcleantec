@@ -539,20 +539,27 @@ async function pushMarkNow(raw) {
     contract: raw.contract === true,
   };
   if (typeof raw.word === 'string') item.word = raw.word.slice(0, 12);
-  if (!item.hired && !item.contract && !('word' in item)) return;
-  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~'].join('|');
+  if (raw.phone === true) item.phone = true;
+  if (!item.hired && !item.contract && !('word' in item) && !item.phone) return;
+  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', item.phone ? 1 : 0].join('|');
   const sent = (await chrome.storage.local.get(MARKS_SENT))[MARKS_SENT] || {};
   if (sent[id] === sig) return;
   // 서버에 이미 같은 딱지가 있으면 보내지 않는다
   const server = (await chrome.storage.local.get(SERVER_MARKS))[SERVER_MARKS] || {};
   const cur = server[id];
+  const phoneKnown = !item.phone || (cur && cur.phone === true);
+  const onlyPhone = !item.hired && !item.contract && !('word' in item);
   const same =
     cur &&
-    ((item.hired && cur.kind === 'hired') ||
+    phoneKnown &&
+    ((onlyPhone && cur.phone === true) ||
+      (item.hired && cur.kind === 'hired') ||
       (!item.hired && item.contract && cur.kind === 'contract' && !('word' in item)) ||
       (!item.hired && !item.contract && cur.kind === 'closed' && item.word === cur.word));
-  const nothingNew = !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
-  if (same || nothingNew) {
+  const nothingNew = !item.phone && !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
+  // 번호만 알리는 건인데 서버에 이미 다른 딱지가 있으면 보내지 않는다(그 딱지를 지우는 것으로 읽히지 않게)
+  const phoneOnlyOverMark = onlyPhone && cur && MARK_KINDS.has(cur.kind);
+  if (same || nothingNew || phoneOnlyOverMark) {
     sent[id] = sig;
     await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent) });
     return;

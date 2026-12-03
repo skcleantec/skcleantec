@@ -494,8 +494,17 @@ class MisoWebActivity : AppCompatActivity() {
     private fun postMark(item: JSONObject) {
         val token = tokenStore.getToken() ?: return
         val id = item.optString("id").takeIf { Regex("^\\d{5,10}$").matches(it) } ?: return
-        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~")).joinToString("|")
+        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~"), item.optBoolean("phone")).joinToString("|")
         if (sentMarks[id] == sig) return
+        // 번호만 알리는 건: 서버에 이미 번호가 있거나 다른 딱지가 있으면 보내지 않는다
+        val onlyPhone = !item.optBoolean("hired") && !item.optBoolean("contract") && !item.has("word")
+        if (onlyPhone) {
+            val cur = marksJson?.optJSONObject(id)
+            if (cur != null && (cur.optBoolean("phone") || cur.optString("kind") in setOf("hired", "contract", "closed"))) {
+                sentMarks[id] = sig
+                return
+            }
+        }
         sentMarks[id] = sig
         io.execute {
             val ok = api.misoMarksPost(token, MISO_BRAND, item).isSuccess

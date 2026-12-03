@@ -552,7 +552,9 @@
       if (closed !== undefined) item.word = closed;
     }
     rememberNotes(room.customerId, { hired: n.hired, contract: n.contract, ...(closed !== undefined ? { closed } : {}) });
-    if (!item.hired && !item.contract && !('word' in item)) return;
+    // 0.8.4: 이 방에서 전화번호를 본 적 있으면 「번호 있음」도 같이 올린다(번호 자체는 안 보냄) → 다른 PC·앱 목록에도 📞
+    if (notes[room.customerId] && notes[room.customerId].phone) item.phone = true;
+    if (!item.hired && !item.contract && !('word' in item) && !item.phone) return;
     try {
       chrome.runtime.sendMessage({ kind: 'marks-post', item }, () => void chrome.runtime.lastError);
     } catch (e) {
