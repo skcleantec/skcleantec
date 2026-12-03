@@ -13,12 +13,19 @@ import { tryRestoreCrmSession } from '../../../auth/crmSessionRestore';
 export function CrmShortcutEntry() {
   const location = useLocation();
   const [ready, setReady] = useState(() => Boolean(getToken()));
+  const phone =
+    isCbiseoStaffNativeApp() ||
+    (typeof window !== 'undefined' && !window.matchMedia('(min-width: 1024px)').matches);
+  // 오토봇 「CRM에서 채팅방 열기」(/crm?miso=고객번호) — 휴대폰은 텔레CRM 앱의 미소 방으로 보낸다
+  const misoId = (new URLSearchParams(location.search).get('miso') ?? '').replace(/\D/g, '');
+  const phoneMiso = phone && /^\d{5,10}$/.test(misoId);
 
   useEffect(() => {
-    if (getToken()) {
-      setReady(true);
-      return;
-    }
+    if (phoneMiso) window.location.replace(`/go/miso.html?id=${misoId}`);
+  }, [phoneMiso, misoId]);
+
+  useEffect(() => {
+    if (getToken()) return; // 이미 로그인 — ready 는 처음부터 true
     let cancel = false;
     void tryRestoreCrmSession().finally(() => {
       if (!cancel) setReady(true);
@@ -27,9 +34,6 @@ export function CrmShortcutEntry() {
       cancel = true;
     };
   }, []);
-  const phone =
-    isCbiseoStaffNativeApp() ||
-    (typeof window !== 'undefined' && !window.matchMedia('(min-width: 1024px)').matches);
   let pathname = '/m/quote';
   let search = '';
   if (!phone) {
@@ -38,7 +42,7 @@ export function CrmShortcutEntry() {
     pathname = '/admin/crm';
     search = `?${params.toString()}`;
   }
-  if (!ready) return null;
+  if (phoneMiso || !ready) return null;
   if (!getToken()) {
     rememberResumeTarget(pathname, search);
     return <Navigate to="/login" state={{ from: { pathname, search, hash: '' } }} replace />;

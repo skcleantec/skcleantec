@@ -55,6 +55,7 @@ import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
 import { MISO_WEB_EXTENSION_PUBLISHED, misoWebBackToList, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { useMisoRoomLink } from '../../../hooks/useMisoRoomLink';
 import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
 import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord } from '../../../api/misoCustomers';
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
@@ -1982,6 +1983,20 @@ export function CrmPage() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [misoWebMode, handleMisoWebRoomChange, misoWebRefresh]);
+
+  // 주소로 미소 방 바로 열기 — /crm?miso=고객번호 (오토봇 텔레그램 「CRM에서 채팅방 열기」)
+  useMisoRoomLink({
+    enabled: !isMobileApp && misoPlatformEnabled,
+    misoWebMode,
+    extensionAvailable: misoWeb.available,
+    openMisoBar: () => {
+      if (!misoBarOpen) {
+        setIntegrationBar('miso');
+        void refreshMisoStatus();
+      }
+    },
+    notify: showDispatchNotice,
+  });
 
   /** 알림의 「바로 열기」 — 미소 창에서 그 고객 방을 연다. 정보 갖고오기는 상담사가 누른다. */
   const openMisoWebAlert = useCallback(

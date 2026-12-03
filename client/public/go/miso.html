@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>미소 고객 방 열기 · 텔레CRM</title>
+<style>
+  :root { --bg: #f6f5fb; --card: #fff; --fg: #1e1b2e; --sub: #5b5873; --accent: #7c3aed; --line: #e6e3f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14121c; --card: #1d1a28; --fg: #f1effa; --sub: #a9a5bf; --accent: #a78bfa; --line: #2d2940; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+    font: 15px/1.6 system-ui, -apple-system, 'Malgun Gothic', sans-serif; padding: 24px 16px; box-sizing: border-box; }
+  .card { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px 20px; text-align: center; }
+  h1 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 0 0 16px; color: var(--sub); font-size: 14px; }
+  a.btn { display: block; padding: 12px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
+  a.sub { display: inline-block; margin-top: 12px; color: var(--sub); font-size: 13px; }
+  .id { font-weight: 700; color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>미소 고객 방 열기</h1>
+  <p id="msg">텔레CRM 앱에서 고객 <span class="id" id="cid"></span> 채팅방을 엽니다.</p>
+  <a class="btn" id="open" href="#">텔레CRM 앱에서 열기</a>
+  <a class="sub" href="https://miso.kr/partner-web/chat" rel="noopener">PC에서는 미소 웹 열기</a>
+</div>
+<script>
+  (function () {
+    var id = (new URLSearchParams(location.search).get('id') || '').replace(/\D/g, '');
+    var ok = id.length >= 5 && id.length <= 10;
+    document.getElementById('cid').textContent = ok ? '(' + id + ')' : '';
+    if (!ok) {
+      document.getElementById('msg').textContent = '고객 번호가 없는 링크입니다.';
+      document.getElementById('open').style.display = 'none';
+      return;
+    }
+    var ua = navigator.userAgent;
+    var isAndroid = /Android/i.test(ua);
+    // 카카오톡 안 브라우저는 앱 열기를 막고 카톡방으로 돌아간다 → 크롬(기본 브라우저)으로 먼저 빠져나간다
+    if (/KAKAOTALK/i.test(ua)) {
+      location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+      document.getElementById('msg').textContent = '크롬에서 다시 엽니다. 안 열리면 아래 버튼을 눌러 주세요.';
+    }
+    var fallback = encodeURIComponent('https://play.google.com/store/apps/details?id=com.cbiseo.marketer');
+    var link = isAndroid
+      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;S.browser_fallback_url=' + fallback + ';end'
+      : 'cbtelecrm://miso/room/' + id;
+    document.getElementById('open').href = link;
+    if (isAndroid && !/KAKAOTALK/i.test(ua)) location.href = link;
+    else document.getElementById('msg').textContent = '안드로이드 휴대폰의 텔레CRM 앱에서 열리는 링크입니다. 고객 번호: ' + id;
+  })();
+</script>
+</body>
+</html>
