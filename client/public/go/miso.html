@@ -44,7 +44,7 @@
     }
     var fallback = encodeURIComponent('https://play.google.com/store/apps/details?id=com.cbiseo.marketer');
     var link = isAndroid
-      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;package=com.cbiseo.marketer;S.browser_fallback_url=' + fallback + ';end'
+      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;S.browser_fallback_url=' + fallback + ';end'
       : 'cbtelecrm://miso/room/' + id;
     document.getElementById('open').href = link;
     if (isAndroid && !/KAKAOTALK/i.test(ua)) location.href = link;
