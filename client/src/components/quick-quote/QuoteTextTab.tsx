@@ -192,7 +192,14 @@ export function QuoteTextTab({
             onManwon(e.target.value.replace(/\D/g, '').slice(0, 5));
             resetProgress();
           }}
-          onFocus={(e) => e.currentTarget.scrollIntoView({ block: 'center', behavior: 'smooth' })}
+          onFocus={(e) => {
+            // 다시 누르면 전에 적은 금액을 지우고 새로 적게 한다
+            if (manwon) {
+              onManwon('');
+              resetProgress();
+            }
+            e.currentTarget.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }}
         />
       </label>
 
