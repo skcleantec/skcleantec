@@ -13,3 +13,9 @@
 - 빌드: 태그 `miso-extension-v1.0.0` 을 올리면 GitHub Actions(`miso-extension-release.yml`)가 Setup.exe 를 만든다.
 
 개인정보 처리방침: https://www.cbiseo.com/privacy/miso-extension.html
+
+## 웹 스토어 없이 배포 (지금 방식, 2026-12-03~)
+업데이트가 잦은 동안은 심사를 기다리지 않도록 폴더 설치 + 자동 받기 도우미로 배포한다. 기능이 굳으면 웹 스토어판으로 옮긴다.
+- 새 버전 내기: `extension/manifest.json` 버전 올리기 → `./build-dist.sh` → `dist/` 까지 staging 에 커밋·푸시. 각 PC가 10분 안에 받고, 미소 창 위쪽이 「업데이트」로 바뀐다.
+- 처음 설치: `dist/MisoExtension-Install.zip` (CRM 「미소 웹 설치」 줄의 「설치 묶음 받기」) → 압축 풀고 `install.bat` → chrome://extensions 에서 「압축해제된 확장 프로그램 로드」로 `%LOCALAPPDATA%\Cbiseo\MisoExtension\extension` 선택.
+- 도우미: 작업 스케줄러 `CbiseoMisoExtensionUpdate` (10분마다 `update.ps1`, 기록은 `update.log`). 끄기: `uninstall.bat`.

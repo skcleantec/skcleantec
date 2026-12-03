@@ -16,9 +16,13 @@ export const MISO_WEB_MIN_VERSION = '0.2.0';
 export const MISO_WEB_EXTENSION_PUBLISHED = true;
 export const MISO_WEB_EXTENSION_ID = 'himajhgkdegfimljjcphkfdnihkknecc';
 export const MISO_WEB_STORE_URL = `https://chromewebstore.google.com/detail/${MISO_WEB_EXTENSION_ID}`;
-/** 마케터 PC 자동 설치 파일 — 크롬에 「항상 설치」 규칙을 넣는다 (tools/miso-extension) */
+/**
+ * 설치 묶음(웹 스토어 없이) — install.bat 이 확장 폴더를 받고 10분마다 새 버전을 받아 둔다.
+ * 크롬에는 「압축해제된 확장 프로그램」으로 한 번 넣는다. (tools/miso-extension/updater, dist)
+ * 기능이 굳으면 웹 스토어판(MISO_WEB_STORE_URL)으로 옮긴다.
+ */
 export const MISO_WEB_SETUP_URL =
-  'https://github.com/skcleantec/skcleantec/releases/download/miso-extension-v1.0.0/MisoExtension-Setup-1.0.0.exe';
+  'https://github.com/skcleantec/skcleantec/raw/staging/tools/miso-extension/dist/MisoExtension-Install.zip';
 
 export type MisoWebRoom = { customerId: string; title: string };
 

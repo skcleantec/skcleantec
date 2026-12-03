@@ -336,7 +336,10 @@ chrome.runtime.onInstalled.addListener(() => void setUpdate(null));
 chrome.alarms?.create?.('cbExtUpdate', { periodInMinutes: 60 });
 chrome.alarms?.onAlarm?.addListener((a) => {
   if (a.name === 'cbExtUpdate') checkStore();
+  if (a.name === 'cbFolderVer') void checkFolderVersion();
 });
+// 폴더 확장: 업데이트 도우미(10분마다)가 폴더를 바꾸면 1분 안에 「업데이트」가 뜨게
+if (!chrome.runtime.getManifest().update_url) chrome.alarms?.create?.('cbFolderVer', { periodInMinutes: 1 });
 // 서비스 워커가 깨어 있을 때 폴더 버전은 자주 본다(가벼움)
 setInterval(checkFolderVersion, 15000);
 void checkFolderVersion();
