@@ -53,7 +53,7 @@
     const state = st && st.state ? st.state : 'nokey';
     linkEl.dataset.state = state;
     linkEl.textContent =
-      state === 'ok' ? '오토봇 딱지 연결됨' : state === 'broken' ? '오토봇 딱지 연결 끊김' : '오토봇 딱지 연결 안 됨';
+      state === 'ok' ? `오토봇 딱지 연결됨 · ${Number(st.count) || 0}건` : state === 'broken' ? '오토봇 딱지 연결 끊김' : '오토봇 딱지 연결 안 됨';
     linkEl.title =
       state === 'ok'
         ? '다른 PC·오토봇과 같은 딱지를 씁니다'
