@@ -37,7 +37,7 @@
     }
     var isAndroid = /Android/i.test(navigator.userAgent);
     var link = isAndroid
-      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;package=com.skcleantec.telecrm;end'
+      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;end'
       : 'cbtelecrm://miso/room/' + id;
     document.getElementById('open').href = link;
     if (isAndroid) location.href = link;
