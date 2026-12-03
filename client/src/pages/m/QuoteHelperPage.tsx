@@ -16,6 +16,7 @@ import { QuoteAreaTab } from '../../components/quick-quote/QuoteAreaTab';
 import { QuoteAiTab } from '../../components/quick-quote/QuoteAiTab';
 import { QuoteAddressTab } from '../../components/quick-quote/QuoteAddressTab';
 import { QuoteMyPhrasesTab } from '../../components/quick-quote/QuoteMyPhrasesTab';
+import { QuoteQuickPhrases } from '../../components/quick-quote/QuoteQuickPhrases';
 import { QuotePhraseManager } from '../../components/quick-quote/QuotePhraseManager';
 import { useQuotePwaHead } from '../../components/quick-quote/useQuotePwaHead';
 import { QuoteDock, type QuoteDockTab } from '../../components/quick-quote/QuoteDock';
@@ -177,6 +178,10 @@ export function QuoteHelperPage() {
           ) : null}
           {embedded ? null : <QuoteInstallHint />}
         </header>
+        {/* 견적 화면 위쪽 — 내 문구 번호 줄: 누르면 바로 복사 */}
+        {!blocked && tab === 'quote' && brand.activeOperatingCompanyId ? (
+          <QuoteQuickPhrases onToast={setToast} onOpenAll={() => setTab('phrases')} />
+        ) : null}
       </div>
 
       {blocked ? (
