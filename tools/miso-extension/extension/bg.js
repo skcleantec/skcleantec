@@ -226,6 +226,12 @@ async function handle(msg) {
       setTimeout(() => chrome.runtime.reload(), 150);
       return { ok: true, reloading: true, version };
     }
+    case 'updateStatus': {
+      // 새 버전 받기 점검용 (키·고객 정보 없음)
+      const v = await chrome.storage.session.get(['cbRemoteLast', 'cbNativeLast', 'cbNativeFailAt']);
+      const u = (await chrome.storage.local.get('cbExtUpdate')).cbExtUpdate || null;
+      return { ok: true, version, id: chrome.runtime.id, remote: v.cbRemoteLast || null, native: v.cbNativeLast || null, failAt: v.cbNativeFailAt || null, pending: u };
+    }
     case 'setBadges': {
       // 청소비서 저장 상태(B) — { 고객번호: { label, tone } } 를 미소 창이 읽는 저장소에 둔다
       const map = msg.args && typeof msg.args.badges === 'object' ? msg.args.badges : {};
@@ -503,13 +509,14 @@ function nativeUpdate(force) {
     const r = await new Promise((resolve) => {
       try {
         chrome.runtime.sendNativeMessage(NATIVE_HOST, { cmd: 'update' }, (res) => {
-          if (chrome.runtime.lastError || !res) resolve({ ok: false });
+          if (chrome.runtime.lastError || !res) resolve({ ok: false, error: chrome.runtime.lastError ? String(chrome.runtime.lastError.message || '').slice(0, 160) : 'no-reply' });
           else resolve(res);
         });
       } catch (e) {
         resolve({ ok: false });
       }
     });
+    await chrome.storage.session.set({ cbNativeLast: { at: Date.now(), ok: Boolean(r.ok), error: r.error || null, version: r.version || null } });
     if (!r.ok) await chrome.storage.session.set({ cbNativeFailAt: Date.now() });
     await checkFolderVersion();
     return r;
@@ -524,6 +531,7 @@ async function checkRemote() {
     const res = await fetch(DIST_URL + '?t=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) return;
     const j = await res.json();
+    await chrome.storage.session.set({ cbRemoteLast: { at: Date.now(), version: j && j.version } });
     const running = chrome.runtime.getManifest().version;
     if (!j || typeof j.version !== 'string' || j.version === running) return;
     // 폴더에 이미 받아져 있으면 도우미를 부를 필요 없음

@@ -2,6 +2,10 @@
 # 받은 요청 한 개를 처리하고 끝난다. 표준 출력에는 크롬에게 보내는 답만 쓴다.
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:LOCALAPPDATA 'Cbiseo\MisoExtension'
+function Write-HostLog($m) {
+  try { Add-Content -Path (Join-Path $Root 'host.log') -Value ('{0} {1}' -f (Get-Date -Format 's'), $m) -Encoding UTF8 } catch {}
+}
+Write-HostLog 'start'
 function Send-Reply($obj) {
   $json = ConvertTo-Json $obj -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
@@ -27,7 +31,9 @@ try {
   $mf = Join-Path $Root 'extension\manifest.json'
   $ver = ''
   if (Test-Path $mf) { $ver = (Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json).version }
+  Write-HostLog ('done ' + $ver)
   Send-Reply @{ ok = $true; version = $ver }
 } catch {
+  Write-HostLog ('error: ' + $_.Exception.Message)
   try { Send-Reply @{ ok = $false; error = 'failed' } } catch {}
 }
