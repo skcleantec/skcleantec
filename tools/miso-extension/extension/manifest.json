@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "청소비서 미소 연동",
-  "version": "0.6.4",
+  "version": "0.7.0",
   "description": "청소비서 CRM 전용: 미소 파트너 웹을 CRM 옆에 좁게 띄우고, CRM에서 고객 정보 갖고오기·채팅방 열기·안내 보내기를 할 수 있게 합니다.",
   "background": {
     "service_worker": "bg.js"
@@ -18,7 +18,8 @@
     "https://www.skcleantec.com/*",
     "https://skcleantec.com/*",
     "https://*.r2.dev/*",
-    "https://res.cloudinary.com/*"
+    "https://res.cloudinary.com/*",
+    "https://auto.skcleantec.com/*"
   ],
   "content_scripts": [
     {
@@ -48,6 +49,10 @@
       "run_at": "document_start"
     }
   ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
   "icons": {
     "16": "icons/16.png",
     "48": "icons/48.png",

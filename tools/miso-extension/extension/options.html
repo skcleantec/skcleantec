@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>청소비서 미소 연동 설정</title>
+<style>
+  body { font: 14px/1.5 system-ui, -apple-system, 'Malgun Gothic', sans-serif; color: #1e293b; margin: 0; padding: 18px 20px; min-width: 360px; background: #fff; }
+  h1 { font-size: 15px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; color: #475569; font-size: 13px; }
+  label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+  .row { display: flex; gap: 6px; }
+  input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+  input:focus { outline: 2px solid #8b5cf6; outline-offset: 1px; border-color: #8b5cf6; }
+  button { padding: 8px 12px; border-radius: 8px; border: 1px solid #7c3aed; background: #7c3aed; color: #fff; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+  button.ghost { background: #fff; color: #5b21b6; border-color: #ddd6fe; }
+  #msg { margin-top: 12px; font-size: 13px; min-height: 20px; }
+  .ok { color: #166534; } .bad { color: #b91c1c; } .muted { color: #64748b; }
+</style>
+</head>
+<body>
+  <h1>오토봇 딱지 연결</h1>
+  <p>연결 키를 넣으면 미소 목록의 「다른업체고용」「계약확정」「취소」 딱지를 오토봇과 모든 PC가 같이 씁니다. 비워 두면 이 PC에서 본 딱지만 보입니다.</p>
+  <label for="key">연결 키</label>
+  <div class="row">
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="연결 키 붙여넣기">
+    <button id="save" type="button">저장</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="check" class="ghost" type="button">연결 확인</button>
+    <button id="clear" class="ghost" type="button">키 지우기</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <script src="options.js"></script>
+</body>
+</html>
