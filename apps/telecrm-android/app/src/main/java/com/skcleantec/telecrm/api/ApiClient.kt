@@ -89,6 +89,26 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /** 미소 고객번호들의 청소비서 저장 상태 (없는 번호는 빠짐) — 미소 화면 딱지·전화 버튼용 */
+    fun misoCustomersLookup(token: String, customerIds: List<String>, workBrand: String): Result<JSONArray> {
+        return runCatching {
+            val arr = JSONArray()
+            customerIds.distinct().take(50).forEach { arr.put(it) }
+            if (arr.length() == 0) return Result.success(JSONArray())
+            val body = JSONObject().put("customerIds", arr).toString().toRequestBody(jsonMedia)
+            val request = Request.Builder()
+                .url("$baseUrl/api/crm/miso-customers/lookup?workBrand=" + java.net.URLEncoder.encode(workBrand, "UTF-8"))
+                .addHeader("Authorization", "Bearer $token")
+                .post(body)
+                .build()
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw IllegalStateException("미소 고객 조회 실패")
+                JSONObject(raw).optJSONArray("customers") ?: JSONArray()
+            }
+        }
+    }
+
     fun listCallSessions(token: String, fromYmd: String, toYmd: String, phone: String): Result<JSONArray> {
         val digits = java.net.URLEncoder.encode(phone.filter { it.isDigit() }, Charsets.UTF_8.name())
         return authorizedGet(

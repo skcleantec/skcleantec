@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 아래 메뉴 「미소」 아이콘: 말풍선 안에 M -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,2C6.48,2 2,5.92 2,10.75c0,2.7 1.41,5.1 3.62,6.7L4.9,21.2c-0.08,0.42 0.36,0.74 0.74,0.53l4.1,-2.27c0.73,0.12 1.49,0.19 2.26,0.19 5.52,0 10,-3.92 10,-8.75S17.52,2 12,2zM16.6,14h-1.7v-4.2l-1.95,3.1h-1.9L9.1,9.8V14H7.4V7.2h1.75L12,11.6l2.85,-4.4h1.75z" />
+</vector>

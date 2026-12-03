@@ -16,4 +16,9 @@
         android:id="@+id/nav_messages"
         android:icon="@android:drawable/ic_dialog_email"
         android:title="@string/tab_messages" />
+    <!-- SK클린텍(업체코드 sk)만 보임 — MainActivity 가 숨김 처리 -->
+    <item
+        android:id="@+id/nav_miso"
+        android:icon="@drawable/ic_nav_miso"
+        android:title="미소" />
 </menu>

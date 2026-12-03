@@ -146,7 +146,6 @@ class MainActivity : AppCompatActivity() {
         requestRuntimePermissions()
 
         binding.logoutButton.setOnClickListener { logout() }
-        binding.misoButton.setOnClickListener { com.skcleantec.telecrm.miso.MisoWebActivity.open(this) }
 
         // 필수 설정 모아 보기 — 꺼진 설정을 여기서 바로 켬
         binding.setupButton.setOnClickListener {
@@ -167,7 +166,14 @@ class MainActivity : AppCompatActivity() {
         binding.viewPager.offscreenPageLimit = 1
         binding.bottomNav.selectedItemId = R.id.nav_dial
 
+        // 「미소」 탭: SK클린텍만. 누르면 미소 화면을 열고 탭 선택은 그대로 둔다
+        binding.bottomNav.menu.findItem(R.id.nav_miso)?.isVisible =
+            com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(this)
         binding.bottomNav.setOnItemSelectedListener { item ->
+            if (item.itemId == R.id.nav_miso) {
+                com.skcleantec.telecrm.miso.MisoWebActivity.open(this)
+                return@setOnItemSelectedListener false
+            }
             binding.viewPager.currentItem = when (item.itemId) {
                 R.id.nav_dial -> 0
                 R.id.nav_incoming -> 1

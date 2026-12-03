@@ -19,6 +19,16 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.graphics.Color
+import android.view.Gravity
+import android.graphics.drawable.GradientDrawable
+import com.skcleantec.telecrm.api.ApiClient
+import com.skcleantec.telecrm.auth.TokenStore
+import com.skcleantec.telecrm.telephony.TelecrmCallHelper
+import org.json.JSONArray
+import java.util.concurrent.Executors
 import android.widget.ProgressBar
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -52,14 +62,17 @@ class MisoWebActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         title = "미소"
 
-        val root = FrameLayout(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(buildTopBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        val frame = FrameLayout(this)
         web = WebView(this)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
             visibility = View.GONE
         }
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)))
+        frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)))
+        root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         // 위쪽 상태 표시줄(안테나·시계)과 아래쪽 시스템 바·키보드에 화면이 가리지 않게 여백을 준다
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -183,6 +196,7 @@ class MisoWebActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        io.shutdownNow()
         main.removeCallbacksAndMessages(null)
         web.destroy()
         super.onDestroy()
@@ -291,13 +305,178 @@ class MisoWebActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun onEvent(json: String?) {
-            /* 방 바뀜·목록 알림 — 나중에 CRM 연동에 쓴다 */
+            // 미소 목록·방 알림 → 청소비서 저장 상태 딱지, 전화 버튼
+            val ev = try {
+                JSONObject(json ?: return)
+            } catch (e: Exception) {
+                return
+            }
+            main.post { handleMisoEvent(ev) }
         }
 
         @JavascriptInterface
         fun onResult(reqId: String?, json: String?) {
             if (reqId == "open") main.post { onOpenResult(json) }
+            if (reqId?.startsWith("extract:") == true) main.post { onExtractResult(reqId.removePrefix("extract:"), json) }
         }
+    }
+
+    // ── 위쪽 줄: ← CRM · 미소 · 📞 전화 ─────────────────────────
+    private lateinit var callButton: TextView
+    private lateinit var roomLabel: TextView
+
+    private fun buildTopBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#1E1B4B"))
+            setPadding(dp(8), 0, dp(8), 0)
+        }
+        val back = TextView(this).apply {
+            text = "← CRM"
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(10), dp(8), dp(12), dp(8))
+            contentDescription = "청소비서 CRM 으로 돌아가기"
+            setOnClickListener { finish() }
+        }
+        roomLabel = TextView(this).apply {
+            text = "미소"
+            setTextColor(Color.parseColor("#C4B5FD"))
+            textSize = 13f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        callButton = TextView(this).apply {
+            text = "📞 전화"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#16A34A"))
+            }
+            visibility = View.GONE
+            setOnClickListener { callCurrent() }
+        }
+        bar.addView(back)
+        bar.addView(roomLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(callButton)
+        return bar
+    }
+
+    // ── 청소비서 연동: 목록 딱지(저장 상태·📞) / 지금 방의 전화번호 ─────────────
+    private val io = Executors.newSingleThreadExecutor()
+    private val tokenStore by lazy { TokenStore.get(this) }
+    private val api by lazy { ApiClient.fromContext(this) }
+    private val badges = HashMap<String, JSONObject>()
+    private val crmPhones = HashMap<String, String>()
+    private val misoPhones = HashMap<String, String>()
+    private val lookedUpAt = HashMap<String, Long>()
+    private var currentRoomId: String? = null
+    private var currentRoomName: String? = null
+
+    private fun handleMisoEvent(ev: JSONObject) {
+        when (ev.optString("type")) {
+            "list" -> {
+                val rows = ev.optJSONArray("rows") ?: return
+                val ids = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("customerId") }
+                lookupCrm(ids)
+            }
+            "room" -> {
+                val room = ev.optJSONObject("room")
+                val id = room?.optString("customerId")?.takeIf { it.isNotBlank() }
+                currentRoomId = id
+                currentRoomName = room?.optString("title")?.replace(Regex("\\s*고객님\\s*$"), "")?.trim()
+                roomLabel.text = if (id == null) "미소" else "미소 · ${currentRoomName ?: ""} ($id)"
+                updateCallButton()
+                if (id != null) {
+                    lookupCrm(listOf(id), force = true)
+                    // 미소 방의 「전화번호」 칸도 읽는다 (CRM 「정보 갖고오기」와 같은 읽기, 미소에 아무것도 보내지 않음)
+                    if (!misoPhones.containsKey(id)) {
+                        main.postDelayed({
+                            if (currentRoomId == id) {
+                                web.evaluateJavascript(
+                                    "window.__cbAppCmd && window.__cbAppCmd(${JSONObject.quote("extract:$id")}, 'extract', null)",
+                                    null,
+                                )
+                            }
+                        }, 600)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onExtractResult(id: String, json: String?) {
+        val r = try {
+            JSONObject(json ?: return)
+        } catch (e: Exception) {
+            return
+        }
+        val phone = r.optString("phone").filter { it.isDigit() }
+        if (r.optBoolean("ok") && phone.length >= 8) {
+            misoPhones[id] = phone
+            if (currentRoomId == id) updateCallButton()
+        }
+    }
+
+    private fun phoneFor(id: String?): String? = id?.let { crmPhones[it] ?: misoPhones[it] }
+
+    private fun updateCallButton() {
+        callButton.visibility = if (phoneFor(currentRoomId) != null) View.VISIBLE else View.GONE
+    }
+
+    private fun callCurrent() {
+        val phone = phoneFor(currentRoomId) ?: return
+        TelecrmCallHelper.placeCall(this, phone, customerMatch = currentRoomName)
+    }
+
+    /** 청소비서에 저장된 미소 고객 상태를 묻고 미소 목록 딱지로 넘긴다 (1분에 한 번씩만) */
+    private fun lookupCrm(ids: List<String>, force: Boolean = false) {
+        val token = tokenStore.getToken() ?: return
+        val now = System.currentTimeMillis()
+        val want = ids.filter { Regex("^\\d{5,10}$").matches(it) }.distinct()
+            .filter { force || now - (lookedUpAt[it] ?: 0L) > 60_000 }
+            .take(50)
+        if (want.isEmpty()) return
+        want.forEach { lookedUpAt[it] = now }
+        io.execute {
+            val res = api.misoCustomersLookup(token, want, MISO_BRAND)
+            val list = res.getOrNull() ?: return@execute
+            main.post { applyCrmRecords(list) }
+        }
+    }
+
+    private fun applyCrmRecords(list: JSONArray) {
+        if (list.length() == 0) return
+        for (i in 0 until list.length()) {
+            val r = list.optJSONObject(i) ?: continue
+            val id = r.optString("customerId").takeIf { it.isNotBlank() } ?: continue
+            val status = r.optString("status")
+            val kind = r.optString("kind")
+            val tone = when {
+                status == "OTHER_COMPANY_HIRED" -> "hired"
+                kind == "inquiry" || status == "RESERVED" -> "contract"
+                status == "FULFILLED" -> "done"
+                status == "ABSENT" || status == "ON_HOLD" -> "warn"
+                else -> "crm"
+            }
+            val label = r.optString("statusLabel").let { if (kind == "inquiry") "예약 · $it" else it }.take(12)
+            val phone = r.optString("customerPhone").filter { it.isDigit() }
+            if (phone.length >= 8) crmPhones[id] = phone
+            badges[id] = JSONObject().put("label", label).put("tone", tone).put("phone", phone.length >= 8)
+        }
+        val all = JSONObject()
+        badges.forEach { (k, v) -> all.put(k, v) }
+        web.evaluateJavascript(
+            "window.chrome && chrome.storage && chrome.storage.local.set({cbMisoCrmBadges: $all})",
+            null,
+        )
+        updateCallButton()
     }
 
     private fun readAsset(path: String): String =
@@ -316,6 +495,12 @@ class MisoWebActivity : AppCompatActivity() {
         // 로그인·첫 인증 단계로 보이는 주소 (이 화면들에서는 채팅으로 보내지 않음)
         private val AUTH_WORDS = listOf("login", "signin", "sign-in", "auth", "cert", "verify", "join", "signup", "register", "password", "agree", "terms", "otp")
         const val EXTRA_CUSTOMER_ID = "miso_customer_id"
+        // 이 화면은 SK클린텍(업체코드 sk)만 쓴다. 청소비서 저장 상태도 SK클린텍 브랜드로 묻는다.
+        const val MISO_TENANT = "sk"
+        private const val MISO_BRAND = "sk"
+
+        fun isAvailable(context: Context): Boolean =
+            TokenStore.get(context).getTenantSlug()?.trim()?.equals(MISO_TENANT, ignoreCase = true) == true
 
         fun open(context: Context, customerId: String? = null) {
             val i = Intent(context, MisoWebActivity::class.java)
