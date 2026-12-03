@@ -1,7 +1,9 @@
 import { Navigate, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { isCbiseoStaffNativeApp } from '../../../utils/cbiseoNativeApp';
 import { getToken } from '../../../stores/auth';
 import { rememberResumeTarget } from '../../../api/sessionGate';
+import { tryRestoreCrmSession } from '../../../auth/crmSessionRestore';
 
 /**
  * `www.cbiseo.com/crm` — CRM만 쓰는 입구.
@@ -10,6 +12,21 @@ import { rememberResumeTarget } from '../../../api/sessionGate';
  */
 export function CrmShortcutEntry() {
   const location = useLocation();
+  const [ready, setReady] = useState(() => Boolean(getToken()));
+
+  useEffect(() => {
+    if (getToken()) {
+      setReady(true);
+      return;
+    }
+    let cancel = false;
+    void tryRestoreCrmSession().finally(() => {
+      if (!cancel) setReady(true);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, []);
   const phone =
     isCbiseoStaffNativeApp() ||
     (typeof window !== 'undefined' && !window.matchMedia('(min-width: 1024px)').matches);
@@ -21,6 +38,7 @@ export function CrmShortcutEntry() {
     pathname = '/admin/crm';
     search = `?${params.toString()}`;
   }
+  if (!ready) return null;
   if (!getToken()) {
     rememberResumeTarget(pathname, search);
     return <Navigate to="/login" state={{ from: { pathname, search, hash: '' } }} replace />;

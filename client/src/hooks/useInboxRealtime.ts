@@ -6,14 +6,11 @@ import { useVisibilityInterval } from './useVisibilityInterval';
 
 /**
  * 서버 WS가 인증을 거부했을 때 닫는 코드들.
- * - 4001: token required (없음)
- * - 4002: invalid token (만료·서명 불일치 등)
- * - 1008: policy violation (브라우저/프록시가 정책으로 끊은 경우)
- *
- * 이 코드들이 오면 같은 토큰으로 재연결을 시도해도 영원히 실패하므로,
- * 재연결 타이머를 끄고 토큰 자동 폐기 알림(`notifyAuthRejected`)을 보낸다.
+ * - 4001: 토큰 없음
+ * - 4002: 토큰이 만료됐거나 서명이 다름
+ * 1006·1008 처럼 연결만 끊긴 경우는 여기서 로그아웃하지 않고 다시 붙는다.
  */
-const AUTH_REJECT_CLOSE_CODES = new Set<number>([4001, 4002, 1008]);
+const AUTH_REJECT_CLOSE_CODES = new Set<number>([4001, 4002]);
 
 function buildWsUrl(token: string): string {
   const base = import.meta.env.VITE_WS_URL as string | undefined;

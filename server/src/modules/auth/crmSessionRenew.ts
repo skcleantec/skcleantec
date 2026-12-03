@@ -5,6 +5,7 @@ import { config } from '../../config/index.js';
 import { isUserEmployedOnYmd, kstTodayYmd } from '../users/userEmployment.js';
 import type { TenantStaffAccessFields } from '../tenants/tenant.service.js';
 import { authMiddleware, type AuthPayload } from './auth.middleware.js';
+import { staffAccessVersionMatches } from './crmRefreshSession.js';
 
 /** CRM을 켜 둔 동안만 쓰는 세션 길이. 로그인·다른 API는 config.jwtExpiresIn 그대로. */
 export const CRM_SESSION_TTL = '30d' as const;
@@ -26,12 +27,15 @@ export type CrmRenewAccount = {
   tenantId: string;
   hireDate: Date | null;
   resignationDate: Date | null;
+  staffAuthVersion: number;
   tenant: (TenantStaffAccessFields & { id: string }) | null;
 };
 
 export type CrmRenewDeps = {
   loadAccount: (userId: string, tenantId: string) => Promise<CrmRenewAccount | null>;
   assertTenantAllowed: (tenant: TenantStaffAccessFields & { id: string }) => Promise<void>;
+  /** CRM 화면에서만. 쿠키를 연장하거나 새로 심는다. 실패해도 접근 토큰 응답은 막지 않는다. */
+  persistCrmRefresh?: (req: Request, res: Response, account: CrmRenewAccount) => Promise<void>;
 };
 
 /** 로그인 `sendStaffLoginSuccess`와 같은 payload. 호출부 JWT를 다시 서명하지 않는다. */
@@ -42,6 +46,7 @@ export function buildStaffLoginAuthPayload(
     role: string;
     isTenantOwner?: boolean | null;
     platformSupportAccessId?: string | null;
+    staffAuthVersion?: number;
   },
   tenantId: string,
 ): AuthPayload {
@@ -52,6 +57,7 @@ export function buildStaffLoginAuthPayload(
     tenantId,
     isTenantOwner: user.role === 'ADMIN' ? (user.isTenantOwner ?? undefined) : undefined,
     isPlatformSupportAccess: user.platformSupportAccessId ? true : undefined,
+    av: user.staffAuthVersion ?? 0,
   };
 }
 
@@ -188,6 +194,12 @@ async function handleCrmSessionRenew(req: Request, res: Response, deps: CrmRenew
     return;
   }
 
+  const tokenAv = (auth as AuthPayload).av;
+  if (!staffAccessVersionMatches(tokenAv, account.staffAuthVersion)) {
+    res.status(401).json({ error: '로그인이 만료되었습니다.', code: 'token_expired' });
+    return;
+  }
+
   if (!account.platformSupportAccessId) {
     if (!account.tenant) {
       res.status(401).json({ error: INACTIVE_MESSAGE });
@@ -202,6 +214,14 @@ async function handleCrmSessionRenew(req: Request, res: Response, deps: CrmRenew
         return;
       }
       throw e;
+    }
+  }
+
+  if (deps.persistCrmRefresh) {
+    try {
+      await deps.persistCrmRefresh(req, res, account);
+    } catch (e) {
+      console.error('[auth/crm-refresh]', e instanceof Error ? e.name : 'persist');
     }
   }
 

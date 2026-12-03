@@ -26,6 +26,8 @@ export interface AuthPayload {
   crewViewerRole?: CrewViewerRole;
   /** 크루 JWT만 — 미리보기 발급 시 정산표 등에서 조장 비번 검증 생략 */
   crewJwtSource?: CrewJwtSource;
+  /** 비밀번호 변경·계정 정지 버전. 없으면 0으로 본다. */
+  av?: number;
 }
 
 export function authMiddleware(req: Request, res: Response, next: NextFunction) {

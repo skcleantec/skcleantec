@@ -41,6 +41,7 @@ function activeAccount(overrides: Partial<CrmRenewAccount> = {}): CrmRenewAccoun
     tenantId: 'tenant-1',
     hireDate: null,
     resignationDate: null,
+    staffAuthVersion: 0,
     tenant: {
       id: 'tenant-1',
       status: 'ACTIVE',

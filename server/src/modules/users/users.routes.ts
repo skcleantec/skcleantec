@@ -1298,6 +1298,12 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
       Object.keys(data).length > 0
         ? await tx.user.update({ where: { id }, data, select: userSelect })
         : await tx.user.findUniqueOrThrow({ where: { id }, select: userSelect });
+    if (data.passwordHash) {
+      await tx.user.updateMany({
+        where: { id, tenantId },
+        data: { staffAuthVersion: { increment: 1 } },
+      });
+    }
     if (membershipInput && userRoleSupportsOperatingMembership(u.role)) {
       await syncUserOperatingCompanies(tx, tenantId, id, membershipInput);
     }
@@ -1359,9 +1365,9 @@ router.delete('/:id', requireStaffPermission('admin.users'), async (req, res) =>
     res.status(404).json({ error: '사용자를 찾을 수 없습니다.' });
     return;
   }
-  await prisma.user.update({
-    where: { id },
-    data: { isActive: false },
+  await prisma.user.updateMany({
+    where: { id, tenantId },
+    data: { isActive: false, staffAuthVersion: { increment: 1 } },
   });
   res.json({ ok: true });
 });

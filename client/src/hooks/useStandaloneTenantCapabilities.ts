@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getMe, isAuthSessionExpiredError } from '../api/auth';
+import { notifyAuthRejected } from '../api/sessionGate';
 import { bootstrapAuthMeFromLocal, type AuthMeSnapshot } from '../api/authMeSnapshot';
-import { clearToken } from '../stores/auth';
 import type { TenantCapabilitiesState } from './useTenantCapabilities';
 import { parseTelecrmCapabilitiesFromMe } from '../utils/telecrmCapabilities';
 
@@ -59,7 +59,7 @@ export function useStandaloneTenantCapabilities(token: string | null): TenantCap
       .catch((e) => {
         if (cancelled) return;
         if (isAuthSessionExpiredError(e)) {
-          clearToken();
+          notifyAuthRejected('me_check', 401, 'admin');
           setState(loadingCapabilities);
           return;
         }

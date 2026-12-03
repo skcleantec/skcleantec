@@ -71,6 +71,15 @@ import {
 } from '../auth-signup/signupOAuthAccountLink.service.js';
 import { buildStaffLoginAuthPayload, mountCrmSessionRenew } from './crmSessionRenew.js';
 import { crmSessionRenewDeps } from './crmSessionRenew.db.js';
+import { staffAccessVersionMatches } from './crmRefreshSession.js';
+import {
+  bumpStaffAuthVersion,
+  extendCrmRefresh,
+  findCrmRefreshByHash,
+  issueCrmRefreshCookie,
+  revokeCrmRefreshByHash,
+} from './crmRefreshSession.db.js';
+import { mountCrmRefreshSession } from './crmRefreshSession.routes.js';
 
 const profileOnboardingUpload = multer({
   storage: multer.memoryStorage(),
@@ -249,7 +258,8 @@ async function loginWithPassword(req: Request, res: Response) {
       throw e;
     }
   }
-  await sendStaffLoginSuccess(res, user, tenant, loginId);
+  const crmSession = (req.body as { crmSession?: unknown }).crmSession === true;
+  await sendStaffLoginSuccess(res, user, tenant, loginId, { req, crmSession });
 }
 
 type StaffLoginUser = {
@@ -259,6 +269,7 @@ type StaffLoginUser = {
   role: string;
   isTenantOwner?: boolean | null;
   platformSupportAccessId?: string | null;
+  staffAuthVersion?: number;
 };
 
 async function sendStaffLoginSuccess(
@@ -266,11 +277,24 @@ async function sendStaffLoginSuccess(
   user: StaffLoginUser,
   tenant: Awaited<ReturnType<typeof resolveTenantBySlug>>,
   displayLoginId?: string,
+  opts?: { req: Request; crmSession?: boolean },
 ) {
   const payload = buildStaffLoginAuthPayload(user, tenant.id);
   const token = jwt.sign(payload, config.jwtSecret, {
     expiresIn: config.jwtExpiresIn,
   } as jwt.SignOptions);
+  if (opts?.crmSession) {
+    try {
+      await issueCrmRefreshCookie(opts.req, res, {
+        id: user.id,
+        tenantId: tenant.id,
+        role: user.role,
+        staffAuthVersion: user.staffAuthVersion ?? 0,
+      });
+    } catch (e) {
+      console.error('[auth/crm-refresh]', e instanceof Error ? e.name : 'issue');
+    }
+  }
   const tenantConfig = await getTenantConfig(tenant.id);
   const isSupport = Boolean(user.platformSupportAccessId);
   res.json({
@@ -294,10 +318,17 @@ router.post('/team-login', loginWithPassword);
 
 /** CRM을 켜 둔 관리자·마케터만. 만료는 CRM_SESSION_TTL(30d). 다른 로그인 만료는 바꾸지 않는다. */
 mountCrmSessionRenew(router, crmSessionRenewDeps);
+mountCrmRefreshSession(router, {
+  findByHash: findCrmRefreshByHash,
+  extend: extendCrmRefresh,
+  revokeByHash: revokeCrmRefreshByHash,
+  loadAccount: crmSessionRenewDeps.loadAccount,
+  assertTenantAllowed: crmSessionRenewDeps.assertTenantAllowed,
+});
 
 router.post('/oauth/google', async (req, res) => {
   try {
-    const body = req.body as { tenantSlug?: string; idToken?: string };
+    const body = req.body as { tenantSlug?: string; idToken?: string; crmSession?: unknown };
     const tenantSlug = typeof body.tenantSlug === 'string' ? body.tenantSlug.trim() : '';
     const idToken = typeof body.idToken === 'string' ? body.idToken : '';
     if (!idToken.trim()) {
@@ -308,7 +339,10 @@ router.post('/oauth/google', async (req, res) => {
       idToken,
       tenantSlug || undefined,
     );
-    await sendStaffLoginSuccess(res, user, tenant);
+    await sendStaffLoginSuccess(res, user, tenant, undefined, {
+      req,
+      crmSession: body.crmSession === true,
+    });
   } catch (e) {
     if (e instanceof AuthSignupOAuthError) {
       res.status(e.statusCode).json({ error: e.message });
@@ -320,7 +354,7 @@ router.post('/oauth/google', async (req, res) => {
 
 router.post('/oauth/kakao', async (req, res) => {
   try {
-    const body = req.body as { tenantSlug?: string; code?: string; redirectUri?: string };
+    const body = req.body as { tenantSlug?: string; code?: string; redirectUri?: string; crmSession?: unknown };
     const tenantSlug = typeof body.tenantSlug === 'string' ? body.tenantSlug.trim() : '';
     const code = typeof body.code === 'string' ? body.code : '';
     const redirectUri = typeof body.redirectUri === 'string' ? body.redirectUri : '';
@@ -333,7 +367,10 @@ router.post('/oauth/kakao', async (req, res) => {
       redirectUri,
       tenantSlug || undefined,
     );
-    await sendStaffLoginSuccess(res, user, tenant);
+    await sendStaffLoginSuccess(res, user, tenant, undefined, {
+      req,
+      crmSession: body.crmSession === true,
+    });
   } catch (e) {
     if (e instanceof AuthSignupOAuthError) {
       res.status(e.statusCode).json({ error: e.message });
@@ -438,6 +475,7 @@ router.get('/me', authMiddleware, async (req, res) => {
       hireDate: true,
       isTenantOwner: true,
       platformSupportAccessId: true,
+      staffAuthVersion: true,
       tenantId: true,
       marketerAdminLevel: true,
       marketerPermissions: true,
@@ -461,6 +499,10 @@ router.get('/me', authMiddleware, async (req, res) => {
   });
   if (!user) {
     res.status(404).json({ error: '사용자를 찾을 수 없습니다.' });
+    return;
+  }
+  if (!staffAccessVersionMatches(auth.av, user.staffAuthVersion)) {
+    res.status(401).json({ error: '로그인이 만료되었습니다.', code: 'token_expired' });
     return;
   }
   const supportLoginId = user.platformSupportAccessId
@@ -756,6 +798,7 @@ router.patch('/me', authMiddleware, async (req, res) => {
     return;
   }
 
+  const passwordChanged = Boolean(data.passwordHash);
   const updated = await prisma.user.update({
     where: { id: userId },
     data,
@@ -774,6 +817,10 @@ router.patch('/me', authMiddleware, async (req, res) => {
       homeGeoLng: true,
     },
   });
+  const tenantForVersion = authUser.tenantId?.trim();
+  if (passwordChanged && tenantForVersion) {
+    await bumpStaffAuthVersion(tenantForVersion, userId);
+  }
   invalidateTeamLeaderHomeGate(userId);
   res.json({
     ...updated,

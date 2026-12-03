@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import { assertTenantStaffLoginAllowed } from '../tenants/tenant.service.js';
+import { touchCrmRefreshCookie } from './crmRefreshSession.db.js';
 import type { CrmRenewAccount, CrmRenewDeps } from './crmSessionRenew.js';
 
 /** 토큰의 사용자·업체로만 조회한다. id만으로 찾지 않는다. */
@@ -16,6 +17,7 @@ export async function loadCrmRenewAccount(userId: string, tenantId: string): Pro
       tenantId: true,
       hireDate: true,
       resignationDate: true,
+      staffAuthVersion: true,
       tenant: {
         select: {
           id: true,
@@ -33,4 +35,5 @@ export async function loadCrmRenewAccount(userId: string, tenantId: string): Pro
 export const crmSessionRenewDeps: CrmRenewDeps = {
   loadAccount: loadCrmRenewAccount,
   assertTenantAllowed: (tenant) => assertTenantStaffLoginAllowed(tenant),
+  persistCrmRefresh: touchCrmRefreshCookie,
 };

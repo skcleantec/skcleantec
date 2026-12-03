@@ -18,6 +18,7 @@ import {
 } from '../api/authSignupOAuth';
 import { GoogleSignupButton } from '../components/auth/GoogleSignupButton';
 import { KakaoSignupButton } from '../components/auth/KakaoSignupButton';
+import { isCrmLongSessionPath } from '@shared/staffSessionEnd';
 import { getToken, setToken, clearToken } from '../stores/auth';
 import { getTeamToken, setTeamToken, clearTeamToken } from '../stores/teamAuth';
 import { getCrewToken, setCrewToken, clearCrewToken } from '../stores/crewAuth';
@@ -455,7 +456,8 @@ export function LoginPage() {
     setError('');
     sessionProbeGen.current += 1;
     const slugHint = tenantSlug.trim() || undefined;
-    void loginWithKakaoOAuth(code, getLoginKakaoRedirectUri(), slugHint)
+    const crmSession = isCrmLongSessionPath(resolveLoginResumeLocation(location.state)?.pathname ?? '');
+    void loginWithKakaoOAuth(code, getLoginKakaoRedirectUri(), slugHint, crmSession)
       .then((data) => {
         applyStaffOAuthLogin(data);
       })
@@ -473,14 +475,15 @@ export function LoginPage() {
     setLoading(true);
     try {
       const slugHint = tenantSlug.trim() || undefined;
-      const data = await loginWithGoogleOAuth(idToken, slugHint);
+      const crmSession = isCrmLongSessionPath(resolveLoginResumeLocation(location.state)?.pathname ?? '');
+      const data = await loginWithGoogleOAuth(idToken, slugHint, crmSession);
       applyStaffOAuthLogin(data);
     } catch (err) {
       setError(staffOAuthLoginErrorMessage(err, 'Google 로그인에 실패했습니다.'));
     } finally {
       setLoading(false);
     }
-  }, [applyStaffOAuthLogin, tenantSlug]);
+  }, [applyStaffOAuthLogin, location.state, tenantSlug]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -516,7 +519,9 @@ export function LoginPage() {
         return;
       }
 
-      const data = await login(tenantSlug, email, password);
+      const data = await login(tenantSlug, email, password, {
+        crmSession: isCrmLongSessionPath(resumeFrom?.pathname ?? ''),
+      });
       const role = (data.user as { role?: string })?.role;
 
       if (role === 'TEAM_LEADER' || role === 'EXTERNAL_PARTNER') {

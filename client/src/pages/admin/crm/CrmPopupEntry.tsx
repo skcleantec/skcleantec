@@ -1,6 +1,7 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { getToken, subscribeAdminAuth } from '../../../stores/auth';
+import { tryRestoreCrmSession } from '../../../auth/crmSessionRestore';
 import {
   TenantCapabilitiesProvider,
 } from '../../../hooks/useTenantCapabilities';
@@ -20,8 +21,23 @@ import { useCrmSessionKeepAlive } from '../../../hooks/useCrmSessionKeepAlive';
 export function CrmPopupEntry() {
   const location = useLocation();
   const token = useSyncExternalStore(subscribeAdminAuth, getToken, () => null);
+  const [restoreSettled, setRestoreSettled] = useState(() => Boolean(getToken()));
   const tenantCapabilities = useStandaloneTenantCapabilities(token);
   useCrmSessionKeepAlive(Boolean(token));
+
+  useEffect(() => {
+    if (token) {
+      setRestoreSettled(true);
+      return;
+    }
+    let cancel = false;
+    void tryRestoreCrmSession().finally(() => {
+      if (!cancel) setRestoreSettled(true);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [token]);
 
   useEffect(() => {
     registerTelecrmPopupWindow();
@@ -56,6 +72,7 @@ export function CrmPopupEntry() {
     };
   }, [location.search]);
 
+  if (!token && !restoreSettled) return null;
   if (!token) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }

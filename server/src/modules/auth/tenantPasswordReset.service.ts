@@ -133,7 +133,7 @@ export async function confirmTenantPasswordReset(input: {
   const passwordHash = await bcrypt.hash(password, 10);
   await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash },
+    data: { passwordHash, staffAuthVersion: { increment: 1 } },
   });
 
   return {
