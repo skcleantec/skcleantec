@@ -54,7 +54,7 @@ import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
-import { MISO_WEB_EXTENSION_PUBLISHED, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { MISO_WEB_EXTENSION_PUBLISHED, misoWebBackToList, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
 import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
 import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord } from '../../../api/misoCustomers';
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
@@ -2226,6 +2226,9 @@ export function CrmPage() {
       if (misoNext) {
         lastMisoAutoRef.current = null;
         window.setTimeout(() => autoExtractMisoRoom(misoNext), 300);
+      } else if (misoWebMode) {
+        // 저장해서 접수란을 비웠으면 미소 창도 채팅 목록으로 나온다(방에 머물지 않게)
+        void misoWebBackToList();
       }
       const inSoomgoRoom =
         Boolean(soomgoStatus?.bridgeRunning) &&
