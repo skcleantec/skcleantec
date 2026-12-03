@@ -84,6 +84,20 @@
             android:name=".incoming.IncomingCallDetailActivity"
             android:exported="false" />
         <activity
+            android:name=".miso.MisoWebActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize">
+            <!-- cbtelecrm://miso/room/{고객ID} — 알림·텔레그램 링크로 미소 고객 방 바로 열기 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cbtelecrm" android:host="miso" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".main.MainActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />

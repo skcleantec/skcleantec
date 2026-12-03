@@ -112,3 +112,14 @@ dependencies {
     add("playImplementation", "com.google.android.play:app-update:2.1.0")
     add("playImplementation", "com.google.android.play:app-update-ktx:2.1.0")
 }
+
+
+// 미소 화면(MisoWebActivity)이 쓰는 PC 확장 스크립트를 빌드할 때 가져온다 — tools/miso-extension/extension 이 원본
+val copyMisoAssets by tasks.registering(Copy::class) {
+    from(rootProject.file("../../tools/miso-extension/extension")) {
+        include("compact.css", "compact.js", "miso-agent.js")
+    }
+    into(layout.buildDirectory.dir("generated/misoAssets/miso"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/misoAssets"))
+tasks.named("preBuild") { dependsOn(copyMisoAssets) }

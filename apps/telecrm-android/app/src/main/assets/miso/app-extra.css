@@ -1,0 +1,3 @@
+/* 텔레CRM 앱 「미소」 화면 — 확장용 줄(버전·새로고침·오토봇 연결)은 앱에서 숨긴다 */
+#cb-bar .cb-ext, #cb-bar .cb-ext-reload, #cb-bar .cb-link { display: none !important; }
+html.cb-compact { -webkit-text-size-adjust: 100%; }

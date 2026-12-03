@@ -146,6 +146,7 @@ class MainActivity : AppCompatActivity() {
         requestRuntimePermissions()
 
         binding.logoutButton.setOnClickListener { logout() }
+        binding.misoButton.setOnClickListener { com.skcleantec.telecrm.miso.MisoWebActivity.open(this) }
 
         // 필수 설정 모아 보기 — 꺼진 설정을 여기서 바로 켬
         binding.setupButton.setOnClickListener {
