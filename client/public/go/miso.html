@@ -35,12 +35,19 @@
       document.getElementById('open').style.display = 'none';
       return;
     }
-    var isAndroid = /Android/i.test(navigator.userAgent);
+    var ua = navigator.userAgent;
+    var isAndroid = /Android/i.test(ua);
+    // 카카오톡 안 브라우저는 앱 열기를 막고 카톡방으로 돌아간다 → 크롬(기본 브라우저)으로 먼저 빠져나간다
+    if (/KAKAOTALK/i.test(ua)) {
+      location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+      document.getElementById('msg').textContent = '크롬에서 다시 엽니다. 안 열리면 아래 버튼을 눌러 주세요.';
+    }
+    var fallback = encodeURIComponent('https://play.google.com/store/apps/details?id=com.cbiseo.marketer');
     var link = isAndroid
-      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;end'
+      ? 'intent://miso/room/' + id + '#Intent;scheme=cbtelecrm;package=com.cbiseo.marketer;S.browser_fallback_url=' + fallback + ';end'
       : 'cbtelecrm://miso/room/' + id;
     document.getElementById('open').href = link;
-    if (isAndroid) location.href = link;
+    if (isAndroid && !/KAKAOTALK/i.test(ua)) location.href = link;
     else document.getElementById('msg').textContent = '안드로이드 휴대폰의 텔레CRM 앱에서 열리는 링크입니다. 고객 번호: ' + id;
   })();
 </script>
