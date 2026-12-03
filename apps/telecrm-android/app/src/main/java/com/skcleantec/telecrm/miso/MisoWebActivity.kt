@@ -475,7 +475,26 @@ class MisoWebActivity : AppCompatActivity() {
     private var marksStatus: String? = null
     private var lookupStatus: String? = null
 
-    private fun shortErr(e: Throwable?): String = e?.message?.take(24) ?: "실패"
+    private fun shortErr(e: Throwable?): String {
+        val m = e?.message ?: return "실패"
+        if (m.endsWith(" 401")) {
+            // 토큰이 끝났으면 한 번 연장을 시도하고, 그래도 안 되면 다시 로그인 안내
+            com.skcleantec.telecrm.auth.SessionKeeper.renewIfDue(this, force = true) { ok ->
+                main.post {
+                    if (ok) {
+                        lookedUpAt.clear()
+                        pullMarks(force = true)
+                    } else {
+                        marksStatus = "로그인 만료 · 앱에서 다시 로그인해 주세요"
+                        lookupStatus = null
+                        refreshListLabel()
+                    }
+                }
+            }
+            return "로그인 확인 중"
+        }
+        return m.take(24)
+    }
 
     private fun listLabel(): String =
         listOfNotNull("미소", marksStatus, lookupStatus).joinToString(" · ")
@@ -545,6 +564,7 @@ class MisoWebActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.skcleantec.telecrm.auth.SessionKeeper.renewIfDue(this)
         main.removeCallbacks(marksTick)
         main.post(marksTick)
     }

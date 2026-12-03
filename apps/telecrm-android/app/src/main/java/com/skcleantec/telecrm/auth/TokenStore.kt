@@ -33,6 +33,18 @@ class TokenStore private constructor(context: Context) {
             .apply()
     }
 
+    fun updateToken(token: String) {
+        prefs.edit().putString(KEY_TOKEN, token).putLong("token_renewed_at", System.currentTimeMillis()).apply()
+    }
+
+    fun tokenRenewedAt(): Long = prefs.getLong("token_renewed_at", 0L)
+
+    fun markRenewTried() {
+        prefs.edit().putLong("token_renew_tried_at", System.currentTimeMillis()).apply()
+    }
+
+    fun renewTriedAt(): Long = prefs.getLong("token_renew_tried_at", 0L)
+
     fun getApiBaseUrl(): String? = prefs.getString(KEY_API_BASE_URL, null)?.takeIf { it.isNotBlank() }
 
     fun saveApiBaseUrl(apiBaseUrl: String) {

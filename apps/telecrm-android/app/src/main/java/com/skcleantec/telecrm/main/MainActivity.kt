@@ -245,6 +245,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.skcleantec.telecrm.auth.SessionKeeper.renewIfDue(this)
         if (!TelecrmRequiredSetup.isComplete(this)) {
             startActivity(SetupRequiredActivity.intent(this))
             finish()

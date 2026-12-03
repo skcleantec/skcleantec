@@ -113,6 +113,21 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /** 로그인 연장 — 아직 살아 있는 토큰을 30일짜리 새 토큰으로 바꾼다. 만료됐으면 401 → 다시 로그인 필요 */
+    fun renewSession(token: String): Result<String> = runCatching {
+        val body = JSONObject().put("scope", "crm").toString().toRequestBody(jsonMedia)
+        val request = Request.Builder()
+            .url("$baseUrl/api/auth/renew-session")
+            .addHeader("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("연장 실패 ${response.code}")
+            JSONObject(raw).optString("token").takeIf { it.isNotBlank() } ?: throw IllegalStateException("연장 실패")
+        }
+    }
+
     /** 오토봇 딱지 전체 { marks: { 고객번호: {kind, word, at} } } — 청소비서 서버가 오토봇에서 대신 받아 준다 */
     fun misoMarks(token: String, workBrand: String): Result<JSONObject> = runCatching {
         val request = Request.Builder()
