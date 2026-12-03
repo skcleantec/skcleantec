@@ -588,15 +588,15 @@ chrome.runtime.onInstalled.addListener(() => void syncMarks());
 // ── 폴더판 바로 받기 (0.7.3) ─────────────────────────────
 // 30초마다 배포 파일(latest.json)을 보고 새 버전이 있으면, PC 도우미(설치 묶음이 등록한 com.cbiseo.miso_updater)에게
 // 바로 받아 달라고 한다 → 폴더 파일이 바뀌면 미소 창 위쪽이 「업데이트」로 바뀐다. 도우미가 없으면 10분 작업이 받는다.
-// 새 버전 알림은 GitHub API 로 본다 — 바로 최신이고, 바뀐 게 없으면(304) 횟수 제한에도 안 걸린다.
-// (GitHub raw·jsDelivr 는 지역 캐시 때문에 몇 분~몇 시간 늦다)
-const DIST_URL = 'https://api.github.com/repos/skcleantec/skcleantec/contents/tools/miso-extension/dist/latest.json?ref=staging';
+// 새 버전 정보 — ① 오토봇(auto.skcleantec.com, 서버가 GitHub 을 대신 보고 바로 알려 줌) ② 없으면 GitHub raw(최대 5분 늦음)
+// GitHub API 는 같은 사무실 PC들이 1시간 60번 제한을 같이 써서 막히므로 쓰지 않는다.
+const LATEST_SOURCES = ['https://auto.skcleantec.com/api/v1/ext/miso/latest', 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/miso-extension/dist/latest.json'];
 function verNum(v) {
   return String(v || '').split('.').map((x) => parseInt(x, 10) || 0).reduce((a, x) => a * 1000 + x, 0);
 }
 const NATIVE_HOST = 'com.cbiseo.miso_updater';
 let nativeBusy = null;
-function nativeUpdate(force) {
+function nativeUpdate(force, latest) {
   if (nativeBusy) return nativeBusy;
   nativeBusy = (async () => {
     if (!force) {
@@ -605,7 +605,7 @@ function nativeUpdate(force) {
     }
     const r = await new Promise((resolve) => {
       try {
-        chrome.runtime.sendNativeMessage(NATIVE_HOST, { cmd: 'update' }, (res) => {
+        chrome.runtime.sendNativeMessage(NATIVE_HOST, { cmd: 'update', ...(latest ? { version: latest.version, zip: latest.zip, sha256: latest.sha256 } : {}) }, (res) => {
           if (chrome.runtime.lastError || !res) resolve({ ok: false, error: chrome.runtime.lastError ? String(chrome.runtime.lastError.message || '').slice(0, 160) : 'no-reply' });
           else resolve(res);
         });
@@ -626,17 +626,21 @@ function nativeUpdate(force) {
 async function checkRemote() {
   if (chrome.runtime.getManifest().update_url) return;
   try {
-    const tag = (await chrome.storage.local.get('cbDistEtag')).cbDistEtag || null;
-    const headers = { Accept: 'application/vnd.github.raw+json' };
-    if (tag && tag.etag) headers['If-None-Match'] = tag.etag;
-    const res = await fetch(DIST_URL, { cache: 'no-store', headers });
-    let j;
-    if (res.status === 304 && tag && tag.body) j = tag.body;
-    else if (res.ok) {
-      j = await res.json();
-      const etag = res.headers.get('etag');
-      if (etag) await chrome.storage.local.set({ cbDistEtag: { etag, body: { version: j && j.version } } });
-    } else return;
+    let j = null;
+    for (const url of LATEST_SOURCES) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const b = await res.json();
+        if (b && typeof b.version === 'string' && typeof b.zip === 'string' && /^[0-9a-f]{64}$/i.test(String(b.sha256 || ''))) {
+          j = b;
+          break;
+        }
+      } catch (e) {
+        /* 다음 곳 */
+      }
+    }
+    if (!j) return;
     await chrome.storage.session.set({ cbRemoteLast: { at: Date.now(), version: j && j.version } });
     const running = chrome.runtime.getManifest().version;
     // 캐시에 남은 예전 판을 보고 거꾸로 내려가지 않게 「더 높은 판」일 때만
@@ -647,7 +651,7 @@ async function checkRemote() {
       await setUpdate(disk.version);
       return;
     }
-    await nativeUpdate(false);
+    await nativeUpdate(false, j);
   } catch (e) {
     /* 다음에 */
   }

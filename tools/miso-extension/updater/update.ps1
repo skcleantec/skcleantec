@@ -1,9 +1,10 @@
 ﻿# 청소비서 미소 연동 — 새 버전 받기 (10분마다 조용히 실행)
 # 새 버전이 있으면 확장 폴더 파일만 바꾼다. 미소 창 위쪽 「업데이트」를 누르면 크롬에 반영된다.
+param([string]$Version = '', [string]$Zip = '', [string]$Sha256 = '')
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Base = 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/miso-extension/dist'
-$LatestApi = 'https://api.github.com/repos/skcleantec/skcleantec/contents/tools/miso-extension/dist/latest.json?ref=staging'
+$LatestSources = @('https://auto.skcleantec.com/api/v1/ext/miso/latest', ($Base + '/latest.json'))
 $Root = Join-Path $env:LOCALAPPDATA 'Cbiseo\MisoExtension'
 $Ext = Join-Path $Root 'extension'
 $Log = Join-Path $Root 'update.log'
@@ -13,12 +14,23 @@ function Write-Log($m) {
 $tmp = $null
 try {
   New-Item -ItemType Directory -Force -Path $Ext | Out-Null
-  # 새 버전 정보는 GitHub API(바로 최신), ZIP 은 판마다 이름이 달라 raw 로 받아도 된다
-  $resp = Invoke-WebRequest -Uri $LatestApi -UseBasicParsing -TimeoutSec 20 -UserAgent 'cbiseo-miso-updater' -Headers @{ 'Accept' = 'application/vnd.github+json' }
-  $meta = [string]$resp.Content | ConvertFrom-Json
-  $b64 = ([string]$meta.content) -replace '\s', ''
-  $latest = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)) | ConvertFrom-Json
-  if (-not $latest.version -or -not $latest.zip -or -not $latest.sha256) { Write-Log 'latest.json 형식 이상'; return }
+  # 확장이 알려 준 새 버전 정보가 있으면 그대로 쓰고, 없으면 오토봇 → GitHub raw 순서로 본다
+  $latest = $null
+  if ($Version -and $Zip -and $Sha256) {
+    $latest = [pscustomobject]@{ version = $Version; zip = $Zip; sha256 = $Sha256 }
+  } else {
+    foreach ($u in $LatestSources) {
+      try {
+        $resp = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 20 -UserAgent 'cbiseo-miso-updater'
+        $c = $resp.Content
+        if ($c -is [byte[]]) { $c = [Text.Encoding]::UTF8.GetString($c) }
+        $latest = [string]$c | ConvertFrom-Json
+        if ($latest.version) { break }
+      } catch { $latest = $null }
+    }
+  }
+  if (-not $latest) { Write-Log '새 버전 정보를 못 읽음 — 다음에 다시'; return }
+  if (-not $latest.version -or -not $latest.zip -or -not $latest.sha256 -or ($latest.zip -notmatch '^miso-extension-[0-9.]+\.zip$')) { Write-Log 'latest.json 형식 이상'; return }
   $mf = Join-Path $Ext 'manifest.json'
   $cur = ''
   if (Test-Path $mf) { $cur = (Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json).version }

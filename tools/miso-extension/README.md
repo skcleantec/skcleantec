@@ -17,7 +17,7 @@
 ## 웹 스토어 없이 배포 (지금 방식, 2026-12-03~)
 업데이트가 잦은 동안은 심사를 기다리지 않도록 폴더 설치 + 자동 받기 도우미로 배포한다. 기능이 굳으면 웹 스토어판으로 옮긴다.
 - 새 버전 내기: `extension/manifest.json` 버전 올리기 → `./publish.sh` (dist 만들기 → staging 푸시). 각 PC가 30초~1분 안에 받고, 미소 창 위쪽이 「업데이트」로 바뀐다.
-- 받는 곳: 새 버전 정보(latest.json)는 GitHub API(바로 최신, 304 는 횟수 제한 없음), ZIP 은 GitHub raw(판마다 이름이 달라 캐시 걱정 없음). raw·jsDelivr 의 latest.json 은 지역 캐시가 몇 분~몇 시간 늦어 쓰지 않는다. 더 높은 판일 때만 받는다.
+- 받는 곳: 새 버전 정보는 ① 오토봇 `https://auto.skcleantec.com/api/v1/ext/miso/latest` (서버가 GitHub 을 대신 보고 바로 알려 줌) ② 없으면 GitHub raw `dist/latest.json`(최대 5분 늦음). ZIP 은 GitHub raw(판마다 이름이 달라 캐시 걱정 없음). GitHub API 는 같은 사무실 PC들이 시간당 60번 제한을 같이 써서 막히므로 쓰지 않는다. 확장이 찾은 버전 정보를 도우미에게 그대로 넘겨 받는다. 더 높은 판일 때만 받는다.
 - 처음 설치: `dist/MisoExtension-Install.zip` (CRM 「미소 웹 설치」 줄의 「설치 묶음 받기」) → 압축 풀고 `install.bat` → chrome://extensions 에서 「압축해제된 확장 프로그램 로드」로 `%LOCALAPPDATA%\Cbiseo\MisoExtension\extension` 선택.
-- 도우미: 확장이 30초마다 GitHub API 로 `dist/latest.json` 을 보고 새 버전이면 네이티브 도우미(`com.cbiseo.miso_updater` → `host.ps1` → `update.ps1`)를 불러 바로 받는다. 예비로 작업 스케줄러 `CbiseoMisoExtensionUpdate` (10분마다). 기록은 `%LOCALAPPDATA%\Cbiseo\MisoExtension\update.log`. 끄기: `제거-uninstall.bat`.
-- 폴더판 확장 ID 는 manifest `key` 로 고정: `extension-id-folder.txt` (웹 스토어판 ID 는 `extension-id.txt`). 스토어에 올릴 때는 `key`·`nativeMessaging`·api.github.com 권한을 빼고 올린다.
+- 도우미: 확장이 30초마다 새 버전 정보를 보고 새 버전이면 네이티브 도우미(`com.cbiseo.miso_updater` → `host.ps1` → `update.ps1`)를 불러 바로 받는다. 예비로 작업 스케줄러 `CbiseoMisoExtensionUpdate` (10분마다). 기록은 `%LOCALAPPDATA%\Cbiseo\MisoExtension\update.log`. 끄기: `제거-uninstall.bat`.
+- 폴더판 확장 ID 는 manifest `key` 로 고정: `extension-id-folder.txt` (웹 스토어판 ID 는 `extension-id.txt`). 스토어에 올릴 때는 `key`·`nativeMessaging`·raw.githubusercontent.com 권한을 빼고 올린다.

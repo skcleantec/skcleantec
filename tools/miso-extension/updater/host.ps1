@@ -27,7 +27,12 @@ try {
   $msg = [Text.Encoding]::UTF8.GetString($buf, 0, $got) | ConvertFrom-Json
   if ($msg.cmd -ne 'update') { Send-Reply @{ ok = $false; error = 'unknown' }; exit 0 }
   $ps = Join-Path $Root 'update.ps1'
-  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $ps + '"')) -WindowStyle Hidden -Wait -PassThru
+  $args2 = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $ps + '"'))
+  $v = [string]$msg.version; $z = [string]$msg.zip; $h = [string]$msg.sha256
+  if ($v -match '^[0-9.]{3,20}$' -and $z -match '^miso-extension-[0-9.]+\.zip$' -and $h -match '^[0-9a-fA-F]{64}$') {
+    $args2 += @('-Version', $v, '-Zip', $z, '-Sha256', $h)
+  }
+  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden -Wait -PassThru
   $mf = Join-Path $Root 'extension\manifest.json'
   $ver = ''
   if (Test-Path $mf) { $ver = (Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json).version }
