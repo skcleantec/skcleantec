@@ -310,6 +310,55 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return false;
 });
 
+// ── 주소로 미소 방 열기 (0.8.2) ─────────────────────────
+// 오토봇 텔레그램 「미소」 버튼 = 새 탭 /crm?miso=고객번호.
+// 이미 열린 텔레CRM 탭이 있으면: 그 탭을 앞으로 → 미소 창에서 그 방을 연다 → 새 탭은 닫는다(크롬이 직접 닫으므로 막히지 않음).
+// 열린 텔레CRM 이 없으면 새 탭을 그대로 두고, CRM 화면이 직접 연다.
+const LINK_HOSTS = ['www.cbiseo.com', 'cbiseo.com', 'clean-solution-staging.up.railway.app', 'www.skcleantec.com', 'skcleantec.com'];
+const linkHandled = new Map(); // tabId → 처리 시각 (같은 탭 두 번 처리 방지)
+
+function misoLinkId(url) {
+  try {
+    const u = new URL(url);
+    if (!LINK_HOSTS.includes(u.hostname)) return null;
+    if (!/^\/(crm|admin\/crm)\/?$/.test(u.pathname)) return null;
+    const id = (u.searchParams.get('miso') || '').replace(/\D/g, '');
+    return /^\d{5,10}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleMisoLink(tabId, url) {
+  const id = misoLinkId(url);
+  if (!id) return;
+  const last = linkHandled.get(tabId);
+  if (last && Date.now() - last < 15000) return;
+  linkHandled.set(tabId, Date.now());
+  const tabs = await chrome.tabs.query({ url: CRM_MATCH });
+  const crm = tabs
+    .filter((t) => t.id !== tabId && t.id != null && /\/admin\/crm/.test(t.url || '') && !misoLinkId(t.url || ''))
+    .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
+  if (!crm) return; // 열린 텔레CRM 이 없음 → 새 탭이 직접 처리
+  await chrome.tabs.remove(tabId).catch(() => {});
+  await chrome.tabs.update(crm.id, { active: true }).catch(() => {});
+  await chrome.windows.update(crm.windowId, { focused: true }).catch(() => {});
+  const res = await forwardToMiso('openRoom', { customerId: id });
+  const miso = await findMisoTab();
+  if (miso && miso.windowId != null) await chrome.windows.update(miso.windowId, { focused: true, state: 'normal' }).catch(() => {});
+  if (!res || !res.ok) {
+    chrome.tabs
+      .sendMessage(crm.id, { kind: 'event', event: { type: 'link-open-failed', customerId: id, error: (res && res.error) || '미소 창에서 방을 열지 못했습니다.' } })
+      .catch(() => {});
+  }
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  const url = info.url || (info.status === 'loading' ? tab.url : null);
+  if (url) void handleMisoLink(tabId, url);
+});
+chrome.tabs.onRemoved.addListener((tabId) => linkHandled.delete(tabId));
+
 chrome.windows.onRemoved.addListener(async (id) => {
   if ((await getStoredWindowId()) === id) await chrome.storage.session.remove('misoWindowId');
 });

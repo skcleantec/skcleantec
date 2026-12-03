@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { misoWebOpenRoom } from '../api/misoWeb';
+import { misoWebExtensionVersion, misoWebOpenRoom } from '../api/misoWeb';
 
 /**
  * 주소로 미소 채팅방 바로 열기 — `/crm?miso=고객번호` (오토봇 텔레그램 「CRM에서 채팅방 열기」 버튼).
@@ -14,6 +14,18 @@ import { misoWebOpenRoom } from '../api/misoWeb';
 const CHANNEL = 'cb-crm-miso-link';
 const ACTIVE_KEY = 'cb.crm.activeWindow.v1';
 const ID_RE = /^\d{5,10}$/;
+/** 이 버전부터는 확장이 새 탭을 닫고 기존 CRM 창에서 방을 연다 */
+const EXT_LINK_VERSION = [0, 8, 2];
+
+function extHandlesLinks(): boolean {
+  const v = misoWebExtensionVersion();
+  if (!v) return false;
+  const p = v.split('.').map((x) => Number(x) || 0);
+  for (let i = 0; i < 3; i += 1) {
+    if ((p[i] ?? 0) !== EXT_LINK_VERSION[i]) return (p[i] ?? 0) > EXT_LINK_VERSION[i];
+  }
+  return true;
+}
 
 type LinkMsg =
   | { type: 'open'; id: string; nonce: string; target: string }
@@ -119,6 +131,19 @@ export function useMisoRoomLink(opts: {
     return () => ch.close();
   }, [enabled, startLocal]);
 
+  // 확장이 기존 창에서 방 열기를 하다 실패하면 알려 준다
+  useEffect(() => {
+    if (!enabled) return;
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as { __cbMiso?: string; event?: { type?: string; error?: string } } | null;
+      if (d?.__cbMiso !== 'event' || d.event?.type !== 'link-open-failed') return;
+      notifyRef.current(d.event.error || '미소 창에서 방을 열지 못했습니다.');
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [enabled]);
+
   // 이 창 주소에 miso= 가 있으면 처리
   useEffect(() => {
     if (!enabled || handledRef.current) return;
@@ -129,6 +154,11 @@ export function useMisoRoomLink(opts: {
     stripMisoParam();
     if (!ID_RE.test(id)) {
       notifyRef.current('미소 고객번호가 올바르지 않은 링크입니다.');
+      return;
+    }
+    // 새 확장은 기존 CRM 창이 있으면 이 탭을 바로 닫고 그 창에서 연다 → 잠깐 기다렸다가 아직 살아 있으면(기존 창 없음) 여기서 연다
+    if (extHandlesLinks()) {
+      window.setTimeout(() => startLocal(id), 1500);
       return;
     }
     const target = readActive();
