@@ -473,7 +473,9 @@
     const n = notes[customerId];
     const c = crmBadges[customerId];
     // 전화 가능(미소에서 번호를 본 적 있음, 또는 청소비서에 번호가 저장됨)
-    const phone = Boolean((n && n.phone) || (c && c.phone));
+    const s = serverMarks[customerId];
+    // 전화 가능: 이 기기에서 본 적 있음 / 청소비서에 번호 저장 / 오토봇이 스캔으로 번호를 봄
+    const phone = Boolean((n && n.phone) || (c && c.phone) || (s && (s.phone === true || s.kind === 'phone')));
     const st = misoState(customerId);
     let a = null;
     if (st) a = { text: (phone ? '📞 ' : '') + st.text, tone: st.tone };

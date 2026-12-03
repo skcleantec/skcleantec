@@ -433,8 +433,12 @@ function cleanMarks(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const [id, m] of Object.entries(raw)) {
-    if (!/^\d{5,10}$/.test(id) || !m || !MARK_KINDS.has(m.kind)) continue;
-    out[id] = { kind: m.kind, word: typeof m.word === 'string' ? m.word.slice(0, 12) : '', at: Number(m.at) || 0 };
+    if (!/^\d{5,10}$/.test(id) || !m) continue;
+    // 0.8.3: 오토봇 「전화 가능 고객 스캔」으로 번호를 본 고객은 phone:true (또는 kind 'phone') → 📞
+    const phone = m.phone === true || m.kind === 'phone';
+    const kind = MARK_KINDS.has(m.kind) ? m.kind : '';
+    if (!kind && !phone) continue;
+    out[id] = { kind, word: typeof m.word === 'string' ? m.word.slice(0, 12) : '', at: Number(m.at) || 0, phone };
   }
   return out;
 }
