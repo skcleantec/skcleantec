@@ -36,6 +36,9 @@
         if (msg && msg.kind === 'req' && msg.cmd === 'selfUpdate') {
           res = { ok: true, reloading: true };
           setTimeout(() => location.reload(), 50);
+        } else if (msg && msg.kind === 'marks-post' && window.CbApp && msg.item) {
+          // 방에서 읽은 딱지(다른업체고용·계약확정·끝난 주문) → 앱이 청소비서 서버를 거쳐 오토봇에 올린다
+          window.CbApp.onMarkPost(JSON.stringify(msg.item));
         } else if (msg && msg.kind === 'miso-event' && window.CbApp) {
           window.CbApp.onEvent(JSON.stringify(msg.event || null));
         }

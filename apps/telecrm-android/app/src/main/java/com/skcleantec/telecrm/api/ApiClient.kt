@@ -109,6 +109,33 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /** 오토봇 딱지 전체 { marks: { 고객번호: {kind, word, at} } } — 청소비서 서버가 오토봇에서 대신 받아 준다 */
+    fun misoMarks(token: String, workBrand: String): Result<JSONObject> = runCatching {
+        val request = Request.Builder()
+            .url("$baseUrl/api/crm/miso-customers/marks?workBrand=" + java.net.URLEncoder.encode(workBrand, "UTF-8"))
+            .addHeader("Authorization", "Bearer $token")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("딱지 조회 실패")
+            JSONObject(raw).optJSONObject("marks") ?: JSONObject()
+        }
+    }
+
+    /** 미소 방에서 읽은 딱지 한 건을 올린다 (청소비서 서버 → 오토봇) */
+    fun misoMarksPost(token: String, workBrand: String, item: JSONObject): Result<Unit> = runCatching {
+        val body = JSONObject().put("items", JSONArray().put(item)).toString().toRequestBody(jsonMedia)
+        val request = Request.Builder()
+            .url("$baseUrl/api/crm/miso-customers/marks?workBrand=" + java.net.URLEncoder.encode(workBrand, "UTF-8"))
+            .addHeader("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("딱지 올리기 실패")
+        }
+    }
+
     fun listCallSessions(token: String, fromYmd: String, toYmd: String, phone: String): Result<JSONArray> {
         val digits = java.net.URLEncoder.encode(phone.filter { it.isDigit() }, Charsets.UTF_8.name())
         return authorizedGet(

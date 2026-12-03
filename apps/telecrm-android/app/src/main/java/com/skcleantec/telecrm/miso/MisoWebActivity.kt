@@ -131,6 +131,8 @@ class MisoWebActivity : AppCompatActivity() {
                 if (goChatIfLanded(url)) return
                 progress.visibility = View.GONE
                 injectScripts(url)
+                pushMarksToPage()
+                if (badges.isNotEmpty()) applyCrmRecords(JSONArray())
                 tryOpenPending()
             }
         }
@@ -315,6 +317,16 @@ class MisoWebActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onMarkPost(json: String?) {
+            val item = try {
+                JSONObject(json ?: return)
+            } catch (e: Exception) {
+                return
+            }
+            main.post { postMark(item) }
+        }
+
+        @JavascriptInterface
         fun onResult(reqId: String?, json: String?) {
             if (reqId == "open") main.post { onOpenResult(json) }
             if (reqId?.startsWith("extract:") == true) main.post { onExtractResult(reqId.removePrefix("extract:"), json) }
@@ -385,6 +397,7 @@ class MisoWebActivity : AppCompatActivity() {
                 val rows = ev.optJSONArray("rows") ?: return
                 val ids = (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("customerId") }
                 lookupCrm(ids)
+                pullMarks()
             }
             "room" -> {
                 val room = ev.optJSONObject("room")
@@ -451,8 +464,65 @@ class MisoWebActivity : AppCompatActivity() {
         }
     }
 
+    // ── 오토봇 딱지(다른업체고용·계약확정·취소 등) — PC 미소 연동·오토봇과 같은 것을 청소비서 서버를 거쳐 받는다 ──
+    private var marksJson: JSONObject? = null
+    private var marksPulledAt = 0L
+    private val sentMarks = HashMap<String, String>()
+
+    private fun pullMarks(force: Boolean = false) {
+        val token = tokenStore.getToken() ?: return
+        val now = System.currentTimeMillis()
+        if (!force && now - marksPulledAt < 30_000) return
+        marksPulledAt = now
+        io.execute {
+            val res = api.misoMarks(token, MISO_BRAND).getOrNull() ?: return@execute
+            main.post {
+                marksJson = res
+                pushMarksToPage()
+            }
+        }
+    }
+
+    private fun pushMarksToPage() {
+        val m = marksJson ?: return
+        web.evaluateJavascript(
+            "window.chrome && chrome.storage && chrome.storage.local.set({cbMisoServerMarks: $m})",
+            null,
+        )
+    }
+
+    private fun postMark(item: JSONObject) {
+        val token = tokenStore.getToken() ?: return
+        val id = item.optString("id").takeIf { Regex("^\\d{5,10}$").matches(it) } ?: return
+        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~")).joinToString("|")
+        if (sentMarks[id] == sig) return
+        sentMarks[id] = sig
+        io.execute {
+            val ok = api.misoMarksPost(token, MISO_BRAND, item).isSuccess
+            if (!ok) main.post { sentMarks.remove(id) } else main.post { pullMarks(force = true) }
+        }
+    }
+
+    private val marksTick = object : Runnable {
+        override fun run() {
+            pullMarks()
+            main.postDelayed(this, 60_000)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        main.removeCallbacks(marksTick)
+        main.post(marksTick)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        main.removeCallbacks(marksTick)
+    }
+
     private fun applyCrmRecords(list: JSONArray) {
-        if (list.length() == 0) return
+        if (list.length() == 0 && badges.isEmpty()) return
         for (i in 0 until list.length()) {
             val r = list.optJSONObject(i) ?: continue
             val id = r.optString("customerId").takeIf { it.isNotBlank() } ?: continue
