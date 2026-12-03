@@ -14,8 +14,9 @@ $tmp = $null
 try {
   New-Item -ItemType Directory -Force -Path $Ext | Out-Null
   # 새 버전 정보는 GitHub API(바로 최신), ZIP 은 판마다 이름이 달라 raw 로 받아도 된다
-  $resp = Invoke-WebRequest -Uri $LatestApi -UseBasicParsing -TimeoutSec 20 -UserAgent 'cbiseo-miso-updater' -Headers @{ 'Accept' = 'application/vnd.github.raw+json' }
-  $latest = [string]$resp.Content | ConvertFrom-Json
+  $resp = Invoke-WebRequest -Uri $LatestApi -UseBasicParsing -TimeoutSec 20 -UserAgent 'cbiseo-miso-updater' -Headers @{ 'Accept' = 'application/vnd.github+json' }
+  $meta = [string]$resp.Content | ConvertFrom-Json
+  $latest = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(([string]$meta.content) -replace '\s', '')) | ConvertFrom-Json
   if (-not $latest.version -or -not $latest.zip -or -not $latest.sha256) { Write-Log 'latest.json 형식 이상'; return }
   $mf = Join-Path $Ext 'manifest.json'
   $cur = ''
