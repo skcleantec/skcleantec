@@ -2,7 +2,7 @@
 # 새 버전이 있으면 확장 폴더 파일만 바꾼다. 미소 창 위쪽 「업데이트」를 누르면 크롬에 반영된다.
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Base = 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/miso-extension/dist'
+$Base = 'https://cdn.jsdelivr.net/gh/skcleantec/skcleantec@staging/tools/miso-extension/dist'
 $Root = Join-Path $env:LOCALAPPDATA 'Cbiseo\MisoExtension'
 $Ext = Join-Path $Root 'extension'
 $Log = Join-Path $Root 'update.log'
@@ -12,18 +12,19 @@ function Write-Log($m) {
 $tmp = $null
 try {
   New-Item -ItemType Directory -Force -Path $Ext | Out-Null
-  $resp = Invoke-WebRequest -Uri ($Base + '/latest.json?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -UseBasicParsing -TimeoutSec 20
+  $resp = Invoke-WebRequest -Uri ($Base + '/latest.json') -UseBasicParsing -TimeoutSec 20 -Headers @{ 'Cache-Control' = 'no-cache' }
   $latest = [string]$resp.Content | ConvertFrom-Json
   if (-not $latest.version -or -not $latest.zip -or -not $latest.sha256) { Write-Log 'latest.json 형식 이상'; return }
   $mf = Join-Path $Ext 'manifest.json'
   $cur = ''
   if (Test-Path $mf) { $cur = (Get-Content $mf -Raw -Encoding UTF8 | ConvertFrom-Json).version }
-  if ($cur -eq $latest.version) { return }
+  function VerNum($v) { $n = 0; foreach ($x in ([string]$v).Split('.')) { $i = 0; [void][int]::TryParse($x, [ref]$i); $n = $n * 1000 + $i }; return $n }
+  # 같은 판이거나, 캐시에 남은 예전 판이면 그대로 둔다 (거꾸로 내려가지 않게)
+  if ($cur -and (VerNum $latest.version) -le (VerNum $cur)) { return }
   $tmp = Join-Path $env:TEMP ('cbmiso-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp | Out-Null
   $zip = Join-Path $tmp 'ext.zip'
-  # 막 올린 파일은 GitHub 쪽에 잠깐 「없음」으로 남아 있을 수 있어 주소 끝에 매번 다른 값을 붙인다
-  Invoke-WebRequest -Uri ($Base + '/' + $latest.zip + '?t=' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -OutFile $zip -UseBasicParsing -TimeoutSec 90
+  Invoke-WebRequest -Uri ($Base + '/' + $latest.zip) -OutFile $zip -UseBasicParsing -TimeoutSec 90
   $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
   if ($hash -ne ([string]$latest.sha256).ToLower()) { Write-Log '받은 파일이 깨졌음 — 다음에 다시'; return }
   $out = Join-Path $tmp 'x'

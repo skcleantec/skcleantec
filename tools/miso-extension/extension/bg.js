@@ -496,7 +496,11 @@ chrome.runtime.onInstalled.addListener(() => void pullMarks());
 // ── 폴더판 바로 받기 (0.7.3) ─────────────────────────────
 // 30초마다 배포 파일(latest.json)을 보고 새 버전이 있으면, PC 도우미(설치 묶음이 등록한 com.cbiseo.miso_updater)에게
 // 바로 받아 달라고 한다 → 폴더 파일이 바뀌면 미소 창 위쪽이 「업데이트」로 바뀐다. 도우미가 없으면 10분 작업이 받는다.
-const DIST_URL = 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/miso-extension/dist/latest.json';
+// jsDelivr — 새 버전을 올린 뒤 purge 하면 바로 새 파일이 나온다 (GitHub raw 는 5분 캐시라 쓰지 않음)
+const DIST_URL = 'https://cdn.jsdelivr.net/gh/skcleantec/skcleantec@staging/tools/miso-extension/dist/latest.json';
+function verNum(v) {
+  return String(v || '').split('.').map((x) => parseInt(x, 10) || 0).reduce((a, x) => a * 1000 + x, 0);
+}
 const NATIVE_HOST = 'com.cbiseo.miso_updater';
 let nativeBusy = null;
 function nativeUpdate(force) {
@@ -529,12 +533,13 @@ function nativeUpdate(force) {
 async function checkRemote() {
   if (chrome.runtime.getManifest().update_url) return;
   try {
-    const res = await fetch(DIST_URL + '?t=' + Date.now(), { cache: 'no-store' });
+    const res = await fetch(DIST_URL, { cache: 'no-store' });
     if (!res.ok) return;
     const j = await res.json();
     await chrome.storage.session.set({ cbRemoteLast: { at: Date.now(), version: j && j.version } });
     const running = chrome.runtime.getManifest().version;
-    if (!j || typeof j.version !== 'string' || j.version === running) return;
+    // 캐시에 남은 예전 판을 보고 거꾸로 내려가지 않게 「더 높은 판」일 때만
+    if (!j || typeof j.version !== 'string' || verNum(j.version) <= verNum(running)) return;
     // 폴더에 이미 받아져 있으면 도우미를 부를 필요 없음
     const disk = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
     if (disk && disk.version === j.version) {
