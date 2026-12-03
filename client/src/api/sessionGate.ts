@@ -18,6 +18,8 @@
  */
 import { clearCrewToken } from '../stores/crewAuth';
 import { performStaffLogout } from '../utils/staffLogout';
+import { tryRestoreCrmSession } from '../auth/crmSessionRestore';
+import { isCrmLongSessionPath } from '@shared/staffSessionEnd';
 
 const RESUME_KEY = 'sk_resume_after_login';
 
@@ -100,25 +102,41 @@ export function notifyAuthRejected(
 
   rememberResume();
 
-  const redirectToLogin = () => {
-    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-      setTimeout(() => {
-        if (window.location.pathname.startsWith('/login')) return;
-        window.location.replace('/login');
-      }, 60);
+  const finishLogout = () => {
+    const redirectToLogin = () => {
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        setTimeout(() => {
+          if (window.location.pathname.startsWith('/login')) return;
+          window.location.replace('/login');
+        }, 60);
+      }
+    };
+
+    if (actualScope === 'crew') {
+      clearCrewToken();
+      redirectToLogin();
+      return;
     }
+
+    void performStaffLogout().finally(() => {
+      if (actualScope === 'unknown') clearCrewToken();
+      redirectToLogin();
+    });
   };
 
-  if (actualScope === 'crew') {
-    clearCrewToken();
-    redirectToLogin();
+  if (
+    actualScope !== 'crew' &&
+    typeof window !== 'undefined' &&
+    isCrmLongSessionPath(window.location.pathname)
+  ) {
+    void tryRestoreCrmSession({ replace: true }).then((result) => {
+      if (result === 'restored' || result === 'unavailable') return;
+      finishLogout();
+    });
     return;
   }
 
-  void performStaffLogout().finally(() => {
-    if (actualScope === 'unknown') clearCrewToken();
-    redirectToLogin();
-  });
+  finishLogout();
 }
 
 /**

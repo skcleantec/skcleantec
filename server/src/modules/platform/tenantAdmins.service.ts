@@ -137,6 +137,7 @@ export async function updateTenantAdminForPlatform(
     name?: string;
     isActive?: boolean;
     isTenantOwner?: boolean;
+    staffAuthVersion?: { increment: number };
   } = {};
 
   if (data.loginId !== undefined) {
@@ -179,6 +180,10 @@ export async function updateTenantAdminForPlatform(
 
   if (Object.keys(patch).length === 0) {
     return toPlatformTenantAdmin(existing);
+  }
+
+  if (patch.passwordHash || patch.isActive === false) {
+    patch.staffAuthVersion = { increment: 1 };
   }
 
   const updated = await prisma.user.update({

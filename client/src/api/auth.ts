@@ -78,8 +78,18 @@ function apiUnreachableMessage(): Error {
   );
 }
 
-export async function login(tenantSlug: string, email: string, password: string) {
-  return postStaffLogin(`${API}/auth/login`, { tenantSlug, email, password });
+export async function login(
+  tenantSlug: string,
+  email: string,
+  password: string,
+  options?: { crmSession?: boolean },
+) {
+  return postStaffLogin(`${API}/auth/login`, {
+    tenantSlug,
+    email,
+    password,
+    ...(options?.crmSession ? { crmSession: true } : {}),
+  });
 }
 
 export type StaffLoginResponse = {
@@ -88,11 +98,12 @@ export type StaffLoginResponse = {
   tenant: Record<string, unknown>;
 };
 
-async function postStaffLogin(url: string, body: Record<string, string>) {
+async function postStaffLogin(url: string, body: Record<string, string | boolean>) {
   let res: Response;
   try {
     res = await fetch(url, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
@@ -113,17 +124,24 @@ async function postStaffLogin(url: string, body: Record<string, string>) {
   return res.json() as Promise<StaffLoginResponse>;
 }
 
-export async function loginWithGoogleOAuth(idToken: string, tenantSlug?: string) {
-  const body: Record<string, string> = { idToken };
+export async function loginWithGoogleOAuth(idToken: string, tenantSlug?: string, crmSession?: boolean) {
+  const body: Record<string, string | boolean> = { idToken };
   const slug = tenantSlug?.trim();
   if (slug) body.tenantSlug = slug;
+  if (crmSession) body.crmSession = true;
   return postStaffLogin(`${API}/auth/oauth/google`, body);
 }
 
-export async function loginWithKakaoOAuth(code: string, redirectUri: string, tenantSlug?: string) {
-  const body: Record<string, string> = { code, redirectUri };
+export async function loginWithKakaoOAuth(
+  code: string,
+  redirectUri: string,
+  tenantSlug?: string,
+  crmSession?: boolean,
+) {
+  const body: Record<string, string | boolean> = { code, redirectUri };
   const slug = tenantSlug?.trim();
   if (slug) body.tenantSlug = slug;
+  if (crmSession) body.crmSession = true;
   return postStaffLogin(`${API}/auth/oauth/kakao`, body);
 }
 

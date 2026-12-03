@@ -1,4 +1,5 @@
 import { unregisterStaffAppFcmToken } from '../api/staffAppPush';
+import { logoutCrmRefreshCookie } from '../auth/crmSessionRestore';
 import { clearToken, getToken } from '../stores/auth';
 import { clearTeamToken, getTeamToken } from '../stores/teamAuth';
 import { isCbiseoStaffNativeApp, notifyCbiseoStaffLogout } from './cbiseoNativeApp';
@@ -30,6 +31,7 @@ export async function performStaffLogout(): Promise<void> {
       /* 네트워크·만료 JWT — 로컬 세션은 반드시 비움 */
     }
   }
+  await logoutCrmRefreshCookie();
   clearTeamToken();
   clearToken();
 }
