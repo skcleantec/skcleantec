@@ -496,8 +496,9 @@ chrome.runtime.onInstalled.addListener(() => void pullMarks());
 // ── 폴더판 바로 받기 (0.7.3) ─────────────────────────────
 // 30초마다 배포 파일(latest.json)을 보고 새 버전이 있으면, PC 도우미(설치 묶음이 등록한 com.cbiseo.miso_updater)에게
 // 바로 받아 달라고 한다 → 폴더 파일이 바뀌면 미소 창 위쪽이 「업데이트」로 바뀐다. 도우미가 없으면 10분 작업이 받는다.
-// jsDelivr — 새 버전을 올린 뒤 purge 하면 바로 새 파일이 나온다 (GitHub raw 는 5분 캐시라 쓰지 않음)
-const DIST_URL = 'https://cdn.jsdelivr.net/gh/skcleantec/skcleantec@staging/tools/miso-extension/dist/latest.json';
+// 새 버전 알림은 GitHub API 로 본다 — 바로 최신이고, 바뀐 게 없으면(304) 횟수 제한에도 안 걸린다.
+// (GitHub raw·jsDelivr 는 지역 캐시 때문에 몇 분~몇 시간 늦다)
+const DIST_URL = 'https://api.github.com/repos/skcleantec/skcleantec/contents/tools/miso-extension/dist/latest.json?ref=staging';
 function verNum(v) {
   return String(v || '').split('.').map((x) => parseInt(x, 10) || 0).reduce((a, x) => a * 1000 + x, 0);
 }
@@ -533,9 +534,17 @@ function nativeUpdate(force) {
 async function checkRemote() {
   if (chrome.runtime.getManifest().update_url) return;
   try {
-    const res = await fetch(DIST_URL, { cache: 'no-store' });
-    if (!res.ok) return;
-    const j = await res.json();
+    const tag = (await chrome.storage.local.get('cbDistEtag')).cbDistEtag || null;
+    const headers = { Accept: 'application/vnd.github.raw+json' };
+    if (tag && tag.etag) headers['If-None-Match'] = tag.etag;
+    const res = await fetch(DIST_URL, { cache: 'no-store', headers });
+    let j;
+    if (res.status === 304 && tag && tag.body) j = tag.body;
+    else if (res.ok) {
+      j = await res.json();
+      const etag = res.headers.get('etag');
+      if (etag) await chrome.storage.local.set({ cbDistEtag: { etag, body: { version: j && j.version } } });
+    } else return;
     await chrome.storage.session.set({ cbRemoteLast: { at: Date.now(), version: j && j.version } });
     const running = chrome.runtime.getManifest().version;
     // 캐시에 남은 예전 판을 보고 거꾸로 내려가지 않게 「더 높은 판」일 때만

@@ -2,7 +2,8 @@
 # 새 버전이 있으면 확장 폴더 파일만 바꾼다. 미소 창 위쪽 「업데이트」를 누르면 크롬에 반영된다.
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$Base = 'https://cdn.jsdelivr.net/gh/skcleantec/skcleantec@staging/tools/miso-extension/dist'
+$Base = 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/miso-extension/dist'
+$LatestApi = 'https://api.github.com/repos/skcleantec/skcleantec/contents/tools/miso-extension/dist/latest.json?ref=staging'
 $Root = Join-Path $env:LOCALAPPDATA 'Cbiseo\MisoExtension'
 $Ext = Join-Path $Root 'extension'
 $Log = Join-Path $Root 'update.log'
@@ -12,7 +13,8 @@ function Write-Log($m) {
 $tmp = $null
 try {
   New-Item -ItemType Directory -Force -Path $Ext | Out-Null
-  $resp = Invoke-WebRequest -Uri ($Base + '/latest.json') -UseBasicParsing -TimeoutSec 20 -Headers @{ 'Cache-Control' = 'no-cache' }
+  # 새 버전 정보는 GitHub API(바로 최신), ZIP 은 판마다 이름이 달라 raw 로 받아도 된다
+  $resp = Invoke-WebRequest -Uri $LatestApi -UseBasicParsing -TimeoutSec 20 -UserAgent 'cbiseo-miso-updater' -Headers @{ 'Accept' = 'application/vnd.github.raw+json' }
   $latest = [string]$resp.Content | ConvertFrom-Json
   if (-not $latest.version -or -not $latest.zip -or -not $latest.sha256) { Write-Log 'latest.json 형식 이상'; return }
   $mf = Join-Path $Ext 'manifest.json'
