@@ -107,7 +107,7 @@ class ApiClient(private val baseUrl: String) {
                 .build()
             client.newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw IllegalStateException("미소 고객 조회 실패")
+                if (!response.isSuccessful) throw IllegalStateException("조회 실패 ${response.code}")
                 JSONObject(raw).optJSONArray("customers") ?: JSONArray()
             }
         }
@@ -122,7 +122,7 @@ class ApiClient(private val baseUrl: String) {
             .build()
         client.newCall(request).execute().use { response ->
             val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("딱지 조회 실패")
+            if (!response.isSuccessful) throw IllegalStateException("못 받음 ${response.code}")
             JSONObject(raw).optJSONObject("marks") ?: JSONObject()
         }
     }

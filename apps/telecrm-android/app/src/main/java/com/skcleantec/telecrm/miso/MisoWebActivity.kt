@@ -404,7 +404,7 @@ class MisoWebActivity : AppCompatActivity() {
                 val id = room?.optString("customerId")?.takeIf { it.isNotBlank() }
                 currentRoomId = id
                 currentRoomName = room?.optString("title")?.replace(Regex("\\s*고객님\\s*$"), "")?.trim()
-                roomLabel.text = if (id == null) "미소" else "미소 · ${currentRoomName ?: ""} ($id)"
+                roomLabel.text = if (id == null) listLabel() else "미소 · ${currentRoomName ?: ""} ($id)"
                 updateCallButton()
                 if (id != null) {
                     lookupCrm(listOf(id), force = true)
@@ -459,13 +459,30 @@ class MisoWebActivity : AppCompatActivity() {
         want.forEach { lookedUpAt[it] = now }
         io.execute {
             val res = api.misoCustomersLookup(token, want, "")
-            val list = res.getOrNull() ?: return@execute
+            val list = res.getOrNull()
+            if (list == null) {
+                main.post { lookupStatus = "CRM " + shortErr(res.exceptionOrNull()); refreshListLabel() }
+                return@execute
+            }
+            main.post { lookupStatus = null; refreshListLabel() }
             main.post { applyCrmRecords(list) }
         }
     }
 
     // ── 오토봇 딱지(다른업체고용·계약확정·취소 등) — PC 미소 연동·오토봇과 같은 것을 청소비서 서버를 거쳐 받는다 ──
     private var marksJson: JSONObject? = null
+    // 목록 화면 위쪽 줄 점검 표시 — 오토봇 딱지 몇 건을 받았는지 / 어디서 막혔는지
+    private var marksStatus: String? = null
+    private var lookupStatus: String? = null
+
+    private fun shortErr(e: Throwable?): String = e?.message?.take(24) ?: "실패"
+
+    private fun listLabel(): String =
+        listOfNotNull("미소", marksStatus, lookupStatus).joinToString(" · ")
+
+    private fun refreshListLabel() {
+        if (currentRoomId == null) roomLabel.text = listLabel()
+    }
     private var marksPulledAt = 0L
     private val sentMarks = HashMap<String, String>()
 
@@ -475,8 +492,15 @@ class MisoWebActivity : AppCompatActivity() {
         if (!force && now - marksPulledAt < 30_000) return
         marksPulledAt = now
         io.execute {
-            val res = api.misoMarks(token, MISO_BRAND).getOrNull() ?: return@execute
+            val r = api.misoMarks(token, MISO_BRAND)
+            val res = r.getOrNull()
+            if (res == null) {
+                main.post { marksStatus = "딱지 " + shortErr(r.exceptionOrNull()); refreshListLabel() }
+                return@execute
+            }
             main.post {
+                marksStatus = "오토봇 딱지 ${res.length()}건"
+                refreshListLabel()
                 marksJson = res
                 pushMarksToPage()
             }
