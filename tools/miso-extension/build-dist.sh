@@ -7,5 +7,10 @@ rm -f dist/miso-extension-*.zip dist/MisoExtension-Install.zip
 (cd extension && zip -qrX "../dist/miso-extension-$VER.zip" . -x '.*')
 SHA=$(sha256sum "dist/miso-extension-$VER.zip" | cut -d' ' -f1)
 printf '{\n  "version": "%s",\n  "zip": "miso-extension-%s.zip",\n  "sha256": "%s"\n}\n' "$VER" "$VER" "$SHA" > dist/latest.json
-(cd updater && zip -qrX ../dist/MisoExtension-Install.zip .)
+python3 - <<'PY'
+import os, zipfile
+with zipfile.ZipFile('dist/MisoExtension-Install.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    for n in sorted(os.listdir('updater')):
+        z.write(os.path.join('updater', n), n)  # 한글 이름은 UTF-8 표시로 저장(윈도우 탐색기에서 바로 보임)
+PY
 cat dist/latest.json
