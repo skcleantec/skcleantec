@@ -97,7 +97,11 @@ class ApiClient(private val baseUrl: String) {
             if (arr.length() == 0) return Result.success(JSONArray())
             val body = JSONObject().put("customerIds", arr).toString().toRequestBody(jsonMedia)
             val request = Request.Builder()
-                .url("$baseUrl/api/crm/miso-customers/lookup?workBrand=" + java.net.URLEncoder.encode(workBrand, "UTF-8"))
+                // workBrand 가 비면 서버가 이 마케터의 기본 브랜드로 찾는다 (업체코드 sk ≠ 브랜드 이름이라 넣지 않음)
+                .url(
+                    "$baseUrl/api/crm/miso-customers/lookup" +
+                        (if (workBrand.isBlank()) "" else "?workBrand=" + java.net.URLEncoder.encode(workBrand, "UTF-8")),
+                )
                 .addHeader("Authorization", "Bearer $token")
                 .post(body)
                 .build()

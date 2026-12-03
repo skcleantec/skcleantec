@@ -458,7 +458,7 @@ class MisoWebActivity : AppCompatActivity() {
         if (want.isEmpty()) return
         want.forEach { lookedUpAt[it] = now }
         io.execute {
-            val res = api.misoCustomersLookup(token, want, MISO_BRAND)
+            val res = api.misoCustomersLookup(token, want, "")
             val list = res.getOrNull() ?: return@execute
             main.post { applyCrmRecords(list) }
         }
