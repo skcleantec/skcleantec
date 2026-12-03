@@ -61,6 +61,16 @@ class MisoWebActivity : AppCompatActivity() {
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)))
         setContentView(root)
+        // 위쪽 상태 표시줄(안테나·시계)과 아래쪽 시스템 바·키보드에 화면이 가리지 않게 여백을 준다
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout(),
+            )
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            androidx.core.view.WindowInsetsCompat.CONSUMED
+        }
+        root.setBackgroundColor(android.graphics.Color.WHITE)
 
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
@@ -100,10 +110,12 @@ class MisoWebActivity : AppCompatActivity() {
             // 미소는 한 페이지 안에서 주소만 바뀌기도 한다(로그인·인증 → 채팅). 채팅 ↔ 그 밖 화면이 바뀌면 화면 폭을 맞춰 다시 읽는다.
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (goChatIfLanded(url)) return
                 if (!isReload && applyMode(isChatUrl(url))) view.reload()
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                if (goChatIfLanded(url)) return
                 progress.visibility = View.GONE
                 injectScripts(url)
                 tryOpenPending()
@@ -186,11 +198,40 @@ class MisoWebActivity : AppCompatActivity() {
         if (chatMode == chat) return false
         chatMode = chat
         web.settings.apply {
-            useWideViewPort = !chat
-            loadWithOverviewMode = !chat
+            // 채팅도 「가상 폭」을 써서(아래 CHAT_WIDTH) 폰 화면에 맞게 줄여 보인다 — 미소 채팅 칸이 폰 폭보다 넓어 잘리는 것 방지
+            useWideViewPort = true
+            loadWithOverviewMode = true
             setSupportZoom(!chat)
             builtInZoomControls = !chat
         }
+        // 로그인·인증 화면은 PC 화면(약 1200px)이 폰 폭에 다 들어오게 작게 시작 (손가락으로 확대 가능)
+        if (chat) web.setInitialScale(0) else web.setInitialScale(pageScalePercent())
+        return true
+    }
+
+    private fun pageScalePercent(): Int {
+        val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        return ((widthDp / 1200f) * 100f).toInt().coerceIn(20, 100)
+    }
+
+    /**
+     * 미소 로그인·인증을 마치고 미소 첫 화면(대시보드 등)에 도착하면 바로 채팅으로 보낸다.
+     * 로그인·인증 단계 화면이거나 이미 채팅이면 그대로. 한 번 채팅에 들어간 뒤로는 상담사가 고른 화면을 존중한다.
+     */
+    private var wantChat = true
+    private fun goChatIfLanded(url: String?): Boolean {
+        if (isChatUrl(url)) {
+            wantChat = false
+            return false
+        }
+        if (!wantChat) return false
+        val u = Uri.parse(url ?: return false)
+        if (u.host != "miso.kr" || u.path?.startsWith("/partner-web") != true) return false
+        val path = (u.path ?: "").lowercase()
+        val authStep = AUTH_WORDS.any { path.contains(it) }
+        if (authStep) return false
+        wantChat = false
+        main.post { web.loadUrl(START_URL) }
         return true
     }
 
@@ -204,6 +245,9 @@ class MisoWebActivity : AppCompatActivity() {
         if (!isChatUrl(url)) return
         val css = readAsset("miso/compact.css") + "\n" + readAsset("miso/app-extra.css")
         val js = StringBuilder()
+            // 채팅 화면을 PC 좁은 창(CHAT_WIDTH px) 크기로 그리고 폰 폭에 맞춰 줄인다
+            .append("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}")
+            .append("var c='width=$CHAT_WIDTH, user-scalable=no';if(m.content!==c)m.content=c;})();\n;\n")
             .append(readAsset("miso/app-shim.js")).append("\n;\n")
             .append("(function(){if(document.getElementById('cb-app-css'))return;var s=document.createElement('style');s.id='cb-app-css';s.textContent=")
             .append(JSONObject.quote(css)).append(";document.documentElement.appendChild(s);})();\n;\n")
@@ -267,6 +311,10 @@ class MisoWebActivity : AppCompatActivity() {
 
     companion object {
         private const val START_URL = "https://miso.kr/partner-web/chat"
+        // 채팅 화면 가상 폭(px). PC 에서 미소 창을 좁게 붙여 쓰던 폭과 비슷하게. 더 줄이려면 값을 키운다.
+        private const val CHAT_WIDTH = 480
+        // 로그인·첫 인증 단계로 보이는 주소 (이 화면들에서는 채팅으로 보내지 않음)
+        private val AUTH_WORDS = listOf("login", "signin", "sign-in", "auth", "cert", "verify", "join", "signup", "register", "password", "agree", "terms", "otp")
         const val EXTRA_CUSTOMER_ID = "miso_customer_id"
 
         fun open(context: Context, customerId: String? = null) {
