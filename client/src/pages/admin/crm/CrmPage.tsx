@@ -2642,7 +2642,8 @@ export function CrmPage() {
 
   const handleApplyFollowupItem = useCallback(
     (item: OrderFollowupItem) => {
-      applyFollowupToCrm(crmFollowupApplyFromItem(item));
+      // 부재보류 창은 「닫기」를 누를 때까지 열어 둔다 — 고객을 연달아 가져와 채팅하려고
+      applyFollowupToCrm(crmFollowupApplyFromItem(item), { closeDrawer: false });
     },
     [applyFollowupToCrm],
   );
