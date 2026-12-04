@@ -17,7 +17,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.skcleantec.telecrm.api.ApiClient
 import com.skcleantec.telecrm.auth.TokenStore
+import com.skcleantec.telecrm.crm.CrmWeb
 import com.skcleantec.telecrm.crm.CrmWebActivity
+import android.webkit.WebView
 import com.skcleantec.telecrm.telephony.TelecrmCallHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,6 +57,7 @@ object CustomerSheets {
             addView(body)
         }
         dialog.setContentView(scroll)
+        padNavBar(scroll)
         dialog.behavior.skipCollapsed = true
         dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
         return dialog
@@ -178,21 +181,40 @@ object CustomerSheets {
 
     // ── 견적·내 문구 ─────────────────────────────────
 
+    /**
+     * 위: 내 문구 번호 줄(누르면 복사, 미리보기 + 문자로 보내기)
+     * 아래: 모바일 CRM 견적 화면을 이 창 안에 그대로 (따로 이동하지 않음)
+     */
     fun openPhrases(activity: AppCompatActivity, t: Target) {
         val c = activity
+        val screenH = c.resources.displayMetrics.heightPixels
         val root = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, DetailKit.dp(c, 16))
+            setBackgroundColor(Color.parseColor("#F3F5F9"))
         }
-        root.addView(header(c, "견적·내 문구", t))
+        val dialog = BottomSheetDialog(activity)
+
+        // 머리: 제목 + 닫기
+        val head = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, DetailKit.dp(c, 6), 0)
+        }
+        head.addView(header(c, "견적·내 문구", t), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(DetailKit.text(c, "닫기", 13f, DetailKit.BLUE, bold = true).apply {
+            setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 10), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+            setOnClickListener { dialog.dismiss() }
+        })
+        root.addView(head)
+
         val body = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(DetailKit.dp(c, 10), 0, DetailKit.dp(c, 10), 0)
         }
-        root.addView(body)
+        root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // 내 문구 카드
-        val phraseCard = DetailKit.card(c)
+        val phraseCard = DetailKit.card(c).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = 0 }
         phraseCard.addView(DetailKit.cardHeader(c, "내 문구", action = "문구 관리 ›", onAction = {
             CrmWebActivity.open(c, "phrases")
         }, note = "누르면 바로 복사"))
@@ -207,60 +229,68 @@ object CustomerSheets {
         })
         val preview = DetailKit.text(c, "", 12f, DetailKit.TEXT).apply {
             background = DetailKit.rounded(Color.parseColor("#F8FAFC"), 8, c, DetailKit.LINE)
-            setPadding(DetailKit.dp(c, 10), DetailKit.dp(c, 8), DetailKit.dp(c, 10), DetailKit.dp(c, 8))
-            setLineSpacing(0f, 1.2f)
-            maxLines = 6
+            setPadding(DetailKit.dp(c, 10), DetailKit.dp(c, 6), DetailKit.dp(c, 10), DetailKit.dp(c, 6))
+            setLineSpacing(0f, 1.15f)
+            maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         var picked = ""
         val sendRow = DetailKit.buttonRow(
             c,
-            DetailKit.button(c, "다시 복사", heightDp = 36) { if (picked.isNotBlank()) copy(c, picked) },
-            DetailKit.button(c, "문자로 보내기", primary = true, heightDp = 36) {
+            DetailKit.button(c, "다시 복사", heightDp = 34) { if (picked.isNotBlank()) copy(c, picked) },
+            DetailKit.button(c, "문자로 보내기", primary = true, heightDp = 34) {
                 if (picked.isBlank()) return@button
                 if (t.phone.isBlank()) copy(c, picked, "번호가 없어 복사만 했어요") else TelecrmCallHelper.openSms(c, t.phone, picked)
             },
         ).apply { visibility = View.GONE }
         phraseCard.addView(LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(DetailKit.dp(c, 12), 0, DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+            setPadding(DetailKit.dp(c, 12), 0, DetailKit.dp(c, 12), DetailKit.dp(c, 8))
             addView(preview)
             addView(sendRow)
         })
         body.addView(phraseCard)
 
-        // 견적 카드
-        val quoteCard = DetailKit.card(c).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 8) }
-        quoteCard.addView(DetailKit.cardHeader(c, "견적 문자", note = "평수·종류로 금액 계산"))
-        quoteCard.addView(DetailKit.divider(c))
-        quoteCard.addView(LinearLayout(c).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 4), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
-            addView(
-                DetailKit.buttonRow(
-                    c,
-                    DetailKit.button(c, "견적 계산하기 ›", accent = true, heightDp = 38) { CrmWebActivity.open(c, "quote") },
-                ),
-            )
-            addView(DetailKit.text(c, "모바일 CRM 견적 화면이 열려요. 만든 견적은 「복사」 뒤 문자에 붙여 넣으세요.", 11f, DetailKit.MUTED).apply {
-                setPadding(0, DetailKit.dp(c, 6), 0, 0)
-            })
-        })
-        body.addView(quoteCard)
+        fun showPicked(text: String) {
+            picked = text
+            preview.text = text
+            preview.visibility = View.VISIBLE
+            sendRow.visibility = View.VISIBLE
+        }
 
-        val dialog = sheet(activity, root)
+        // 견적 화면 — 이 창 아래에 바로
+        val quoteCard = DetailKit.card(c)
+        quoteCard.addView(DetailKit.cardHeader(c, "견적 문자", note = "「복사」하면 위에서 바로 문자로 보낼 수 있어요"))
+        quoteCard.addView(DetailKit.divider(c))
+        val web = WebView(c)
+        quoteCard.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        body.addView(quoteCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+            topMargin = DetailKit.dp(c, 6)
+            bottomMargin = DetailKit.dp(c, 8)
+        })
+        CrmWeb.attach(web, "quote") { copied ->
+            showPicked(copied)
+            Toast.makeText(c, "견적을 복사했어요 — 「문자로 보내기」로 바로 보낼 수 있어요", Toast.LENGTH_SHORT).show()
+        }
+
+        dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (screenH * 0.92f).toInt()))
+        // 견적 화면을 위아래로 밀 때 창이 닫히지 않게
+        dialog.behavior.isDraggable = false
+        dialog.behavior.skipCollapsed = true
+        dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        padNavBar(root)
+        // 견적 칸(평수·금액)을 누르면 키보드 위로 올라오게
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        dialog.setOnDismissListener { web.destroy() }
         dialog.show()
 
         val token = TokenStore.get(c).getToken() ?: return
         val api = ApiClient.fromContext(c)
         strip.addView(DetailKit.text(c, "불러오는 중…", 12f, DetailKit.MUTED))
         activity.lifecycleScope.launch {
-            val (presets, states) = withContext(Dispatchers.IO) {
-                api.getMessagePresets(token).getOrNull() to api.getMessagePresetUseStates(token).getOrNull()
-            }
+            val items = withContext(Dispatchers.IO) { loadPresets(api, token) }
             strip.removeAllViews()
-            val items = orderPresets(presets ?: JSONArray(), states ?: JSONArray())
             if (items.isEmpty()) {
                 strip.addView(DetailKit.text(c, "저장된 문구가 없어요. 「문구 관리 ›」에서 만들 수 있어요.", 12f, DetailKit.MUTED))
                 return@launch
@@ -269,12 +299,10 @@ object CustomerSheets {
             items.forEachIndexed { i, p ->
                 val chip = phraseChip(c, i + 1, p.label)
                 chip.setOnClickListener {
-                    picked = p.text
                     copy(c, p.text, "「${p.label}」 복사했어요")
                     chips.forEachIndexed { j, v -> styleChip(c, v, j == i) }
-                    preview.text = if (p.imageCount > 0) "${p.text}\n(사진 ${p.imageCount}장은 PC·모바일 CRM에서 보내 주세요)" else p.text
-                    preview.visibility = View.VISIBLE
-                    sendRow.visibility = View.VISIBLE
+                    showPicked(if (p.imageCount > 0) "${p.text}\n(사진 ${p.imageCount}장은 PC·모바일 CRM에서 보내 주세요)" else p.text)
+                    picked = p.text
                     activity.lifecycleScope.launch(Dispatchers.IO) { api.markMessagePresetUsed(token, p.id) }
                 }
                 chips += chip
@@ -285,7 +313,26 @@ object CustomerSheets {
         }
     }
 
-    private data class Preset(val id: String, val label: String, val text: String, val imageCount: Int, val favorite: Boolean, val useCount: Int)
+    /** 아래 시스템 바(내비게이션) 만큼 띄우기 */
+    private fun padNavBar(v: View) {
+        val base = v.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
+            val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
+            val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
+            view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, base + maxOf(nav.bottom, ime.bottom))
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(v)
+    }
+
+    /** 내 문구 — 즐겨찾기 먼저, 많이 쓴 순 (모바일 CRM 번호 줄과 같은 순서) */
+    fun loadPresets(api: ApiClient, token: String): List<Preset> {
+        val presets = api.getMessagePresets(token).getOrNull() ?: return emptyList()
+        val states = api.getMessagePresetUseStates(token).getOrNull() ?: JSONArray()
+        return orderPresets(presets, states)
+    }
+
+    data class Preset(val id: String, val label: String, val text: String, val imageCount: Int, val favorite: Boolean, val useCount: Int)
 
     private fun orderPresets(presets: JSONArray, states: JSONArray): List<Preset> {
         val stateById = HashMap<String, JSONObject>()
@@ -323,7 +370,7 @@ object CustomerSheets {
         return out.sortedWith(compareByDescending<Preset> { it.favorite }.thenByDescending { it.useCount })
     }
 
-    private fun phraseChip(c: Context, n: Int, label: String): TextView =
+    fun phraseChip(c: Context, n: Int, label: String): TextView =
         DetailKit.text(c, "$n  $label", 12f, DetailKit.INK, bold = true).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(DetailKit.dp(c, 10), 0, DetailKit.dp(c, 10), 0)
@@ -331,7 +378,7 @@ object CustomerSheets {
             styleChip(c, this, false)
         }
 
-    private fun styleChip(c: Context, v: TextView, on: Boolean) {
+    fun styleChip(c: Context, v: TextView, on: Boolean) {
         if (on) {
             v.background = DetailKit.rounded(DetailKit.NAVY, 8, c)
             v.setTextColor(Color.WHITE)

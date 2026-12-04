@@ -30,6 +30,8 @@ class CallDispatchActivity : AppCompatActivity() {
         applyLockScreenFlags()
         binding = ActivityCallDispatchBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // 알림줄·아래 시스템 바와 겹치지 않게
+        com.skcleantec.telecrm.ui.DetailKit.padForSystemBars(binding.root)
 
         val phone = intent.getStringExtra(EXTRA_PHONE).orEmpty().filter { it.isDigit() }
         if (phone.length < 4) {

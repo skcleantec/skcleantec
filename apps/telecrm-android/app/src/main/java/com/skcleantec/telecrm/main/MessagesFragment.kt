@@ -13,6 +13,8 @@ import com.skcleantec.telecrm.messages.MessageThreadActivity
 import com.skcleantec.telecrm.realtime.AppEventBus
 import com.skcleantec.telecrm.ui.SimpleRow
 import com.skcleantec.telecrm.ui.SimpleRowAdapter
+import com.skcleantec.telecrm.ui.DetailKit
+import com.skcleantec.telecrm.ui.StatusBadgeTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,16 +63,35 @@ class MessagesFragment : Fragment() {
             val result = withContext(Dispatchers.IO) { apiClient.getConversations(token) }
             binding.progress.visibility = View.GONE
             result.onSuccess { arr ->
-                conversations = arr
+                // 나에게 온 글·내가 보낸 글이 있는 대화만 (빈 대화·다른 직원 대화는 숨김)
+                val myId = tokenStore.resolveUserId().orEmpty()
+                val kept = JSONArray()
                 val list = mutableListOf<SimpleRow>()
                 for (i in 0 until arr.length()) {
-                    val c = arr.getJSONObject(i)
+                    val c = arr.optJSONObject(i) ?: continue
                     val last = c.optJSONObject("lastMessage")
-                    val preview = last?.optString("content") ?: "대화 없음"
                     val unread = c.optInt("unreadCount", 0)
-                    val badge = if (unread > 0) " · $unread" else ""
-                    list.add(SimpleRow(c.optString("name"), preview + badge))
+                    val mineLast = last != null && (
+                        myId.isBlank() ||
+                            DetailKit.str(last, "senderId") == myId ||
+                            DetailKit.str(last, "receiverId") == myId
+                        )
+                    if (unread <= 0 && !mineLast) continue
+                    kept.put(c)
+                    val preview = DetailKit.str(last, "content").ifBlank {
+                        if ((last?.optInt("imageCount", 0) ?: 0) > 0) "(사진)" else "(파일)"
+                    }
+                    val whenStr = DetailKit.short(DetailKit.str(last, "createdAt"))
+                    list.add(
+                        SimpleRow(
+                            DetailKit.str(c, "name"),
+                            listOf(whenStr, preview).filter { it.isNotBlank() }.joinToString(" · "),
+                            badge = if (unread > 0) "새 글 $unread" else null,
+                            badgeTone = StatusBadgeTone.DANGER,
+                        ),
+                    )
                 }
+                conversations = kept
                 adapter.submit(list)
                 binding.emptyText.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
             }

@@ -54,6 +54,8 @@ export function QuoteHelperPage() {
   const [customerQuery, setCustomerQuery] = useState('');
   /** 청소비서 앱·휴대폰 화면 위에 겹쳐 열린 경우 */
   const embedded = typeof window !== 'undefined' && window.parent !== window;
+  /** 마케터 앱 안(통화 상세 「견적·문구」 창)에서 열림 — 앱이 제목·내 문구 줄을 따로 보여 주므로 겹치는 부분은 숨김 */
+  const inApp = searchParams.get('app') === '1';
   useCrmSessionKeepAlive();
   const headRef = useRef<HTMLDivElement>(null);
   const [headH, setHeadH] = useState(96);
@@ -142,7 +144,7 @@ export function QuoteHelperPage() {
                 청소비서
               </button>
             ) : null}
-            <h1 className="shrink-0 text-fluid-sm font-semibold text-white">모바일 CRM</h1>
+            {inApp ? null : <h1 className="shrink-0 text-fluid-sm font-semibold text-white">모바일 CRM</h1>}
             <div className="ml-auto flex min-w-0 items-center gap-1">
               {brand.items.length > 0 ? (
                 <label className="min-w-0">
@@ -171,15 +173,15 @@ export function QuoteHelperPage() {
               </Button>
             </div>
           </div>
-          {!blocked ? (
+          {!blocked && !inApp ? (
             <div className="px-3 pb-2.5">
               <QuoteCustomerSearchInput value={customerQuery} onChange={setCustomerQuery} />
             </div>
           ) : null}
-          {embedded ? null : <QuoteInstallHint />}
+          {embedded || inApp ? null : <QuoteInstallHint />}
         </header>
         {/* 견적 화면 위쪽 — 내 문구 번호 줄: 누르면 바로 복사 */}
-        {!blocked && tab === 'quote' && brand.activeOperatingCompanyId ? (
+        {!blocked && !inApp && tab === 'quote' && brand.activeOperatingCompanyId ? (
           <QuoteQuickPhrases onToast={setToast} onOpenAll={() => setTab('phrases')} />
         ) : null}
       </div>

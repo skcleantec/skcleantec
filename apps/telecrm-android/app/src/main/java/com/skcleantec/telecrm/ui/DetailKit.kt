@@ -272,6 +272,24 @@ object DetailKit {
 
     // ── 알림줄·시스템 바 ───────────────────────────────
 
+    /**
+     * 화면 전체를 알림줄 아래 · 시스템 바(또는 키보드) 위로 — 위아래 막대 구분 없는 화면용.
+     * 바탕색은 root 가 그대로 칠하므로 알림줄 뒤도 같은 색.
+     */
+    fun padForSystemBars(root: View) {
+        val l = root.paddingLeft
+        val t = root.paddingTop
+        val r = root.paddingRight
+        val b = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
+
     /** 위 막대는 알림줄 아래부터, 아래(스크롤·하단 버튼)는 시스템 바 위까지 */
     fun applySystemBars(top: View, bottom: View?) {
         val topBase = top.paddingTop

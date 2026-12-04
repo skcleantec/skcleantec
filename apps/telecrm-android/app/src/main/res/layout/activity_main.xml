@@ -50,6 +50,16 @@
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
+            <ImageView
+                android:id="@+id/updateButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="새로고침·업데이트 확인"
+                android:padding="9dp"
+                android:src="@drawable/ic_sync_update"
+                app:tint="#FFFFFF" />
+
             <TextView
                 android:id="@+id/menuButton"
                 android:layout_width="44dp"

@@ -45,6 +45,8 @@ class SetupRequiredActivity : AppCompatActivity() {
         }
         binding = ActivitySetupRequiredBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // 알림줄·아래 시스템 바와 겹치지 않게
+        com.skcleantec.telecrm.ui.DetailKit.padForSystemBars(binding.root)
         binding.continueButton.setOnClickListener { if (manageMode) finish() else tryEnterCrm() }
         binding.logoutButton.setOnClickListener { logout() }
         if (manageMode) {

@@ -267,32 +267,108 @@ class DialFragment : Fragment() {
 
         )
 
+        // 손가락이 닿는 순간 바로 입력 + 짧은 진동 (떼는 순간을 기다리지 않아 빠르게 눌러도 빠지지 않음)
         digitKeys.forEach { (viewId, digit) ->
-
-            binding.root.findViewById<View>(viewId).setOnClickListener { appendDigit(digit) }
-
+            val key = binding.root.findViewById<View>(viewId)
+            key.setOnTouchListener { v, ev ->
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    tapFeedback(v)
+                    appendDigit(digit)
+                }
+                false
+            }
+            key.isSoundEffectsEnabled = false
         }
 
-        binding.dialKeyBackspace.setOnClickListener { backspaceDigit() }
+        binding.dialKeyBackspace.setOnClickListener {
+            tapFeedback(it)
+            backspaceDigit()
+        }
 
         binding.dialKeyBackspace.setOnLongClickListener {
-
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             clearPhone()
-
             true
-
         }
 
+        fitDialToScreen()
+    }
+
+    private val vibrator by lazy {
+        val c = requireContext()
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            (c.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            c.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+        }
+    }
+
+    /** 다이얼 누름 진동 — 휴대폰 터치 진동이 꺼져 있어도 아주 짧게 */
+    private fun tapFeedback(v: View) {
+        val done = v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        if (done && android.provider.Settings.System.getInt(
+                requireContext().contentResolver, android.provider.Settings.System.HAPTIC_FEEDBACK_ENABLED, 1,
+            ) == 1
+        ) return
+        runCatching {
+            val vib = vibrator ?: return
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                vib.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK))
+            } else {
+                vib.vibrate(android.os.VibrationEffect.createOneShot(12, 80))
+            }
+        }
+    }
+
+    /** 화면 폭·높이에 맞춰 다이얼 키와 아래 버튼(글자·아이콘)을 줄인다 */
+    private fun fitDialToScreen() {
+        val dm = resources.displayMetrics
+        val wDp = dm.widthPixels / dm.density
+        val hDp = dm.heightPixels / dm.density
+        val fw = (wDp / 400f).coerceIn(0.7f, 1f)
+        val fh = (hDp / 820f).coerceIn(0.72f, 1f)
+        val f = minOf(fw, fh)
+        fun px(dp: Float) = (dp * dm.density).toInt()
+
+        listOf(
+            R.id.dialKey0, R.id.dialKey1, R.id.dialKey2, R.id.dialKey3, R.id.dialKey4, R.id.dialKey5,
+            R.id.dialKey6, R.id.dialKey7, R.id.dialKey8, R.id.dialKey9, R.id.dialKeyStar, R.id.dialKeyHash,
+        ).forEach { id ->
+            val key = binding.root.findViewById<com.google.android.material.button.MaterialButton>(id)
+            key.layoutParams = key.layoutParams.apply { height = px(52f * f) }
+            key.textSize = 22f * fw
+            key.minimumHeight = 0
+            key.minHeight = 0
+        }
+        binding.dialKeyBackspace.layoutParams = binding.dialKeyBackspace.layoutParams.apply { height = px(44f * f) }
+
+        listOf(binding.callButton, binding.smsButton, binding.phraseButton).forEach { b ->
+            b.textSize = 14f * fw
+            b.iconSize = px(17f * fw)
+            b.minWidth = 0
+            b.minimumWidth = 0
+            b.minHeight = px(44f * f)
+            b.minimumHeight = px(44f * f)
+            b.setPadding(px(4f * fw), 0, px(4f * fw), 0)
+            b.iconPadding = px(3f * fw)
+            // 그래도 칸이 좁으면 글자를 더 줄인다
+            androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+                b, 9, (14f * fw).toInt().coerceAtLeast(10), 1, android.util.TypedValue.COMPLEX_UNIT_SP,
+            )
+        }
     }
 
 
 
     private fun appendDigit(digit: String) {
 
-        val current = binding.inputPhone.text?.toString().orEmpty()
-
-        binding.inputPhone.setText(current + digit)
-
+        val edit = binding.inputPhone.text
+        if (edit == null) {
+            binding.inputPhone.setText(digit)
+        } else {
+            edit.append(digit)
+        }
         binding.inputPhone.setSelection(binding.inputPhone.text?.length ?: 0)
 
     }
@@ -341,30 +417,47 @@ class DialFragment : Fragment() {
 
 
 
+    /**
+     * 「내 문구」 번호 줄 — 모바일 CRM 내 문구와 같은 목록·순서.
+     * 누르면 입력된 번호로 문자 앱을 열고(번호가 없으면 복사만), 예전 문자 템플릿이 있으면 뒤에 붙인다.
+     */
     private fun loadSmsTemplates() {
-
         val token = tokenStore.getToken() ?: return
-
         lifecycleScope.launch {
-
+            val presets = withContext(Dispatchers.IO) { com.skcleantec.telecrm.ui.CustomerSheets.loadPresets(apiClient, token) }
             val templates = withContext(Dispatchers.IO) { apiClient.getSmsTemplates(token).getOrDefault(emptyList()) }
-
+            if (_binding == null) return@launch
             smsTemplates = templates
-
-            SmsTemplateHelper.bindTemplateChips(
-
-                requireContext(),
-
-                binding.smsTemplateChips,
-
-                binding.smsTemplateEmpty,
-
-                templates,
-
-            ) { template -> sendSmsTemplate(template) }
-
+            val c = requireContext()
+            val strip = binding.smsTemplateChips
+            strip.removeAllViews()
+            presets.forEachIndexed { i, p ->
+                val chip = com.skcleantec.telecrm.ui.CustomerSheets.phraseChip(c, i + 1, p.label)
+                chip.setOnClickListener {
+                    val phone = activePhone().filter { ch -> ch.isDigit() }
+                    if (phone.length < 4) {
+                        com.skcleantec.telecrm.ui.CustomerSheets.copy(c, p.text, "번호가 없어 「${p.label}」 복사만 했어요")
+                    } else {
+                        TelecrmCallHelper.openSms(c, phone, p.text)
+                    }
+                    lifecycleScope.launch(Dispatchers.IO) { apiClient.markMessagePresetUsed(token, p.id) }
+                }
+                strip.addView(chip, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    com.skcleantec.telecrm.ui.DetailKit.dp(c, 32),
+                ).apply { if (i > 0) marginStart = com.skcleantec.telecrm.ui.DetailKit.dp(c, 6) })
+            }
+            templates.forEach { template ->
+                val chip = com.skcleantec.telecrm.ui.CustomerSheets.phraseChip(c, 0, template.label).apply { text = template.label }
+                chip.setOnClickListener { sendSmsTemplate(template) }
+                strip.addView(chip, android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    com.skcleantec.telecrm.ui.DetailKit.dp(c, 32),
+                ).apply { if (strip.childCount > 0) marginStart = com.skcleantec.telecrm.ui.DetailKit.dp(c, 6) })
+            }
+            binding.smsTemplateEmpty.text = "저장된 내 문구가 없어요. 「견적·문구」 → 「문구 관리 ›」에서 만들 수 있어요."
+            binding.smsTemplateEmpty.visibility = if (strip.childCount == 0) View.VISIBLE else View.GONE
         }
-
     }
 
 

@@ -214,10 +214,11 @@
                         android:layout_height="wrap_content"
                         android:layout_margin="4dp"
                         android:layout_weight="1.4"
+                        android:maxLines="1"
                         android:text="@string/call_button"
                         app:icon="@android:drawable/ic_menu_call"
                         app:iconGravity="textStart"
-                        app:iconPadding="8dp"
+                        app:iconPadding="4dp"
                         app:iconTint="@color/white" />
 
                     <com.google.android.material.button.MaterialButton
@@ -227,10 +228,11 @@
                         android:layout_height="wrap_content"
                         android:layout_margin="4dp"
                         android:layout_weight="1"
+                        android:maxLines="1"
                         android:text="@string/sms_button"
                         app:icon="@android:drawable/ic_dialog_email"
                         app:iconGravity="textStart"
-                        app:iconPadding="6dp"
+                        app:iconPadding="4dp"
                         app:iconTint="@color/slate_600"
                         app:strokeColor="@color/slate_300" />
 
@@ -241,6 +243,7 @@
                         android:layout_height="wrap_content"
                         android:layout_margin="4dp"
                         android:layout_weight="1.2"
+                        android:maxLines="1"
                         android:paddingHorizontal="4dp"
                         android:text="견적·문구"
                         android:textColor="#1F4FB8"
@@ -262,9 +265,10 @@
                 android:padding="@dimen/telecrm_card_padding">
 
                 <TextView
+                    android:id="@+id/smsTemplateTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/sms_templates_title"
+                    android:text="내 문구 · 누르면 이 번호로 문자"
                     android:textAppearance="@style/TextAppearance.Telecrm.SectionLabel" />
 
                 <TextView

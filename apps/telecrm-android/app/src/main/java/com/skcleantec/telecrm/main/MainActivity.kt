@@ -145,6 +145,13 @@ class MainActivity : AppCompatActivity() {
         bindUserHeader()
         requestRuntimePermissions()
 
+        // 새로고침 — 업데이트 확인 + 지금 탭 다시 불러오기
+        binding.updateButton.setOnClickListener {
+            it.animate().rotationBy(360f).setDuration(500).start()
+            com.skcleantec.telecrm.realtime.AppEventBus.emitInboxRefresh()
+            TelecrmUpdateCoordinator.checkManually(this, apiBaseUrl)
+        }
+
         // ⋮ 메뉴 — 업데이트 확인 · 필수 설정 · 로그아웃 (앱 버전·서버는 맨 위 줄에 회색으로)
         binding.menuButton.setOnClickListener { anchor ->
             val popup = android.widget.PopupMenu(this, anchor)

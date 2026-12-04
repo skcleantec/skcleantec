@@ -31,9 +31,6 @@ class CrmWebActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val tab = intent.getStringExtra(EXTRA_TAB)?.takeIf { it in setOf("quote", "phrases") } ?: "quote"
-        val store = TokenStore.get(this)
-        val base = ApiEnvironment.resolveForUser(store.getLoginId(), store.getApiBaseUrl()).trimEnd('/')
-        val token = store.getToken()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -54,38 +51,15 @@ class CrmWebActivity : AppCompatActivity() {
         bar.addView(DetailKit.text(this, if (tab == "phrases") "내 문구" else "견적", 15f, Color.WHITE, bold = true))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        web = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            webChromeClient = WebChromeClient()
-        }
+        web = WebView(this)
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         DetailKit.applySystemBars(bar, web)
-
-        val target = "$base/m/quote?tab=$tab"
-        if (token.isNullOrBlank()) {
-            web.webViewClient = WebViewClient()
-            web.loadUrl(target)
-        } else {
-            var injected = false
-            web.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String?) {
-                    if (injected) return
-                    injected = true
-                    val js = "try{localStorage.setItem('sk_admin_token'," + JSONObject.quote(token) + ")}catch(e){};true"
-                    view.evaluateJavascript(js) { view.loadUrl(target) }
-                }
-            }
-            // 같은 주소(출처)의 빈 쪽을 먼저 열어 저장소에 로그인 정보를 넣는다
-            web.loadDataWithBaseURL("$base/", "<html><body></body></html>", "text/html", "utf-8", null)
-        }
+        CrmWeb.attach(web, tab) { android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val list = web.copyBackForwardList()
-                // 첫 빈 쪽으로는 돌아가지 않는다
-                if (web.canGoBack() && list.currentIndex > 1) web.goBack() else finish()
+                if (CrmWeb.canGoBack(web)) web.goBack() else finish()
             }
         })
     }

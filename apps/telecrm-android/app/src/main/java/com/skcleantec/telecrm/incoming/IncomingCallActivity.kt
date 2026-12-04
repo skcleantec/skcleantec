@@ -33,6 +33,8 @@ class IncomingCallActivity : AppCompatActivity() {
         applyLockScreenFlags()
         binding = ActivityIncomingCallBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // 알림줄·아래 시스템 바와 겹치지 않게
+        com.skcleantec.telecrm.ui.DetailKit.padForSystemBars(binding.root)
 
         phoneDigits = intent.getStringExtra(EXTRA_PHONE).orEmpty().filter { it.isDigit() }
         if (phoneDigits.length < 4) {
