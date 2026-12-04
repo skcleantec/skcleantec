@@ -80,6 +80,7 @@ export function useMisoRoomLink(opts: {
 }) {
   const { enabled, misoWebMode, extensionAvailable, openMisoBar, notify } = opts;
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const runRef = useRef(0);
   const handledRef = useRef(false);
   const notifyRef = useRef(notify);
   const openBarRef = useRef(openMisoBar);
@@ -200,23 +201,24 @@ export function useMisoRoomLink(opts: {
       return () => window.clearTimeout(t);
     }
     const id = pendingId;
-    let cancelled = false;
+    // 다시 열기 요청이 오면 앞의 시도는 멈춘다(같은 방을 두 번 열지 않게)
+    const run = (runRef.current += 1);
     void (async () => {
       await Promise.resolve();
-      if (cancelled) return;
+      if (run !== runRef.current) return;
       setPendingId(null);
-      for (let attempt = 0; attempt < 4 && !cancelled; attempt += 1) {
+      for (let attempt = 0; attempt < 4 && run === runRef.current; attempt += 1) {
         const res = await misoWebOpenRoom(id);
         if (res.ok) return;
         if (res.code === 'LOGGED_OUT' || res.code === 'BAD_ID' || attempt === 3) {
-          notifyRef.current(res.error ?? '미소 창에서 방을 열지 못했습니다.');
+          if (run === runRef.current) notifyRef.current(res.error ?? '미소 창에서 방을 열지 못했습니다.');
           return;
         }
         await new Promise((r) => window.setTimeout(r, 2000));
       }
     })();
-    return () => {
-      cancelled = true;
-    };
   }, [pendingId, misoWebMode, extensionAvailable]);
+
+  /** CRM 안에서 그 고객 미소 방으로 이동(미소 바를 열고, 미소 창이 준비되면 연다) */
+  return { openRoom: startLocal };
 }
