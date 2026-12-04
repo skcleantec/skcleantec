@@ -11,13 +11,13 @@
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 52 |
-| **최신 versionName** | `0.9.12-internal` |
+| **최신 versionCode** | 53 |
+| **최신 versionName** | `0.9.13-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
-| **Play 내부 테스트** | **v52 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
+| **Play 내부 테스트** | **v53 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
-| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v52 AAB는 로컬 빌드만** |
+| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v53 AAB는 로컬 빌드만** |
 | **sideload (`/telecrm-app`)** | v41 · Railway `TELECRM_APP_*` 는 이번 빌드에서 바꾸지 않음 |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
@@ -51,6 +51,21 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v53 · `0.9.13-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.13-internal-53.aab` (3,601,342 bytes) |
+| **AAB SHA256** | `79c06c114ce7f12057106bcee1b2cd12a98abda3a467fa031d13d2bb09b01f45` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.13-internal-53-mapping.txt` |
+| **Git** | `8f62102a` — 마케터 앱 0.9.13: 메시지는 내 대화만, 시스템 바 겹침, 새로고침, 다이얼 진동, 내 문구 번호, 견적 화면 |
+| **변경 요약** | 메시지 내 대화만, 시스템 바 겹침 정리, 새로고침, 다이얼 진동·즉시 입력·화면 맞춤, 내 문구 번호 줄, 견적 화면을 견적·문구 창 안에. VIBRATE 일반 권한 추가 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 |
 
 ### v52 · `0.9.12-internal` — 2026-12-04
 
