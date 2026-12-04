@@ -289,6 +289,9 @@ export function CashbillBrandCard({
             {member.certExpireDate ? (
               <span className={`${CHIP} border-[#dde3ea] text-[#5d6878]`}>인증서 {certUntil(member.certExpireDate)}까지</span>
             ) : null}
+            {!simplified ? (
+              <button type="button" className={LINK} onClick={() => setCertOpen(true)}>인증서 갱신</button>
+            ) : null}
           </div>
           <div className="flex items-start justify-between gap-3 rounded-[10px] border border-[#dde3ea] px-3.5 py-3">
             <dl className="grid min-w-0 grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-fluid-xs">
