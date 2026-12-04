@@ -12,12 +12,29 @@ import {
 import {
   BRAND_CHANNEL_TEMPLATE_CODES,
   channelIdsMatch,
+  isBrandChannelTemplateCode,
   mapProviderTemplateStatus,
 } from './alimtalkBrandChannel.select.js';
+import {
+  brandChannelBackMail,
+  brandChannelGoneMail,
+  planBrandChannelSync,
+  type BrandChannelMiss,
+} from './alimtalkBrandChannel.syncLogic.js';
+
 const HOUR_MS = 60 * 60 * 1000;
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 let lastCheckedAt: string | null = null;
+let absenceMisses: Record<string, BrandChannelMiss> = {};
+
+export type BrandChannelSyncSummary = {
+  checked: number;
+  disconnected: number;
+  restored: number;
+  remote: number;
+  trusted: boolean;
+};
 
 export async function brandChannelLastCheckedAt(): Promise<string | null> {
   const row = await prisma.platformBillingSettings.findUnique({
@@ -27,34 +44,68 @@ export async function brandChannelLastCheckedAt(): Promise<string | null> {
   return row?.alimtalkBrandChannelLastCheckedAt?.toISOString() ?? lastCheckedAt;
 }
 
-export async function syncAlimtalkBrandChannels(): Promise<{ checked: number; disconnected: number }> {
+export async function syncAlimtalkBrandChannels(): Promise<BrandChannelSyncSummary> {
   await prisma.alimtalkBrandTemplate.deleteMany({
     where: { templateCode: { notIn: [...BRAND_CHANNEL_TEMPLATE_CODES] } },
   });
   const remoteChannels = await getChannels();
   const locals = await prisma.alimtalkBrandChannel.findMany({
-    where: { status: { in: ['REQUESTED', 'LINKED', 'ACTIVE'] } },
+    where: { status: { in: ['REQUESTED', 'LINKED', 'ACTIVE', 'DISCONNECTED'] } },
     include: {
       templates: true,
       tenant: { select: { name: true } },
       operatingCompany: { select: { name: true } },
     },
   });
-  const gone: string[] = [];
   const now = new Date();
+  const platformChannelId = process.env.BAROBILL_KAKAO_CHANNEL_ID?.trim() ?? '';
+  const plan = planBrandChannelSync({
+    remoteChannelIds: remoteChannels.map((row) => row.ChannelId),
+    locals: locals.map((local) => ({
+      id: local.id,
+      tenantId: local.tenantId,
+      status: local.status,
+      searchId: local.searchId,
+      providerChannelId: local.providerChannelId,
+      approvedTemplateCount: local.templates.filter(
+        (row) => row.status === 'APPROVED' && isBrandChannelTemplateCode(row.templateCode),
+      ).length,
+      label: `${local.tenant.name} · ${local.operatingCompany.name} · ${local.searchId}`,
+    })),
+    platformChannelId,
+    misses: absenceMisses,
+    now: now.getTime(),
+  });
+  absenceMisses = plan.misses;
+  const summary: BrandChannelSyncSummary = {
+    checked: locals.length,
+    disconnected: 0,
+    restored: 0,
+    remote: remoteChannels.length,
+    trusted: plan.trusted,
+  };
+  if (!plan.trusted) return summary;
+  const gone: string[] = [];
+  const back: string[] = [];
+  for (const item of plan.disconnects) {
+    const updated = await prisma.alimtalkBrandChannel.updateMany({
+      where: { id: item.id, tenantId: item.tenantId, status: { in: ['LINKED', 'ACTIVE'] } },
+      data: { status: 'DISCONNECTED' },
+    });
+    if (updated.count === 1) gone.push(item.line);
+  }
+  for (const item of plan.restores) {
+    const updated = await prisma.alimtalkBrandChannel.updateMany({
+      where: { id: item.id, tenantId: item.tenantId, status: 'DISCONNECTED' },
+      data: { status: item.status, providerChannelId: item.providerChannelId },
+    });
+    if (updated.count === 1) back.push(item.line);
+  }
+  const restoredIds = new Set(plan.restores.map((item) => item.id));
   for (const local of locals) {
     const hit = remoteChannels.find((row) => channelIdsMatch(local.searchId, local.providerChannelId, row.ChannelId));
-    if (!hit) {
-      if (local.status === 'LINKED' || local.status === 'ACTIVE') {
-        await prisma.alimtalkBrandChannel.update({
-          where: { id: local.id },
-          data: { status: 'DISCONNECTED' },
-        });
-        gone.push(`${local.tenant.name} · ${local.operatingCompany.name} · ${local.searchId} · 발송 서비스 채널 목록에 없습니다.`);
-      }
-      continue;
-    }
-    if (local.status === 'REQUESTED') {
+    if (!hit) continue;
+    if (local.status === 'REQUESTED' && !restoredIds.has(local.id)) {
       const linked = await prisma.alimtalkBrandChannel.updateMany({
         where: { id: local.id, tenantId: local.tenantId, status: 'REQUESTED' },
         data: { status: 'LINKED', providerChannelId: hit.ChannelId, linkedAt: now },
@@ -70,9 +121,9 @@ export async function syncAlimtalkBrandChannels(): Promise<{ checked: number; di
         });
       }
       await ensureReadyTemplates(local.id);
-    } else if (local.providerChannelId !== hit.ChannelId) {
-      await prisma.alimtalkBrandChannel.update({
-        where: { id: local.id },
+    } else if (!restoredIds.has(local.id) && local.providerChannelId !== hit.ChannelId) {
+      await prisma.alimtalkBrandChannel.updateMany({
+        where: { id: local.id, tenantId: local.tenantId, status: { in: ['LINKED', 'ACTIVE'] } },
         data: { providerChannelId: hit.ChannelId },
       });
     }
@@ -115,12 +166,16 @@ export async function syncAlimtalkBrandChannels(): Promise<{ checked: number; di
   });
   lastCheckedAt = now.toISOString();
   if (gone.length > 0) {
-    await sendAlimtalkOpsMail(
-      '[청소비서] 카카오 채널 연결이 끊어졌습니다',
-      ['발송 서비스 채널 목록에서 사라진 브랜드입니다.', '', ...gone].join('\n'),
-    );
+    const mail = brandChannelGoneMail(gone);
+    await sendAlimtalkOpsMail(mail.subject, mail.text);
   }
-  return { checked: locals.length, disconnected: gone.length };
+  if (back.length > 0) {
+    const mail = brandChannelBackMail(back);
+    await sendAlimtalkOpsMail(mail.subject, mail.text);
+  }
+  summary.disconnected = gone.length;
+  summary.restored = back.length;
+  return summary;
 }
 
 async function ensureReadyTemplates(brandChannelId: string): Promise<void> {
@@ -208,7 +263,7 @@ export function startAlimtalkBrandChannelSync(): void {
     running = true;
     void syncAlimtalkBrandChannels()
       .then((summary) => {
-        if (summary.checked > 0) console.info('[alimtalk-brand-channel] sync', summary);
+        if (summary.checked > 0 || !summary.trusted) console.info('[alimtalk-brand-channel] sync', summary);
       })
       .catch((err) => {
         console.error('[alimtalk-brand-channel] sync failed', err instanceof Error ? err.name : 'error');
