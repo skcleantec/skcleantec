@@ -11,7 +11,7 @@ export type MisoMarkItem = {
   hired: boolean;
   contract: boolean;
   word?: string;
-  /** 번호를 봤다는 표시. 번호 자체는 받지 않고, true 일 때만 넘긴다. */
+  /** 번호를 봤으면 true, 없음을 확인했으면 false. 번호 글자는 받지 않는다. */
   phone?: boolean;
 };
 
@@ -64,7 +64,7 @@ export function parseMisoMarkItems(raw: unknown): { items: MisoMarkItem[] } | { 
       if (typeof item.phone !== 'boolean') {
         return { error: 'phone 은 true 또는 false 여야 합니다.' };
       }
-      if (item.phone) next.phone = true;
+      next.phone = item.phone;
     }
     items.push(next);
   }

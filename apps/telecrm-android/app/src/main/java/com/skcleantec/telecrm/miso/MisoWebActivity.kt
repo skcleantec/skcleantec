@@ -504,6 +504,7 @@ class MisoWebActivity : AppCompatActivity() {
     }
     private var marksPulledAt = 0L
     private val sentMarks = HashMap<String, String>()
+    private val postingMarks = HashSet<String>()
 
     private fun pullMarks(force: Boolean = false) {
         val token = tokenStore.getToken() ?: return
@@ -537,21 +538,44 @@ class MisoWebActivity : AppCompatActivity() {
     private fun postMark(item: JSONObject) {
         val token = tokenStore.getToken() ?: return
         val id = item.optString("id").takeIf { Regex("^\\d{5,10}$").matches(it) } ?: return
-        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~"), item.optBoolean("phone")).joinToString("|")
-        if (sentMarks[id] == sig) return
-        // 번호만 알리는 건: 서버에 이미 번호가 있거나 다른 딱지가 있으면 보내지 않는다
+        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~"), if (item.has("phone")) item.optBoolean("phone") else "~").joinToString("|")
+        val clearing = item.has("phone") && !item.optBoolean("phone")
+        val cur = marksJson?.optJSONObject(id)
+        val serverHasPhone = cur != null && (cur.optBoolean("phone") || cur.optString("kind") == "phone")
+        if (sentMarks[id] == sig && !(clearing && serverHasPhone)) return
+        if (postingMarks.contains(id)) return
         val onlyPhone = !item.optBoolean("hired") && !item.optBoolean("contract") && !item.has("word")
-        if (onlyPhone) {
-            val cur = marksJson?.optJSONObject(id)
+        if (clearing) {
+            if (!serverHasPhone) {
+                sentMarks[id] = sig
+                return
+            }
+        } else if (onlyPhone) {
             if (cur != null && (cur.optBoolean("phone") || cur.optString("kind") in setOf("hired", "contract", "closed"))) {
                 sentMarks[id] = sig
                 return
             }
         }
         sentMarks[id] = sig
+        postingMarks.add(id)
         io.execute {
             val ok = api.misoMarksPost(token, MISO_BRAND, item).isSuccess
-            if (!ok) main.post { sentMarks.remove(id) } else main.post { pullMarks(force = true) }
+            main.post {
+                postingMarks.remove(id)
+                if (!ok) {
+                    sentMarks.remove(id)
+                } else {
+                    if (clearing) {
+                        val row = marksJson?.optJSONObject(id)
+                        if (row != null) {
+                            if (row.optString("kind") == "phone") marksJson?.remove(id)
+                            else row.put("phone", false)
+                        }
+                        pushMarksToPage()
+                    }
+                    pullMarks(force = true)
+                }
+            }
         }
     }
 

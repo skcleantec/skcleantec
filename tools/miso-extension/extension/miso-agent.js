@@ -192,7 +192,9 @@
       phone = await waitFor(() => findPhoneIn(phoneValueText(phoneParts(detail))), 3000, 150);
     }
     const note = parts.block ? phoneValueText(phoneParts(detail)).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-    return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh) };
+    const value = note;
+    const chatOnly = !phone && Boolean(parts.block) && /채팅\s*상담을\s*원하는\s*고객/.test(value);
+    return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh), chatOnly };
   }
 
 
@@ -286,7 +288,10 @@
       orderDetail,
       platformNotice: (() => {
         const n = roomNotices();
-        rememberNotes(room.customerId, { ...n, phone: Boolean(phone) });
+        const patch = { ...n };
+        if (phone) patch.phone = true;
+        else if (phoneInfo.chatOnly) patch.phone = false;
+        rememberNotes(room.customerId, patch);
         return n;
       })(),
     };
@@ -414,13 +419,18 @@
       notes = (v && v[NOTE_KEY]) || {};
       crmBadges = (v && v[CRM_KEY]) || {};
       serverMarks = (v && v[SERVER_KEY]) || {};
+      if (v && Object.prototype.hasOwnProperty.call(v, SERVER_KEY)) clearPhonesMissingFromServer(serverMarks);
       renderBadges();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[NOTE_KEY]) notes = changes[NOTE_KEY].newValue || {};
       if (changes[CRM_KEY]) crmBadges = changes[CRM_KEY].newValue || {};
-      if (changes[SERVER_KEY]) serverMarks = changes[SERVER_KEY].newValue || {};
+      if (changes[SERVER_KEY]) {
+        const next = changes[SERVER_KEY].newValue || {};
+        clearPhonesMissingFromServer(next);
+        serverMarks = next;
+      }
       renderBadges();
     });
   } catch (e) {
@@ -429,14 +439,16 @@
   function rememberNotes(customerId, n) {
     if (!customerId) return;
     const cur = notes[customerId] || {};
+    const phone = typeof n.phone === 'boolean' ? n.phone : Boolean(cur.phone);
     const next = {
       hired: Boolean(n.hired || cur.hired),
       contract: Boolean(n.contract || cur.contract),
-      phone: Boolean(n.phone || cur.phone),
+      phone,
       // 끝난 주문 상태 글(취소 등). 상태를 읽었을 때만 바꾸고(빈 글 = 떼기), 못 읽었으면 그대로
       closed: typeof n.closed === 'string' ? n.closed : cur.closed || '',
     };
-    if (!next.hired && !next.contract && !next.phone && !next.closed && !cur.closed) return;
+    const clearingPhone = n.phone === false;
+    if (!clearingPhone && !next.hired && !next.contract && !next.phone && !next.closed && !cur.closed) return;
     if (
       Boolean(cur.hired) === next.hired &&
       Boolean(cur.contract) === next.contract &&
@@ -449,6 +461,40 @@
     if (ids.length > 3000) for (const id of ids.slice(0, ids.length - 3000)) delete notes[id];
     try {
       chrome.storage.local.set({ [NOTE_KEY]: notes });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  function serverPhoneOn(mark) {
+    return Boolean(mark && (mark.phone === true || mark.kind === 'phone'));
+  }
+  function clearPhonesMissingFromServer(incoming) {
+    let changed = false;
+    const copy = { ...notes };
+    for (const id of Object.keys(copy)) {
+      const cur = copy[id];
+      if (!cur || cur.phone !== true) continue;
+      if (serverPhoneOn(incoming[id])) continue;
+      copy[id] = { ...cur, phone: false };
+      changed = true;
+    }
+    if (!changed) return;
+    notes = copy;
+    try {
+      chrome.storage.local.set({ [NOTE_KEY]: notes });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  function forgetServerPhone(customerId) {
+    const s = serverMarks[customerId];
+    if (!serverPhoneOn(s)) return;
+    const copy = { ...serverMarks };
+    if (s.kind && s.kind !== 'phone') copy[customerId] = { ...s, phone: false };
+    else delete copy[customerId];
+    serverMarks = copy;
+    try {
+      chrome.storage.local.set({ [SERVER_KEY]: copy });
     } catch (e) {
       /* ignore */
     }
@@ -472,10 +518,10 @@
   function badgeMarks(customerId) {
     const n = notes[customerId];
     const c = crmBadges[customerId];
-    // 전화 가능(미소에서 번호를 본 적 있음, 또는 청소비서에 번호가 저장됨)
     const s = serverMarks[customerId];
-    // 전화 가능: 이 기기에서 본 적 있음 / 청소비서에 번호 저장 / 오토봇이 스캔으로 번호를 봄
-    const phone = Boolean((n && n.phone) || (c && c.phone) || (s && (s.phone === true || s.kind === 'phone')));
+    const serverPhone = serverPhoneOn(s);
+    const localOff = Boolean(n && n.phone === false);
+    const phone = Boolean(serverPhone || (n && n.phone) || (c && c.phone && !localOff));
     const st = misoState(customerId);
     let a = null;
     if (st) a = { text: (phone ? '📞 ' : '') + st.text, tone: st.tone };
@@ -535,6 +581,19 @@
     const t = badge ? badge.textContent.replace(/\s+/g, ' ').trim() : '';
     return t || null;
   }
+  // 정보 칸을 읽었을 때만 true/false. 못 읽었으면 null — 이때 phone:false 를 올리면 안 된다.
+  function phoneRequestState() {
+    const a = roomArea();
+    const d = a && a.children[1] ? a.children[1].children[0] : null;
+    if (!d || !String(d.textContent || '').includes('주문 상세 정보')) return null;
+    const parts = phoneParts(d);
+    if (!parts.block) return null;
+    const value = phoneValueText(parts).replace(/\s+/g, ' ').trim();
+    if (!value) return null;
+    if (findPhoneIn(value)) return true;
+    if (/채팅\s*상담을\s*원하는\s*고객/.test(value)) return false;
+    return null;
+  }
   // 열린 방에서 읽은 딱지를 이 PC에 기억하고, 오토봇 서버에도 알린다(bg.js 가 보냄 · 같은 내용은 안 보냄)
   function reportRoomMarks(room) {
     if (!room) return;
@@ -551,10 +610,13 @@
       }
       if (closed !== undefined) item.word = closed;
     }
-    rememberNotes(room.customerId, { hired: n.hired, contract: n.contract, ...(closed !== undefined ? { closed } : {}) });
-    // 0.8.4: 이 방에서 전화번호를 본 적 있으면 「번호 있음」도 같이 올린다(번호 자체는 안 보냄) → 다른 PC·앱 목록에도 📞
-    if (notes[room.customerId] && notes[room.customerId].phone) item.phone = true;
-    if (!item.hired && !item.contract && !('word' in item) && !item.phone) return;
+    const seen = phoneRequestState();
+    rememberNotes(room.customerId, { hired: n.hired, contract: n.contract, ...(closed !== undefined ? { closed } : {}), ...(seen === true || seen === false ? { phone: seen } : {}) });
+    if (seen === false) forgetServerPhone(room.customerId);
+    if (seen === true) item.phone = true;
+    else if (seen === false) item.phone = false;
+    else if (notes[room.customerId] && notes[room.customerId].phone === true) item.phone = true;
+    if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && item.phone !== false) return;
     try {
       chrome.runtime.sendMessage({ kind: 'marks-post', item }, () => void chrome.runtime.lastError);
     } catch (e) {

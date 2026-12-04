@@ -608,6 +608,7 @@ async function pullMarksRaw() {
     if (!j || j.ok !== true) return { ok: false, reason: 'network' };
     const marks = cleanMarks(j.marks);
     await chrome.storage.local.set({ [SERVER_MARKS]: marks });
+    await dropStoredPhones(marks);
     return { ok: true, count: Object.keys(marks).length };
   } catch (e) {
     return { ok: false, reason: 'network' };
@@ -680,25 +681,36 @@ async function pushMarkNow(raw) {
   };
   if (typeof raw.word === 'string') item.word = raw.word.slice(0, 12);
   if (raw.phone === true) item.phone = true;
-  if (!item.hired && !item.contract && !('word' in item) && !item.phone) return;
-  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', item.phone ? 1 : 0].join('|');
+  else if (raw.phone === false) item.phone = false;
+  const clearingPhone = item.phone === false;
+  if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && !clearingPhone) return;
+  const phoneSig = item.phone === true ? 1 : clearingPhone ? 0 : '~';
+  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', phoneSig].join('|');
   const sent = (await chrome.storage.local.get(MARKS_SENT))[MARKS_SENT] || {};
-  if (sent[id] === sig) return;
   // 서버에 이미 같은 딱지가 있으면 보내지 않는다
   const server = (await chrome.storage.local.get(SERVER_MARKS))[SERVER_MARKS] || {};
   const cur = server[id];
-  const phoneKnown = !item.phone || (cur && cur.phone === true);
+  const serverHasPhone = Boolean(cur && (cur.phone === true || cur.kind === 'phone'));
+  // 번호 없음을 이미 올려 둔 뒤 서버에 수화기가 다시 생기면 한 번은 더 뺀다
+  if (sent[id] === sig && !(clearingPhone && serverHasPhone)) return;
+  const phoneKnown = item.phone !== true || serverHasPhone;
   const onlyPhone = !item.hired && !item.contract && !('word' in item);
   const same =
     cur &&
     phoneKnown &&
-    ((onlyPhone && cur.phone === true) ||
-      (item.hired && cur.kind === 'hired') ||
-      (!item.hired && item.contract && cur.kind === 'contract' && !('word' in item)) ||
-      (!item.hired && !item.contract && cur.kind === 'closed' && item.word === cur.word));
-  const nothingNew = !item.phone && !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
-  // 번호만 알리는 건인데 서버에 이미 다른 딱지가 있으면 보내지 않는다(그 딱지를 지우는 것으로 읽히지 않게)
-  const phoneOnlyOverMark = onlyPhone && cur && MARK_KINDS.has(cur.kind);
+    ((onlyPhone && !clearingPhone && cur.phone === true) ||
+      (item.hired && cur.kind === 'hired' && !clearingPhone) ||
+      (!item.hired && item.contract && cur.kind === 'contract' && !('word' in item) && !clearingPhone) ||
+      (!item.hired && !item.contract && cur.kind === 'closed' && item.word === cur.word && !clearingPhone));
+  const nothingNew = !clearingPhone && !item.phone && !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
+  // 번호 있음만 알리는 건인데 서버에 이미 다른 딱지가 있으면 보내지 않는다(그 딱지를 지우는 것으로 읽히지 않게)
+  const phoneOnlyOverMark = onlyPhone && !clearingPhone && cur && MARK_KINDS.has(cur.kind);
+  // 서버에 수화기가 없으면 phone:false 는 다시 올리지 않는다
+  if (clearingPhone && !serverHasPhone) {
+    sent[id] = sig;
+    await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent) });
+    return;
+  }
   if (same || nothingNew || phoneOnlyOverMark) {
     sent[id] = sig;
     await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent) });
@@ -725,7 +737,29 @@ async function pushMarkNow(raw) {
     if (item.word) next[id] = { kind: 'closed', word: item.word, at: now };
     else delete next[id];
   }
+  if (item.phone === true) {
+    const row = next[id] || { kind: '', word: '', at: now };
+    next[id] = { ...row, phone: true };
+  } else if (clearingPhone && next[id]) {
+    const row = next[id];
+    const kind = row.kind && row.kind !== 'phone' ? row.kind : '';
+    if (kind) next[id] = { ...row, kind, phone: false };
+    else delete next[id];
+  }
   await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent), [SERVER_MARKS]: next });
+}
+async function dropStoredPhones(marks) {
+  const notes = (await chrome.storage.local.get('cbMisoNotes')).cbMisoNotes || {};
+  let changed = false;
+  for (const id of Object.keys(notes)) {
+    const cur = notes[id];
+    if (!cur || cur.phone !== true) continue;
+    const s = marks[id];
+    if (s && (s.phone === true || s.kind === 'phone')) continue;
+    notes[id] = { ...cur, phone: false };
+    changed = true;
+  }
+  if (changed) await chrome.storage.local.set({ cbMisoNotes: notes });
 }
 function trimMap(m) {
   const ids = Object.keys(m);

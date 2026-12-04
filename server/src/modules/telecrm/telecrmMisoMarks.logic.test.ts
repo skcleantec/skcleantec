@@ -86,12 +86,18 @@ describe('telecrm miso marks', () => {
     assert.equal('items' in missingWord && !('word' in missingWord.items[0]), true);
   });
 
-  it('phone 은 true 만 넘기고, 없거나 글자면 거절하거나 그대로 둔다', async () => {
+  it('phone 은 true 와 false 를 넘기고, 없거나 글자면 거절하거나 그대로 둔다', async () => {
     const withPhone = parseMisoMarkItems({ items: [{ ...sample, id: '1000004', phone: true }] });
     assert.equal('items' in withPhone && withPhone.items[0].phone, true);
 
     const withoutPhone = parseMisoMarkItems({ items: [{ ...sample, id: '1000005' }] });
     assert.equal('items' in withoutPhone && !('phone' in withoutPhone.items[0]), true);
+
+    const phoneOff = parseMisoMarkItems({
+      items: [{ id: '1000007', name: '', hired: false, contract: false, phone: false }],
+    });
+    assert.equal('items' in phoneOff && phoneOff.items.length, 1);
+    assert.equal('items' in phoneOff && phoneOff.items[0].phone, false);
 
     const badPhone = parseMisoMarkItems({ items: [{ ...sample, id: '1000006', phone: 'yes' }] });
     assert.equal('error' in badPhone, true);
@@ -102,13 +108,14 @@ describe('telecrm miso marks', () => {
       if (init?.method === 'POST' && typeof init.body === 'string') posted = init.body;
       return jsonResponse(200, { ok: true });
     };
-    if (!('items' in withPhone) || !('items' in withoutPhone)) {
+    if (!('items' in withPhone) || !('items' in withoutPhone) || !('items' in phoneOff)) {
       assert.fail('phone 파싱이 실패했습니다.');
     }
-    await forwardMisoMarks([withPhone.items[0], withoutPhone.items[0]], fetcher);
+    await forwardMisoMarks([withPhone.items[0], withoutPhone.items[0], phoneOff.items[0]], fetcher);
     const body = JSON.parse(posted) as { items: Array<{ phone?: boolean }> };
     assert.equal(body.items[0].phone, true);
     assert.equal('phone' in body.items[1], false);
+    assert.equal(body.items[2].phone, false);
   });
 
   it('캐시는 20초 동안 오토봇을 다시 부르지 않고, 저장이 되면 비운다', async () => {
