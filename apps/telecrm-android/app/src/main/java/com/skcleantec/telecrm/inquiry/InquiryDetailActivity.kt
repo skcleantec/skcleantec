@@ -101,6 +101,14 @@ class InquiryDetailActivity : AppCompatActivity() {
                 DetailKit.button(c, "C/S 보내기", accent = true, heightDp = 36) { CustomerSheets.openLinks(c, target()) },
             ).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 10) },
         )
+        val second = mutableListOf<android.widget.TextView>()
+        if (inq.optJSONObject("orderForm") == null) {
+            second += DetailKit.button(c, "발주서 발급", primary = true, heightDp = 38) {
+                CustomerSheets.openOrderIssueFrom(c, JSONObject(inq.toString()).put("inquiryId", DetailKit.str(inq, "id")), phone())
+            }
+        }
+        CustomerSheets.misoRoomButton(c, DetailKit.source(inq))?.let { second += it }
+        if (second.isNotEmpty()) inner.addView(DetailKit.buttonRow(c, *second.toTypedArray()))
         head.addView(inner)
         content.addView(head)
 

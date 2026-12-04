@@ -143,6 +143,19 @@ class IncomingCallDetailActivity : AppCompatActivity() {
                 DetailKit.button(c, "견적·문구", accent = true) { CustomerSheets.openPhrases(c, target()) },
             ).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 10) },
         )
+        // 둘째 줄: 발주서 발급(아직 발주서 없을 때) · 미소 채팅방(미소 고객)
+        val second = mutableListOf<android.widget.TextView>()
+        if (inq?.optJSONObject("orderForm") == null) {
+            second += DetailKit.button(c, "발주서 발급", accent = true, heightDp = 38) {
+                if (inq != null) {
+                    CustomerSheets.openOrderIssueFrom(c, JSONObject(inq.toString()).put("inquiryId", DetailKit.str(inq, "id")), phone)
+                } else {
+                    CustomerSheets.openOrderIssueFrom(c, followup(), phone)
+                }
+            }
+        }
+        CustomerSheets.misoRoomButton(c, src)?.let { second += it }
+        if (second.isNotEmpty()) inner.addView(DetailKit.buttonRow(c, *second.toTypedArray()))
         card.addView(inner)
         headerSlot.addView(card)
     }

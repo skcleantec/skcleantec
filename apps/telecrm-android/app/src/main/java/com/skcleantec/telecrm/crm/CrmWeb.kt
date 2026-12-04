@@ -62,11 +62,16 @@ object CrmWeb {
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    fun attach(web: WebView, tab: String, onCopy: ((String) -> Unit)? = null) {
+    fun attach(web: WebView, tab: String, onCopy: ((String) -> Unit)? = null) =
+        attachPath(web, "/m/quote?tab=$tab&app=1", onCopy)
+
+    /** 우리 주소의 아무 화면(앞에 / 붙은 경로)을 로그인된 채로 연다 */
+    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+    fun attachPath(web: WebView, path: String, onCopy: ((String) -> Unit)? = null) {
         val context = web.context
         val base = baseUrl(context)
         val token = TokenStore.get(context).getToken()
-        val target = "$base/m/quote?tab=$tab&app=1"
+        val target = base + path
 
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true

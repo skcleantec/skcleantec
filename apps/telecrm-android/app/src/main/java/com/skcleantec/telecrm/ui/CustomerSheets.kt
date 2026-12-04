@@ -69,6 +69,34 @@ object CustomerSheets {
         Toast.makeText(c, toast, Toast.LENGTH_SHORT).show()
     }
 
+    // ── 미소 채팅방 · 발주서 발급 바로가기 ───────────────
+
+    /** 미소 고객이면 그 고객 채팅방을 바로 여는 버튼 (SK클린텍 계정에서만) */
+    fun misoRoomButton(c: Context, src: DetailKit.Source?, heightDp: Int = 38): TextView? {
+        val no = src?.misoNo?.takeIf { src.isMiso && it.isNotBlank() } ?: return null
+        if (!com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(c)) return null
+        return DetailKit.button(c, "미소 채팅방", heightDp = heightDp) {
+            com.skcleantec.telecrm.miso.MisoWebActivity.open(c, no)
+        }.apply {
+            background = DetailKit.rounded(Color.parseColor("#FFEDD5"), 10, c, Color.parseColor("#FDBA74"))
+            setTextColor(Color.parseColor("#9A3412"))
+        }
+    }
+
+    /** 부재·보류(또는 접수) 한 건으로 발주서 발급 화면 열기 */
+    fun openOrderIssueFrom(c: Context, row: JSONObject?, phoneFallback: String = "") {
+        CrmWebActivity.openOrderIssue(
+            c,
+            inquiryId = DetailKit.str(row, "inquiryId").ifBlank { null },
+            name = DetailKit.str(row, "customerName"),
+            phone = DetailKit.str(row, "customerPhone").ifBlank { phoneFallback },
+            address = DetailKit.str(row, "address"),
+            pyeong = TelecrmLookupDetailRenderer.pyeong(row).removeSuffix("평"),
+            date = DetailKit.str(row, "preferredMoveInCleaningDate").ifBlank { DetailKit.str(row, "preferredDate") },
+            source = DetailKit.str(row, "leadSource").ifBlank { DetailKit.str(row, "source") },
+        )
+    }
+
     // ── 링크 문자 보내기 ─────────────────────────────
 
     private data class LinkRow(val title: String, val note: String?, val body: String?, val empty: String)
@@ -225,6 +253,9 @@ object CustomerSheets {
         }
         phraseCard.addView(HorizontalScrollView(c).apply {
             isHorizontalScrollBarEnabled = false
+            // 칸이 넘치면 좌우로 밀어서 보기 — 끝이 흐려져 더 있다는 걸 보여 준다
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(DetailKit.dp(c, 24))
             addView(strip)
         })
         val preview = DetailKit.text(c, "", 12f, DetailKit.TEXT).apply {
@@ -264,6 +295,7 @@ object CustomerSheets {
         quoteCard.addView(DetailKit.cardHeader(c, "견적 문자", note = "「복사」하면 위에서 바로 문자로 보낼 수 있어요"))
         quoteCard.addView(DetailKit.divider(c))
         val web = WebView(c)
+        web.minimumHeight = (sheetMin(c))
         quoteCard.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         body.addView(quoteCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
             topMargin = DetailKit.dp(c, 6)
@@ -276,8 +308,10 @@ object CustomerSheets {
 
         // 창 전체를 한 덩어리로 — 키보드가 올라오면 창 전체가 위아래로 밀린다(안의 견적 화면 크기는 그대로)
         val sheetH = (screenH * 0.92f).toInt()
+        // 스크롤 안에서는 고정 높이가 무시되므로 최소 높이로 창 높이를 지킨다(견적 화면이 0 높이로 사라지던 문제)
+        root.minimumHeight = sheetH
         val outer = androidx.core.widget.NestedScrollView(c).apply {
-            isFillViewport = false
+            isFillViewport = true
             setBackgroundColor(Color.parseColor("#F3F5F9"))
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetH))
         }
@@ -339,6 +373,9 @@ object CustomerSheets {
             }
         }
     }
+
+    /** 견적 화면 최소 높이 — 화면 높이의 절반 */
+    private fun sheetMin(c: Context): Int = (c.resources.displayMetrics.heightPixels * 0.5f).toInt()
 
     /** 아래 시스템 바(내비게이션) 만큼 띄우기 */
     private fun padNavBar(v: View, onIme: ((Boolean) -> Unit)? = null) {

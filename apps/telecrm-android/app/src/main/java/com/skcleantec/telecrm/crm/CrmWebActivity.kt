@@ -31,6 +31,8 @@ class CrmWebActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val tab = intent.getStringExtra(EXTRA_TAB)?.takeIf { it in setOf("quote", "phrases") } ?: "quote"
+        val path = intent.getStringExtra(EXTRA_PATH)?.takeIf { it.startsWith("/m/") }
+        val title = intent.getStringExtra(EXTRA_TITLE) ?: if (tab == "phrases") "내 문구" else "견적"
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -48,14 +50,15 @@ class CrmWebActivity : AppCompatActivity() {
             setPadding(DetailKit.dp(context, 12), 0, DetailKit.dp(context, 12), DetailKit.dp(context, 2))
             setOnClickListener { finish() }
         })
-        bar.addView(DetailKit.text(this, if (tab == "phrases") "내 문구" else "견적", 15f, Color.WHITE, bold = true))
+        bar.addView(DetailKit.text(this, title, 15f, Color.WHITE, bold = true))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         web = WebView(this)
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         DetailKit.applySystemBars(bar, web)
-        CrmWeb.attach(web, tab) { android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show() }
+        val onCopy: (String) -> Unit = { android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show() }
+        if (path != null) CrmWeb.attachPath(web, path, onCopy) else CrmWeb.attach(web, tab, onCopy)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -71,6 +74,34 @@ class CrmWebActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_TAB = "tab"
+        private const val EXTRA_PATH = "path"
+        private const val EXTRA_TITLE = "title"
+
+        /**
+         * 발주서 발급 (모바일 화면) — 접수가 있으면 inquiryId, 없으면 이름·번호 등으로 미리 채운다.
+         * 발급 뒤 링크 복사·문자·알림톡도 이 화면에서.
+         */
+        fun openOrderIssue(
+            context: Context,
+            inquiryId: String? = null,
+            name: String? = null,
+            phone: String? = null,
+            address: String? = null,
+            pyeong: String? = null,
+            date: String? = null,
+            source: String? = null,
+        ) {
+            val q = listOf(
+                "inquiryId" to inquiryId, "name" to name, "phone" to phone, "address" to address,
+                "pyeong" to pyeong, "date" to date?.take(10), "source" to source,
+            ).filter { !it.second.isNullOrBlank() }
+                .joinToString("&") { (k, v) -> "$k=" + java.net.URLEncoder.encode(v, "UTF-8") }
+            context.startActivity(
+                Intent(context, CrmWebActivity::class.java)
+                    .putExtra(EXTRA_PATH, "/m/order-issue" + if (q.isNotEmpty()) "?$q" else "")
+                    .putExtra(EXTRA_TITLE, "발주서 발급"),
+            )
+        }
 
         fun open(context: Context, tab: String) {
             context.startActivity(Intent(context, CrmWebActivity::class.java).putExtra(EXTRA_TAB, tab))

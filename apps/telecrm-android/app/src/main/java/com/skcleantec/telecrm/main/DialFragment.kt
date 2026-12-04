@@ -161,6 +161,8 @@ class DialFragment : Fragment() {
             if (nameShownForDigits != null && typed != nameShownForDigits) {
                 showDialCustomerName(null, false, null)
             }
+            if (typed != autoLookedUp) autoLookedUp = null
+            scheduleAutoLookup(typed)
 
         }
 
@@ -200,7 +202,15 @@ class DialFragment : Fragment() {
 
         binding.clearPhoneTextButton.setOnClickListener { clearPhone() }
 
-        binding.searchButton.setOnClickListener { searchCustomer() }
+        binding.searchButton.setOnClickListener { searchFromTopField() }
+        binding.inputName.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                searchFromTopField()
+                true
+            } else {
+                false
+            }
+        }
 
         binding.callButton.setOnClickListener { performCall() }
 
@@ -530,7 +540,43 @@ class DialFragment : Fragment() {
 
 
 
-    private fun searchCustomer() {
+    /** 맨 위 검색칸 — 숫자면 번호로, 글자가 있으면 이름으로 찾는다 */
+    private fun searchFromTopField() {
+        val q = binding.inputName.text?.toString().orEmpty().trim()
+        val digits = q.filter { it.isDigit() }
+        val looksPhone = digits.length >= 4 && q.none { it.isLetter() }
+        (requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(binding.inputName.windowToken, 0)
+        if (looksPhone) {
+            binding.inputPhone.setText(digits)
+            searchCustomer(phoneArg = digits, nameArg = "")
+        } else {
+            searchCustomer(phoneArg = "", nameArg = q)
+        }
+    }
+
+    private var autoLookupJob: Job? = null
+    private var autoLookedUp: String? = null
+
+    /** 다이얼에 번호를 다 누르면(통화를 안 눌러도) 잠깐 뒤 고객 정보를 아래에 보여 준다 */
+    private fun scheduleAutoLookup(digits: String) {
+        autoLookupJob?.cancel()
+        val complete = (digits.startsWith("01") && digits.length in 10..11) ||
+            (digits.startsWith("0504") && digits.length == 12) ||
+            (digits.startsWith("050") && !digits.startsWith("0504") && digits.length in 11..12) ||
+            (digits.startsWith("02") && digits.length in 9..10) ||
+            (digits.startsWith("0") && !digits.startsWith("01") && !digits.startsWith("02") && !digits.startsWith("050") && digits.length in 10..11)
+        if (!complete || digits == autoLookedUp) return
+        autoLookupJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(450)
+            if (_binding == null) return@launch
+            val now = binding.inputPhone.text?.toString()?.filter { it.isDigit() }.orEmpty()
+            if (now != digits || autoLookedUp == digits) return@launch
+            searchCustomer(phoneArg = digits, nameArg = "", quiet = true)
+        }
+    }
+
+    private fun searchCustomer(phoneArg: String? = null, nameArg: String? = null, quiet: Boolean = false) {
 
         val token = tokenStore.getToken() ?: return
 
@@ -583,8 +629,7 @@ class DialFragment : Fragment() {
                     lookupState,
                     onPickSearch = { p, n ->
                         binding.inputPhone.setText(p)
-                        binding.inputName.setText(n)
-                        searchCustomer()
+                        searchCustomer(phoneArg = p, nameArg = n)
                     },
                     onInquirySelected = {
                         syncPhoneFieldFromLookup()

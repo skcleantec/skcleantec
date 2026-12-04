@@ -243,6 +243,23 @@ class ApiClient(private val baseUrl: String) {
         return authorizedGet("/api/order-followups?${q.joinToString("&")}", token)
     }
 
+    /** 부재 +1 — PC CRM 「부재+1」과 같음 (부재 횟수 올리고 기록 남김). 바뀐 줄을 돌려준다 */
+    fun deferFollowup(token: String, id: String): Result<JSONObject> = runCatching {
+        val request = Request.Builder()
+            .url("$baseUrl/api/order-followups/${java.net.URLEncoder.encode(id, "UTF-8")}/defer")
+            .addHeader("Authorization", "Bearer $token")
+            .post(JSONObject().put("note", "").toString().toRequestBody(jsonMedia))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                throw IllegalStateException(err?.takeIf { it.isNotBlank() } ?: "부재를 올리지 못했어요 (${response.code})")
+            }
+            JSONObject(raw)
+        }
+    }
+
     /** 부재·보류 상태 바꾸기 */
     fun patchFollowupStatus(token: String, id: String, status: String): Result<Unit> = runCatching {
         val body = JSONObject().put("status", status).toString().toRequestBody(jsonMedia)

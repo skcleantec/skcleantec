@@ -77,6 +77,9 @@ class MessagesFragment : Fragment() {
                             DetailKit.str(last, "receiverId") == myId
                         )
                     if (unread <= 0 && !mineLast) continue
+                    // 사무실(관리자·마케터)끼리 주고받은 메시지만 — 팀장·외부 업체 대화는 빼기
+                    val role = DetailKit.str(c, "role")
+                    if (role.isNotBlank() && role != "ADMIN" && role != "MARKETER") continue
                     kept.put(c)
                     val preview = DetailKit.str(last, "content").ifBlank {
                         if ((last?.optInt("imageCount", 0) ?: 0) > 0) "(사진)" else "(파일)"

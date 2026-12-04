@@ -329,20 +329,51 @@ class WorkFragment : Fragment() {
                 setPadding(0, DetailKit.dp(c, 2), 0, 0)
             })
         }
-        box.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        box.addView(DetailKit.button(c, "통화", primary = true, heightDp = 34) {
+        // 버튼 줄: 통화 · 부재+1 · 발주서 · 미소 채팅방
+        val deferCount = row.optInt("deferCount", 0)
+        val callBtn = DetailKit.button(c, "통화", primary = true, heightDp = 34) {
             if (phone.length < 4) return@button
             TelecrmCallHelper.dial(c, phone)
             tokenStore.getToken()?.let { t ->
                 TelecrmCallHelper.logCall(c, apiClient, t, phone, "OUTBOUND", DetailKit.str(row, "inquiryId").ifBlank { null }, "existing")
             }
-        }.apply {
-            background = DetailKit.rounded(DetailKit.GREEN, 9, c)
-            setPadding(DetailKit.dp(c, 14), 0, DetailKit.dp(c, 14), 0)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = DetailKit.dp(c, 8)
-        })
+        }.apply { background = DetailKit.rounded(DetailKit.GREEN, 9, c) }
+        val deferBtn = DetailKit.button(c, if (deferCount > 0) "부재+1 ($deferCount)" else "부재+1", heightDp = 34) { defer(row) }.apply {
+            setTextColor(Color.parseColor("#B91C1C"))
+        }
+        val issueBtn = DetailKit.button(c, "발주서", accent = true, heightDp = 34) {
+            com.skcleantec.telecrm.ui.CustomerSheets.openOrderIssueFrom(c, row, phone)
+        }
+        val buttons = mutableListOf(callBtn, deferBtn, issueBtn)
+        com.skcleantec.telecrm.ui.CustomerSheets.misoRoomButton(c, DetailKit.source(row), heightDp = 34)?.let {
+            it.text = "미소"
+            buttons += it
+        }
+        left.addView(DetailKit.buttonRow(c, *buttons.toTypedArray()))
+        box.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return box
+    }
+
+    /** 부재+1 — 전화를 또 안 받았을 때. PC CRM 부재보류에 그대로 쌓인다 */
+    private fun defer(row: JSONObject) {
+        val c = requireContext()
+        val token = tokenStore.getToken() ?: return
+        lifecycleScope.launch {
+            val res = withContext(Dispatchers.IO) { apiClient.deferFollowup(token, DetailKit.str(row, "id")) }
+            if (_binding == null) return@launch
+            res.onSuccess { json ->
+                val item = json.optJSONObject("item")
+                if (json.optBoolean("deferSkipped", false)) {
+                    Toast.makeText(c, "예약금 대기·입금 완료 건은 부재를 올리지 않아요", Toast.LENGTH_SHORT).show()
+                    return@onSuccess
+                }
+                val n = item?.optInt("deferCount", row.optInt("deferCount", 0) + 1) ?: (row.optInt("deferCount", 0) + 1)
+                row.put("deferCount", n)
+                item?.let { if (!it.isNull("status")) row.put("status", DetailKit.str(it, "status")) }
+                Toast.makeText(c, "부재 ${n}회로 저장했어요", Toast.LENGTH_SHORT).show()
+                renderList(null)
+            }.onFailure { Toast.makeText(c, it.message ?: "부재를 올리지 못했어요", Toast.LENGTH_LONG).show() }
+        }
     }
 
     private fun statusPill(code: String): TextView {
