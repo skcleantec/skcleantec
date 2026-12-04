@@ -36,5 +36,39 @@
     if (msg && msg.kind === 'event') window.postMessage({ __cbMiso: 'event', event: msg.event }, origin);
   });
 
+  // 로그인 토큰은 이 페이지 저장소에서만 읽고, 확장 저장소에는 넣지 않는다.
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || msg.kind !== 'pull-ext-key') return;
+    const token = readCrmToken();
+    if (!token) {
+      sendResponse({ status: 401 });
+      return;
+    }
+    fetch(`${origin}/api/crm/miso-customers/ext-key`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+      credentials: 'include',
+    })
+      .then(async (res) => {
+        if (res.status !== 200) {
+          sendResponse({ status: res.status });
+          return;
+        }
+        const data = await res.json().catch(() => null);
+        const key = data && typeof data.key === 'string' ? data.key.trim() : '';
+        sendResponse({ status: 200, key });
+      })
+      .catch(() => sendResponse({ status: 0 }));
+    return true;
+  });
+
+  function readCrmToken() {
+    try {
+      return localStorage.getItem('sk_admin_token') || sessionStorage.getItem('sk_admin_token') || '';
+    } catch {
+      return '';
+    }
+  }
+
   window.postMessage({ __cbMiso: 'hello', version: VERSION }, origin);
 })();

@@ -3,7 +3,7 @@ import { prisma } from '../../lib/prisma.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
 import { requireStaffPermission, staffMarketerRoleOnly } from '../auth/marketerPermission.middleware.js';
 import { requireTelecrmTenant } from './telecrm.helpers.js';
-import { forwardMisoMarks, loadMisoMarks } from './telecrmMisoMarks.cache.js';
+import { forwardMisoMarks, loadMisoMarks, readAutobotMisoExtKey } from './telecrmMisoMarks.cache.js';
 import { misoMarksTenantAllowed, parseMisoMarkItems } from './telecrmMisoMarks.logic.js';
 
 async function tenantSlug(tenantId: string): Promise<string | null> {
@@ -30,6 +30,19 @@ export function createTelecrmMisoMarksRouter(
 ) {
   const router = Router();
   router.use(authMiddleware, staffMarketerRoleOnly);
+
+  router.get('/ext-key', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const tenantId = requireTelecrmTenant(req, res);
+    if (!tenantId) return;
+    if (!(await rejectUnlessSkTenant(res, tenantId, loadTenantSlug))) return;
+    const key = readAutobotMisoExtKey();
+    if (!key) {
+      res.status(404).json({ error: '연결 키가 없습니다.' });
+      return;
+    }
+    res.json({ key });
+  });
 
   router.get('/marks', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
     const tenantId = requireTelecrmTenant(req, res);
