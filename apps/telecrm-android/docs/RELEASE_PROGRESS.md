@@ -11,13 +11,13 @@
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 56 |
-| **최신 versionName** | `0.9.16-internal` |
+| **최신 versionCode** | 57 |
+| **최신 versionName** | `0.9.17-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
-| **Play 내부 테스트** | **v56 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
+| **Play 내부 테스트** | **v57 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
-| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v56 AAB는 로컬 빌드만** |
+| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v57 AAB는 로컬 빌드만** |
 | **sideload (`/telecrm-app`)** | v41 · Railway `TELECRM_APP_*` 는 이번 빌드에서 바꾸지 않음 |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
@@ -51,6 +51,21 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v57 · `0.9.17-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.17-internal-57.aab` (3,615,943 bytes) |
+| **AAB SHA256** | `c82415636d33cea72655cb0555132c87d38889f52d0f1497a6da0488a9ba8ba0` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.17-internal-57-mapping.txt` |
+| **Git** | `3b7f868c` — 마케터 앱 0.9.17: 발신 자동 고객 조회가 무한 반복되던 문제 |
+| **변경 요약** | 발신 화면에서 고객 조회가 끝나지 않고 반복되던 문제를 고침. 0.9.13~0.9.16 번들은 쓰지 않음 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 · 0.9.13~0.9.16 AAB는 올리지 않음 |
 
 ### v56 · `0.9.16-internal` — 2026-12-04
 
