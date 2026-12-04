@@ -194,6 +194,7 @@ import {
   TelecrmSoomgoPresetsSettingsPage,
   TelecrmCallActivityPage,
   QuoteHelperPage,
+  MobileOrderIssuePage,
 } from './routes/lazyPages';
 import { CrmShortcutEntry } from './pages/admin/crm/CrmShortcutEntry';
 
@@ -208,6 +209,16 @@ function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/m/order-issue"
+          element={
+            <ProtectedRoute>
+              <SuspensePage>
+                <MobileOrderIssuePage />
+              </SuspensePage>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/m/quote"
           element={
