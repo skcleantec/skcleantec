@@ -36,6 +36,7 @@ import {
   assertActiveLeadSourceLabel,
   mapLeadSourceValidationError,
 } from '../inquiry-lead-sources/inquiryLeadSource.service.js';
+import { appendOrderFollowupPlatformFilter } from './orderFollowupPlatformFilter.js';
 import { canAdminOrMarketerViewInquiry } from '../inquiry-cleaning-photos/inquiryCleaningPhotos.access.js';
 import { notifyInboxRefresh } from '../realtime/inboxNotify.js';
 import { allocateNextInquiryNumber } from '../inquiries/inquiryNumber.js';
@@ -470,6 +471,7 @@ router.get('/', async (req, res) => {
   if (goldDbOnly) {
     where.goldDb = true;
   }
+  appendOrderFollowupPlatformFilter(where, req.query.platform);
   const hotOnlyRaw = req.query.hotOnly;
   const hotOnly = hotOnlyRaw === '1' || hotOnlyRaw === 'true' || hotOnlyRaw === 'yes';
   let hotListUserId = user.userId;
