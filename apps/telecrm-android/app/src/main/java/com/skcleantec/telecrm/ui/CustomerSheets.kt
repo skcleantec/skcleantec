@@ -301,10 +301,10 @@ object CustomerSheets {
             topMargin = DetailKit.dp(c, 6)
             bottomMargin = DetailKit.dp(c, 8)
         })
-        CrmWeb.attach(web, "quote") { copied ->
+        CrmWeb.attach(web, "quote", onCopy = { copied ->
             showPicked(copied)
             Toast.makeText(c, "견적을 복사했어요 — 「문자로 보내기」로 바로 보낼 수 있어요", Toast.LENGTH_SHORT).show()
-        }
+        })
 
         // 창 전체를 한 덩어리로 — 키보드가 올라오면 창 전체가 위아래로 밀린다(안의 견적 화면 크기는 그대로)
         val sheetH = (screenH * 0.92f).toInt()
@@ -421,7 +421,7 @@ object CustomerSheets {
                 val st = steps.optJSONObject(k) ?: continue
                 when (DetailKit.str(st, "type")) {
                     "text" -> DetailKit.str(st, "text").takeIf { it.isNotBlank() }?.let { texts += it }
-                    "image" -> images += (st.optJSONArray("urls")?.length() ?: 0)
+                    "image", "images" -> images += (st.optJSONArray("urls")?.length() ?: 0)
                 }
             }
             val text = texts.joinToString("\n\n")

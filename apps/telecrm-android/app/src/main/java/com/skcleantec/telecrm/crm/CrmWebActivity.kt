@@ -25,6 +25,13 @@ import org.json.JSONObject
  */
 class CrmWebActivity : AppCompatActivity() {
     private lateinit var web: WebView
+    private var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+
+    // 문구 관리 「사진 넣기」 — 휴대폰 사진첩에서 고르기
+    private val pickFiles = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        fileCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else emptyArray())
+        fileCallback = null
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +65,18 @@ class CrmWebActivity : AppCompatActivity() {
         setContentView(root)
         DetailKit.applySystemBars(bar, web)
         val onCopy: (String) -> Unit = { android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show() }
-        if (path != null) CrmWeb.attachPath(web, path, onCopy) else CrmWeb.attach(web, tab, onCopy)
+        val picker: (android.webkit.ValueCallback<Array<android.net.Uri>>, String) -> Boolean = { cb, accept ->
+            fileCallback?.onReceiveValue(null)
+            fileCallback = cb
+            try {
+                pickFiles.launch(accept)
+                true
+            } catch (e: Exception) {
+                fileCallback = null
+                false
+            }
+        }
+        if (path != null) CrmWeb.attachPath(web, path, onCopy, picker) else CrmWeb.attach(web, tab, onCopy, picker)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {

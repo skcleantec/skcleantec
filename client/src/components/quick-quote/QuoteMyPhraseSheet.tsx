@@ -224,7 +224,26 @@ export function QuoteMyPhraseSheet({
                 />
               ) : (
                 <div className="space-y-1">
-                  <p className="text-fluid-xs text-slate-600">사진 {step.urls.length}장</p>
+                  <p className="text-fluid-xs text-slate-600">사진 {step.urls.length}장 · 최대 10장</p>
+                  {step.urls.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {step.urls.map((url, urlIndex) => (
+                        <div key={`${url}-${urlIndex}`} className="relative">
+                          <img src={url} alt="" className="h-16 w-16 rounded-lg border border-[#e6ebf2] object-cover" />
+                          <button
+                            type="button"
+                            aria-label="이 사진 빼기"
+                            className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-[#b42318] text-fluid-2xs font-bold text-white"
+                            onClick={() =>
+                              patchStep(index, { ...step, urls: step.urls.filter((_, i) => i !== urlIndex) })
+                            }
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                   <Button
                     variant="secondary"
                     size="sm"

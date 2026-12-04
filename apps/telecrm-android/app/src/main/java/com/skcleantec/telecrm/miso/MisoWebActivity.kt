@@ -73,6 +73,7 @@ class MisoWebActivity : AppCompatActivity() {
         frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)))
         root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(buildPhraseBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
         // 위쪽 상태 표시줄(안테나·시계)과 아래쪽 시스템 바·키보드에 화면이 가리지 않게 여백을 준다
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -175,6 +176,98 @@ class MisoWebActivity : AppCompatActivity() {
 
         pendingCustomerId = customerIdFrom(intent)
         if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(START_URL)
+    }
+
+    // ── 맨 아래 「내 문구」 줄 — 누르면 미소 메시지 입력칸에 바로 들어간다(보내기는 직접) ──────
+
+    private lateinit var phraseStrip: LinearLayout
+
+    private fun buildPhraseBar(): View {
+        val c = this
+        val bar = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(android.graphics.Color.WHITE)
+        }
+        bar.addView(View(c).apply { setBackgroundColor(com.skcleantec.telecrm.ui.DetailKit.LINE) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+        }
+        row.addView(com.skcleantec.telecrm.ui.DetailKit.text(c, "내 문구", 11f, com.skcleantec.telecrm.ui.DetailKit.MUTED, bold = true).apply {
+            setPadding(0, 0, dp(8), 0)
+        })
+        phraseStrip = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(android.widget.HorizontalScrollView(c).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(20))
+            addView(phraseStrip)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(com.skcleantec.telecrm.ui.DetailKit.text(c, "관리", 12f, com.skcleantec.telecrm.ui.DetailKit.BLUE, bold = true).apply {
+            setPadding(dp(10), dp(6), dp(4), dp(6))
+            setOnClickListener { com.skcleantec.telecrm.crm.CrmWebActivity.open(c, "phrases") }
+        })
+        bar.addView(row)
+        return bar
+    }
+
+    private fun loadPhrases() {
+        if (!::phraseStrip.isInitialized) return
+        val token = TokenStore.get(this).getToken() ?: return
+        val api = com.skcleantec.telecrm.api.ApiClient.fromContext(this)
+        Thread {
+            val items = com.skcleantec.telecrm.ui.CustomerSheets.loadPresets(api, token)
+            main.post {
+                if (isDestroyed) return@post
+                phraseStrip.removeAllViews()
+                if (items.isEmpty()) {
+                    phraseStrip.addView(com.skcleantec.telecrm.ui.DetailKit.text(this, "저장된 문구가 없어요 — 「관리」에서 만들어요", 11f, com.skcleantec.telecrm.ui.DetailKit.MUTED))
+                    return@post
+                }
+                items.forEachIndexed { i, p ->
+                    val chip = com.skcleantec.telecrm.ui.CustomerSheets.phraseChip(this, i + 1, p.label)
+                    chip.setOnClickListener { putIntoMessageBox(p, api, token) }
+                    phraseStrip.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply {
+                        if (i > 0) marginStart = dp(6)
+                    })
+                }
+            }
+        }.start()
+    }
+
+    /** 미소 채팅방 메시지 칸에 글을 넣는다(이미 쓴 글이 있으면 다음 줄에). 보내지는 않는다 */
+    private fun putIntoMessageBox(p: com.skcleantec.telecrm.ui.CustomerSheets.Preset, api: com.skcleantec.telecrm.api.ApiClient, token: String) {
+        val js = """
+(function(t){
+  var list=[].slice.call(document.querySelectorAll('textarea, input[type=text], input:not([type]), [contenteditable=true]'))
+    .filter(function(e){return e.offsetParent!==null && !e.disabled && !e.readOnly;});
+  var el=list.filter(function(e){return /message|메시지|메세지|입력/i.test((e.getAttribute('placeholder')||'')+(e.getAttribute('aria-label')||''));})[0]
+    || list.filter(function(e){return e.tagName==='TEXTAREA';}).pop() || list.pop();
+  if(!el) return 'none';
+  el.focus();
+  if(el.isContentEditable){ document.execCommand('insertText', false, t); return 'ok'; }
+  var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+  var set=Object.getOwnPropertyDescriptor(proto,'value').set;
+  var cur=el.value||'';
+  set.call(el, cur ? cur.replace(/\s+$/,'')+'
+'+t : t);
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new Event('change',{bubbles:true}));
+  try{ el.setSelectionRange(el.value.length, el.value.length); }catch(e){}
+  return 'ok';
+})(${JSONObject.quote(p.text)})
+""".trimIndent()
+        web.evaluateJavascript(js) { r ->
+            if (r?.contains("ok") == true) {
+                val tip = if (p.imageCount > 0) " · 사진 ${p.imageCount}장은 📎로 첨부해 주세요" else ""
+                android.widget.Toast.makeText(this, "「${p.label}」 넣었어요$tip", android.widget.Toast.LENGTH_SHORT).show()
+                Thread { api.markMessagePresetUsed(token, p.id) }.start()
+            } else {
+                com.skcleantec.telecrm.ui.CustomerSheets.copy(this, p.text, "메시지 칸을 못 찾아 복사했어요 — 칸을 길게 눌러 붙여 넣어 주세요")
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -589,6 +682,7 @@ class MisoWebActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         com.skcleantec.telecrm.auth.SessionKeeper.renewIfDue(this)
+        loadPhrases() // 문구 관리에서 고친 뒤 돌아오면 다시 읽는다
         main.removeCallbacks(marksTick)
         main.post(marksTick)
     }

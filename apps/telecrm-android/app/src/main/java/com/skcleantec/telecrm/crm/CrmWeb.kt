@@ -62,12 +62,22 @@ object CrmWeb {
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    fun attach(web: WebView, tab: String, onCopy: ((String) -> Unit)? = null) =
-        attachPath(web, "/m/quote?tab=$tab&app=1", onCopy)
+    fun attach(
+        web: WebView,
+        tab: String,
+        onCopy: ((String) -> Unit)? = null,
+        pickFiles: ((android.webkit.ValueCallback<Array<Uri>>, String) -> Boolean)? = null,
+    ) = attachPath(web, "/m/quote?tab=$tab&app=1", onCopy, pickFiles)
 
     /** 우리 주소의 아무 화면(앞에 / 붙은 경로)을 로그인된 채로 연다 */
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    fun attachPath(web: WebView, path: String, onCopy: ((String) -> Unit)? = null) {
+    fun attachPath(
+        web: WebView,
+        path: String,
+        onCopy: ((String) -> Unit)? = null,
+        /** 웹의 「사진 넣기」 같은 파일 고르기 — (돌려줄 곳, 고를 종류) → 열었으면 true */
+        pickFiles: ((android.webkit.ValueCallback<Array<Uri>>, String) -> Boolean)? = null,
+    ) {
         val context = web.context
         val base = baseUrl(context)
         val token = TokenStore.get(context).getToken()
@@ -75,7 +85,17 @@ object CrmWeb {
 
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: android.webkit.ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams,
+            ): Boolean {
+                val picker = pickFiles ?: return false
+                val accept = fileChooserParams.acceptTypes?.firstOrNull { it.isNotBlank() } ?: "*/*"
+                return picker(filePathCallback, accept)
+            }
+        }
         web.addJavascriptInterface(Bridge(context.applicationContext, onCopy), "CbiseoApp")
 
         var injected = token.isNullOrBlank()
