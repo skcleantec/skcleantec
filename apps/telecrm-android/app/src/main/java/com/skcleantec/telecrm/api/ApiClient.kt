@@ -227,6 +227,39 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /** PC CRM 머리 숫자와 같은 오늘 업무 (연결·미연결·연결시간·예약완료·부재보류) */
+    fun getWorkdeskStats(token: String, dayYmd: String): Result<JSONObject> =
+        authorizedGet("/api/crm/workdesk-stats?day=$dayYmd", token)
+
+    /** 가망 고객 오늘·지난 연락 */
+    fun getFollowupHotSummary(token: String): Result<JSONObject> =
+        authorizedGet("/api/order-followups/hot-summary", token)
+
+    /** 부재·보류 목록 (PC CRM 부재보류와 같은 목록). platform = soomgo / miso / null */
+    fun listFollowups(token: String, platform: String?, status: String?, offset: Int, limit: Int = 30): Result<JSONObject> {
+        val q = mutableListOf("limit=$limit", "offset=$offset")
+        if (!platform.isNullOrBlank()) q += "platform=$platform"
+        if (!status.isNullOrBlank()) q += "status=$status"
+        return authorizedGet("/api/order-followups?${q.joinToString("&")}", token)
+    }
+
+    /** 부재·보류 상태 바꾸기 */
+    fun patchFollowupStatus(token: String, id: String, status: String): Result<Unit> = runCatching {
+        val body = JSONObject().put("status", status).toString().toRequestBody(jsonMedia)
+        val request = Request.Builder()
+            .url("$baseUrl/api/order-followups/${java.net.URLEncoder.encode(id, "UTF-8")}")
+            .addHeader("Authorization", "Bearer $token")
+            .patch(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val raw = response.body?.string().orEmpty()
+                val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                throw IllegalStateException(err?.takeIf { it.isNotBlank() } ?: "상태를 바꾸지 못했어요 (${response.code})")
+            }
+        }
+    }
+
     /** 고객에게 보낼 링크(발주서·리뷰 페이백·C/S)와 보낼 글 — 서버가 아직 없으면 실패 */
     fun getCustomerLinks(token: String, inquiryId: String): Result<JSONObject> =
         authorizedGet("/api/crm/customer-links?inquiryId=${java.net.URLEncoder.encode(inquiryId, "UTF-8")}", token)

@@ -274,12 +274,39 @@ object CustomerSheets {
             Toast.makeText(c, "견적을 복사했어요 — 「문자로 보내기」로 바로 보낼 수 있어요", Toast.LENGTH_SHORT).show()
         }
 
-        dialog.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (screenH * 0.92f).toInt()))
+        // 창 전체를 한 덩어리로 — 키보드가 올라오면 창 전체가 위아래로 밀린다(안의 견적 화면 크기는 그대로)
+        val sheetH = (screenH * 0.92f).toInt()
+        val outer = androidx.core.widget.NestedScrollView(c).apply {
+            isFillViewport = false
+            setBackgroundColor(Color.parseColor("#F3F5F9"))
+            addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetH))
+        }
+        dialog.setContentView(outer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetH))
         // 견적 화면을 위아래로 밀 때 창이 닫히지 않게
         dialog.behavior.isDraggable = false
         dialog.behavior.skipCollapsed = true
         dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-        padNavBar(root)
+        padNavBar(outer) { imeUp ->
+            if (!imeUp) return@padNavBar
+            // 누른 칸(견적 금액·평수)이 키보드 위에 보이도록 창 전체를 올린다
+            outer.postDelayed({
+                web.evaluateJavascript(
+                    "(function(){var a=document.activeElement;if(!a||a===document.body)return -1;var r=a.getBoundingClientRect();return r.bottom;})()",
+                ) { v ->
+                    val bottomCss = v?.toFloatOrNull() ?: return@evaluateJavascript
+                    if (bottomCss < 0) return@evaluateJavascript
+                    val loc = IntArray(2)
+                    val outerLoc = IntArray(2)
+                    web.getLocationOnScreen(loc)
+                    outer.getLocationOnScreen(outerLoc)
+                    val webTopInContent = loc[1] - outerLoc[1] + outer.scrollY
+                    val fieldBottom = webTopInContent + (bottomCss * c.resources.displayMetrics.density).toInt()
+                    val visible = outer.height - outer.paddingBottom
+                    val target = fieldBottom - visible + DetailKit.dp(c, 24)
+                    if (target > outer.scrollY) outer.smoothScrollTo(0, target)
+                }
+            }, 250)
+        }
         // 견적 칸(평수·금액)을 누르면 키보드 위로 올라오게
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.setOnDismissListener { web.destroy() }
@@ -314,12 +341,18 @@ object CustomerSheets {
     }
 
     /** 아래 시스템 바(내비게이션) 만큼 띄우기 */
-    private fun padNavBar(v: View) {
+    private fun padNavBar(v: View, onIme: ((Boolean) -> Unit)? = null) {
         val base = v.paddingBottom
+        var imeWasUp = false
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
             val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
             val ime = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())
             view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, base + maxOf(nav.bottom, ime.bottom))
+            val up = ime.bottom > nav.bottom
+            if (up != imeWasUp) {
+                imeWasUp = up
+                onIme?.invoke(up)
+            }
             insets
         }
         androidx.core.view.ViewCompat.requestApplyInsets(v)

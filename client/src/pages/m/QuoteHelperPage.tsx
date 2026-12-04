@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useCrmSessionKeepAlive } from '../../hooks/useCrmSessionKeepAlive';
 import { useSearchParams } from 'react-router-dom';
 import { useCrmWorkBrand } from '../../hooks/useCrmWorkBrand';
@@ -130,7 +130,10 @@ export function QuoteHelperPage() {
   }, [brand.loading, canUseCrm, load, permissions.loading, permissions.me, role]);
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-canvas">
+    <div
+      className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col bg-canvas"
+      style={inApp ? ({ '--quote-dock-space': '0px' } as CSSProperties) : undefined}
+    >
       <div ref={headRef} className="sticky top-0 z-[36]">
         <header className="bg-[#121828] text-white" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
           <div className="flex items-center gap-2 px-3 py-2">
@@ -256,7 +259,7 @@ export function QuoteHelperPage() {
         />
       ) : null}
 
-      {!blocked ? (
+      {!blocked && !inApp ? (
         <QuoteDock
           active={dockOf(tab)}
           onChange={(next) => {

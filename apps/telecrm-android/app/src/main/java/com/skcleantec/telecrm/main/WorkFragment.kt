@@ -2,25 +2,26 @@ package com.skcleantec.telecrm.main
 
 import android.graphics.Color
 import android.os.Bundle
-import android.provider.CallLog
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
-import com.skcleantec.telecrm.R
 import com.skcleantec.telecrm.api.ApiClient
 import com.skcleantec.telecrm.auth.TokenStore
 import com.skcleantec.telecrm.databinding.FragmentWorkBinding
 import com.skcleantec.telecrm.incoming.IncomingCallDetailActivity
 import com.skcleantec.telecrm.realtime.AppEventBus
-import com.skcleantec.telecrm.telephony.CallLogReader
-import com.skcleantec.telecrm.telephony.CallLogRow
 import com.skcleantec.telecrm.telephony.TelecrmCallHelper
 import com.skcleantec.telecrm.ui.DetailKit
 import com.skcleantec.telecrm.ui.KstDates
+import com.skcleantec.telecrm.ui.TelecrmInquiryLabels
+import com.skcleantec.telecrm.ui.TelecrmLookupDetailRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,7 +29,10 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.ZoneId
 
-/** 업무 탭 — 오늘 통화 숫자 · 확인할 일 · 다시 걸 고객(오늘 부재 중 아직 연결 안 된 번호) */
+/**
+ * 업무 탭 — PC CRM 머리 숫자(연결·미연결·연결시간·예약완료·부재보류·가망) + 부재·보류 목록.
+ * 부재·보류 줄에서 바로 통화하고, 상태 칩을 눌러 상태를 바꾼다.
+ */
 class WorkFragment : Fragment() {
     private var _binding: FragmentWorkBinding? = null
     private val binding get() = _binding!!
@@ -39,8 +43,26 @@ class WorkFragment : Fragment() {
 
     private lateinit var dateText: TextView
     private val statsSlot by lazy { slot() }
-    private val todoSlot by lazy { slot() }
-    private val recallSlot by lazy { slot() }
+    private val filterSlot by lazy { slot() }
+    private val listCard by lazy { DetailKit.card(requireContext()) }
+
+    private var platform: String? = null // soomgo / miso
+    private var status: String? = null
+    private val rows = mutableListOf<JSONObject>()
+    private var total = 0
+    private var loadingList = false
+
+    private val platforms = listOf(null to "전체", "soomgo" to "숨고", "miso" to "미소")
+    private val statusFilters = listOf(null to "모든 상태", "ABSENT" to "부재", "ON_HOLD" to "보류·고민", "REQUESTED" to "요청", "DEPOSIT_PENDING" to "예약금 대기")
+    private val statusChoices = listOf(
+        "REQUESTED" to "요청",
+        "ABSENT" to "부재",
+        "ON_HOLD" to "보류·고민",
+        "DEPOSIT_PENDING" to "예약금 대기",
+        "RESERVED" to "입금 완료",
+        "OTHER_COMPANY_HIRED" to "다른업체고용",
+        "FULFILLED" to "처리 완료",
+    )
 
     override fun onCreateView(
         inflater: android.view.LayoutInflater,
@@ -59,14 +81,14 @@ class WorkFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val c = requireContext()
         dateText = DetailKit.text(c, "", 12f, DetailKit.MUTED).apply {
-            setPadding(DetailKit.dp(c, 4), DetailKit.dp(c, 6), 0, DetailKit.dp(c, 0))
+            setPadding(DetailKit.dp(c, 4), DetailKit.dp(c, 6), 0, 0)
         }
         binding.content.addView(dateText)
         binding.content.addView(statsSlot)
-        binding.content.addView(todoSlot)
-        binding.content.addView(recallSlot)
-        renderStats(null)
-        renderTodo(null)
+        binding.content.addView(filterSlot)
+        binding.content.addView(listCard)
+        renderStats(null, null)
+        renderFilters()
         loadAll()
     }
 
@@ -88,183 +110,286 @@ class WorkFragment : Fragment() {
         dateText.text = "${z.monthValue}월 ${z.dayOfMonth}일 ($dow) 오늘 업무"
         val token = tokenStore.getToken() ?: return
         lifecycleScope.launch {
-            val summary = withContext(Dispatchers.IO) { apiClient.getCallSessionSummary(token, KstDates.todayYmd()) }
-            val badges = withContext(Dispatchers.IO) { apiClient.getAdminNavBadges(token) }
+            val stats = withContext(Dispatchers.IO) { apiClient.getWorkdeskStats(token, KstDates.todayYmd()).getOrNull() }
+            val hot = withContext(Dispatchers.IO) { apiClient.getFollowupHotSummary(token).getOrNull() }
             if (_binding == null) return@launch
-            summary.onSuccess { renderStats(it) }
-            badges.onSuccess { renderTodo(it) }
+            renderStats(stats, hot)
         }
-        loadRecall(token)
+        loadFollowups(reset = true)
     }
 
-    // ── 오늘 통화 숫자 ─────────────────────────────
+    // ── 오늘 숫자 (PC CRM 머리와 같음) ───────────────
 
-    private fun renderStats(json: JSONObject?) {
+    private fun renderStats(s: JSONObject?, hot: JSONObject?) {
         val c = requireContext()
         statsSlot.removeAllViews()
-        val connected = json?.optInt("connectedCount", json.optInt("callCount", 0)) ?: 0
-        val noAnswer = json?.optInt("noAnswerCount", 0) ?: 0
-        val totalSec = json?.optInt("connectedDurationSec", json.optInt("totalDurationSec", 0)) ?: 0
         val card = DetailKit.card(c)
-        val row = LinearLayout(c).apply {
+        fun row(vararg cells: Triple<String, String, Int>): LinearLayout = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, DetailKit.dp(c, 10), 0, DetailKit.dp(c, 10))
+            cells.forEachIndexed { i, (value, label, color) ->
+                if (i > 0) addView(View(c).apply { setBackgroundColor(DetailKit.LINE_SOFT) }, LinearLayout.LayoutParams(DetailKit.dp(c, 1), ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(LinearLayout(c).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(0, DetailKit.dp(c, 9), 0, DetailKit.dp(c, 9))
+                    addView(DetailKit.text(c, value, 16f, color, bold = true).apply {
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    addView(DetailKit.text(c, label, 11f, DetailKit.MUTED).apply {
+                        gravity = Gravity.CENTER
+                        setPadding(0, DetailKit.dp(c, 3), 0, 0)
+                    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
         }
-        fun stat(value: String, label: String, color: Int, first: Boolean) {
-            row.addView(LinearLayout(c).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                addView(DetailKit.text(c, value, 20f, color, bold = true))
-                addView(DetailKit.text(c, label, 11f, DetailKit.MUTED).apply { setPadding(0, DetailKit.dp(c, 2), 0, 0) })
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (!first) Unit
-        }
-        stat(connected.toString(), "통화 연결", DetailKit.INK, true)
-        stat(noAnswer.toString(), "부재", Color.parseColor("#B91C1C"), false)
-        stat(clock(totalSec), "통화 시간", DetailKit.INK, false)
-        card.addView(row)
+        val ink = DetailKit.INK
+        val red = Color.parseColor("#B91C1C")
+        val blue = Color.parseColor("#1D4ED8")
+        val n = { k: String -> s?.optInt(k, 0) ?: 0 }
+        card.addView(row(
+            Triple("${n("connectedCount")}건", "연결", ink),
+            Triple("${n("noAnswerCount")}건", "미연결", if (n("noAnswerCount") > 0) red else ink),
+            Triple(durationLabel(n("connectedDurationSec")), "통화 시간", ink),
+        ))
+        card.addView(DetailKit.divider(c))
+        val hotToday = hot?.optInt("today", 0) ?: 0
+        val hotOver = hot?.optInt("overdue", 0) ?: 0
+        card.addView(row(
+            Triple("${n("receivedCount")}건", "예약완료", blue),
+            Triple("${n("absentHoldCount")}건", "부재·보류", ink),
+            Triple(if (hotOver > 0) "$hotToday · 지남 $hotOver" else "${hotToday}건", "오늘 가망", if (hotOver > 0) red else ink),
+        ))
         statsSlot.addView(card)
-
-        val byMatch = json?.optJSONObject("byCustomerMatch")
-        if (byMatch != null && byMatch.length() > 0) {
-            val parts = mutableListOf<String>()
-            for (key in byMatch.keys()) parts.add("${KstDates.matchLabel(key)} ${byMatch.optInt(key, 0)}")
-            statsSlot.addView(DetailKit.text(c, parts.joinToString(" · "), 11f, DetailKit.MUTED).apply {
-                setPadding(DetailKit.dp(c, 4), DetailKit.dp(c, 6), 0, 0)
-            })
-        }
     }
 
-    /** 1:42:10 / 12:05 */
-    private fun clock(sec: Int): String {
+    /** 0분 / 12분 30초 / 1시간 5분 */
+    private fun durationLabel(sec: Int): String {
+        if (sec <= 0) return "0분"
         val h = sec / 3600
         val m = (sec % 3600) / 60
         val s = sec % 60
-        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+        return when {
+            h > 0 -> "${h}시간 ${m}분"
+            m > 0 && s > 0 -> "${m}분 ${s}초"
+            m > 0 -> "${m}분"
+            else -> "${s}초"
+        }
     }
 
-    // ── 확인할 일 ──────────────────────────────────
+    // ── 부재·보류 거르기 ─────────────────────────────
 
-    private fun renderTodo(b: JSONObject?) {
+    private fun renderFilters() {
         val c = requireContext()
-        todoSlot.removeAllViews()
-        val card = DetailKit.card(c)
-        card.addView(DetailKit.cardHeader(c, "확인할 일"))
-        fun item(label: String, count: Int, fg: Int, bg: Int, onClick: (() -> Unit)?) {
-            card.addView(DetailKit.divider(c))
-            card.addView(LinearLayout(c).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = DetailKit.dp(c, 44)
-                setPadding(DetailKit.dp(c, 12), 0, DetailKit.dp(c, 12), 0)
-                addView(DetailKit.text(c, label, 13f, DetailKit.INK), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(DetailKit.text(c, count.toString(), 12f, if (count > 0) fg else Color.parseColor("#475569"), bold = true).apply {
-                    background = DetailKit.rounded(if (count > 0) bg else Color.parseColor("#F1F5F9"), 999, c)
-                    setPadding(DetailKit.dp(c, 8), DetailKit.dp(c, 1), DetailKit.dp(c, 8), DetailKit.dp(c, 1))
-                })
-                if (onClick != null) {
-                    addView(DetailKit.text(c, "›", 16f, Color.parseColor("#94A3B8")).apply { setPadding(DetailKit.dp(c, 8), 0, 0, 0) })
+        filterSlot.removeAllViews()
+        val title = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(DetailKit.dp(c, 4), DetailKit.dp(c, 12), DetailKit.dp(c, 4), DetailKit.dp(c, 2))
+            addView(DetailKit.text(c, "부재·보류", 14f, DetailKit.INK, bold = true))
+            addView(DetailKit.text(c, if (total > 0) "${total}건" else "", 12f, DetailKit.MUTED).apply {
+                setPadding(DetailKit.dp(c, 6), 0, 0, 0)
+            })
+        }
+        filterSlot.addView(title)
+        val strip = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, DetailKit.dp(c, 4), 0, 0)
+        }
+        fun chip(label: String, on: Boolean, onClick: () -> Unit) {
+            strip.addView(
+                DetailKit.text(c, label, 12f, if (on) Color.WHITE else DetailKit.TEXT, bold = on).apply {
+                    background = if (on) DetailKit.rounded(DetailKit.NAVY, 999, c) else DetailKit.rounded(Color.WHITE, 999, c, DetailKit.BORDER)
+                    setPadding(DetailKit.dp(c, 11), DetailKit.dp(c, 6), DetailKit.dp(c, 11), DetailKit.dp(c, 6))
                     setOnClickListener { onClick() }
-                }
-            })
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (strip.childCount > 0) marginStart = DetailKit.dp(c, 5)
+                },
+            )
         }
-        item("안 읽은 메시지", b?.optInt("unreadCount", 0) ?: 0, Color.WHITE, Color.parseColor("#DC2626")) {
-            (activity as? MainActivity)?.findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNav)
-                ?.selectedItemId = R.id.nav_messages
+        platforms.forEach { (key, label) ->
+            chip(label, platform == key) {
+                platform = key
+                renderFilters()
+                loadFollowups(reset = true)
+            }
         }
-        item("C/S 대기", b?.optInt("csPendingCount", 0) ?: 0, Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"), null)
-        item("페이백 미확인", b?.optInt("reviewPaybackUnseenCount", 0) ?: 0, Color.parseColor("#B45309"), Color.parseColor("#FEF3C7"), null)
-        todoSlot.addView(card)
+        strip.addView(View(c).apply { setBackgroundColor(DetailKit.BORDER) }, LinearLayout.LayoutParams(DetailKit.dp(c, 1), DetailKit.dp(c, 18)).apply {
+            marginStart = DetailKit.dp(c, 8)
+            gravity = Gravity.CENTER_VERTICAL
+        })
+        statusFilters.forEach { (key, label) ->
+            chip(label, status == key) {
+                status = key
+                renderFilters()
+                loadFollowups(reset = true)
+            }
+        }
+        filterSlot.addView(HorizontalScrollView(c).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(strip)
+        })
     }
 
-    // ── 다시 걸 고객 ───────────────────────────────
+    // ── 부재·보류 목록 ───────────────────────────────
 
-    /** 오늘 휴대폰 통화 기록에서, 마지막 통화가 부재(받지 못함·안 받음)인 번호 */
-    private fun loadRecall(token: String) {
-        val c = requireContext()
+    private fun loadFollowups(reset: Boolean) {
+        val token = tokenStore.getToken() ?: return
+        if (loadingList) return
+        loadingList = true
+        val offset = if (reset) 0 else rows.size
         lifecycleScope.launch {
-            val list = withContext(Dispatchers.IO) {
-                val kst = ZoneId.of("Asia/Seoul")
-                val today = Instant.now().atZone(kst).toLocalDate()
-                val rows = CallLogReader.readRecent(c, 120)
-                    .filter { Instant.ofEpochMilli(it.dateMs).atZone(kst).toLocalDate() == today }
-                val latest = LinkedHashMap<String, CallLogRow>()
-                for (r in rows) {
-                    val d = r.number.filter { it.isDigit() }
-                    if (d.length >= 8 && d !in latest) latest[d] = r
-                }
-                latest.filterValues { r ->
-                    r.type == CallLog.Calls.MISSED_TYPE || r.type == CallLog.Calls.REJECTED_TYPE ||
-                        (r.type == CallLog.Calls.OUTGOING_TYPE && r.durationSec == 0)
-                }.entries.take(8).map { it.key to it.value }
-            }
-            val lookups = if (list.isEmpty()) emptyMap() else withContext(Dispatchers.IO) {
-                apiClient.customerLookupBatch(token, list.map { it.first }).getOrNull()?.let { arr ->
-                    buildMap {
-                        for (i in 0 until arr.length()) {
-                            val item = arr.optJSONObject(i) ?: continue
-                            put(item.optString("queryPhone").filter { it.isDigit() }, item)
-                        }
-                    }
-                } ?: emptyMap()
-            }
+            val res = withContext(Dispatchers.IO) { apiClient.listFollowups(token, platform, status, offset) }
+            loadingList = false
             if (_binding == null) return@launch
-            renderRecall(list, lookups)
+            res.onSuccess { json ->
+                if (reset) rows.clear()
+                val items = json.optJSONArray("items")
+                if (items != null) for (i in 0 until items.length()) items.optJSONObject(i)?.let { rows += it }
+                total = json.optInt("total", rows.size)
+                renderFilters()
+                renderList(null)
+            }.onFailure { renderList(it.message ?: "부재·보류를 불러오지 못했어요") }
         }
     }
 
-    private fun renderRecall(list: List<Pair<String, CallLogRow>>, lookups: Map<String, JSONObject>) {
+    private fun renderList(error: String?) {
         val c = requireContext()
-        recallSlot.removeAllViews()
-        val card = DetailKit.card(c)
-        card.addView(DetailKit.cardHeader(c, "다시 걸 고객", note = "오늘 부재"))
-        if (list.isEmpty()) {
-            card.addView(DetailKit.divider(c))
-            card.addView(DetailKit.text(c, "오늘 다시 걸 번호가 없어요.", 12f, DetailKit.MUTED).apply {
-                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 9), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+        listCard.removeAllViews()
+        (listCard.layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 6)
+        if (error != null || rows.isEmpty()) {
+            listCard.addView(DetailKit.text(c, error ?: "부재·보류 고객이 없어요.", 12f, DetailKit.MUTED).apply {
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12))
+            })
+            return
+        }
+        rows.forEachIndexed { i, row ->
+            if (i > 0) listCard.addView(DetailKit.divider(c))
+            listCard.addView(followupRow(row))
+        }
+        if (rows.size < total) {
+            listCard.addView(DetailKit.divider(c))
+            listCard.addView(DetailKit.text(c, "더 보기 (${total - rows.size}건)", 12f, DetailKit.BLUE, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, DetailKit.dp(c, 11), 0, DetailKit.dp(c, 11))
+                setOnClickListener { loadFollowups(reset = false) }
             })
         }
-        val kst = ZoneId.of("Asia/Seoul")
-        for ((digits, row) in list) {
-            val lookup = lookups[digits]
-            val inq = lookup?.optJSONArray("inquiries")?.optJSONObject(0)
-            val fu = lookup?.optJSONArray("followups")?.optJSONObject(0)
-            val name = DetailKit.str(inq, "customerName").ifBlank { DetailKit.str(fu, "customerName") }
-                .ifBlank { DetailKit.phone(digits) }
-            val src = DetailKit.source(inq) ?: DetailKit.source(fu)
-            val z = Instant.ofEpochMilli(row.dateMs).atZone(kst)
-            val what = if (row.type == CallLog.Calls.OUTGOING_TYPE) "건 전화 안 받음" else "부재"
-            card.addView(DetailKit.divider(c))
-            card.addView(LinearLayout(c).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 6), DetailKit.dp(c, 12), DetailKit.dp(c, 6))
-                setOnClickListener { IncomingCallDetailActivity.open(c, digits, row.dateMs, row.durationSec, lookup) }
-                addView(DetailKit.text(c, name, 12f, DetailKit.INK, bold = true).apply {
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    maxWidth = DetailKit.dp(c, 130)
-                })
-                if (src != null) addView(DetailKit.chip(c, src.label.take(4),
-                    if (src.isMiso) Color.parseColor("#9A3412") else if (src.isSoomgo) Color.parseColor("#0F766E") else DetailKit.TEXT,
-                    if (src.isMiso) Color.parseColor("#FFEDD5") else if (src.isSoomgo) Color.parseColor("#CCFBF1") else Color.parseColor("#F1F5F9")),
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = DetailKit.dp(c, 6) })
-                addView(DetailKit.text(c, "%02d:%02d %s".format(z.hour, z.minute, what), 12f, DetailKit.MUTED).apply {
-                    setPadding(DetailKit.dp(c, 8), 0, 0, 0)
-                    maxLines = 1
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(DetailKit.button(c, "통화", primary = true, heightDp = 30) {
-                    TelecrmCallHelper.dial(c, digits)
-                    tokenStore.getToken()?.let { t ->
-                        TelecrmCallHelper.logCall(c, apiClient, t, digits, "OUTBOUND", DetailKit.str(inq, "id").ifBlank { null }, DetailKit.str(lookup, "match"))
-                    }
-                }.apply {
-                    background = DetailKit.rounded(DetailKit.GREEN, 8, c)
-                    setPadding(DetailKit.dp(c, 14), 0, DetailKit.dp(c, 14), 0)
-                })
+    }
+
+    private fun followupRow(row: JSONObject): View {
+        val c = requireContext()
+        val phone = DetailKit.str(row, "customerPhone").filter { it.isDigit() }
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 8), DetailKit.dp(c, 10), DetailKit.dp(c, 8))
+            setOnClickListener { if (phone.length >= 4) IncomingCallDetailActivity.open(c, phone) }
+        }
+        val left = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(DetailKit.text(c, DetailKit.str(row, "customerName").ifBlank { "이름 미등록" }, 13f, DetailKit.INK, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = DetailKit.dp(c, 120)
+        })
+        DetailKit.source(row)?.let { src ->
+            top.addView(DetailKit.sourceChip(c, src), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = DetailKit.dp(c, 5)
             })
         }
-        recallSlot.addView(card)
+        // 상태 칩 — 눌러서 바꾸기
+        val code = DetailKit.str(row, "status")
+        val pill = statusPill(code)
+        pill.setOnClickListener { v -> chooseStatus(v, row) }
+        top.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = DetailKit.dp(c, 5)
+        })
+        left.addView(top)
+        val meta = listOf(
+            DetailKit.phone(phone),
+            DetailKit.short(DetailKit.str(row, "createdAt")),
+            listOf(shortArea(DetailKit.str(row, "address")), TelecrmLookupDetailRenderer.pyeong(row)).filter { it.isNotBlank() }.joinToString(" "),
+            DetailKit.day(DetailKit.str(row, "preferredMoveInCleaningDate")).takeIf { it.isNotBlank() }?.let { "희망 $it" }.orEmpty(),
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+        left.addView(DetailKit.text(c, meta, 11f, DetailKit.MUTED).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, DetailKit.dp(c, 3), 0, 0)
+        })
+        val memo = DetailKit.str(row, "memo").lines().lastOrNull { it.isNotBlank() }.orEmpty()
+        if (memo.isNotBlank()) {
+            left.addView(DetailKit.text(c, memo, 11f, DetailKit.TEXT).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, DetailKit.dp(c, 2), 0, 0)
+            })
+        }
+        box.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(DetailKit.button(c, "통화", primary = true, heightDp = 34) {
+            if (phone.length < 4) return@button
+            TelecrmCallHelper.dial(c, phone)
+            tokenStore.getToken()?.let { t ->
+                TelecrmCallHelper.logCall(c, apiClient, t, phone, "OUTBOUND", DetailKit.str(row, "inquiryId").ifBlank { null }, "existing")
+            }
+        }.apply {
+            background = DetailKit.rounded(DetailKit.GREEN, 9, c)
+            setPadding(DetailKit.dp(c, 14), 0, DetailKit.dp(c, 14), 0)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = DetailKit.dp(c, 8)
+        })
+        return box
+    }
+
+    private fun statusPill(code: String): TextView {
+        val c = requireContext()
+        val (fg, bg) = when (code) {
+            "ABSENT" -> Color.parseColor("#B91C1C") to Color.parseColor("#FEE2E2")
+            "ON_HOLD" -> Color.parseColor("#B45309") to Color.parseColor("#FEF3C7")
+            "DEPOSIT_PENDING" -> Color.parseColor("#7C3AED") to Color.parseColor("#EDE9FE")
+            "RESERVED", "FULFILLED" -> Color.parseColor("#047857") to Color.parseColor("#D1FAE5")
+            "REQUESTED" -> Color.parseColor("#1D4ED8") to Color.parseColor("#DBEAFE")
+            else -> Color.parseColor("#475569") to Color.parseColor("#E2E8F0")
+        }
+        return DetailKit.text(c, TelecrmInquiryLabels.followupStatusLabel(code) + " ▾", 10f, fg, bold = true).apply {
+            background = DetailKit.rounded(bg, 999, c)
+            setPadding(DetailKit.dp(c, 8), DetailKit.dp(c, 3), DetailKit.dp(c, 7), DetailKit.dp(c, 3))
+        }
+    }
+
+    private fun chooseStatus(anchor: View, row: JSONObject) {
+        val c = requireContext()
+        val current = DetailKit.str(row, "status")
+        val menu = PopupMenu(c, anchor)
+        statusChoices.forEachIndexed { i, (code, label) ->
+            menu.menu.add(0, i, i, if (code == current) "✓ $label" else label)
+        }
+        menu.setOnMenuItemClickListener { item ->
+            val (code, label) = statusChoices[item.itemId]
+            if (code == current) return@setOnMenuItemClickListener true
+            val token = tokenStore.getToken() ?: return@setOnMenuItemClickListener true
+            lifecycleScope.launch {
+                val res = withContext(Dispatchers.IO) { apiClient.patchFollowupStatus(token, DetailKit.str(row, "id"), code) }
+                if (_binding == null) return@launch
+                res.onSuccess {
+                    row.put("status", code)
+                    Toast.makeText(c, "「$label」(으)로 바꿨어요", Toast.LENGTH_SHORT).show()
+                    renderList(null)
+                }.onFailure { Toast.makeText(c, it.message ?: "상태를 바꾸지 못했어요", Toast.LENGTH_LONG).show() }
+            }
+            true
+        }
+        menu.show()
+    }
+
+    /** 「인천 연수구 센트럴로 313…」 → 「연수구」 */
+    private fun shortArea(address: String): String {
+        val parts = address.split(' ').filter { it.isNotBlank() }
+        return parts.firstOrNull { it.endsWith("구") || it.endsWith("군") } ?: parts.getOrNull(1).orEmpty()
     }
 
     override fun onDestroyView() {
