@@ -640,10 +640,12 @@ async function autoLink(key) {
 }
 
 // CRM에 로그인돼 있으면 연결 키를 받아 수동 연결과 같은 칸에 저장한다.
-// 토큰은 확장 저장소에 두지 않는다. CRM 창이 열릴 때 한 번, 실패하면 10분에 한 번.
+// 토큰은 확장 저장소에 두지 않는다. 403·404만 멈춘다. 로그인이 없으면 1분마다, 그 밖 실패는 10분에 한 번.
 const EXT_KEY_RE = /^mx_[A-Za-z0-9_-]{17,200}$/;
 const EXT_KEY_GAP_MS = 10 * 60 * 1000;
+const EXT_KEY_LOGIN_GAP_MS = 60 * 1000;
 let extKeyTriedAt = 0;
+let extKeyGapMs = EXT_KEY_GAP_MS;
 let extKeyHalt = false;
 let extKeyFlight = null;
 let extKeyBusy = false;
@@ -673,7 +675,7 @@ async function requestExtKeyFromCrm(fromOpen) {
 async function requestExtKeyNow(fromOpen) {
   if (fromOpen) extKeyHalt = false;
   if (!(await extKeyNeeded())) return;
-  if (!fromOpen && (extKeyHalt || Date.now() - extKeyTriedAt < EXT_KEY_GAP_MS)) return;
+  if (!fromOpen && (extKeyHalt || Date.now() - extKeyTriedAt < extKeyGapMs)) return;
   extKeyTriedAt = Date.now();
   extKeyBusy = true;
   try {
@@ -694,13 +696,23 @@ async function requestExtKeyNow(fromOpen) {
         /* 이 탭에는 다리가 아직 없다 */
       }
     }
-    if (status === 401 || status === 403 || status === 404) {
+    if (status === 403 || status === 404) {
       extKeyHalt = true;
+      extKeyGapMs = EXT_KEY_GAP_MS;
+      return;
+    }
+    if (status === 401) {
+      extKeyHalt = false;
+      extKeyGapMs = (await linkKey()) ? EXT_KEY_GAP_MS : EXT_KEY_LOGIN_GAP_MS;
       return;
     }
     const trimmed = key.trim();
-    if (status !== 200 || !EXT_KEY_RE.test(trimmed)) return;
+    if (status !== 200 || !EXT_KEY_RE.test(trimmed)) {
+      extKeyGapMs = EXT_KEY_GAP_MS;
+      return;
+    }
     extKeyHalt = false;
+    extKeyGapMs = EXT_KEY_GAP_MS;
     await chrome.storage.session.set({ cbMarksKeyRejected: false });
     await autoLink(trimmed);
   } finally {
@@ -709,6 +721,10 @@ async function requestExtKeyNow(fromOpen) {
 }
 
 chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
+  if (info.url && isCrmPage(info.url)) {
+    void requestExtKeyFromCrm(true);
+    return;
+  }
   if (info.status === 'complete' && isCrmPage(tab.url || '')) void requestExtKeyFromCrm(true);
 });
 
