@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TaxInvoiceCertBand } from '../../components/taxinvoice/TaxInvoiceCertBand';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { API } from '../../api/apiPrefix';
 import { getToken } from '../../stores/auth';
@@ -191,6 +192,7 @@ export function AdminTaxInvoiceListPage() {
   const missingCert = certTargets.find((brand) => !brand.certValid) ?? null;
   const expireDates = certTargets.map((brand) => brand.certExpireDate).filter((day): day is string => Boolean(day)).sort();
   const soonestExpire = expireDates[0] ?? null;
+  const bandBrand = certTargets.find((brand) => brand.certExpireDate === soonestExpire) ?? null;
   const connectionStatus: ReceiptConnectionStatus | null = (() => {
     if (loading) return null;
     if (needsLink) return { ok: false, label: '계산서 미연결' };
@@ -276,6 +278,10 @@ export function AdminTaxInvoiceListPage() {
           ) : null}
         </div>
       ) : null}
+      {/* 만료 30일 전부터 — 「인증서 다시 등록」 (11월 목록 개편 때 빠졌던 것 되살림) */}
+      {!needsLink && !missingCert && bandBrand && isTenantAdmin ? (
+        <TaxInvoiceCertBand expireDate={soonestExpire} onRegister={() => setCertBrandId(bandBrand.id)} />
+      ) : null}
       {!needsLink ? (
         <>
           {/* PC: 필터 + 표 한 카드 */}
@@ -283,6 +289,9 @@ export function AdminTaxInvoiceListPage() {
             <div className="rounded-2xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.06)]">
               <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3">
                 <Button size="sm" variant="quiet" className="underline" onClick={() => void refreshStates()}>상태 새로고침</Button>
+                {isTenantAdmin && (bandBrand ?? certTargets[0]) ? (
+                  <Button size="sm" variant="quiet" className="underline" onClick={() => setCertBrandId((bandBrand ?? certTargets[0]).id)}>인증서 갱신</Button>
+                ) : null}
                 <SegmentedControl ariaLabel="발행 기간" value={preset} onChange={(next) => patch({ datePreset: next, page: '1' })} options={PRESETS.map((item) => ({ value: item.value, label: item.label }))} />
                 {preset === 'month' ? <YearMonthSelect value={monthKey} onChange={(month) => patch({ month, page: '1' })} /> : null}
                 {preset === 'day' ? <YmdSelect value={dayKey} onChange={(day) => patch({ day, page: '1' })} /> : null}
