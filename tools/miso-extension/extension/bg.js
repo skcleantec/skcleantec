@@ -14,6 +14,12 @@ async function getStoredWindowId() {
   return typeof v.misoWindowId === 'number' ? v.misoWindowId : null;
 }
 
+const AUTOBOT_MISO_WIN = 'autobotMisoWindowId';
+async function getAutobotWindowId() {
+  const v = await chrome.storage.session.get(AUTOBOT_MISO_WIN);
+  return typeof v[AUTOBOT_MISO_WIN] === 'number' ? v[AUTOBOT_MISO_WIN] : null;
+}
+
 // 상담사가 마지막으로 만진 미소 탭 — 미소 창이 여러 개 열려 있어도 「보고 있는 그 창」과 이야기한다
 async function getActiveMisoTabId() {
   const v = await chrome.storage.session.get('activeMisoTabId');
@@ -21,17 +27,18 @@ async function getActiveMisoTabId() {
 }
 
 async function findMisoTab() {
+  const autobotId = await getAutobotWindowId();
   const activeId = await getActiveMisoTabId();
   if (activeId != null) {
     try {
       const t = await chrome.tabs.get(activeId);
-      if (t && (t.url || '').startsWith('https://miso.kr/partner-web')) return t;
+      if (t && t.windowId !== autobotId && (t.url || '').startsWith('https://miso.kr/partner-web')) return t;
     } catch {
       /* 닫힌 탭 */
     }
   }
   const wid = await getStoredWindowId();
-  if (wid != null) {
+  if (wid != null && wid !== autobotId) {
     try {
       const tabs = await chrome.tabs.query({ windowId: wid });
       const t = tabs.find((x) => (x.url || '').startsWith('https://miso.kr/partner-web'));
@@ -41,11 +48,12 @@ async function findMisoTab() {
     }
   }
   // 확장이 다시 깔리면 기억해 둔 창 번호가 지워진다 → CRM 옆 미소 창(팝업 창)을 먼저 찾아 다시 기억한다.
-  // 일반 크롬 탭에 미소를 따로 열어 둔 경우 그 탭과 헷갈리지 않게.
+  // 오토봇 전용 창과 일반 크롬 탭에 열어 둔 미소는 여기서 고르지 않는다.
   const all = await chrome.tabs.query({ url: MISO_MATCH });
   if (!all.length) return null;
   let popupTab = null;
   for (const t of all) {
+    if (t.windowId === autobotId) continue;
     try {
       const w = await chrome.windows.get(t.windowId);
       if (w.type === 'popup') {
@@ -56,7 +64,9 @@ async function findMisoTab() {
       /* 닫힌 창 */
     }
   }
-  const pick = popupTab || all.find((t) => (t.url || '').includes('/partner-web/chat')) || all[0];
+  const rest = all.filter((t) => t.windowId !== autobotId);
+  const pick = popupTab || rest.find((t) => (t.url || '').includes('/partner-web/chat')) || rest[0] || null;
+  if (!pick) return null;
   if (popupTab) await chrome.storage.session.set({ misoWindowId: popupTab.windowId });
   return pick;
 }
@@ -89,7 +99,8 @@ async function placeMisoWindow(args) {
     }
   }
   const stored = await getStoredWindowId();
-  const popups = withWin.filter((x) => x.w.type === 'popup');
+  const autobotId = await getAutobotWindowId();
+  const popups = withWin.filter((x) => x.w.type === 'popup' && x.w.id !== autobotId);
   const keep = popups.find((x) => x.w.id === stored) || popups[0] || null;
   if (keep) {
     // 미소 팝업 창이 여러 개면 하나만 남기고 닫는다
@@ -99,7 +110,10 @@ async function placeMisoWindow(args) {
     return { ok: true, created: false };
   }
   // 2) 일반 크롬 탭에 미소가 떠 있으면 그 탭을 독립 창으로 옮긴다
-  const inTab = withWin.find((x) => (x.t.url || '').includes('/partner-web/chat')) || withWin[0] || null;
+  const inTab =
+    withWin.find((x) => x.w.id !== autobotId && (x.t.url || '').includes('/partner-web/chat')) ||
+    withWin.find((x) => x.w.id !== autobotId) ||
+    null;
   if (inTab && inTab.t.id != null) {
     const w = await chrome.windows.create({ tabId: inTab.t.id, type: 'popup', focused, ...bounds });
     await remember(w.id, inTab.t.id);
@@ -160,10 +174,22 @@ function reloadAndWait(tabId) {
 }
 
 // 확장이 업데이트되면(웹 스토어 자동 업데이트 포함) 열려 있던 미소 창을 새로 읽어 다시 이어 준다
-chrome.runtime.onInstalled.addListener(async () => {
+// 0.8.8: 미소 창에서 「새로고침」·「업데이트」를 누르면 열려 있는 텔레CRM 탭도 같이 새로 읽는다
+// (적던 접수는 CRM 이 「이어서 쓰기」로 남겨 두고, 저장 안 한 내용이 있으면 크롬이 떠날지 먼저 묻는다)
+chrome.runtime.onInstalled.addListener(async (details) => {
   try {
     const tabs = await chrome.tabs.query({ url: MISO_MATCH });
     for (const t of tabs) if (t.id != null) chrome.tabs.reload(t.id).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  if (!details || details.reason !== 'update') return;
+  try {
+    const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
+    for (const t of crmTabs) {
+      if (t.id == null || !/\/(admin\/)?crm(\/|\?|$)/.test(t.url || '')) continue;
+      chrome.tabs.reload(t.id).catch(() => {});
+    }
   } catch {
     /* ignore */
   }
@@ -282,13 +308,34 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     linkCheck(msg.save).then(sendResponse, () => sendResponse({ ok: false, reason: 'error' }));
     return true;
   }
+  if (msg.kind === 'autobot-open-room') {
+    const url = sender && sender.url ? sender.url : '';
+    const cid = String(msg.cid ?? '').trim();
+    const fromAutobot = /^https:\/\/auto\.skcleantec\.com\/(inbox|miso-alimtalk)/.test(url);
+    const windowOnly = cid === '';
+    if (!fromAutobot || (!windowOnly && !/^\d{5,10}$/.test(cid))) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    sendResponse({ ok: true });
+    if (windowOnly) void ensureAutobotMisoWindow().catch(() => {});
+    else void openAutobotMisoRoom(cid);
+    return false;
+  }
   if (msg.kind === 'touch') {
     // 상담사가 이 미소 탭을 만졌다 → 이 탭이 「지금 일하는 미소 창」
+    // 오토봇 전용 창을 만져도 CRM 미소 창은 바꾸지 않는다.
     const tabId = sender && sender.tab ? sender.tab.id : null;
     if (tabId != null) {
-      getActiveMisoTabId().then((cur) => {
-        if (cur !== tabId) chrome.storage.session.set({ activeMisoTabId: tabId });
-        sendResponse({ ok: true, changed: cur !== tabId });
+      getAutobotWindowId().then((autobotId) => {
+        if (sender.tab && sender.tab.windowId === autobotId) {
+          sendResponse({ ok: true, changed: false });
+          return;
+        }
+        getActiveMisoTabId().then((cur) => {
+          if (cur !== tabId) chrome.storage.session.set({ activeMisoTabId: tabId });
+          sendResponse({ ok: true, changed: cur !== tabId });
+        });
       });
       return true;
     }
@@ -298,6 +345,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // 미소 창 → 열려 있는 CRM 화면들로 전달. 미소 탭이 여러 개면 「지금 일하는 창」의 신호만.
     const fromTab = sender && sender.tab ? sender.tab.id : null;
     (async () => {
+      if (fromTab != null && sender.tab && sender.tab.windowId === (await getAutobotWindowId())) return;
       const active = await findMisoTab();
       if (active && fromTab != null && active.id !== fromTab) return;
       const tabs = await chrome.tabs.query({ url: CRM_MATCH });
@@ -361,7 +409,90 @@ chrome.tabs.onRemoved.addListener((tabId) => linkHandled.delete(tabId));
 
 chrome.windows.onRemoved.addListener(async (id) => {
   if ((await getStoredWindowId()) === id) await chrome.storage.session.remove('misoWindowId');
+  if ((await getAutobotWindowId()) === id) await chrome.storage.session.remove(AUTOBOT_MISO_WIN);
 });
+
+// 오토봇 「메시지 현황」의 미소 채팅방 — CRM 미소 창과 다른 팝업 하나에서만 연다.
+async function autobotMisoBounds() {
+  const crmId = await getStoredWindowId();
+  if (crmId != null) {
+    try {
+      const w = await chrome.windows.get(crmId);
+      if (w && w.type === 'popup' && w.width && w.height) {
+        return {
+          left: Math.max(0, (w.left || 0) - 48),
+          top: (w.top || 0) + 36,
+          width: w.width,
+          height: w.height,
+        };
+      }
+    } catch {
+      /* CRM 미소 창이 없으면 아래 기본 크기 */
+    }
+  }
+  let cur = null;
+  try {
+    cur = await chrome.windows.getCurrent();
+  } catch {
+    cur = null;
+  }
+  const width = 480;
+  const height = Math.max(480, (cur && cur.height) || 800);
+  const left = Math.max(0, ((cur && cur.left) || 0) + ((cur && cur.width) || 1280) - width - 48);
+  const top = ((cur && cur.top) || 0) + 36;
+  return { left, top, width, height };
+}
+
+async function ensureAutobotMisoWindow() {
+  const id = await getAutobotWindowId();
+  if (id != null) {
+    try {
+      const w = await chrome.windows.get(id, { populate: true });
+      const tab = (w.tabs || []).find((t) => (t.url || '').startsWith('https://miso.kr/partner-web'));
+      if (w.type === 'popup' && tab && tab.id != null) {
+        await chrome.windows.update(id, { focused: true, state: 'normal' });
+        return { tab, created: false };
+      }
+    } catch {
+      /* 닫힌 창 */
+    }
+    await chrome.storage.session.remove(AUTOBOT_MISO_WIN);
+  }
+  const bounds = await autobotMisoBounds();
+  const w = await chrome.windows.create({ url: MISO_URL, type: 'popup', focused: true, ...bounds });
+  await chrome.storage.session.set({ [AUTOBOT_MISO_WIN]: w.id });
+  const [tab] = await chrome.tabs.query({ windowId: w.id });
+  return { tab: tab || null, created: true };
+}
+
+async function autobotCmd(tabId, cmd, args) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, { kind: 'cmd', cmd, args });
+  } catch {
+    return null;
+  }
+}
+
+async function openAutobotMisoRoom(cid) {
+  let ensured;
+  try {
+    ensured = await ensureAutobotMisoWindow();
+  } catch {
+    return;
+  }
+  const tab = ensured && ensured.tab;
+  if (!tab || tab.id == null) return;
+  if (ensured.created) {
+    let ready = false;
+    for (let i = 0; i < 40 && !ready; i++) {
+      ready = Boolean(await autobotCmd(tab.id, 'status', null));
+      if (!ready) await sleep(300);
+    }
+    if (!ready) return;
+  }
+  await autobotCmd(tab.id, 'backToList', null);
+  await autobotCmd(tab.id, 'openRoom', { customerId: cid });
+}
 
 
 // ── 새 버전 알아채기 (0.5.3) ─────────────────────────────
@@ -477,6 +608,7 @@ async function pullMarksRaw() {
     if (!j || j.ok !== true) return { ok: false, reason: 'network' };
     const marks = cleanMarks(j.marks);
     await chrome.storage.local.set({ [SERVER_MARKS]: marks });
+    await dropStoredPhones(marks);
     return { ok: true, count: Object.keys(marks).length };
   } catch (e) {
     return { ok: false, reason: 'network' };
@@ -549,25 +681,36 @@ async function pushMarkNow(raw) {
   };
   if (typeof raw.word === 'string') item.word = raw.word.slice(0, 12);
   if (raw.phone === true) item.phone = true;
-  if (!item.hired && !item.contract && !('word' in item) && !item.phone) return;
-  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', item.phone ? 1 : 0].join('|');
+  else if (raw.phone === false) item.phone = false;
+  const clearingPhone = item.phone === false;
+  if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && !clearingPhone) return;
+  const phoneSig = item.phone === true ? 1 : clearingPhone ? 0 : '~';
+  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', phoneSig].join('|');
   const sent = (await chrome.storage.local.get(MARKS_SENT))[MARKS_SENT] || {};
-  if (sent[id] === sig) return;
   // 서버에 이미 같은 딱지가 있으면 보내지 않는다
   const server = (await chrome.storage.local.get(SERVER_MARKS))[SERVER_MARKS] || {};
   const cur = server[id];
-  const phoneKnown = !item.phone || (cur && cur.phone === true);
+  const serverHasPhone = Boolean(cur && (cur.phone === true || cur.kind === 'phone'));
+  // 번호 없음을 이미 올려 둔 뒤 서버에 수화기가 다시 생기면 한 번은 더 뺀다
+  if (sent[id] === sig && !(clearingPhone && serverHasPhone)) return;
+  const phoneKnown = item.phone !== true || serverHasPhone;
   const onlyPhone = !item.hired && !item.contract && !('word' in item);
   const same =
     cur &&
     phoneKnown &&
-    ((onlyPhone && cur.phone === true) ||
-      (item.hired && cur.kind === 'hired') ||
-      (!item.hired && item.contract && cur.kind === 'contract' && !('word' in item)) ||
-      (!item.hired && !item.contract && cur.kind === 'closed' && item.word === cur.word));
-  const nothingNew = !item.phone && !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
-  // 번호만 알리는 건인데 서버에 이미 다른 딱지가 있으면 보내지 않는다(그 딱지를 지우는 것으로 읽히지 않게)
-  const phoneOnlyOverMark = onlyPhone && cur && MARK_KINDS.has(cur.kind);
+    ((onlyPhone && !clearingPhone && cur.phone === true) ||
+      (item.hired && cur.kind === 'hired' && !clearingPhone) ||
+      (!item.hired && item.contract && cur.kind === 'contract' && !('word' in item) && !clearingPhone) ||
+      (!item.hired && !item.contract && cur.kind === 'closed' && item.word === cur.word && !clearingPhone));
+  const nothingNew = !clearingPhone && !item.phone && !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
+  // 번호 있음만 알리는 건인데 서버에 이미 다른 딱지가 있으면 보내지 않는다(그 딱지를 지우는 것으로 읽히지 않게)
+  const phoneOnlyOverMark = onlyPhone && !clearingPhone && cur && MARK_KINDS.has(cur.kind);
+  // 서버에 수화기가 없으면 phone:false 는 다시 올리지 않는다
+  if (clearingPhone && !serverHasPhone) {
+    sent[id] = sig;
+    await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent) });
+    return;
+  }
   if (same || nothingNew || phoneOnlyOverMark) {
     sent[id] = sig;
     await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent) });
@@ -594,7 +737,29 @@ async function pushMarkNow(raw) {
     if (item.word) next[id] = { kind: 'closed', word: item.word, at: now };
     else delete next[id];
   }
+  if (item.phone === true) {
+    const row = next[id] || { kind: '', word: '', at: now };
+    next[id] = { ...row, phone: true };
+  } else if (clearingPhone && next[id]) {
+    const row = next[id];
+    const kind = row.kind && row.kind !== 'phone' ? row.kind : '';
+    if (kind) next[id] = { ...row, kind, phone: false };
+    else delete next[id];
+  }
   await chrome.storage.local.set({ [MARKS_SENT]: trimMap(sent), [SERVER_MARKS]: next });
+}
+async function dropStoredPhones(marks) {
+  const notes = (await chrome.storage.local.get('cbMisoNotes')).cbMisoNotes || {};
+  let changed = false;
+  for (const id of Object.keys(notes)) {
+    const cur = notes[id];
+    if (!cur || cur.phone !== true) continue;
+    const s = marks[id];
+    if (s && (s.phone === true || s.kind === 'phone')) continue;
+    notes[id] = { ...cur, phone: false };
+    changed = true;
+  }
+  if (changed) await chrome.storage.local.set({ cbMisoNotes: notes });
 }
 function trimMap(m) {
   const ids = Object.keys(m);

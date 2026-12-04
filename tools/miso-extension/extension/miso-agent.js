@@ -192,7 +192,9 @@
       phone = await waitFor(() => findPhoneIn(phoneValueText(phoneParts(detail))), 3000, 150);
     }
     const note = parts.block ? phoneValueText(phoneParts(detail)).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-    return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh) };
+    const value = note;
+    const chatOnly = !phone && Boolean(parts.block) && /채팅\s*상담을\s*원하는\s*고객/.test(value);
+    return { phone: phone || null, note, found: Boolean(parts.block), hadRefresh: Boolean(parts.refresh), chatOnly };
   }
 
 
@@ -286,7 +288,10 @@
       orderDetail,
       platformNotice: (() => {
         const n = roomNotices();
-        rememberNotes(room.customerId, { ...n, phone: Boolean(phone) });
+        const patch = { ...n };
+        if (phone) patch.phone = true;
+        else if (phoneInfo.chatOnly) patch.phone = false;
+        rememberNotes(room.customerId, patch);
         return n;
       })(),
     };
@@ -404,18 +409,28 @@
   // 본 것을 기억 (A) — 이 PC의 크롬에만
   const NOTE_KEY = 'cbMisoNotes';
   const CRM_KEY = 'cbMisoCrmBadges';
+  // 오토봇 서버 딱지 (0.7.0) — bg.js 가 5분마다 받아 둔다. 연결 키가 없으면 비어 있다.
+  const SERVER_KEY = 'cbMisoServerMarks';
   let notes = {};
   let crmBadges = {};
+  let serverMarks = {};
   try {
-    chrome.storage.local.get([NOTE_KEY, CRM_KEY], (v) => {
+    chrome.storage.local.get([NOTE_KEY, CRM_KEY, SERVER_KEY], (v) => {
       notes = (v && v[NOTE_KEY]) || {};
       crmBadges = (v && v[CRM_KEY]) || {};
+      serverMarks = (v && v[SERVER_KEY]) || {};
+      if (v && Object.prototype.hasOwnProperty.call(v, SERVER_KEY)) clearPhonesMissingFromServer(serverMarks);
       renderBadges();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[NOTE_KEY]) notes = changes[NOTE_KEY].newValue || {};
       if (changes[CRM_KEY]) crmBadges = changes[CRM_KEY].newValue || {};
+      if (changes[SERVER_KEY]) {
+        const next = changes[SERVER_KEY].newValue || {};
+        clearPhonesMissingFromServer(next);
+        serverMarks = next;
+      }
       renderBadges();
     });
   } catch (e) {
@@ -424,13 +439,23 @@
   function rememberNotes(customerId, n) {
     if (!customerId) return;
     const cur = notes[customerId] || {};
+    const phone = typeof n.phone === 'boolean' ? n.phone : Boolean(cur.phone);
     const next = {
       hired: Boolean(n.hired || cur.hired),
       contract: Boolean(n.contract || cur.contract),
-      phone: Boolean(n.phone || cur.phone),
+      phone,
+      // 끝난 주문 상태 글(취소 등). 상태를 읽었을 때만 바꾸고(빈 글 = 떼기), 못 읽었으면 그대로
+      closed: typeof n.closed === 'string' ? n.closed : cur.closed || '',
     };
-    if (!next.hired && !next.contract && !next.phone) return;
-    if (cur.hired === next.hired && cur.contract === next.contract && Boolean(cur.phone) === next.phone) return;
+    const clearingPhone = n.phone === false;
+    if (!clearingPhone && !next.hired && !next.contract && !next.phone && !next.closed && !cur.closed) return;
+    if (
+      Boolean(cur.hired) === next.hired &&
+      Boolean(cur.contract) === next.contract &&
+      Boolean(cur.phone) === next.phone &&
+      (cur.closed || '') === next.closed
+    )
+      return;
     notes = { ...notes, [customerId]: { ...next, at: Date.now() } };
     const ids = Object.keys(notes);
     if (ids.length > 3000) for (const id of ids.slice(0, ids.length - 3000)) delete notes[id];
@@ -440,65 +465,170 @@
       /* ignore */
     }
   }
+  function serverPhoneOn(mark) {
+    return Boolean(mark && (mark.phone === true || mark.kind === 'phone'));
+  }
+  function clearPhonesMissingFromServer(incoming) {
+    let changed = false;
+    const copy = { ...notes };
+    for (const id of Object.keys(copy)) {
+      const cur = copy[id];
+      if (!cur || cur.phone !== true) continue;
+      if (serverPhoneOn(incoming[id])) continue;
+      copy[id] = { ...cur, phone: false };
+      changed = true;
+    }
+    if (!changed) return;
+    notes = copy;
+    try {
+      chrome.storage.local.set({ [NOTE_KEY]: notes });
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  function forgetServerPhone(customerId) {
+    const s = serverMarks[customerId];
+    if (!serverPhoneOn(s)) return;
+    const copy = { ...serverMarks };
+    if (s.kind && s.kind !== 'phone') copy[customerId] = { ...s, phone: false };
+    else delete copy[customerId];
+    serverMarks = copy;
+    try {
+      chrome.storage.local.set({ [SERVER_KEY]: copy });
+    } catch (e) {
+      /* ignore */
+    }
+  }
 
 
-  // 목록 딱지 — 미소 기억(A) + 청소비서 저장 상태(B)
-  const TONE = {
-    hired: 'background:#fee2e2;color:#991b1b',
-    contract: 'background:#dcfce7;color:#166534',
-    crm: 'background:#ede9fe;color:#5b21b6',
-    warn: 'background:#fef3c7;color:#92400e',
-    done: 'background:#e2e8f0;color:#334155',
-    phone: 'background:#dbeafe;color:#1d4ed8',
-  };
-  function badgeList(customerId) {
-    const out = [];
+  // 목록 딱지 — 미소 기억(A, 이 PC) + 오토봇 서버 딱지(모든 PC) + 청소비서 저장 상태(B)
+  // 0.7.0: 이름 칸 글자(textContent)는 건드리지 않는다. 오토봇이 같은 화면의 이름 글자로 고객을 찾기 때문.
+  //        → 이름표에 data-cb-a / data-cb-b 표시만 달고, compact.css 의 ::before/::after 가 그린다.
+  //        a = 미소 상태(📞·다른업체고용·계약확정·취소 등), b = 청소비서 저장 상태
+  // 상태 우선순위: 다른업체고용 > 계약확정 > 끝난 주문(취소 등)
+  function misoState(customerId) {
+    const n = notes[customerId] || {};
+    const s = serverMarks[customerId];
+    if (n.hired || (s && s.kind === 'hired')) return { text: '다른업체고용', tone: 'hired' };
+    if (n.contract || (s && s.kind === 'contract')) return { text: '계약확정', tone: 'contract' };
+    const w = n.closed || (s && s.kind === 'closed' && s.word) || '';
+    if (w) return { text: String(w).slice(0, 12), tone: 'closed' };
+    return null;
+  }
+  function badgeMarks(customerId) {
     const n = notes[customerId];
-    const c0 = crmBadges[customerId];
-    // 전화 가능(미소에서 번호를 본 적 있음, 또는 청소비서에 번호가 저장됨)
-    if ((n && n.phone) || (c0 && c0.phone)) out.push({ text: '📞', tone: 'phone', title: '전화 가능' });
-    if (n && n.hired) out.push({ text: '다른업체고용', tone: 'hired' });
-    else if (n && n.contract) out.push({ text: '계약확정', tone: 'contract' });
     const c = crmBadges[customerId];
-    if (c && c.label && !(c.label === '다른업체고용' && n && n.hired)) out.push({ text: c.label, tone: TONE[c.tone] ? c.tone : 'crm' });
-    return out;
+    const s = serverMarks[customerId];
+    const serverPhone = serverPhoneOn(s);
+    const localOff = Boolean(n && n.phone === false);
+    const phone = Boolean(serverPhone || (n && n.phone) || (c && c.phone && !localOff));
+    const st = misoState(customerId);
+    let a = null;
+    if (st) a = { text: (phone ? '📞 ' : '') + st.text, tone: st.tone };
+    else if (phone) a = { text: '📞', tone: 'phone' };
+    let b = null;
+    if (c && c.label && !(c.label === '다른업체고용' && st && st.tone === 'hired')) b = { text: c.label, tone: c.tone || 'crm' };
+    return { a, b };
+  }
+  function applyMarks(el, m) {
+    if (!el) return;
+    const set = (k, v) => {
+      if (v == null || v === '') {
+        if (el.hasAttribute(k)) el.removeAttribute(k);
+      } else if (el.getAttribute(k) !== v) el.setAttribute(k, v);
+    };
+    set('data-cb-a', m.a ? m.a.text : null);
+    set('data-cb-at', m.a ? m.a.tone : null);
+    set('data-cb-b', m.b ? m.b.text : null);
+    set('data-cb-bt', m.b ? m.b.tone : null);
+  }
+  // 방 제목(「○○ 고객님 (번호)」) 글자가 든 칸
+  function roomTitleEl() {
+    const area = roomArea();
+    const head = area && area.children[0];
+    if (!head) return null;
+    const leaf = [...head.querySelectorAll('*')].find((e) => e.childElementCount === 0 && ID_RE.test(e.textContent.trim()));
+    return leaf || null;
   }
   let rendering = false;
   function renderBadges() {
-    const body = listBody();
-    if (!body || rendering) return;
+    if (rendering) return;
     rendering = true;
     try {
-      for (const { label, customerId } of listRows()) {
-        const want = badgeList(customerId);
-        const sig = want.map((b) => b.tone + ':' + b.text).join('|');
-        let box = label.querySelector(':scope > .cb-badges');
-        if ((box ? box.dataset.sig : '') === sig) continue;
-        if (!want.length) {
-          if (box) box.remove();
-          continue;
-        }
-        if (!box) {
-          box = document.createElement('span');
-          box.className = 'cb-badges';
-          box.style.cssText = 'display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle;';
-          label.appendChild(box);
-        }
-        box.dataset.sig = sig;
-        box.textContent = '';
-        for (const b of want) {
-          const el = document.createElement('span');
-          el.textContent = b.text;
-          if (b.title) el.title = b.title;
-          el.style.cssText =
-            (TONE[b.tone] || TONE.crm) + ';font:700 10px/1 system-ui,sans-serif;padding:3px 6px;border-radius:6px;white-space:nowrap;';
-          box.appendChild(el);
+      if (listBody()) {
+        for (const { label, customerId } of listRows()) {
+          // 예전 판(0.6.x)이 이름표 안에 넣어 둔 딱지 글자가 남아 있으면 치운다
+          const old = label.querySelector(':scope > .cb-badges');
+          if (old) old.remove();
+          applyMarks(label, badgeMarks(customerId));
         }
       }
+      const room = currentRoom();
+      if (room) applyMarks(roomTitleEl(), badgeMarks(room.customerId));
     } finally {
       rendering = false;
     }
   }
+
+  // 방 「주문 상세 정보」 제목 옆 상태 글 (견적 참여 중 / 취소 / 계약 완료 …). 못 읽으면 null
+  const ENDED_RE = /취소|기한\s*만료|계약\s*완료|서비스\s*완료|대화\s*종료/;
+  function roomStatusWord() {
+    const a = roomArea();
+    const d = a && a.children[1] ? a.children[1].children[0] : null;
+    if (!d || !d.textContent.includes('주문 상세 정보')) return null;
+    const head = [...d.querySelectorAll('*')].find((e) => e.childElementCount === 0 && e.textContent.trim() === '주문 상세 정보');
+    const badge = head && head.parentElement ? [...head.parentElement.children].find((c) => c !== head) : null;
+    const t = badge ? badge.textContent.replace(/\s+/g, ' ').trim() : '';
+    return t || null;
+  }
+  // 정보 칸을 읽었을 때만 true/false. 못 읽었으면 null — 이때 phone:false 를 올리면 안 된다.
+  function phoneRequestState() {
+    const a = roomArea();
+    const d = a && a.children[1] ? a.children[1].children[0] : null;
+    if (!d || !String(d.textContent || '').includes('주문 상세 정보')) return null;
+    const parts = phoneParts(d);
+    if (!parts.block) return null;
+    const value = phoneValueText(parts).replace(/\s+/g, ' ').trim();
+    if (!value) return null;
+    if (findPhoneIn(value)) return true;
+    if (/채팅\s*상담을\s*원하는\s*고객/.test(value)) return false;
+    return null;
+  }
+  // 열린 방에서 읽은 딱지를 이 PC에 기억하고, 오토봇 서버에도 알린다(bg.js 가 보냄 · 같은 내용은 안 보냄)
+  function reportRoomMarks(room) {
+    if (!room) return;
+    const n = roomNotices();
+    const word = roomStatusWord();
+    const item = { id: room.customerId, name: room.title.replace(/\s*고객님\s*$/, '').trim(), hired: n.hired, contract: n.contract };
+    let closed;
+    if (word != null) {
+      if (ENDED_RE.test(word)) closed = word.slice(0, 12);
+      else {
+        const prev = notes[room.customerId];
+        const s = serverMarks[room.customerId];
+        if ((prev && prev.closed) || (s && s.kind === 'closed')) closed = '';
+      }
+      if (closed !== undefined) item.word = closed;
+    }
+    const seen = phoneRequestState();
+    rememberNotes(room.customerId, { hired: n.hired, contract: n.contract, ...(closed !== undefined ? { closed } : {}), ...(seen === true || seen === false ? { phone: seen } : {}) });
+    if (seen === false) forgetServerPhone(room.customerId);
+    if (seen === true) item.phone = true;
+    else if (seen === false) item.phone = false;
+    else if (notes[room.customerId] && notes[room.customerId].phone === true) item.phone = true;
+    if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && item.phone !== false) return;
+    try {
+      chrome.runtime.sendMessage({ kind: 'marks-post', item }, () => void chrome.runtime.lastError);
+    } catch (e) {
+      /* 확장이 다시 깔렸으면 조용히 */
+    }
+  }
+  setInterval(() => {
+    const room = visibleRoom();
+    if (!room) return;
+    reportRoomMarks(room);
+    applyMarks(roomTitleEl(), badgeMarks(room.customerId));
+  }, 1500);
 
   // 방이 바뀌면 CRM에 알린다(→ CRM이 자동으로 정보 갖고오기) + 안내를 기억
   // 좁은 화면에서는 「← 목록」을 눌러도 미소 쪽 대화는 화면 뒤에 그대로 남아 있다(우리가 숨기기만 함).

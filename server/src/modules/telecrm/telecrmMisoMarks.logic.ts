@@ -11,6 +11,8 @@ export type MisoMarkItem = {
   hired: boolean;
   contract: boolean;
   word?: string;
+  /** 번호를 봤으면 true, 없음을 확인했으면 false. 번호 글자는 받지 않는다. */
+  phone?: boolean;
 };
 
 export type MisoMarksCache = {
@@ -57,6 +59,12 @@ export function parseMisoMarkItems(raw: unknown): { items: MisoMarkItem[] } | { 
         return { error: 'word 는 12자 이하만 받을 수 있습니다.' };
       }
       next.word = item.word;
+    }
+    if ('phone' in item) {
+      if (typeof item.phone !== 'boolean') {
+        return { error: 'phone 은 true 또는 false 여야 합니다.' };
+      }
+      next.phone = item.phone;
     }
     items.push(next);
   }
