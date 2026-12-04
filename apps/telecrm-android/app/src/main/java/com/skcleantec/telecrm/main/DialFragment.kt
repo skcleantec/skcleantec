@@ -125,7 +125,7 @@ class DialFragment : Fragment() {
         )
         binding.searchError.visibility = View.GONE
         showDialCustomerName(null, false, null)
-        binding.inputPhone.setText(phone)
+        setPhoneSilently(phone)
         lookupState.selectedPhone = phone
         lookupState.selectedInquiryId = inquiryId
         lookupState.match = customerMatch?.takeIf { it.isNotBlank() } ?: "unknown"
@@ -141,8 +141,8 @@ class DialFragment : Fragment() {
     private fun syncPhoneFieldFromLookup() {
         val digits = lookupState.selectedPhone.filter { it.isDigit() }
         if (digits.length < 8) return
-        binding.inputPhone.setText(digits)
-        binding.inputPhone.setSelection(digits.length)
+        if (binding.inputPhone.text?.toString()?.filter { it.isDigit() } != digits) setPhoneSilently(digits)
+        autoLookedUp = digits
         updatePhoneClearUi()
     }
 
@@ -161,8 +161,10 @@ class DialFragment : Fragment() {
             if (nameShownForDigits != null && typed != nameShownForDigits) {
                 showDialCustomerName(null, false, null)
             }
-            if (typed != autoLookedUp) autoLookedUp = null
-            scheduleAutoLookup(typed)
+            if (!suppressAuto) {
+                if (typed != autoLookedUp) autoLookedUp = null
+                scheduleAutoLookup(typed)
+            }
 
         }
 
@@ -548,7 +550,7 @@ class DialFragment : Fragment() {
         (requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
             .hideSoftInputFromWindow(binding.inputName.windowToken, 0)
         if (looksPhone) {
-            binding.inputPhone.setText(digits)
+            setPhoneSilently(digits)
             searchCustomer(phoneArg = digits, nameArg = "")
         } else {
             searchCustomer(phoneArg = "", nameArg = q)
@@ -577,47 +579,30 @@ class DialFragment : Fragment() {
     }
 
     private fun searchCustomer(phoneArg: String? = null, nameArg: String? = null, quiet: Boolean = false) {
-
         val token = tokenStore.getToken() ?: return
-
-        val phone = binding.inputPhone.text?.toString().orEmpty().trim()
-
-        val name = binding.inputName.text?.toString().orEmpty().trim()
-
-        binding.searchError.visibility = View.GONE
-
-        CustomerLookupUi.clear(binding.candidatesContainer, binding.inquiriesContainer, binding.actionRow, lookupState)
-
+        val phone = (phoneArg ?: binding.inputPhone.text?.toString().orEmpty()).trim()
+        val name = nameArg.orEmpty().trim()
+        // 이 번호는 조회했다고 적어 둔다 — 번호 칸이 다시 바뀌어도 같은 번호면 또 조회하지 않음
+        phone.filter { it.isDigit() }.takeIf { it.length >= 8 }?.let { autoLookedUp = it }
+        if (!quiet) binding.searchError.visibility = View.GONE
         if (phone.isBlank() && name.length < 2) {
-
+            if (quiet) return
             binding.searchError.text = "전화번호 또는 이름(2자 이상)을 입력해 주세요."
-
             binding.searchError.visibility = View.VISIBLE
-
             return
-
         }
-
+        CustomerLookupUi.clear(binding.candidatesContainer, binding.inquiriesContainer, binding.actionRow, lookupState)
         binding.progress.visibility = View.VISIBLE
-
         binding.searchButton.isEnabled = false
-
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-
             val result = withContext(Dispatchers.IO) {
-
                 apiClient.customerLookup(token, phone.takeIf { it.isNotBlank() }, name.takeIf { it.isNotBlank() })
-
             }
-
+            if (_binding == null) return@launch
             binding.progress.visibility = View.GONE
-
             binding.searchButton.isEnabled = true
-
             result.onSuccess { json ->
-
-
                 applyDialCustomerName(json, phone)
                 CustomerLookupUi.render(
                     requireContext(),
@@ -628,7 +613,7 @@ class DialFragment : Fragment() {
                     binding.actionRow,
                     lookupState,
                     onPickSearch = { p, n ->
-                        binding.inputPhone.setText(p)
+                        setPhoneSilently(p)
                         searchCustomer(phoneArg = p, nameArg = n)
                     },
                     onInquirySelected = {
@@ -639,33 +624,34 @@ class DialFragment : Fragment() {
                         InquiryDetailActivity.open(requireContext(), lookup, index)
                     },
                 )
-
-                syncPhoneFieldFromLookup()
-
+                // 자동 조회는 손으로 누른 번호를 바꾸지 않는다
+                if (!quiet) syncPhoneFieldFromLookup()
                 if (!lookupState.selectedInquiryId.isNullOrBlank()) {
                     val link = withContext(Dispatchers.IO) {
                         apiClient.getOrderFormLink(token, lookupState.selectedInquiryId!!).getOrNull()
                     }
                     lookupState.orderLink = link
                 }
-
                 updateActionRowVisibility()
-
             }.onFailure {
-
-                binding.searchError.text = it.message
-
-                binding.searchError.visibility = View.VISIBLE
-
+                if (!quiet) {
+                    binding.searchError.text = it.message
+                    binding.searchError.visibility = View.VISIBLE
+                }
                 updateActionRowVisibility()
-
             }
-
         }
-
     }
 
+    /** 번호 칸을 프로그램이 바꿀 때 — 자동 조회를 다시 부르지 않게 */
+    private var suppressAuto = false
 
+    private fun setPhoneSilently(value: String) {
+        suppressAuto = true
+        binding.inputPhone.setText(value)
+        binding.inputPhone.setSelection(binding.inputPhone.text?.length ?: 0)
+        suppressAuto = false
+    }
 
     private fun performCall() {
 
