@@ -73,6 +73,7 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { canAccessTelecrm, telecrmHasPlatform } from '../../../utils/telecrmDashboardAccess';
 import { TelecrmAccessModal } from '../../../components/admin/TelecrmAccessModal';
 import { CrmSettingsDrawer } from '../../../components/crm/settings/CrmSettingsDrawer';
+import { isExpiringSafePhone } from '../../../utils/safePhoneExpiry';
 import { CrmOrderIssueDrawer } from '../../../components/crm/issue/CrmOrderIssueDrawer';
 import { CrmFollowupDrawer } from '../../../components/crm/followup/CrmFollowupDrawer';
 import { CrmQuickScheduleDrawer } from '../../../components/crm/quick-schedule/CrmQuickScheduleDrawer';
@@ -2722,7 +2723,10 @@ export function CrmPage() {
     const profIds = crmQuoteProfessionalOptionIdsFromLines(quoteLines);
     return {
       customerName: form?.customerName?.trim() || customerName.trim() || undefined,
-      customerPhone: outboundPhone.trim() || undefined,
+      // 안심번호(0504)는 발주서에 넣지 않는다 — 실제 연락처만
+      customerPhone:
+        [contactPhone, outboundPhone].map((p) => p.trim()).find((p) => p && !isExpiringSafePhone(p)) || undefined,
+      leadSource: form?.leadSource?.trim() || undefined,
       areaPyeong: pyeong.trim() || undefined,
       areaBasis: pyeong.trim() ? '공급' : undefined,
       address: form?.address?.trim() || undefined,
@@ -2742,6 +2746,7 @@ export function CrmPage() {
     };
   }, [
     customerName,
+    contactPhone,
     outboundPhone,
     pyeong,
     depositAmount,

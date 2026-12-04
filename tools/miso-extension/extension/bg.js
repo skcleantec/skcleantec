@@ -160,10 +160,22 @@ function reloadAndWait(tabId) {
 }
 
 // 확장이 업데이트되면(웹 스토어 자동 업데이트 포함) 열려 있던 미소 창을 새로 읽어 다시 이어 준다
-chrome.runtime.onInstalled.addListener(async () => {
+// 0.8.8: 미소 창에서 「새로고침」·「업데이트」를 누르면 열려 있는 텔레CRM 탭도 같이 새로 읽는다
+// (적던 접수는 CRM 이 「이어서 쓰기」로 남겨 두고, 저장 안 한 내용이 있으면 크롬이 떠날지 먼저 묻는다)
+chrome.runtime.onInstalled.addListener(async (details) => {
   try {
     const tabs = await chrome.tabs.query({ url: MISO_MATCH });
     for (const t of tabs) if (t.id != null) chrome.tabs.reload(t.id).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  if (!details || details.reason !== 'update') return;
+  try {
+    const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
+    for (const t of crmTabs) {
+      if (t.id == null || !/\/(admin\/)?crm(\/|\?|$)/.test(t.url || '')) continue;
+      chrome.tabs.reload(t.id).catch(() => {});
+    }
   } catch {
     /* ignore */
   }

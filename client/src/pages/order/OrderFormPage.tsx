@@ -1,3 +1,5 @@
+import { isExpiringSafePhone } from '../../utils/safePhoneExpiry';
+import type { PendingInquiryPrefill } from '../../api/orderform';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getToken } from '../../stores/auth';
@@ -1023,11 +1025,13 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   useEffect(() => {
     if (!isCreate || !createCrmSeed || !order) return;
     const keep = (cur: string, seed?: string) => cur.trim() || seed?.trim() || cur;
+    // CRM 발급: 안심번호(0504)는 넣지 않는다 — 접수에서 온 0504 는 지우고 실제 번호가 있으면 그걸로
+    const realPhone = (cur: string) => (isExpiringSafePhone(cur) ? '' : cur);
     setForm((f) => {
       const next = {
         ...f,
         customerName: keep(f.customerName, createCrmSeed.customerName),
-        customerPhone: keep(f.customerPhone, createCrmSeed.customerPhone),
+        customerPhone: keep(realPhone(f.customerPhone), createCrmSeed.customerPhone),
         address: keep(f.address, createCrmSeed.address),
         areaPyeong: keep(f.areaPyeong, createCrmSeed.areaPyeong),
         areaBasis:
@@ -1071,8 +1075,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           : parseProfessionalOptionSelections(createCrmSeed.professionalOptionIds, professionalOptions),
       );
     }
-    if (createCrmSeed.totalAmount?.trim() || createCrmSeed.depositAmount?.trim()) {
-      const seedTotal = createCrmSeed.totalAmount?.trim() || '';
+    // 견적가: CRM 견적 > 연결한 접수에 저장된 CRM 견적 총액
+    const pendingQuoteRaw = (order as { pendingInquiry?: PendingInquiryPrefill | null }).pendingInquiry?.crmQuoteTotalWon;
+    const pendingQuoteWon = pendingQuoteRaw != null && pendingQuoteRaw > 0 ? String(pendingQuoteRaw) : '';
+    if (createCrmSeed.totalAmount?.trim() || createCrmSeed.depositAmount?.trim() || pendingQuoteWon) {
+      const seedTotal = createCrmSeed.totalAmount?.trim() || pendingQuoteWon;
       const seedDeposit = createCrmSeed.depositAmount?.trim() || '';
       const seedNoDeposit = seedDeposit === '0';
       setIssueAmounts((a) => {

@@ -168,6 +168,8 @@ export async function listOrderFollowups(
     operatingCompanyId?: string;
     /** 접수 미연결 행만 + 고객명(2자 이상) — 기존 행을 접수에 붙일 때 검색 */
     missingInquiryLink?: boolean;
+    /** 유입 플랫폼 — 숨고·미소 */
+    platform?: 'soomgo' | 'miso';
     limit?: number;
     offset?: number;
   }
@@ -183,6 +185,7 @@ export async function listOrderFollowups(
   if (opts?.phone?.trim()) q.set('phone', opts.phone.trim());
   if (opts?.operatingCompanyId?.trim()) q.set('operatingCompanyId', opts.operatingCompanyId.trim());
   if (opts?.missingInquiryLink) q.set('missingInquiryLink', '1');
+  if (opts?.platform) q.set('platform', opts.platform);
   if (opts?.limit != null) q.set('limit', String(opts.limit));
   if (opts?.offset != null) q.set('offset', String(opts.offset));
   if (opts?.fromYmd?.trim() && opts?.toYmd?.trim()) {

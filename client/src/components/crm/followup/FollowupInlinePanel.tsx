@@ -384,6 +384,8 @@ export function FollowupInlinePanel({
         showBrandScope
         phoneLock={filters.phoneLock}
         onPhoneLockChange={(v) => patchFilters({ phoneLock: v })}
+        platform={filters.platform ?? ''}
+        onPlatformChange={(v) => patchFilters({ platform: v })}
         crmPhoneAvailable={crmPhoneAvailable}
         listPage={listPage}
         listPageSize={listPageSize}

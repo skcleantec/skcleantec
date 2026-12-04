@@ -6,6 +6,7 @@ import {
   type FollowupBrandScope,
   type FollowupListDateBasis,
   type FollowupListFilterState,
+  type FollowupPlatform,
   followupListFilterKey,
 } from '../components/order-followup/followupListQuery';
 import { kstTodayYmd } from '../utils/dateFormat';
@@ -24,6 +25,10 @@ function parseDatePreset(raw: string | null): OrderFollowupDatePreset {
 
 function parseBrandScope(raw: string | null): FollowupBrandScope {
   return raw === 'work' ? 'work' : 'all';
+}
+
+function parsePlatform(raw: string | null): FollowupPlatform {
+  return raw === 'soomgo' || raw === 'miso' ? raw : '';
 }
 
 function parseStatus(raw: string | null): OrderFollowupStatus | '' {
@@ -45,6 +50,7 @@ export function parseCrmFollowupListFilters(searchParams: URLSearchParams): Foll
     hotUserId: searchParams.get('fuHotUser')?.trim() ?? '',
     brandScope: parseBrandScope(searchParams.get('fuBrand')),
     phoneLock: searchParams.get('fuPhoneLock') === '1',
+    platform: parsePlatform(searchParams.get('fuPlatform')),
   };
 }
 
@@ -81,6 +87,9 @@ function writeCrmFollowupListFilters(next: URLSearchParams, filters: FollowupLis
 
   if (filters.phoneLock) next.set('fuPhoneLock', '1');
   else next.delete('fuPhoneLock');
+
+  if (filters.platform) next.set('fuPlatform', filters.platform);
+  else next.delete('fuPlatform');
 }
 
 /** CRM 부재·보류 드로어 — 필터 state ↔ URL (`fu*`) + 페이지네이션 */
