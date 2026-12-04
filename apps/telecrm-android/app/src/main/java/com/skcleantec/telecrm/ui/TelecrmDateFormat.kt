@@ -10,7 +10,7 @@ object TelecrmDateFormat {
     private val dateOnly = DateTimeFormatter.ofPattern("yyyy.MM.dd")
 
     fun dateTime(iso: String?): String {
-        if (iso.isNullOrBlank()) return ""
+        if (iso.isNullOrBlank() || iso == "null") return ""
         return runCatching {
             Instant.parse(iso).atZone(kst).format(dateTime)
         }.getOrElse {
@@ -19,7 +19,7 @@ object TelecrmDateFormat {
     }
 
     fun dateOnly(iso: String?): String {
-        if (iso.isNullOrBlank()) return ""
+        if (iso.isNullOrBlank() || iso == "null") return ""
         return runCatching {
             Instant.parse(iso).atZone(kst).format(dateOnly)
         }.getOrElse {

@@ -1,203 +1,246 @@
 package com.skcleantec.telecrm.ui
 
 import android.content.Context
-import android.graphics.Typeface
-import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.core.content.ContextCompat
-import com.skcleantec.telecrm.R
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.NumberFormat
-import java.util.Locale
 
-/** PC CRM customer-lookup 응답 → 모바일 접수 상세 섹션 */
+/**
+ * PC CRM customer-lookup 응답 → 모바일 화면 글.
+ * null·영문 코드가 화면에 나오지 않게 모두 한국어로 바꾼다.
+ */
 object TelecrmLookupDetailRenderer {
-    fun render(
-        context: Context,
-        container: LinearLayout,
-        lookup: JSONObject,
-        inquiryIndex: Int,
-    ) {
-        container.removeAllViews()
-        val inquiries = lookup.optJSONArray("inquiries")
-        val inq = inquiries?.optJSONObject(inquiryIndex)
-        if (inq == null) {
-            container.addView(bodyText(context, "표시할 접수가 없습니다."))
-            return
-        }
 
-        val inquiryId = inq.optString("id")
-        val customer = lookup.optJSONObject("customer")
-        val match = TelecrmInquiryLabels.matchLabel(lookup.optString("match"))
+    // ── 값 바꾸기 ───────────────────────────────────
 
-        addSectionTitle(context, container, "고객")
-        addField(context, container, "구분", match)
-        addField(
-            context,
-            container,
-            "이름",
-            formatName(inq.optString("customerName"), inq.optString("nickname")),
-        )
-        addField(
-            context,
-            container,
-            "전화",
-            inq.optString("customerPhone").ifBlank { customer?.optString("phone").orEmpty() },
-        )
-        customer?.optString("lastAddress")?.takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "최근 주소", it)
-        }
+    private val CLEANING_KIND = mapOf(
+        "MOVE_IN" to "입주청소",
+        "MOVE" to "이사청소",
+        "MOVE_OUT" to "이사청소",
+        "HANDOVER" to "준공청소",
+        "OCCUPIED" to "거주청소",
+        "SPECIAL" to "특수청소",
+    )
 
-        addSectionTitle(context, container, "접수")
-        addField(context, container, "상태", TelecrmInquiryLabels.statusLabel(inq.optString("status")))
-        addField(context, container, "접수일", TelecrmDateFormat.dateTime(inq.optString("createdAt")))
-        addField(context, container, "주소", inq.optString("address"))
-        formatPyeong(inq)?.let { addField(context, container, "평수", it) }
-        formatSchedule(inq)?.let { addField(context, container, "희망 일정", it) }
-        inq.optString("specialNotes").takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "특이사항", it)
-        }
-        inq.optString("claimMemo").takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "클레임 메모", it)
-        }
-        inq.optString("memo").takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "메모", it)
-        }
+    /** 발주서 답변 이름표 — 서식에 이름이 없을 때 */
+    private val ANSWER_LABEL = mapOf(
+        "cleaningKind" to "종류",
+        "structurePartitionWall" to "가벽",
+        "structureOutdoorTerrace" to "테라스",
+        "structureBalconyNonExpanded" to "비확장 발코니",
+        "roomCount" to "방",
+        "bathroomCount" to "화장실",
+        "balconyCount" to "베란다",
+        "oneRoomLoft" to "복층",
+        "oneRoomSlidingPartition" to "중문",
+    )
 
-        renderOrderForm(context, container, inq)
-        renderFollowups(context, container, lookup.optJSONArray("followups"), inquiryId)
-        renderCsReports(context, container, lookup.optJSONArray("csReports"), inquiryId)
-        renderLatestQuote(context, container, lookup.optJSONObject("latestQuote"), inquiryId)
+    private fun answerValue(key: String, raw: String): String {
+        val v = raw.trim()
+        if (key == "cleaningKind") return CLEANING_KIND[v.uppercase()] ?: v
+        return when (v) {
+            "예", "true" -> "있음"
+            "아니오", "false" -> "없음"
+            else -> CLEANING_KIND[v.uppercase()] ?: v
+        }
     }
+
+    fun pyeong(inq: JSONObject?): String {
+        if (inq == null || inq.isNull("areaPyeong")) return ""
+        val p = inq.optDouble("areaPyeong", Double.NaN)
+        if (p.isNaN() || p <= 0) return ""
+        return if (p % 1.0 == 0.0) "${p.toInt()}평" else "${p}평"
+    }
+
+    /** 「11.21 (토) 오전」 */
+    fun schedule(inq: JSONObject?): String {
+        val date = DetailKit.day(DetailKit.str(inq, "preferredDate"))
+        val time = DetailKit.timeSlot(DetailKit.str(inq, "preferredTime"))
+        return listOf(date, time).filter { it.isNotBlank() }.joinToString(" ")
+    }
+
+    fun cleaningKind(inq: JSONObject?): String {
+        val answers = inq?.optJSONObject("orderForm")?.optJSONArray("customAnswers") ?: return ""
+        for (i in 0 until answers.length()) {
+            val row = answers.optJSONObject(i) ?: continue
+            if (DetailKit.str(row, "key") == "cleaningKind") return answerValue("cleaningKind", DetailKit.str(row, "value"))
+        }
+        return ""
+    }
+
+    /** 「가벽 없음 · 테라스 없음 · 비확장 발코니 없음」 */
+    fun structure(inq: JSONObject?): String {
+        if (inq == null) return ""
+        val parts = mutableListOf<String>()
+        fun add(key: String, label: String) {
+            if (!inq.has(key) || inq.isNull(key)) return
+            parts += "$label ${if (inq.optBoolean(key)) "있음" else "없음"}"
+        }
+        add("structurePartitionWall", "가벽")
+        add("structureOutdoorTerrace", "테라스")
+        add("structureBalconyNonExpanded", "비확장 발코니")
+        return parts.joinToString(" · ")
+    }
+
+    fun rooms(inq: JSONObject?): String {
+        if (inq == null) return ""
+        if (inq.optBoolean("isOneRoom", false)) return "원룸"
+        fun n(k: String) = if (inq.isNull(k)) 0 else inq.optInt(k, 0)
+        val parts = listOfNotNull(
+            n("roomCount").takeIf { it > 0 }?.let { "방 $it" },
+            n("bathroomCount").takeIf { it > 0 }?.let { "화장실 $it" },
+            n("balconyCount").takeIf { it > 0 }?.let { "베란다 $it" },
+        )
+        return parts.joinToString(" · ")
+    }
+
+    fun quoteTotal(inq: JSONObject?): Int = inq?.optJSONObject("orderForm")?.optInt("totalAmount", 0) ?: 0
+
+    // ── 알림·오버레이용 짧은 요약 ─────────────────────
 
     fun summaryLines(inq: JSONObject, lookup: JSONObject): List<String> {
         val lines = mutableListOf<String>()
-        lines += "${TelecrmInquiryLabels.statusLabel(inq.optString("status"))} · ${TelecrmDateFormat.dateTime(inq.optString("createdAt"))}"
-        inq.optString("address").takeIf { it.isNotBlank() }?.let { lines += it }
-        formatPyeong(inq)?.let { lines += it }
-        formatSchedule(inq)?.let { lines += "희망 $it" }
-        inq.optJSONObject("orderForm")?.optInt("totalAmount", 0)?.takeIf { it > 0 }?.let { total ->
-            lines += "견적 ${won(total)}"
-        }
-        inq.optString("memo").takeIf { it.isNotBlank() }?.let { lines += it }
-        val inquiryId = inq.optString("id")
-        val followCount = countLinked(lookup.optJSONArray("followups"), inquiryId)
-        val csCount = countLinked(lookup.optJSONArray("csReports"), inquiryId)
+        val src = DetailKit.source(inq)
+        lines += listOf(
+            TelecrmInquiryLabels.statusLabel(DetailKit.str(inq, "status")),
+            DetailKit.dateTime(DetailKit.str(inq, "createdAt")),
+            src?.line().orEmpty(),
+        ).filter { it.isNotBlank() && it != "-" }.joinToString(" · ")
+        DetailKit.str(inq, "address").takeIf { it.isNotBlank() }?.let { lines += it }
+        listOf(pyeong(inq), cleaningKind(inq)).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() }?.let { lines += it }
+        schedule(inq).takeIf { it.isNotBlank() }?.let { lines += "희망 $it" }
+        quoteTotal(inq).takeIf { it > 0 }?.let { lines += "견적 ${DetailKit.won(it)}" }
+        DetailKit.str(inq, "memo").takeIf { it.isNotBlank() }?.let { lines += it.lines().last { l -> l.isNotBlank() } }
+        val inquiryId = DetailKit.str(inq, "id")
+        val followCount = linkedItems(lookup.optJSONArray("followups"), inquiryId)?.length() ?: 0
+        val csCount = linkedItems(lookup.optJSONArray("csReports"), inquiryId)?.length() ?: 0
         if (followCount > 0 || csCount > 0) {
-            lines += buildString {
-                if (followCount > 0) append("후속 $followCount")
-                if (followCount > 0 && csCount > 0) append(" · ")
-                if (csCount > 0) append("C/S $csCount")
-            }
+            lines += listOfNotNull(
+                followCount.takeIf { it > 0 }?.let { "부재·보류 $it" },
+                csCount.takeIf { it > 0 }?.let { "C/S $it" },
+            ).joinToString(" · ")
         }
-        return lines
+        return lines.filter { it.isNotBlank() }
     }
 
-    private fun renderOrderForm(context: Context, container: LinearLayout, inq: JSONObject) {
-        val orderForm = inq.optJSONObject("orderForm") ?: return
-        val total = orderForm.optInt("totalAmount", 0)
-        if (total <= 0 && orderForm.optString("submittedAt").isBlank()) return
+    // ── 접수 상세 카드 ──────────────────────────────
 
-        addSectionTitle(context, container, "발주서")
-        orderForm.optString("submittedAt").takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "제출일", TelecrmDateFormat.dateTime(it))
-        }
-        if (total > 0) {
-            addField(context, container, "총액", won(total))
-            orderForm.optInt("depositAmount", 0).takeIf { it > 0 }?.let {
-                addField(context, container, "예약금", won(it))
+    /** 고객 · 접수 · 발주서 · 부재·보류 · C/S · 상담 견적 카드 (메모 카드는 화면 쪽에서) */
+    fun cards(c: Context, lookup: JSONObject, inq: JSONObject): List<View> {
+        val out = mutableListOf<View>()
+        val customer = lookup.optJSONObject("customer")
+        val src = DetailKit.source(inq)
+        val phone = DetailKit.str(inq, "customerPhone").ifBlank { DetailKit.str(customer, "phone") }
+        val phone2 = DetailKit.str(inq, "customerPhone2")
+        val recentAddr = DetailKit.str(customer, "lastAddress").takeIf { it != DetailKit.str(inq, "address") }.orEmpty()
+
+        out += section(c, "고객", listOf(
+            DetailKit.Kv("구분", TelecrmInquiryLabels.matchLabel(DetailKit.str(lookup, "match")).takeIf { it != "-" }.orEmpty()),
+            DetailKit.Kv("전화", if (phone.isBlank()) "미등록" else DetailKit.phone(phone)),
+            DetailKit.Kv("다른 번호", DetailKit.phone(phone2)),
+            DetailKit.Kv("유입경로", src?.line().orEmpty().ifBlank { "미등록" }, wide = src?.isMiso == true),
+            DetailKit.Kv("최근 주소", recentAddr, wide = true),
+        ))
+
+        val answersUsed = mutableSetOf("cleaningKind", "structurePartitionWall", "structureOutdoorTerrace", "structureBalconyNonExpanded")
+        out += section(c, "접수", listOf(
+            DetailKit.Kv("접수일", DetailKit.dateTime(DetailKit.str(inq, "createdAt"))),
+            DetailKit.Kv("평수", pyeong(inq)),
+            DetailKit.Kv("희망일", schedule(inq)),
+            DetailKit.Kv("종류", cleaningKind(inq)),
+            DetailKit.Kv("방", rooms(inq), wide = true),
+            DetailKit.Kv("구조", structure(inq), wide = true),
+            DetailKit.Kv("주소", DetailKit.str(inq, "address"), wide = true),
+            DetailKit.Kv("특이사항", DetailKit.str(inq, "specialNotes"), wide = true),
+            DetailKit.Kv("클레임", DetailKit.str(inq, "claimMemo"), wide = true),
+        ))
+
+        inq.optJSONObject("orderForm")?.let { of ->
+            val total = of.optInt("totalAmount", 0)
+            val submitted = DetailKit.str(of, "submittedAt")
+            if (total > 0 || submitted.isNotBlank()) {
+                val rows = mutableListOf(
+                    DetailKit.Kv("제출", DetailKit.dateTime(submitted).ifBlank { "아직 안 함" }, wide = true),
+                    DetailKit.Kv("총액", if (total > 0) DetailKit.won(total) else "", strong = true),
+                    DetailKit.Kv("예약금", of.optInt("depositAmount", 0).takeIf { it > 0 }?.let { DetailKit.won(it) }.orEmpty()),
+                    DetailKit.Kv("잔금", of.optInt("balanceAmount", 0).takeIf { it > 0 }?.let { DetailKit.won(it) }.orEmpty()),
+                )
+                val answers = of.optJSONArray("customAnswers") ?: JSONArray()
+                for (i in 0 until answers.length()) {
+                    val row = answers.optJSONObject(i) ?: continue
+                    val key = DetailKit.str(row, "key")
+                    if (key in answersUsed) continue
+                    val rawLabel = DetailKit.str(row, "label")
+                    val label = ANSWER_LABEL[key] ?: rawLabel.takeIf { it.isNotBlank() && it != key } ?: continue
+                    rows += DetailKit.Kv(label, answerValue(key, DetailKit.str(row, "value")), wide = true)
+                }
+                rows += DetailKit.Kv("고객 특이사항", DetailKit.str(of, "customerSpecialNotes"), wide = true)
+                rows += DetailKit.Kv("옵션 메모", DetailKit.str(of, "optionNote"), wide = true)
+                out += section(c, "발주서", rows, labelWidthDp = 60)
             }
-            orderForm.optInt("balanceAmount", 0).takeIf { it > 0 }?.let {
-                addField(context, container, "잔금", won(it))
+        }
+
+        val inquiryId = DetailKit.str(inq, "id")
+        linkedItems(lookup.optJSONArray("followups"), inquiryId)?.let { items ->
+            out += listSection(c, "부재·보류", items) { row ->
+                listOf(
+                    TelecrmInquiryLabels.followupStatusLabel(DetailKit.str(row, "status")),
+                    DetailKit.dateTime(DetailKit.str(row, "createdAt")),
+                ).joinToString(" · ") to DetailKit.str(row, "memo")
             }
         }
-        orderForm.optString("customerSpecialNotes").takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "고객 특이사항", it)
+        linkedItems(lookup.optJSONArray("csReports"), inquiryId)?.let { items ->
+            out += listSection(c, "C/S", items) { row ->
+                listOf(
+                    TelecrmInquiryLabels.statusLabel(DetailKit.str(row, "status")),
+                    DetailKit.dateTime(DetailKit.str(row, "createdAt")),
+                ).joinToString(" · ") to listOf(DetailKit.str(row, "content"), DetailKit.str(row, "memo")).filter { it.isNotBlank() }.joinToString("\n")
+            }
         }
-        orderForm.optString("optionNote").takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "옵션 메모", it)
-        }
-        val answers = orderForm.optJSONArray("customAnswers")
-        if (answers != null) {
-            for (i in 0 until answers.length()) {
-                val row = answers.optJSONObject(i) ?: continue
-                val label = row.optString("label").ifBlank { row.optString("key") }
-                val value = row.optString("value")
-                if (label.isNotBlank() && value.isNotBlank()) {
-                    addField(context, container, label, value)
+        lookup.optJSONObject("latestQuote")?.let { q ->
+            val linked = DetailKit.str(q, "inquiryId")
+            if (linked.isBlank() || linked == inquiryId) {
+                val payload = q.optJSONObject("payload")
+                val total = payload?.optInt("grandTotalWon", 0) ?: 0
+                val copy = DetailKit.str(payload, "copyText")
+                if (total > 0 || copy.isNotBlank()) {
+                    out += section(c, "상담 견적", listOf(
+                        DetailKit.Kv("합계", if (total > 0) DetailKit.won(total) else "", strong = true, wide = true),
+                        DetailKit.Kv("견적 글", copy, wide = true),
+                    ))
                 }
             }
         }
+        return out
     }
 
-    private fun renderFollowups(
-        context: Context,
-        container: LinearLayout,
-        followups: JSONArray?,
-        inquiryId: String,
-    ) {
-        val items = linkedItems(followups, inquiryId) ?: return
-        addSectionTitle(context, container, "후속 DB")
+    private fun section(c: Context, title: String, rows: List<DetailKit.Kv>, labelWidthDp: Int = 54): View {
+        val card = DetailKit.card(c)
+        card.addView(DetailKit.cardHeader(c, title))
+        card.addView(DetailKit.divider(c))
+        card.addView(DetailKit.kvTable(c, rows, labelWidthDp = labelWidthDp))
+        return card
+    }
+
+    private fun listSection(c: Context, title: String, items: JSONArray, line: (JSONObject) -> Pair<String, String>): View {
+        val card = DetailKit.card(c)
+        card.addView(DetailKit.cardHeader(c, title, note = "${items.length()}건"))
         for (i in 0 until items.length()) {
-            val row = items.getJSONObject(i)
-            addBlock(
-                context,
-                container,
-                buildString {
-                    append(TelecrmInquiryLabels.followupStatusLabel(row.optString("status")))
-                    append(" · ")
-                    append(TelecrmDateFormat.dateTime(row.optString("createdAt")))
-                    row.optString("address").takeIf { it.isNotBlank() }?.let { append("\n$it") }
-                    row.optString("memo").takeIf { it.isNotBlank() }?.let { append("\n$it") }
-                },
-            )
+            val row = items.optJSONObject(i) ?: continue
+            val (head, body) = line(row)
+            card.addView(DetailKit.divider(c))
+            card.addView(LinearLayout(c).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 6), DetailKit.dp(c, 12), DetailKit.dp(c, 6))
+                addView(DetailKit.text(c, head, 11f, DetailKit.MUTED))
+                if (body.isNotBlank()) addView(DetailKit.text(c, body, 12f, DetailKit.INK).apply {
+                    setPadding(0, DetailKit.dp(c, 2), 0, 0)
+                    setLineSpacing(0f, 1.15f)
+                })
+            })
         }
-    }
-
-    private fun renderCsReports(
-        context: Context,
-        container: LinearLayout,
-        csReports: JSONArray?,
-        inquiryId: String,
-    ) {
-        val items = linkedItems(csReports, inquiryId) ?: return
-        addSectionTitle(context, container, "C/S")
-        for (i in 0 until items.length()) {
-            val row = items.getJSONObject(i)
-            addBlock(
-                context,
-                container,
-                buildString {
-                    append(TelecrmInquiryLabels.statusLabel(row.optString("status")))
-                    append(" · ")
-                    append(TelecrmDateFormat.dateTime(row.optString("createdAt")))
-                    row.optString("content").takeIf { it.isNotBlank() }?.let { append("\n$it") }
-                    row.optString("memo").takeIf { it.isNotBlank() }?.let { append("\n$it") }
-                },
-            )
-        }
-    }
-
-    private fun renderLatestQuote(
-        context: Context,
-        container: LinearLayout,
-        quote: JSONObject?,
-        inquiryId: String,
-    ) {
-        if (quote == null) return
-        val linkedId = quote.optString("inquiryId")
-        if (linkedId.isNotBlank() && linkedId != inquiryId) return
-        addSectionTitle(context, container, "상담 견적")
-        addField(context, container, "상태", TelecrmInquiryLabels.statusLabel(quote.optString("status")))
-        quote.optJSONObject("payload")?.optInt("grandTotalWon", 0)?.takeIf { it > 0 }?.let {
-            addField(context, container, "합계", won(it))
-        }
-        quote.optJSONObject("payload")?.optString("copyText")?.takeIf { it.isNotBlank() }?.let {
-            addField(context, container, "견적 요약", it)
-        }
+        return card
     }
 
     private fun linkedItems(array: JSONArray?, inquiryId: String): JSONArray? {
@@ -205,89 +248,9 @@ object TelecrmLookupDetailRenderer {
         val out = JSONArray()
         for (i in 0 until array.length()) {
             val row = array.optJSONObject(i) ?: continue
-            val linked = row.optString("inquiryId")
+            val linked = DetailKit.str(row, "inquiryId")
             if (linked.isBlank() || linked == inquiryId) out.put(row)
         }
         return if (out.length() == 0) null else out
     }
-
-    private fun countLinked(array: JSONArray?, inquiryId: String): Int {
-        val items = linkedItems(array, inquiryId) ?: return 0
-        return items.length()
-    }
-
-    private fun formatName(name: String, nickname: String): String =
-        if (nickname.isNotBlank()) "$name ($nickname)" else name
-
-    private fun formatPyeong(inq: JSONObject): String? {
-        val pyeong = inq.optDouble("areaPyeong", Double.NaN)
-        if (pyeong.isNaN() || pyeong <= 0) return null
-        return if (pyeong % 1.0 == 0.0) "${pyeong.toInt()}평" else "${pyeong}평"
-    }
-
-    private fun formatSchedule(inq: JSONObject): String? {
-        val date = inq.optString("preferredDate").takeIf { it.isNotBlank() }
-        val time = inq.optString("preferredTime").takeIf { it.isNotBlank() }
-        return when {
-            date != null && time != null -> "$date $time"
-            date != null -> date
-            time != null -> time
-            else -> null
-        }
-    }
-
-    private fun won(amount: Int): String =
-        "${NumberFormat.getNumberInstance(Locale.KOREA).format(amount)}원"
-
-    private fun addSectionTitle(context: Context, container: LinearLayout, title: String) {
-        container.addView(TextView(context).apply {
-            text = title
-            setTextAppearance(R.style.TextAppearance_Telecrm_SectionLabel)
-            setPadding(0, dp(context, 14), 0, dp(context, 6))
-        })
-    }
-
-    private fun addField(context: Context, container: LinearLayout, label: String, value: String) {
-        if (value.isBlank()) return
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(context, 4), 0, dp(context, 4))
-        }
-        row.addView(TextView(context).apply {
-            text = label
-            setTextColor(color(context, R.color.slate_500))
-            textSize = 12f
-            minWidth = dp(context, 72)
-        })
-        row.addView(TextView(context).apply {
-            text = value
-            setTextColor(color(context, R.color.slate_800))
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        container.addView(row)
-    }
-
-    private fun addBlock(context: Context, container: LinearLayout, text: String) {
-        container.addView(TextView(context).apply {
-            this.text = text
-            setTextColor(color(context, R.color.slate_700))
-            textSize = 13f
-            setLineSpacing(dp(context, 2).toFloat(), 1f)
-            setPadding(0, dp(context, 4), 0, dp(context, 8))
-            setTypeface(typeface, Typeface.NORMAL)
-        })
-    }
-
-    private fun bodyText(context: Context, text: String) = TextView(context).apply {
-        this.text = text
-        setTextColor(color(context, R.color.slate_600))
-        textSize = 14f
-        gravity = Gravity.CENTER
-        setPadding(0, dp(context, 24), 0, dp(context, 24))
-    }
-
-    private fun color(context: Context, id: Int) = ContextCompat.getColor(context, id)
-
-    private fun dp(context: Context, v: Int) = (v * context.resources.displayMetrics.density).toInt()
 }

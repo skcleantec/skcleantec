@@ -210,6 +210,19 @@ class DialFragment : Fragment() {
 
         }
 
+        // 견적·내 문구 — 통화 상세와 같은 창 (내 문구 번호를 누르면 바로 복사)
+        binding.phraseButton.setOnClickListener {
+            val host = activity as? androidx.appcompat.app.AppCompatActivity ?: return@setOnClickListener
+            com.skcleantec.telecrm.ui.CustomerSheets.openPhrases(
+                host,
+                com.skcleantec.telecrm.ui.CustomerSheets.Target(
+                    binding.dialCustomerName.text?.toString().orEmpty().takeIf { binding.dialCustomerName.visibility == View.VISIBLE }.orEmpty(),
+                    activePhone().filter { it.isDigit() },
+                    null,
+                ),
+            )
+        }
+
         loadSmsTemplates()
 
         updatePhoneClearUi()

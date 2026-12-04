@@ -210,6 +210,46 @@ class ApiClient(private val baseUrl: String) {
             .map { it.optString("url") }
     }
 
+    /** 접수 메모 바꾸기 — PC 접수 메모와 같은 칸 */
+    fun patchInquiryMemo(token: String, inquiryId: String, memo: String): Result<Unit> = runCatching {
+        val body = JSONObject().put("memo", memo).toString().toRequestBody(jsonMedia)
+        val request = Request.Builder()
+            .url("$baseUrl/api/inquiries/${java.net.URLEncoder.encode(inquiryId, "UTF-8")}")
+            .addHeader("Authorization", "Bearer $token")
+            .patch(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val raw = response.body?.string().orEmpty()
+                val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                throw IllegalStateException(err?.takeIf { it.isNotBlank() } ?: "메모 저장 실패 (${response.code})")
+            }
+        }
+    }
+
+    /** 고객에게 보낼 링크(발주서·리뷰 페이백·C/S)와 보낼 글 — 서버가 아직 없으면 실패 */
+    fun getCustomerLinks(token: String, inquiryId: String): Result<JSONObject> =
+        authorizedGet("/api/crm/customer-links?inquiryId=${java.net.URLEncoder.encode(inquiryId, "UTF-8")}", token)
+
+    /** 내 문구(모바일 CRM 「내 문구」와 같은 목록) */
+    fun getMessagePresets(token: String): Result<JSONArray> =
+        authorizedGet("/api/crm/soomgo-message-presets?scope=work", token).map { it.optJSONArray("presets") ?: JSONArray() }
+
+    fun getMessagePresetUseStates(token: String): Result<JSONArray> =
+        authorizedGetRaw("/api/crm/soomgo-message-presets/use-states", token).map { raw ->
+            val t = raw.trim()
+            if (t.startsWith("[")) JSONArray(t) else JSONObject(t).optJSONArray("states") ?: JSONArray()
+        }
+
+    fun markMessagePresetUsed(token: String, id: String): Result<Unit> = runCatching {
+        val request = Request.Builder()
+            .url("$baseUrl/api/crm/soomgo-message-presets/${java.net.URLEncoder.encode(id, "UTF-8")}/used")
+            .addHeader("Authorization", "Bearer $token")
+            .post("{}".toRequestBody(jsonMedia))
+            .build()
+        client.newCall(request).execute().use { }
+    }
+
     fun getMobileConfig(token: String): Result<JSONObject> {
         return authorizedGet("/api/crm/mobile-config", token)
     }

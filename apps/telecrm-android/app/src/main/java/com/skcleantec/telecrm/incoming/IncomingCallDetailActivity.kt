@@ -2,23 +2,25 @@ package com.skcleantec.telecrm.incoming
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
-import com.skcleantec.telecrm.R
 import com.skcleantec.telecrm.api.ApiClient
 import com.skcleantec.telecrm.auth.TokenStore
-import com.skcleantec.telecrm.databinding.ActivityIncomingCallDetailBinding
+import com.skcleantec.telecrm.databinding.ActivityDetailShellBinding
 import com.skcleantec.telecrm.inquiry.InquiryDetailActivity
-import com.skcleantec.telecrm.telephony.CallLogReader
 import com.skcleantec.telecrm.telephony.CallLogRow
 import com.skcleantec.telecrm.telephony.CallLogSync
 import com.skcleantec.telecrm.telephony.TelecrmCallHelper
-import com.skcleantec.telecrm.ui.TelecrmDateFormat
+import com.skcleantec.telecrm.ui.CustomerSheets
+import com.skcleantec.telecrm.ui.DetailKit
+import com.skcleantec.telecrm.ui.MemoKit
 import com.skcleantec.telecrm.ui.TelecrmInquiryLabels
 import com.skcleantec.telecrm.ui.TelecrmLookupDetailRenderer
 import kotlinx.coroutines.Dispatchers
@@ -30,18 +32,29 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+/** 통화 상세 — 시안 「통화 상세」 */
 class IncomingCallDetailActivity : AppCompatActivity() {
-    private lateinit var binding: ActivityIncomingCallDetailBinding
+    private lateinit var binding: ActivityDetailShellBinding
     private val tokenStore by lazy { TokenStore.get(this) }
     private val apiClient by lazy { ApiClient.fromContext(this) }
     private var lookup: JSONObject? = null
     private var phone = ""
+    private var memoText = ""
+
+    private val headerSlot by lazy { slot() }
+    private val inquirySlot by lazy { slot() }
+    private val memoSlot by lazy { slot() }
+    private val callsSlot by lazy { slot() }
+    private val changesSlot by lazy { slot() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityIncomingCallDetailBinding.inflate(layoutInflater)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        binding = ActivityDetailShellBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        binding.toolbar.setNavigationOnClickListener { finish() }
+        binding.titleText.text = "통화 상세"
+        binding.backButton.setOnClickListener { finish() }
+        DetailKit.applySystemBars(binding.topBar, binding.scroll)
 
         phone = intent.getStringExtra(EXTRA_PHONE)?.filter { it.isDigit() }.orEmpty()
         if (phone.length < 4) {
@@ -49,82 +62,164 @@ class IncomingCallDetailActivity : AppCompatActivity() {
             return
         }
         lookup = intent.getStringExtra(EXTRA_LOOKUP_JSON)?.let { runCatching { JSONObject(it) }.getOrNull() }
+        listOf(headerSlot, inquirySlot, memoSlot, callsSlot, changesSlot).forEach { binding.content.addView(it) }
+
+        bindAll()
+        loadLookup()
+        loadCallHistory()
+    }
+
+    private fun slot() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun inquiry(): JSONObject? = lookup?.optJSONArray("inquiries")?.optJSONObject(0)
+    private fun followup(): JSONObject? = lookup?.optJSONArray("followups")?.optJSONObject(0)
+    private fun inquiryId(): String? = DetailKit.str(inquiry(), "id").takeIf { it.isNotBlank() }
+
+    private fun displayName(): String {
+        val inq = inquiry()
+        return DetailKit.str(inq, "customerName").ifBlank { DetailKit.str(followup(), "customerName") }
+            .ifBlank { DetailKit.str(lookup?.optJSONObject("customer"), "name") }
+            .ifBlank { "미등록 번호" }
+    }
+
+    private fun target() = CustomerSheets.Target(displayName().takeIf { it != "미등록 번호" }.orEmpty(), phone, inquiryId())
+
+    private fun bindAll() {
         bindHeader()
         bindInquiry()
-
-        binding.callButton.setOnClickListener {
-            TelecrmCallHelper.dial(this, phone)
-            val token = tokenStore.getToken() ?: return@setOnClickListener
-            val match = lookup?.optString("match") ?: "unknown"
-            val inquiryId = lookup?.optJSONArray("inquiries")?.optJSONObject(0)?.optString("id")
-            TelecrmCallHelper.logCall(this, apiClient, token, phone, "INBOUND", inquiryId, match)
-        }
-        binding.smsButton.setOnClickListener { TelecrmCallHelper.openSms(this, phone) }
-        binding.inquiryDetailButton.setOnClickListener {
-            val json = lookup ?: return@setOnClickListener
-            InquiryDetailActivity.open(this, json, 0)
-        }
-
-        loadLookupIfNeeded()
-        loadCallHistory()
-        loadChangeHistory()
+        bindMemo()
     }
+
+    // ── 맨 위: 이름·유입경로·상태·번호 + 버튼 4개 ──────────
 
     private fun bindHeader() {
-        val inq = lookup?.optJSONArray("inquiries")?.optJSONObject(0)
-        val name = inq?.optString("customerName")?.takeIf { it.isNotBlank() }
-            ?: lookup?.optJSONObject("customer")?.optString("name")?.takeIf { it.isNotBlank() }
-            ?: getString(R.string.incoming_unregistered)
-        val statusCode = inq?.optString("status")
-        val badge = if (inq != null) TelecrmInquiryLabels.statusLabel(statusCode) else getString(R.string.incoming_unregistered)
-        val tone = TelecrmInquiryLabels.statusTone(if (inq != null) statusCode else null)
-        binding.nameText.text = name
-        binding.statusBadge.text = badge
-        binding.statusBadge.setTextColor(ContextCompat.getColor(this, tone.fgRes))
-        binding.statusBadge.setBackgroundResource(tone.bgRes)
+        headerSlot.removeAllViews()
+        val c = this
+        val inq = inquiry()
+        val card = DetailKit.card(c)
+        val inner = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 10), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+        }
+        val top = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(DetailKit.text(c, displayName(), 16f, DetailKit.INK, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = DetailKit.dp(c, 190)
+        })
+        val src = DetailKit.source(inq) ?: DetailKit.source(followup())
+        if (src != null) top.addView(DetailKit.sourceChip(c, src), gap())
+        top.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
+        val statusCode = DetailKit.str(inq, "status")
+        val statusLabel = when {
+            inq != null -> TelecrmInquiryLabels.statusLabel(statusCode)
+            followup() != null -> TelecrmInquiryLabels.followupStatusLabel(DetailKit.str(followup(), "status"))
+            else -> "미등록"
+        }
+        top.addView(DetailKit.statusPill(c, statusLabel, if (inq != null) statusCode else null))
+        inner.addView(top)
+
         val whenMs = intent.getLongExtra(EXTRA_DATE_MS, 0L)
-        val duration = intent.getIntExtra(EXTRA_DURATION_SEC, 0)
-        val whenStr = if (whenMs > 0) CallLogReader.formatWhen(whenMs) else ""
-        val extra = if (duration > 0) " · ${duration}초" else ""
-        binding.phoneMeta.text = listOf(formatPhone(phone), whenStr).filter { it.isNotBlank() }.joinToString(" · ") + extra
+        val dur = intent.getIntExtra(EXTRA_DURATION_SEC, 0)
+        val meta = listOf(
+            DetailKit.phone(phone),
+            DetailKit.dateTimeMs(whenMs),
+            DetailKit.duration(dur).takeIf { it.isNotBlank() }?.let { "통화 $it" }.orEmpty(),
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+        inner.addView(DetailKit.text(c, meta, 12f, DetailKit.MUTED).apply { setPadding(0, DetailKit.dp(c, 4), 0, 0) })
+
+        inner.addView(
+            DetailKit.buttonRow(
+                c,
+                DetailKit.button(c, "통화", primary = true) { callNow() }.apply { background = DetailKit.rounded(DetailKit.GREEN, 10, c) },
+                DetailKit.button(c, "문자") { TelecrmCallHelper.openSms(c, phone) },
+                DetailKit.button(c, "링크 보내기", accent = true) { CustomerSheets.openLinks(c, target()) },
+                DetailKit.button(c, "견적·문구", accent = true) { CustomerSheets.openPhrases(c, target()) },
+            ).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 10) },
+        )
+        card.addView(inner)
+        headerSlot.addView(card)
     }
+
+    private fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        marginStart = DetailKit.dp(this@IncomingCallDetailActivity, 6)
+    }
+
+    private fun callNow() {
+        TelecrmCallHelper.dial(this, phone)
+        val token = tokenStore.getToken() ?: return
+        val match = DetailKit.str(lookup, "match").ifBlank { "unknown" }
+        TelecrmCallHelper.logCall(this, apiClient, token, phone, "OUTBOUND", inquiryId(), match)
+    }
+
+    // ── 접수 요약 ──────────────────────────────────
 
     private fun bindInquiry() {
-        val inq = lookup?.optJSONArray("inquiries")?.optJSONObject(0)
+        inquirySlot.removeAllViews()
+        val c = this
+        val inq = inquiry()
         val json = lookup
+        val card = DetailKit.card(c)
         if (inq == null || json == null) {
-            binding.inquirySummary.text = getString(R.string.incoming_no_inquiry)
-            binding.inquiryDetailButton.visibility = View.GONE
+            card.addView(DetailKit.cardHeader(c, "접수"))
+            card.addView(DetailKit.divider(c))
+            val fu = followup()
+            val msg = if (fu != null) "접수 전 고객이에요 (부재·보류 ${TelecrmInquiryLabels.followupStatusLabel(DetailKit.str(fu, "status"))})" else "이 번호로 등록된 접수가 없어요."
+            card.addView(DetailKit.text(c, msg, 12f, DetailKit.MUTED).apply {
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 8), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+            })
+            if (fu != null) {
+                card.addView(DetailKit.kvTable(c, listOf(
+                    DetailKit.Kv("평수", TelecrmLookupDetailRenderer.pyeong(fu)),
+                    DetailKit.Kv("주소", DetailKit.str(fu, "address"), wide = true),
+                    DetailKit.Kv("메모", DetailKit.str(fu, "memo"), wide = true),
+                )))
+            }
+            inquirySlot.addView(card)
             return
         }
-        binding.inquirySummary.text = TelecrmLookupDetailRenderer.summaryLines(inq, json).joinToString("\n")
-        binding.inquiryDetailButton.visibility = View.VISIBLE
+        card.addView(DetailKit.cardHeader(c, "접수", action = "접수 상세 ›", onAction = { InquiryDetailActivity.open(c, json, 0) }))
+        card.addView(DetailKit.divider(c))
+        val total = TelecrmLookupDetailRenderer.quoteTotal(inq)
+        card.addView(
+            DetailKit.kvTable(c, listOf(
+                DetailKit.Kv("접수일", DetailKit.dateTime(DetailKit.str(inq, "createdAt"))),
+                DetailKit.Kv("평수", TelecrmLookupDetailRenderer.pyeong(inq)),
+                DetailKit.Kv("희망일", TelecrmLookupDetailRenderer.schedule(inq)),
+                DetailKit.Kv("견적", if (total > 0) DetailKit.won(total) else "", strong = true),
+                DetailKit.Kv("종류", TelecrmLookupDetailRenderer.cleaningKind(inq)),
+                DetailKit.Kv("주소", DetailKit.str(inq, "address"), wide = true),
+            )),
+        )
+        inquirySlot.addView(card)
     }
 
-    private fun loadLookupIfNeeded() {
-        if (lookup != null) return
-        val token = tokenStore.getToken() ?: return
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { apiClient.customerLookup(token, phone, null) }
-            result.onSuccess { json ->
-                lookup = json
-                bindHeader()
-                bindInquiry()
-                val inq = json.optJSONArray("inquiries")?.optJSONObject(0)
-                val dateMs = intent.getLongExtra(EXTRA_DATE_MS, 0L)
-                val duration = intent.getIntExtra(EXTRA_DURATION_SEC, 0)
-                if (dateMs > 0) {
-                    CallLogSync.syncKnownRow(
-                        this@IncomingCallDetailActivity,
-                        CallLogRow(0, phone, dateMs, duration, android.provider.CallLog.Calls.INCOMING_TYPE),
-                        inq?.optString("id"),
-                        json.optString("match"),
-                    )
-                }
-                loadChangeHistory()
-            }
-        }
+    // ── 통화 메모 ──────────────────────────────────
+
+    private fun bindMemo() {
+        memoSlot.removeAllViews()
+        val c = this
+        if (memoText.isBlank()) memoText = DetailKit.str(inquiry(), "memo")
+        val card = DetailKit.card(c)
+        card.addView(DetailKit.cardHeader(c, "통화 메모", note = if (inquiryId() != null) "PC 접수 메모에도 저장돼요" else null))
+        card.addView(DetailKit.divider(c))
+        card.addView(MemoKit.editor(this, inquiryId()) { saved ->
+            memoText = saved
+            inquiry()?.put("memo", saved)
+            bindMemo()
+        })
+        val entries = MemoKit.parse(memoText)
+        if (entries.isNotEmpty()) card.addView(MemoKit.entriesView(c, entries, limit = 3))
+        memoSlot.addView(card)
     }
+
+    // ── 통화 이력 ──────────────────────────────────
 
     private fun loadCallHistory() {
         val token = tokenStore.getToken() ?: return
@@ -132,99 +227,140 @@ class IncomingCallDetailActivity : AppCompatActivity() {
         val from = kstYmd(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000)
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) { apiClient.listCallSessions(token, from, to, phone) }
-            binding.callHistory.removeAllViews()
-            result.onSuccess { items ->
-                if (items.length() == 0) {
-                    addCaption(binding.callHistory, getString(R.string.incoming_no_calls))
-                    return@onSuccess
-                }
-                for (i in 0 until items.length()) {
-                    val row = items.optJSONObject(i) ?: continue
-                    val dir = if (row.optString("direction") == "INBOUND") "수신" else "발신"
-                    val status = when (row.optString("status")) {
-                        "CONNECTED" -> "연결"
-                        "NO_ANSWER" -> "부재"
-                        else -> "시도"
-                    }
-                    val at = TelecrmDateFormat.dateTime(row.optString("startedAt").ifBlank { row.optString("createdAt") })
-                    val dur = row.optInt("durationSec", 0)
-                    val line = buildString {
-                        append("$at · $dir · $status")
-                        if (dur > 0) append(" · ${dur}초")
-                    }
-                    addCaption(binding.callHistory, line)
-                }
-            }.onFailure {
-                addCaption(binding.callHistory, it.message ?: getString(R.string.incoming_no_calls))
-            }
+            val items = result.getOrNull() ?: JSONArray()
+            renderCalls(items, expanded = false)
         }
     }
 
-    private fun loadChangeHistory() {
-        val token = tokenStore.getToken() ?: return
-        val inquiryId = lookup?.optJSONArray("inquiries")?.optJSONObject(0)?.optString("id").orEmpty()
-        if (inquiryId.isBlank()) {
-            binding.changeHistory.removeAllViews()
-            addCaption(binding.changeHistory, getString(R.string.incoming_no_changes))
+    private fun renderCalls(items: JSONArray, expanded: Boolean) {
+        callsSlot.removeAllViews()
+        val c = this
+        val card = DetailKit.card(c)
+        card.addView(DetailKit.cardHeader(c, "통화 이력", note = if (items.length() > 0) "최근 90일 ${items.length()}건" else null))
+        if (items.length() == 0) {
+            card.addView(DetailKit.divider(c))
+            card.addView(DetailKit.text(c, "이 번호로 저장된 통화가 없어요.", 12f, DetailKit.MUTED).apply {
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 8), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+            })
+            callsSlot.addView(card)
             return
         }
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { apiClient.getInquiry(token, inquiryId) }
-            binding.changeHistory.removeAllViews()
-            result.onSuccess { inquiry ->
-                val logs = inquiry.optJSONArray("changeLogs") ?: JSONArray()
-                if (logs.length() == 0) {
-                    addCaption(binding.changeHistory, getString(R.string.incoming_no_changes))
-                    return@onSuccess
-                }
-                var shown = 0
-                for (i in 0 until logs.length()) {
-                    if (shown >= 12) break
-                    val log = logs.optJSONObject(i) ?: continue
-                    val at = TelecrmDateFormat.dateTime(log.optString("createdAt"))
-                    val actor = log.optJSONObject("actor")?.optString("name").orEmpty()
-                    val lines = parseLines(log.opt("lines"))
-                    val body = lines.joinToString(" · ").ifBlank { "변경" }
-                    addCaption(binding.changeHistory, listOf(at, actor, body).filter { it.isNotBlank() }.joinToString(" · "))
-                    shown += 1
-                }
-            }.onFailure {
-                addCaption(binding.changeHistory, getString(R.string.incoming_no_changes))
+        val show = if (expanded) items.length() else minOf(4, items.length())
+        for (i in 0 until show) {
+            val row = items.optJSONObject(i) ?: continue
+            val inbound = DetailKit.str(row, "direction") == "INBOUND"
+            val status = when (DetailKit.str(row, "status")) {
+                "CONNECTED" -> "연결"
+                "NO_ANSWER" -> "부재"
+                else -> "시도"
             }
+            val dur = DetailKit.duration(row.optInt("durationSec", 0))
+            card.addView(DetailKit.divider(c))
+            card.addView(LinearLayout(c).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 6), DetailKit.dp(c, 12), DetailKit.dp(c, 6))
+                addView(DetailKit.text(c, DetailKit.dateTime(DetailKit.str(row, "startedAt").ifBlank { DetailKit.str(row, "createdAt") }), 12f, DetailKit.INK),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(DetailKit.chip(c, if (inbound) "수신" else "발신",
+                    if (inbound) Color.parseColor("#1D4ED8") else Color.parseColor("#475569"),
+                    if (inbound) Color.parseColor("#DBEAFE") else Color.parseColor("#EEF2F8")))
+                addView(DetailKit.text(c, listOf(status, dur).filter { it.isNotBlank() }.joinToString(" · "), 12f,
+                    if (status == "부재") Color.parseColor("#B91C1C") else DetailKit.TEXT).apply {
+                    gravity = Gravity.END
+                    minWidth = DetailKit.dp(c, 78)
+                })
+            })
+        }
+        if (!expanded && items.length() > show) {
+            card.addView(DetailKit.divider(c))
+            card.addView(DetailKit.text(c, "${items.length() - show}건 더 보기", 12f, DetailKit.BLUE, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, DetailKit.dp(c, 9), 0, DetailKit.dp(c, 9))
+                setOnClickListener { renderCalls(items, expanded = true) }
+            })
+        }
+        callsSlot.addView(card)
+    }
+
+    // ── 접수 변경 ──────────────────────────────────
+
+    private fun loadChangeHistory() {
+        val id = inquiryId()
+        changesSlot.removeAllViews()
+        if (id == null) return
+        val token = tokenStore.getToken() ?: return
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { apiClient.getInquiry(token, id) }
+            val detail = result.getOrNull() ?: return@launch
+            val freshMemo = DetailKit.str(detail, "memo")
+            if (freshMemo != memoText) {
+                memoText = freshMemo
+                bindMemo()
+            }
+            val logs = detail.optJSONArray("changeLogs") ?: JSONArray()
+            changesSlot.removeAllViews()
+            if (logs.length() == 0) return@launch
+            val c = this@IncomingCallDetailActivity
+            val card = DetailKit.card(c)
+            card.addView(DetailKit.cardHeader(c, "접수 변경"))
+            for (i in 0 until minOf(8, logs.length())) {
+                val log = logs.optJSONObject(i) ?: continue
+                val actor = DetailKit.str(log.optJSONObject("actor"), "name")
+                val lines = parseLines(log.opt("lines"))
+                card.addView(DetailKit.divider(c))
+                card.addView(LinearLayout(c).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 5), DetailKit.dp(c, 12), DetailKit.dp(c, 5))
+                    addView(DetailKit.text(c, listOf(DetailKit.short(DetailKit.str(log, "createdAt")), actor).filter { it.isNotBlank() }.joinToString(" "), 10f, DetailKit.MUTED))
+                    addView(DetailKit.text(c, lines.joinToString("\n") { "· $it" }.ifBlank { "· 변경" }, 12f, DetailKit.INK).apply {
+                        setPadding(0, DetailKit.dp(c, 2), 0, 0)
+                        setLineSpacing(0f, 1.15f)
+                    })
+                })
+            }
+            changesSlot.addView(card)
         }
     }
 
     private fun parseLines(raw: Any?): List<String> = when (raw) {
-        is JSONArray -> buildList {
-            for (i in 0 until raw.length()) add(raw.optString(i))
-        }.filter { it.isNotBlank() }
+        is JSONArray -> buildList { for (i in 0 until raw.length()) add(raw.optString(i)) }
         is String -> runCatching {
             val arr = JSONArray(raw)
             buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }
-        }.getOrElse { listOf(raw) }.filter { it.isNotBlank() }
+        }.getOrElse { listOf(raw) }
         else -> emptyList()
-    }
+    }.filter { it.isNotBlank() && it != "null" }
 
-    private fun addCaption(parent: LinearLayout, text: String) {
-        parent.addView(
-            TextView(this).apply {
-                this.text = text
-                setTextAppearance(this@IncomingCallDetailActivity, R.style.TextAppearance_Telecrm_Caption)
-                setPadding(0, (4 * resources.displayMetrics.density).toInt(), 0, 0)
-            },
-        )
-    }
+    // ── 불러오기 ───────────────────────────────────
 
-    private fun formatPhone(digits: String): String {
-        if (digits.length == 11 && digits.startsWith("010")) {
-            return "${digits.substring(0, 3)}-${digits.substring(3, 7)}-${digits.substring(7)}"
+    private fun loadLookup() {
+        val token = tokenStore.getToken() ?: return
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { apiClient.customerLookup(token, phone, null) }
+            result.onSuccess { json ->
+                val first = lookup == null
+                lookup = json
+                memoText = ""
+                bindAll()
+                if (first) {
+                    val dateMs = intent.getLongExtra(EXTRA_DATE_MS, 0L)
+                    if (dateMs > 0) {
+                        CallLogSync.syncKnownRow(
+                            this@IncomingCallDetailActivity,
+                            CallLogRow(0, phone, dateMs, intent.getIntExtra(EXTRA_DURATION_SEC, 0), android.provider.CallLog.Calls.INCOMING_TYPE),
+                            inquiryId(),
+                            DetailKit.str(json, "match"),
+                        )
+                    }
+                }
+            }
+            loadChangeHistory()
         }
-        return digits
     }
 
-    private fun kstYmd(ms: Long = System.currentTimeMillis()): String {
-        return Instant.ofEpochMilli(ms).atZone(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ISO_LOCAL_DATE)
-    }
+    private fun kstYmd(ms: Long = System.currentTimeMillis()): String =
+        Instant.ofEpochMilli(ms).atZone(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.ISO_LOCAL_DATE)
 
     companion object {
         const val EXTRA_PHONE = "phone"

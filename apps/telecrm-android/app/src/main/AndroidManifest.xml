@@ -75,14 +75,21 @@
             android:turnScreenOn="true" />
         <activity
             android:name=".inquiry.InquiryDetailActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".setup.SetupRequiredActivity"
             android:exported="false"
             android:launchMode="singleTop" />
         <activity
             android:name=".incoming.IncomingCallDetailActivity"
-            android:exported="false" />
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".crm.CrmWebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".miso.MisoWebActivity"
             android:exported="true"

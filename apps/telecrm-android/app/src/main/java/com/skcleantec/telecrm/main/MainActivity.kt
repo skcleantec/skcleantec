@@ -88,11 +88,11 @@ class MainActivity : AppCompatActivity() {
 
     private val connectionListener: (Boolean) -> Unit = { connected ->
         if (::binding.isInitialized && !isDestroyed) {
-            binding.wsStatusChip.text = getString(
+            binding.wsStatusChip.text = "● " + getString(
                 if (connected) R.string.ws_connected else R.string.ws_disconnected,
             )
-            binding.wsStatusChip.setBackgroundResource(
-                if (connected) R.drawable.bg_chip_connected else R.drawable.bg_chip_disconnected,
+            binding.wsStatusChip.setTextColor(
+                android.graphics.Color.parseColor(if (connected) "#A7F3D0" else "#FDA4AF"),
             )
         }
     }
@@ -145,21 +145,23 @@ class MainActivity : AppCompatActivity() {
         bindUserHeader()
         requestRuntimePermissions()
 
-        binding.logoutButton.setOnClickListener { logout() }
-
-        // 필수 설정 모아 보기 — 꺼진 설정을 여기서 바로 켬
-        binding.setupButton.setOnClickListener {
-            startActivity(SetupRequiredActivity.manageIntent(this))
+        // ⋮ 메뉴 — 업데이트 확인 · 필수 설정 · 로그아웃 (앱 버전·서버는 맨 위 줄에 회색으로)
+        binding.menuButton.setOnClickListener { anchor ->
+            val popup = android.widget.PopupMenu(this, anchor)
+            popup.menu.add(0, 1, 0, "업데이트 확인 (${AppVersion.displayLabel(this)})")
+            popup.menu.add(0, 2, 1, "필수 설정")
+            popup.menu.add(0, 3, 2, "로그아웃")
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> TelecrmUpdateCoordinator.checkManually(this, apiBaseUrl)
+                    // 필수 설정 모아 보기 — 꺼진 설정을 여기서 바로 켬
+                    2 -> startActivity(SetupRequiredActivity.manageIntent(this))
+                    3 -> logout()
+                }
+                true
+            }
+            popup.show()
         }
-
-        binding.checkUpdateButton.visibility = View.VISIBLE
-        binding.checkUpdateButton.setOnClickListener {
-            TelecrmUpdateCoordinator.checkManually(this, apiBaseUrl)
-        }
-        binding.appVersionText.setOnClickListener {
-            TelecrmUpdateCoordinator.checkManually(this, apiBaseUrl)
-        }
-        binding.appVersionText.contentDescription = getString(R.string.update_check_button)
 
         binding.viewPager.adapter = MainPagerAdapter(this)
         binding.viewPager.isUserInputEnabled = false
@@ -321,14 +323,11 @@ class MainActivity : AppCompatActivity() {
             ApiEnvironment.Preset.STAGING -> "스테이징"
             else -> "서버"
         }
-        binding.userNameText.text = name
-        binding.userTenantText.text = buildString {
-            if (tenant.isNotBlank()) append("업체 $tenant")
-            if (host.isNotBlank()) {
-                if (isNotEmpty()) append(" · ")
-                append("$envLabel · $host")
-            }
-        }
+        binding.userNameText.text = buildString {
+            if (name.isNotBlank()) append("${name}님")
+            if (tenant.isNotBlank()) append(" · $tenant")
+            if (host.isNotBlank()) append(" · $envLabel")
+        }.trim().removePrefix("· ")
         binding.appVersionText.text = AppVersion.displayLabel(this)
     }
 

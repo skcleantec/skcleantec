@@ -233,6 +233,18 @@
                         app:iconPadding="6dp"
                         app:iconTint="@color/slate_600"
                         app:strokeColor="@color/slate_300" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/phraseButton"
+                        style="@style/Widget.Telecrm.Button.Outlined"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_margin="4dp"
+                        android:layout_weight="1.2"
+                        android:paddingHorizontal="4dp"
+                        android:text="견적·문구"
+                        android:textColor="#1F4FB8"
+                        app:strokeColor="@color/slate_300" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
