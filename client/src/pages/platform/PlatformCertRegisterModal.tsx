@@ -35,6 +35,8 @@ export function PlatformCertRegisterModal({
   const [done, setDone] = useState<PlatformReceiptCert | null>(null);
   const popupRef = useRef<Window | null>(null);
   const openedAt = useRef<number | null>(null);
+  /** 창을 열기 전 인증서 상태 — 갱신은 만료일이 바뀌어야 끝난 것으로 본다 */
+  const baseline = useRef<PlatformReceiptCert | null>(null);
   const onRegisteredRef = useRef(onRegistered);
   onRegisteredRef.current = onRegistered;
 
@@ -45,7 +47,9 @@ export function PlatformCertRegisterModal({
   async function checkOnce(fromClose = false) {
     try {
       const cert = await fetchPlatformReceiptCert();
-      if (cert.valid) {
+      const before = baseline.current;
+      const changed = !before || !before.valid || (cert.expireDate ?? '') !== (before.expireDate ?? '');
+      if (cert.valid && changed) {
         popupRef.current?.close();
         setWatching(false);
         setBlocked(false);
@@ -54,8 +58,9 @@ export function PlatformCertRegisterModal({
         onRegisteredRef.current(cert);
         return;
       }
-      if (fromClose || (openedAt.current != null && Date.now() - openedAt.current > 90_000)) {
-        setError('등록이 확인되지 않았어요');
+      // 창이 열려 있는 동안은 기다리고, 창을 닫았을 때만 결과를 알린다
+      if (fromClose) {
+        setError(before?.valid && cert.valid ? '새 인증서가 아직 등록되지 않았어요' : '등록이 확인되지 않았어요');
         setWatching(false);
       }
     } catch {
@@ -96,6 +101,11 @@ export function PlatformCertRegisterModal({
 
   async function loadUrl(popup: Window) {
     try {
+      try {
+        baseline.current = await fetchPlatformReceiptCert();
+      } catch {
+        baseline.current = null;
+      }
       const { url } = await openPlatformReceiptCertUrl();
       if (popup.closed || popupRef.current !== popup) {
         setWatching(false);

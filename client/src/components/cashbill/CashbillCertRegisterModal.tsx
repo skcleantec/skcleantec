@@ -43,6 +43,8 @@ export function CashbillCertRegisterModal({
   const [done, setDone] = useState<{ expireDate: string | null } | null>(null);
   const popupRef = useRef<Window | null>(null);
   const openedAt = useRef<number | null>(null);
+  /** 창을 열기 전 인증서 상태 — 갱신(이미 유효한 인증서가 있을 때)은 만료일이 바뀌어야 끝난 것으로 본다 */
+  const baseline = useRef<{ valid: boolean; expireDate: string | null } | null>(null);
   const onRegisteredRef = useRef(onRegistered);
   onRegisteredRef.current = onRegistered;
 
@@ -61,7 +63,9 @@ export function CashbillCertRegisterModal({
   async function checkOnce(fromClose = false) {
     try {
       const status = await fetchCashbillCertificateStatus(operatingCompanyId);
-      if (status.valid) {
+      const before = baseline.current;
+      const changed = !before || !before.valid || (status.expireDate ?? '') !== (before.expireDate ?? '');
+      if (status.valid && changed) {
         popupRef.current?.close();
         setWatching(false);
         setBlocked(false);
@@ -70,8 +74,13 @@ export function CashbillCertRegisterModal({
         onRegisteredRef.current(status);
         return;
       }
-      if (fromClose || (openedAt.current != null && Date.now() - openedAt.current > 90_000)) {
-        setError('등록이 확인되지 않았어요');
+      // 창이 열려 있는 동안(프로그램 설치·인증서 고르는 중)은 기다린다 — 창을 닫았을 때만 결과를 알려 준다
+      if (fromClose) {
+        setError(
+          before?.valid && status.valid
+            ? `새 인증서가 아직 등록되지 않았어요 (지금 인증서 만료 ${certExpireLabel(status.expireDate)})`
+            : '등록이 확인되지 않았어요',
+        );
         setWatching(false);
       }
     } catch {
@@ -112,6 +121,12 @@ export function CashbillCertRegisterModal({
 
   async function loadUrl(popup: Window) {
     try {
+      try {
+        const now = await fetchCashbillCertificateStatus(operatingCompanyId);
+        baseline.current = { valid: now.valid, expireDate: now.expireDate };
+      } catch {
+        baseline.current = null;
+      }
       const issued = await openCashbillCertificateUrl(operatingCompanyId);
       if (popup.closed || popupRef.current !== popup) {
         setWatching(false);
@@ -155,6 +170,9 @@ export function CashbillCertRegisterModal({
           공동인증서는 보통 PC에 있어요. PC에서 등록을 권장합니다
         </p>
       ) : null}
+      <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-fluid-xs text-amber-900">
+        처음 하는 PC면 「인증서 프로그램 설치」 안내가 나와요. 설치 페이지로 가서 설치를 마친 뒤, 이 화면의 「다시 열기」를 눌러 주세요.
+      </p>
       <ol className="space-y-1 text-fluid-xs text-slate-800">
         <li>① 인증서 위치 선택 (PC·USB 등)</li>
         <li>② 사업자 인증서 선택 (전자세금용 또는 사업자 범용)</li>
