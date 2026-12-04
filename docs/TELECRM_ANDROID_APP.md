@@ -83,6 +83,7 @@
 | API | 앱 용도 |
 |-----|---------|
 | `GET /api/crm/customer-lookup?phone=` \| `?name=` | 고객 검색·동명이인 `pick` |
+| `GET /api/crm/customer-links?inquiryId=` | 링크 문자 — 발주서·리뷰 페이백·C/S 주소와 안내 글. 다른 업체 접수는 404 |
 | (응답 `inquiries[]`) | **상담 brief** — memo, specialNotes, orderForm, customAnswers |
 | `GET /api/crm/script-categories?scope=work` | 상담 스크립트 |
 | `GET /api/crm/pricing/catalog` | 가격·평당 견적 |

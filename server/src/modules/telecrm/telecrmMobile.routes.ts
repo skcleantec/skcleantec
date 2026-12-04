@@ -24,6 +24,8 @@ import {
 import { countTelecrmAppsInTenant } from '../realtime/realtimeHub.js';
 import { notifyTelecrmMobileIncomingRing } from './telecrmMobileIncoming.service.js';
 import { resolveTelecrmOrderFormLink } from './telecrmOrderLink.service.js';
+import { loadTelecrmCustomerLinks } from './telecrmCustomerLinks.service.js';
+import { telecrmPublicLinkOrigin } from './telecrmCustomerLinks.logic.js';
 import { getTelecrmWorkdeskStats } from './telecrmWorkdeskStats.service.js';
 import { listTelecrmContactTimeline } from './telecrmContactTimeline.service.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
@@ -156,6 +158,25 @@ router.get('/order-form-link', requireStaffPermission('crm.view', 'crm.settings'
     return;
   }
   res.json({ url });
+});
+
+/** 앱 「링크 문자 보내기」 — 발주서·리뷰 페이백·C/S 공개 주소 */
+router.get('/customer-links', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId.trim() : '';
+  if (!inquiryId) {
+    res.status(400).json({ error: 'inquiryId가 필요합니다.' });
+    return;
+  }
+  const explicitOrigin = typeof req.query.origin === 'string' ? req.query.origin : '';
+  const origin = telecrmPublicLinkOrigin(explicitOrigin, process.env.PUBLIC_APP_URL);
+  const links = await loadTelecrmCustomerLinks(tenantId, inquiryId, origin);
+  if (!links) {
+    res.status(404).json({ error: '접수를 찾을 수 없습니다.' });
+    return;
+  }
+  res.json(links);
 });
 
 router.post('/call-sessions', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
