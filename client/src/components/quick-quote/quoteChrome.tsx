@@ -11,7 +11,7 @@ export function QuoteBottomBar({ children }: { children: ReactNode }) {
   return (
     <div
       className="fixed inset-x-0 z-30 mx-auto w-full max-w-[480px] px-3 pb-2"
-      style={{ bottom: QUOTE_DOCK_SPACE }}
+      style={{ bottom: `var(--quote-dock-space, ${QUOTE_DOCK_SPACE})` }}
     >
       {children}
     </div>
