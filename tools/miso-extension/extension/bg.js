@@ -453,16 +453,25 @@ async function setLinkState(state, count) {
 }
 async function pullMarks() {
   const r = await pullMarksRaw();
-  if (r.ok) await setLinkState('ok', r.count);
-  else await setLinkState(r.reason === 'nokey' ? 'nokey' : 'broken');
+  if (r.ok) {
+    await setLinkState('ok', r.count);
+    await chrome.storage.session.set({ cbMarksKeyRejected: false });
+  } else await setLinkState(r.reason === 'nokey' ? 'nokey' : 'broken');
   return r;
 }
 async function pullMarksRaw() {
   const key = await linkKey();
-  if (!key) return { ok: false, reason: 'nokey' };
+  if (!key) {
+    if (!extKeyBusy) void requestExtKeyFromCrm(false);
+    return { ok: false, reason: 'nokey' };
+  }
   try {
     const res = await fetch(MARKS_URL, { headers: { 'X-Miso-Ext-Key': key }, cache: 'no-store' });
-    if (res.status === 401 || res.status === 403) return { ok: false, reason: 'auth' };
+    if (res.status === 401 || res.status === 403) {
+      await chrome.storage.session.set({ cbMarksKeyRejected: true });
+      if (!extKeyBusy) void requestExtKeyFromCrm(false);
+      return { ok: false, reason: 'auth' };
+    }
     if (!res.ok) return { ok: false, reason: 'network' };
     const j = await res.json();
     if (!j || j.ok !== true) return { ok: false, reason: 'network' };
@@ -629,6 +638,79 @@ async function autoLink(key) {
   const r = await syncMarks();
   return { ok: true, linked: Boolean(r.ok) };
 }
+
+// CRM에 로그인돼 있으면 연결 키를 받아 수동 연결과 같은 칸에 저장한다.
+// 토큰은 확장 저장소에 두지 않는다. CRM 창이 열릴 때 한 번, 실패하면 10분에 한 번.
+const EXT_KEY_RE = /^mx_[A-Za-z0-9_-]{17,200}$/;
+const EXT_KEY_GAP_MS = 10 * 60 * 1000;
+let extKeyTriedAt = 0;
+let extKeyHalt = false;
+let extKeyFlight = null;
+let extKeyBusy = false;
+
+function isCrmPage(url) {
+  try {
+    return LINK_HOSTS.includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function extKeyNeeded() {
+  if (!(await linkKey())) return true;
+  const v = await chrome.storage.session.get('cbMarksKeyRejected');
+  return v.cbMarksKeyRejected === true;
+}
+
+async function requestExtKeyFromCrm(fromOpen) {
+  if (extKeyFlight) return extKeyFlight;
+  extKeyFlight = requestExtKeyNow(fromOpen).finally(() => {
+    extKeyFlight = null;
+  });
+  return extKeyFlight;
+}
+
+async function requestExtKeyNow(fromOpen) {
+  if (fromOpen) extKeyHalt = false;
+  if (!(await extKeyNeeded())) return;
+  if (!fromOpen && (extKeyHalt || Date.now() - extKeyTriedAt < EXT_KEY_GAP_MS)) return;
+  extKeyTriedAt = Date.now();
+  extKeyBusy = true;
+  try {
+    const tabs = await chrome.tabs.query({ url: CRM_MATCH });
+    const ordered = tabs
+      .filter((t) => t.id != null)
+      .sort((a, b) => (/\/crm/.test(b.url || '') ? 1 : 0) - (/\/crm/.test(a.url || '') ? 1 : 0));
+    let status = 0;
+    let key = '';
+    for (const t of ordered) {
+      try {
+        const res = await chrome.tabs.sendMessage(t.id, { kind: 'pull-ext-key' });
+        if (!res || typeof res.status !== 'number') continue;
+        status = res.status;
+        key = typeof res.key === 'string' ? res.key : '';
+        break;
+      } catch {
+        /* 이 탭에는 다리가 아직 없다 */
+      }
+    }
+    if (status === 401 || status === 403 || status === 404) {
+      extKeyHalt = true;
+      return;
+    }
+    const trimmed = key.trim();
+    if (status !== 200 || !EXT_KEY_RE.test(trimmed)) return;
+    extKeyHalt = false;
+    await chrome.storage.session.set({ cbMarksKeyRejected: false });
+    await autoLink(trimmed);
+  } finally {
+    extKeyBusy = false;
+  }
+}
+
+chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
+  if (info.status === 'complete' && isCrmPage(tab.url || '')) void requestExtKeyFromCrm(true);
+});
 
 chrome.alarms?.create?.('cbMisoMarks', { periodInMinutes: 1 });
 chrome.alarms?.onAlarm?.addListener((a) => {
