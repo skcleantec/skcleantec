@@ -310,13 +310,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.kind === 'autobot-open-room') {
     const url = sender && sender.url ? sender.url : '';
-    const cid = String(msg.cid || '');
-    if (!/^https:\/\/auto\.skcleantec\.com\/inbox/.test(url) || !/^\d{5,10}$/.test(cid)) {
+    const cid = String(msg.cid ?? '').trim();
+    const fromAutobot = /^https:\/\/auto\.skcleantec\.com\/(inbox|miso-alimtalk)/.test(url);
+    const windowOnly = cid === '';
+    if (!fromAutobot || (!windowOnly && !/^\d{5,10}$/.test(cid))) {
       sendResponse({ ok: false });
       return false;
     }
     sendResponse({ ok: true });
-    void openAutobotMisoRoom(cid);
+    if (windowOnly) void ensureAutobotMisoWindow().catch(() => {});
+    else void openAutobotMisoRoom(cid);
     return false;
   }
   if (msg.kind === 'touch') {
