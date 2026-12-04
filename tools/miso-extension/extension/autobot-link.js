@@ -1,21 +1,43 @@
-// 청소비서 미소 연동 — 오토봇 「이 PC의 미소 확장 연결하기」 받기
-// 오토봇 화면이 키를 #ma-x-val 에 넣고 'autobot-miso-ext-key' 를 쏘면, 키를 확장에 저장하고 'autobot-miso-ext-saved' 로 알린다.
-// 키 글자는 어디에도 찍지 않는다.
+// 청소비서 미소 연동 — 오토봇 화면과 확장 사이 다리
+// /miso-alimtalk: 연결 키를 받아 저장한다. 키 글자는 어디에도 찍지 않는다.
+// /inbox: 「미소 채팅방 열기」만 받아 오토봇 전용 미소 창으로 넘긴다.
 (() => {
   if (window.__cbAutobotLink) return;
-  if (location.origin !== 'https://auto.skcleantec.com' || !location.pathname.startsWith('/miso-alimtalk')) return;
+  if (location.origin !== 'https://auto.skcleantec.com') return;
+  const alimtalk = location.pathname.startsWith('/miso-alimtalk');
+  const inbox = location.pathname.startsWith('/inbox');
+  if (!alimtalk && !inbox) return;
   window.__cbAutobotLink = true;
-  document.addEventListener('autobot-miso-ext-key', () => {
-    const el = document.getElementById('ma-x-val');
-    const key = el && typeof el.value === 'string' ? el.value.trim() : '';
-    if (!/^mx_[A-Za-z0-9_-]{17,200}$/.test(key)) return;
-    try {
-      chrome.runtime.sendMessage({ kind: 'marks-autolink', key }, (res) => {
-        void chrome.runtime.lastError;
-        if (res && res.ok) document.dispatchEvent(new CustomEvent('autobot-miso-ext-saved', { detail: { linked: Boolean(res.linked) } }));
-      });
-    } catch (e) {
-      /* 확장이 다시 깔렸으면 화면을 새로고침하면 된다 */
-    }
-  });
+
+  if (alimtalk) {
+    document.addEventListener('autobot-miso-ext-key', () => {
+      const el = document.getElementById('ma-x-val');
+      const key = el && typeof el.value === 'string' ? el.value.trim() : '';
+      if (!/^mx_[A-Za-z0-9_-]{17,200}$/.test(key)) return;
+      try {
+        chrome.runtime.sendMessage({ kind: 'marks-autolink', key }, (res) => {
+          void chrome.runtime.lastError;
+          if (res && res.ok) document.dispatchEvent(new CustomEvent('autobot-miso-ext-saved', { detail: { linked: Boolean(res.linked) } }));
+        });
+      } catch {
+        /* 확장이 다시 깔렸으면 화면을 새로고침하면 된다 */
+      }
+    });
+  }
+
+  if (inbox) {
+    document.addEventListener('autobot-miso-room', (e) => {
+      const raw = e && e.detail ? e.detail.cid : '';
+      const cid = String(raw ?? '').trim();
+      if (!/^\d{5,10}$/.test(cid)) return;
+      try {
+        chrome.runtime.sendMessage({ kind: 'autobot-open-room', cid }, (res) => {
+          void chrome.runtime.lastError;
+          if (res && res.ok) document.dispatchEvent(new CustomEvent('autobot-miso-room-opened'));
+        });
+      } catch {
+        /* 확장이 없으면 오토봇이 빈 창과 고객번호 복사를 대신한다 */
+      }
+    });
+  }
 })();
