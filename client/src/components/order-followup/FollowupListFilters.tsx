@@ -6,7 +6,7 @@ import { HotFilterChip } from '../ui/FollowupHotMarkUi';
 import { ListPaginationBar } from '../ui/ListPaginationBar';
 import { SelectWithChevron } from '../ui/SelectWithChevron';
 import type { InquiryListPageSize } from '../../utils/listPagination';
-import type { FollowupBrandScope, FollowupListDateBasis, FollowupListFilterState } from './followupListQuery';
+import type { FollowupBrandScope, FollowupListDateBasis, FollowupListFilterState, FollowupPlatform } from './followupListQuery';
 
 const STATUS_CHIPS = [
   { value: '' as const, label: '전체' },
@@ -24,6 +24,7 @@ function followupFilterSummary(filters: FollowupListFilterState): string {
   else if (filters.datePreset === 'day') parts.push(`일별 ${filters.dateDayKey}`);
   if (filters.brandScope === 'work') parts.push('작업 브랜드');
   if (filters.phoneLock) parts.push('CRM 연락처');
+  if (filters.platform) parts.push(filters.platform === 'soomgo' ? '숨고' : '미소');
   if (filters.filterStatus) parts.push(ORDER_FOLLOWUP_STATUS_LABEL[filters.filterStatus]);
   if (filters.filterGoldDbOnly) parts.push('골드DB');
   if (filters.filterHotOnly) parts.push('내 가망');
@@ -59,6 +60,8 @@ export function FollowupListFilters({
   showBrandScope = false,
   phoneLock,
   onPhoneLockChange,
+  platform = '',
+  onPlatformChange,
   crmPhoneAvailable = false,
   listPage,
   listPageSize,
@@ -94,6 +97,9 @@ export function FollowupListFilters({
   showBrandScope?: boolean;
   phoneLock: boolean;
   onPhoneLockChange: (v: boolean) => void;
+  /** 유입 플랫폼 드롭다운 — 넘기면 보인다 */
+  platform?: FollowupPlatform;
+  onPlatformChange?: (v: FollowupPlatform) => void;
   crmPhoneAvailable?: boolean;
   listPage: number;
   listPageSize: InquiryListPageSize;
@@ -205,6 +211,21 @@ export function FollowupListFilters({
           </div>
 
           <div className="flex flex-wrap items-center gap-1 min-w-0">
+            {onPlatformChange ? (
+              <SelectWithChevron
+                aria-label="유입 플랫폼"
+                value={platform}
+                onChange={(event) => onPlatformChange(event.target.value as FollowupPlatform)}
+                className={`h-7 rounded-lg border px-2 text-[12px] ${
+                  platform ? 'border-slate-900 bg-slate-900 font-semibold text-white' : 'border-slate-200 bg-white text-slate-800'
+                }`}
+                wrapperClassName="w-28 shrink-0"
+              >
+                <option value="">전체 플랫폼</option>
+                <option value="soomgo">숨고</option>
+                <option value="miso">미소</option>
+              </SelectWithChevron>
+            ) : null}
             <input
               type="text"
               value={filterCustomerName}

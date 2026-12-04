@@ -286,6 +286,10 @@ export interface PendingInquiryPrefill {
   moveInDate: string | null;
   moveInDateUndecided?: boolean;
   memo: string | null;
+  /** 접수 유입경로 (서버가 내려줄 때) */
+  source?: string | null;
+  /** 이 접수에 저장된 CRM 견적 총액(원) — 서버가 내려줄 때 */
+  crmQuoteTotalWon?: number | null;
 }
 
 /** 동적 템플릿 추가 항목(공개 폼 렌더용) */

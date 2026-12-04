@@ -73,6 +73,7 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { canAccessTelecrm, telecrmHasPlatform } from '../../../utils/telecrmDashboardAccess';
 import { TelecrmAccessModal } from '../../../components/admin/TelecrmAccessModal';
 import { CrmSettingsDrawer } from '../../../components/crm/settings/CrmSettingsDrawer';
+import { isExpiringSafePhone } from '../../../utils/safePhoneExpiry';
 import { CrmOrderIssueDrawer } from '../../../components/crm/issue/CrmOrderIssueDrawer';
 import { CrmFollowupDrawer } from '../../../components/crm/followup/CrmFollowupDrawer';
 import { CrmQuickScheduleDrawer } from '../../../components/crm/quick-schedule/CrmQuickScheduleDrawer';
@@ -1985,7 +1986,7 @@ export function CrmPage() {
   }, [misoWebMode, handleMisoWebRoomChange, misoWebRefresh]);
 
   // 주소로 미소 방 바로 열기 — /crm?miso=고객번호 (오토봇 텔레그램 「CRM에서 채팅방 열기」)
-  useMisoRoomLink({
+  const misoRoomLink = useMisoRoomLink({
     enabled: !isMobileApp && misoPlatformEnabled,
     misoWebMode,
     extensionAvailable: misoWeb.available,
@@ -1997,6 +1998,7 @@ export function CrmPage() {
     },
     notify: showDispatchNotice,
   });
+  const openMisoRoom = misoRoomLink.openRoom;
 
   /** 알림의 「바로 열기」 — 미소 창에서 그 고객 방을 연다. 정보 갖고오기는 상담사가 누른다. */
   const openMisoWebAlert = useCallback(
@@ -2598,6 +2600,19 @@ export function CrmPage() {
 
   const applyFollowupToCrm = useCallback(
     (snapshot: CrmFollowupApplySnapshot, opts?: { closeDrawer?: boolean }) => {
+      // 미소 고객(유입경로 미소, 닉네임 = 미소 고객번호) → 미소 창에서 그 방으로 이동
+      const misoNo = (snapshot.nickname ?? '').replace(/\D/g, '');
+      const lead = snapshot.leadSource ?? '';
+      const isMisoCustomer =
+        /^\d{5,10}$/.test(misoNo) && (lead.includes('미소') || (!lead.includes('숨고') && (snapshot.nickname ?? '').trim() === misoNo));
+      if (isMisoCustomer && misoPlatformEnabled && !isMobileApp) {
+        applyFollowupFieldsToCrm(snapshot, opts);
+        // 방이 바뀌어도 「저장할까요?」를 묻지 않고, 가져온 내용을 미소 정보로 덮어쓰지 않게
+        lastIntakeChatIdRef.current = misoNo;
+        lastMisoAutoRef.current = { id: misoNo, at: Date.now() };
+        openMisoRoom(misoNo);
+        return;
+      }
       const needsSoomgoFill = followupIntakeExtrasNeedsSoomgoFill(snapshot);
       applyFollowupFieldsToCrm(snapshot, {
         ...opts,
@@ -2616,6 +2631,9 @@ export function CrmPage() {
     [
       applyFollowupFieldsToCrm,
       autoFillFollowupExtrasFromSoomgo,
+      isMobileApp,
+      misoPlatformEnabled,
+      openMisoRoom,
       openSoomgoChatForNickname,
       showDispatchNotice,
       soomgoBarOpen,
@@ -2722,7 +2740,10 @@ export function CrmPage() {
     const profIds = crmQuoteProfessionalOptionIdsFromLines(quoteLines);
     return {
       customerName: form?.customerName?.trim() || customerName.trim() || undefined,
-      customerPhone: outboundPhone.trim() || undefined,
+      // 안심번호(0504)는 발주서에 넣지 않는다 — 실제 연락처만
+      customerPhone:
+        [contactPhone, outboundPhone].map((p) => p.trim()).find((p) => p && !isExpiringSafePhone(p)) || undefined,
+      leadSource: form?.leadSource?.trim() || undefined,
       areaPyeong: pyeong.trim() || undefined,
       areaBasis: pyeong.trim() ? '공급' : undefined,
       address: form?.address?.trim() || undefined,
@@ -2742,6 +2763,7 @@ export function CrmPage() {
     };
   }, [
     customerName,
+    contactPhone,
     outboundPhone,
     pyeong,
     depositAmount,

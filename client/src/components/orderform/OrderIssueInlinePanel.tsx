@@ -49,6 +49,8 @@ export type CrmOrderIssueSeed = {
   professionalOptionIds?: Array<{ id: string; quantity?: number; unitAmount?: number | null }>;
   /** CRM 견적 항목별 내역 — 발주서 커스텀 필드 `crmQuoteBreakdown` prefill */
   crmQuoteBreakdown?: string;
+  /** CRM 접수란의 유입경로 — 발주서 유입경로 초기값 */
+  leadSource?: string;
 };
 
 export function OrderIssueInlinePanel({
@@ -78,6 +80,8 @@ export function OrderIssueInlinePanel({
       internalCustomerTone?: InternalCustomerTone | null;
       operatingCompanyId?: string | null;
       createdById?: string | null;
+      /** 접수 유입경로 */
+      source?: string | null;
     }>
   >([]);
   const [issueTemplatesLoaded, setIssueTemplatesLoaded] = useState(false);
@@ -109,6 +113,17 @@ export function OrderIssueInlinePanel({
     if (!def) return;
     setIssueLeadSource((prev) => (prev.trim() ? prev : def));
   }, [staffTenantSlug]);
+
+  // 접수에 유입경로가 있으면 그대로 — 연결한 접수의 유입경로 > CRM 접수란의 유입경로 > 기본값
+  const pendingLinkedSource =
+    pendingLinkOptions.find((o) => o.id === pendingLinkId)?.source?.trim() || '';
+  const seedLeadSource = crmSeed?.leadSource?.trim() || '';
+  const autoLeadSource = pendingLinkedSource || seedLeadSource;
+  const [autoLeadSourceApplied, setAutoLeadSourceApplied] = useState('');
+  if (autoLeadSource && autoLeadSourceApplied !== autoLeadSource) {
+    setAutoLeadSourceApplied(autoLeadSource);
+    setIssueLeadSource(autoLeadSource);
+  }
 
   useEffect(() => {
     const preferred = defaultOperatingCompanyId?.trim() || '';
@@ -153,6 +168,7 @@ export function OrderIssueInlinePanel({
             internalCustomerTone?: InternalCustomerTone | null;
             operatingCompanyId?: string | null;
             createdBy?: { id: string } | null;
+            source?: string | null;
           }>;
         }) => {
           setPendingLinkOptions(
@@ -163,6 +179,7 @@ export function OrderIssueInlinePanel({
               internalCustomerTone: i.internalCustomerTone ?? null,
               operatingCompanyId: i.operatingCompanyId ?? null,
               createdById: i.createdBy?.id ?? null,
+              source: i.source ?? null,
             })),
           );
         },

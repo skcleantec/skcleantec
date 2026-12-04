@@ -9,6 +9,10 @@ import bcrypt from 'bcryptjs';
 import { compareUserPasswordHash } from '../../lib/userPassword.js';
 import multer from 'multer';
 import { prisma } from '../../lib/prisma.js';
+import {
+  attachPendingInquiryCrm,
+  loadPendingInquiryCrmPrefill,
+} from './pendingInquiryPrefill.js';
 import { rematchInquiryDeposits } from '../bank-deposit/bankDepositTeam.service.js';
 import { scheduleFollowupBookingSync } from '../order-followups/orderFollowupBooking.service.js';
 import { normalizeCustomerLinkBlockOrder } from '../../lib/orderFormCustomerLinkBlocks.js';
@@ -904,62 +908,73 @@ const pendingInquiryForFormSelect = {
   moveInDate: true,
   moveInDateUndecided: true,
   memo: true,
+  id: true,
+  source: true,
 } satisfies Prisma.InquirySelect;
 
 type EditableOrderForm = Prisma.OrderFormGetPayload<{
   include: { inquiries: { select: typeof pendingInquiryForFormSelect } };
 }>;
 
-function mapPendingInquiry(row: {
-  customerName: string;
-  customerPhone: string;
-  customerPhone2: string | null;
-  customerEmail: string | null;
-  address: string;
-  addressDetail: string | null;
-  areaPyeong: number | null;
-  areaBasis: string | null;
-  exclusiveAreaSqm: number | null;
-  propertyType: string | null;
-  roomCount: number | null;
-  bathroomCount: number | null;
-  balconyCount: number | null;
-  kitchenCount: number | null;
-  preferredDate: Date | null;
-  preferredTime: string | null;
-  preferredTimeDetail: string | null;
-  buildingType: string | null;
-  moveInTiming: import('@prisma/client').MoveInTiming | null;
-  moveInDate: Date | null;
-  moveInDateUndecided: boolean;
-  memo: string | null;
-}) {
+async function mapPendingInquiry(
+  tenantId: string,
+  row: {
+    id: string;
+    source: string | null;
+    customerName: string;
+    customerPhone: string;
+    customerPhone2: string | null;
+    customerEmail: string | null;
+    address: string;
+    addressDetail: string | null;
+    areaPyeong: number | null;
+    areaBasis: string | null;
+    exclusiveAreaSqm: number | null;
+    propertyType: string | null;
+    roomCount: number | null;
+    bathroomCount: number | null;
+    balconyCount: number | null;
+    kitchenCount: number | null;
+    preferredDate: Date | null;
+    preferredTime: string | null;
+    preferredTimeDetail: string | null;
+    buildingType: string | null;
+    moveInTiming: import('@prisma/client').MoveInTiming | null;
+    moveInDate: Date | null;
+    moveInDateUndecided: boolean;
+    memo: string | null;
+  },
+) {
+  const crm = await loadPendingInquiryCrmPrefill(prisma, tenantId, row.id, row.source);
   // 일반 발급으로 자동 생성된 플레이스홀더 주소는 고객에게 빈 값으로 노출(주소 검색 가능하게)
   const addressForForm = customerFormAddressFromInquiry(row.address);
-  return {
-    customerName: row.customerName,
-    customerPhone: row.customerPhone,
-    customerPhone2: row.customerPhone2,
-    customerEmail: row.customerEmail,
-    address: addressForForm,
-    addressDetail: row.addressDetail,
-    areaPyeong: row.areaPyeong,
-    areaBasis: row.areaBasis,
-    exclusiveAreaSqm: row.exclusiveAreaSqm ?? null,
-    propertyType: row.propertyType,
-    roomCount: row.roomCount,
-    bathroomCount: row.bathroomCount,
-    balconyCount: row.balconyCount,
-    kitchenCount: row.kitchenCount,
-    preferredDate: dateToKstYmd(row.preferredDate),
-    preferredTime: row.preferredTime,
-    preferredTimeDetail: row.preferredTimeDetail,
-    buildingType: row.buildingType,
-    moveInTiming: row.moveInTiming,
-    moveInDate: dateToKstYmd(row.moveInDate),
-    moveInDateUndecided: row.moveInDateUndecided,
-    memo: row.memo,
-  };
+  return attachPendingInquiryCrm(
+    {
+      customerName: row.customerName,
+      customerPhone: row.customerPhone,
+      customerPhone2: row.customerPhone2,
+      customerEmail: row.customerEmail,
+      address: addressForForm,
+      addressDetail: row.addressDetail,
+      areaPyeong: row.areaPyeong,
+      areaBasis: row.areaBasis,
+      exclusiveAreaSqm: row.exclusiveAreaSqm ?? null,
+      propertyType: row.propertyType,
+      roomCount: row.roomCount,
+      bathroomCount: row.bathroomCount,
+      balconyCount: row.balconyCount,
+      kitchenCount: row.kitchenCount,
+      preferredDate: dateToKstYmd(row.preferredDate),
+      preferredTime: row.preferredTime,
+      preferredTimeDetail: row.preferredTimeDetail,
+      buildingType: row.buildingType,
+      moveInTiming: row.moveInTiming,
+      moveInDate: dateToKstYmd(row.moveInDate),
+      moveInDateUndecided: row.moveInDateUndecided,
+      memo: row.memo,
+    },
+    crm,
+  );
 }
 
 /** 미제출 발주서 편집 가능 페이로드(고객 `/order/:token`·마케터 편집기 공용) */
@@ -981,7 +996,7 @@ async function buildEditableOrderPayload(
   opts?: { overrideTemplateId?: string | null },
 ) {
   const pendingRow = form.inquiries[0];
-  const pendingInquiry = pendingRow ? mapPendingInquiry(pendingRow) : null;
+  const pendingInquiry = pendingRow ? await mapPendingInquiry(form.tenantId, pendingRow) : null;
 
   const [options, professionalOptions, formConfig, tenantFormCfg, template, publicBranding] =
     await Promise.all([
@@ -2182,7 +2197,7 @@ router.get('/issue-form', authMiddleware, requireStaffPermission('orderform.issu
     getPublicTemplateForForm(prisma, tenantId, resolved ? resolved.id : null),
   ]);
 
-  let pendingInquiry: ReturnType<typeof mapPendingInquiry> | null = null;
+  let pendingInquiry: Awaited<ReturnType<typeof mapPendingInquiry>> | null = null;
   let pendingOperatingCompanyId: string | null = null;
   if (pendingInquiryId) {
     const row = await prisma.inquiry.findFirst({
@@ -2193,7 +2208,7 @@ router.get('/issue-form', authMiddleware, requireStaffPermission('orderform.issu
       },
     });
     if (row) {
-      pendingInquiry = mapPendingInquiry(row);
+      pendingInquiry = await mapPendingInquiry(tenantId, row);
       pendingOperatingCompanyId = row.operatingCompanyId;
     }
   }
