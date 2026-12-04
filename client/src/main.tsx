@@ -5,12 +5,14 @@ import App from './App.tsx'
 import { RoutePageFallback } from './components/ui/RoutePageFallback'
 import { installCbiseoHardwareBack } from './utils/cbiseoNativeApp'
 import { installHardNavigateOnMenuChange } from './utils/hardNavigateOnMenuChange'
+import { installServerUpdateNotice } from './utils/serverUpdateNotice'
 import {
   isChunkLoadError,
   reloadOnceForStaleChunk,
   scheduleClearChunkReloadGuard,
 } from './utils/lazyWithRetry'
 
+installServerUpdateNotice()
 installHardNavigateOnMenuChange()
 installCbiseoHardwareBack()
 
