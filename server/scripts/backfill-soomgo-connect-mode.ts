@@ -6,7 +6,10 @@
  *   npx tsx scripts/backfill-soomgo-connect-mode.ts
  * DATABASE_URL 은 server/.env.staging 이 덮어쓴 공개 Proxy 만 허용한다.
  * 운영 대상(SKCT_TARGET_DATABASE_URL)과 같으면 거절한다.
- * 운영 반영은 main 배포 때, 운영 DATABASE_URL 로 같은 명령을 한 번 더 실행한다.
+ *
+ * 운영(main 반영 때, 운영 서비스 셸에서 한 번):
+ *   SOOMGO_CONNECT_MODE_BACKFILL_TARGET=production npx tsx scripts/backfill-soomgo-connect-mode.ts
+ * 로컬에 .env.staging 이 있으면 운영 주소로 바뀌지 않고 거절된다.
  */
 import '../src/env.js';
 import { prisma } from '../src/lib/prisma.js';
@@ -27,25 +30,38 @@ function hostOf(url: string | undefined): string {
   }
 }
 
-function assertStagingProxy(): void {
+function assertAllowedDatabase(): 'staging' | 'production' {
   const dbHost = hostOf(process.env.DATABASE_URL);
   const prodHost = hostOf(process.env.SKCT_TARGET_DATABASE_URL);
-  if (process.env.GUIDE_DEMO_TARGET_DB === 'production') {
-    console.error('backfill refused: production target flag is set');
-    process.exit(1);
-  }
+  const wantProduction = process.env.SOOMGO_CONNECT_MODE_BACKFILL_TARGET?.trim() === 'production';
   if (!dbHost.endsWith('.rlwy.net')) {
     console.error('backfill refused: database is not a Railway proxy');
+    process.exit(1);
+  }
+  if (wantProduction) {
+    if (process.env.GUIDE_DEMO_TARGET_DB === 'production') {
+      console.error('backfill refused: use SOOMGO_CONNECT_MODE_BACKFILL_TARGET only');
+      process.exit(1);
+    }
+    if (prodHost && dbHost !== prodHost) {
+      console.error('backfill refused: database is not the production target');
+      process.exit(1);
+    }
+    return 'production';
+  }
+  if (process.env.GUIDE_DEMO_TARGET_DB === 'production') {
+    console.error('backfill refused: production target flag is set');
     process.exit(1);
   }
   if (prodHost && dbHost === prodHost) {
     console.error('backfill refused: database matches the production target');
     process.exit(1);
   }
+  return 'staging';
 }
 
 async function main() {
-  assertStagingProxy();
+  const target = assertAllowedDatabase();
   const rows = await prisma.tenantFeature.findMany({
     where: { moduleId: MODULE_ID },
     select: { tenantId: true, meta: true },
@@ -74,7 +90,7 @@ async function main() {
     setBridge += 1;
   }
 
-  console.log(JSON.stringify({ scanned: rows.length, setBridge, skipped }));
+  console.log(JSON.stringify({ target, scanned: rows.length, setBridge, skipped }));
 }
 
 main()
