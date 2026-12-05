@@ -75,6 +75,12 @@ async function placeWindow(args) {
   return { ok: true, created: true };
 }
 
+async function requireRightAccount() {
+  const st = await status();
+  if (st.wrongAccount) {
+    throw codeErr('WRONG_ACCOUNT', `숨고 창이 다른 브랜드 계정(${st.account})으로 로그인돼 있습니다. 숨고 창에서 로그아웃한 뒤 ${st.brand?.name ?? '작업 브랜드'} 계정으로 로그인해 주세요.`);
+  }
+}
 async function requireTab() {
   const t = await findSoomgoTab();
   if (!t) throw codeErr('NO_WINDOW', '숨고 창이 없습니다. CRM에서 「숨고 연동」을 다시 켜 주세요.');
@@ -177,10 +183,13 @@ async function status() {
     if (account && (await accountFitsBrand(cur.key, account))) await rememberAccount(cur.key, account);
     else account = ((await chrome.storage.local.get('brandAccounts')).brandAccounts || {})[cur.key] || null; // 채팅방 화면엔 계정 그림이 없다
   }
+  // 이 브랜드가 아닌 다른 브랜드 계정으로 로그인돼 있으면 「로그인 안 됨」으로 보고 일을 막는다(엉뚱한 계정으로 보내지 않게)
+  const wrongAccount = Boolean(loggedIn && account && cur?.key && !(await accountFitsBrand(cur.key, account)));
   return {
     ok: true,
     window: true,
-    loggedIn,
+    loggedIn: loggedIn && !wrongAccount,
+    wrongAccount,
     page: pageMode(url),
     chatId: chatIdFromUrl(url),
     inChatRoom: Boolean(chatIdFromUrl(url)),
@@ -754,6 +763,7 @@ async function tryExtractSafePhone(tabId) {
 
 // ───────────── 정보 갖고오기 (ChatRoomManager.extract_current_chat) ─────────────
 async function extract(args) {
+  await requireRightAccount();
   const tab = await requireTab();
   const tabId = tab.id;
   const chatId = chatIdFromUrl(tab.url);
@@ -862,6 +872,7 @@ async function backToList() {
 
 /** 닉네임(고객명)으로 채팅 목록 검색 → 방 열기 (chat_list_search.open_chat_room_by_nickname) */
 async function openByNickname(args) {
+  await requireRightAccount();
   const nickname = String(args?.nickname || '').trim();
   const customerName = String(args?.customerName || '').trim();
   const address = String(args?.address || '').trim();
@@ -900,6 +911,7 @@ async function openByNickname(args) {
 // ───────────── 보내기 ─────────────
 /** 열린 채팅방에 글을 보낸다. 실제 고객에게 간다 — CRM 「보내기」에서만 부른다. */
 async function sendText(args) {
+  await requireRightAccount();
   const text = String(args?.text || '');
   if (!text.trim()) throw codeErr('BAD_ARGS', '보낼 글이 없습니다.');
   const tab = await requireTab();
@@ -915,6 +927,7 @@ async function sendText(args) {
 
 /** 입력칸에 글만 넣는다(보내지 않음) — 상담사가 확인 후 직접 보낸다 */
 async function putText(args) {
+  await requireRightAccount();
   const tab = await requireTab();
   const ok = await run(tab.id, function (text) {
     var input = document.querySelector('textarea[name="message-input"], textarea.message-input') || document.querySelector('textarea');
