@@ -48,7 +48,7 @@ import {
   updateBankAccount,
 } from './bankDeposit.service.js';
 
-const STATUSES = ['AUTO_LINKED', 'NEEDS_REVIEW', 'LINKED', 'IGNORED', 'CANCELLED'];
+import { isBankDepositListStatus } from './bankDepositList.logic.js';
 const KINDS = ['DEPOSIT', 'BALANCE', 'TOTAL', 'OTHER'];
 
 function userOf(req: Request): AuthPayload | undefined {
@@ -332,7 +332,7 @@ bankDepositRouter.get('/', requireStaffPermission('inquiry.view'), async (req, r
     return;
   }
   const status = typeof req.query.status === 'string' ? req.query.status : null;
-  if (status && !STATUSES.includes(status)) {
+  if (status && !isBankDepositListStatus(status)) {
     res.status(400).json({ error: '상태 구분이 올바르지 않아요.' });
     return;
   }

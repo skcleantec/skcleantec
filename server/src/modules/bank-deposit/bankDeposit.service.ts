@@ -17,6 +17,7 @@ import {
   unparsedRecord,
 } from './bankDepositIngest.logic.js';
 import { depositListCounts } from './bankDepositCancel.logic.js';
+import { depositListBaseWhere, depositListItemWhere } from './bankDepositList.logic.js';
 import { manualDepositProblems, tombstoneBlocks } from './bankDepositSettings.logic.js';
 import { matchStoredDeposit } from './bankDepositMatch.service.js';
 import { publishBankDeposit } from './bankDepositPublish.js';
@@ -728,19 +729,19 @@ export async function listBankDeposits(
     offset: number;
   },
 ) {
-  const whereBase = {
+  const filter = {
     tenantId: params.tenantId,
-    depositedAt: { gte: params.range.gte, lte: params.range.lte },
-    ...(params.operatingCompanyId ? { operatingCompanyId: params.operatingCompanyId } : {}),
+    range: params.range,
+    status: params.status,
+    kind: params.kind,
+    operatingCompanyId: params.operatingCompanyId,
+    q: params.q,
   };
-  const [items, grouped] = await Promise.all([
+  const whereBase = depositListBaseWhere(filter);
+  const whereItems = depositListItemWhere(filter);
+  const [items, grouped, total] = await Promise.all([
     db.bankDeposit.findMany({
-      where: {
-        ...whereBase,
-        ...(params.status ? { status: params.status } : {}),
-        ...(params.kind ? { linkedKind: params.kind } : {}),
-        ...(params.q ? { depositorName: { contains: params.q, mode: 'insensitive' as const } } : {}),
-      },
+      where: whereItems,
       orderBy: { depositedAt: 'desc' },
       take: params.limit,
       skip: params.offset,
@@ -751,6 +752,7 @@ export async function listBankDeposits(
       where: whereBase,
       _count: { _all: true },
     }),
+    db.bankDeposit.count({ where: whereItems }),
   ]);
   const counts = depositListCounts(grouped.map((group) => ({ status: group.status, n: group._count._all })));
   const linked = await withLinkedSummaries(db, params.tenantId, items);
@@ -761,6 +763,7 @@ export async function listBankDeposits(
       ingestedAt: createdAt.toISOString(),
     })),
     counts,
+    total,
   };
 }
 
