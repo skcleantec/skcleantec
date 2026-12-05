@@ -804,7 +804,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return { ok: false, code: e?.code || 'ERROR', error: e?.message || String(e) };
     }
   };
-  const p = busyFree ? job() : (queue = queue.then(job, job));
+  const counted = async () => {
+    busyJobs++;
+    try {
+      return await job();
+    } finally {
+      busyJobs--;
+    }
+  };
+  const p = busyFree ? job() : (queue = queue.then(counted, counted));
   p.then(sendResponse);
   return true;
 });
@@ -818,3 +826,60 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
   for (const t of crmTabs) chrome.tabs.sendMessage(t.id, { kind: 'event', event }).catch(() => {});
 });
+
+// ───────────── 폴더판 저절로 새 버전 받기 ─────────────
+// 2분마다 배포 파일(latest.json)을 보고, 새 버전이면 PC 도우미(설치 묶음이 등록한 com.cbiseo.soomgo_updater)에게 받아 달라고 한다.
+// 폴더에 새 파일이 들어오면 숨고 일을 하고 있지 않을 때 스스로 다시 읽는다. 도우미가 없으면 10분 작업이 받는다.
+const LATEST_URL = 'https://raw.githubusercontent.com/skcleantec/skcleantec/staging/tools/soomgo-extension/dist/latest.json';
+const NATIVE_HOST = 'com.cbiseo.soomgo_updater';
+let busyJobs = 0;
+function verNum(v) {
+  return String(v || '').split('.').map((x) => parseInt(x, 10) || 0).reduce((a, x) => a * 1000 + x, 0);
+}
+async function diskVersion() {
+  const d = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+  return d && d.version ? d.version : null;
+}
+async function reloadIfNewOnDisk() {
+  const disk = await diskVersion();
+  if (!disk || verNum(disk) <= verNum(chrome.runtime.getManifest().version)) return false;
+  if (busyJobs > 0) return false; // 정보 갖고오기·보내기 중에는 기다린다
+  chrome.runtime.reload();
+  return true;
+}
+function nativeUpdate(latest) {
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendNativeMessage(
+        NATIVE_HOST,
+        { cmd: 'update', ...(latest ? { version: latest.version, zip: latest.zip, sha256: latest.sha256 } : {}) },
+        (res) => resolve(chrome.runtime.lastError || !res ? { ok: false } : res),
+      );
+    } catch {
+      resolve({ ok: false });
+    }
+  });
+}
+async function checkRemote() {
+  if (chrome.runtime.getManifest().update_url) return;
+  try {
+    if (await reloadIfNewOnDisk()) return;
+    const res = await fetch(LATEST_URL, { cache: 'no-store' });
+    if (!res.ok) return;
+    const j = await res.json();
+    if (!j || typeof j.version !== 'string' || typeof j.zip !== 'string' || !/^[0-9a-f]{64}$/i.test(String(j.sha256 || ''))) return;
+    if (verNum(j.version) <= verNum(chrome.runtime.getManifest().version)) return;
+    const disk = await diskVersion();
+    if (!disk || verNum(disk) < verNum(j.version)) await nativeUpdate(j);
+    await reloadIfNewOnDisk();
+  } catch {
+    /* 다음에 */
+  }
+}
+if (!chrome.runtime.getManifest().update_url) {
+  chrome.alarms.create('cbSoomgoVer', { periodInMinutes: 2 });
+  chrome.alarms.onAlarm.addListener((a) => {
+    if (a.name === 'cbSoomgoVer') void checkRemote();
+  });
+  void checkRemote();
+}
