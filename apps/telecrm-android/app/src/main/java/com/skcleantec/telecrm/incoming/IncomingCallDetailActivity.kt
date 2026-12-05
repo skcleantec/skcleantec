@@ -155,6 +155,7 @@ class IncomingCallDetailActivity : AppCompatActivity() {
             }
         }
         CustomerSheets.misoRoomButton(c, src)?.let { second += it }
+        CustomerSheets.soomgoRoomButton(c, src, inq ?: followup())?.let { second += it }
         if (second.isNotEmpty()) inner.addView(DetailKit.buttonRow(c, *second.toTypedArray()))
         card.addView(inner)
         headerSlot.addView(card)

@@ -53,10 +53,17 @@ class SoomgoWebActivity : AppCompatActivity() {
     private lateinit var brandTitle: TextView
     private lateinit var brandChips: LinearLayout
     private lateinit var phraseStrip: LinearLayout
+    private lateinit var backLabel: TextView
     private val main = Handler(Looper.getMainLooper())
     private var brands: List<Brand> = emptyList()
     private var current: Brand? = null
     private var pendingRoom: String? = null
+    /** 업무·고객 화면에서 「숨고」로 들어온 고객 — 채팅 목록에서 닉네임으로 찾아 방을 연다 */
+    private data class FindReq(val nick: String, val name: String, val address: String)
+    private var pendingFind: FindReq? = null
+    private var finding = false
+    /** 업무 화면에서 고객 방을 열고 들어왔으면, 뒤로가기 한 번에 업무로 돌아간다 */
+    private var cameFromWork = false
     private var loginTries = 0
     private var switching = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -145,11 +152,19 @@ class SoomgoWebActivity : AppCompatActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                // 업무에서 고객 방으로 들어왔으면 숨고 목록을 거치지 않고 바로 업무로
+                if (cameFromWork) {
+                    finish()
+                    return
+                }
                 if (web.canGoBack() && (web.url ?: "").contains("/pro/chats/")) web.goBack() else finish()
             }
         })
 
         pendingRoom = roomFrom(intent)
+        pendingFind = findFrom(intent)
+        cameFromWork = pendingRoom != null || pendingFind != null
+        renderBackLabel()
         val wantBrand = intent?.data?.getQueryParameter("brand") ?: intent?.getStringExtra(EXTRA_BRAND)
         loadBrands(wantBrand)
     }
@@ -166,10 +181,12 @@ class SoomgoWebActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(6), dp(8), dp(6))
         }
-        row.addView(DetailKit.text(this, "‹", 24f, Color.WHITE).apply {
+        backLabel = DetailKit.text(this, "‹", 24f, Color.WHITE).apply {
             setPadding(dp(10), 0, dp(10), dp(2))
+            contentDescription = "돌아가기"
             setOnClickListener { finish() }
-        })
+        }
+        row.addView(backLabel)
         brandTitle = DetailKit.text(this, "숨고", 16f, Color.WHITE, bold = true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -189,6 +206,19 @@ class SoomgoWebActivity : AppCompatActivity() {
             addView(brandChips)
         })
         return topBar
+    }
+
+    private fun renderBackLabel() {
+        if (!::backLabel.isInitialized) return
+        if (cameFromWork) {
+            backLabel.text = "‹ 업무"
+            backLabel.textSize = 14f
+            backLabel.setTypeface(backLabel.typeface, android.graphics.Typeface.BOLD)
+            backLabel.setPadding(dp(10), dp(4), dp(12), dp(4))
+        } else {
+            backLabel.text = "‹"
+            backLabel.textSize = 24f
+        }
     }
 
     private fun renderBrandBar() {
@@ -285,7 +315,9 @@ class SoomgoWebActivity : AppCompatActivity() {
         loadPhrases()
         Toast.makeText(this, "${to.name} 숨고로 바꾸는 중…", Toast.LENGTH_SHORT).show()
         // 2) 숨고 쿠키 비우고, 바꿀 브랜드 보관본을 넣는다
-        cm.removeAllCookies {
+        // 숨고 쿠키만 지운다 — removeAllCookies 는 미소 인증까지 지워 미소 방이 다시 인증을 요구했다
+        clearSoomgoCookies(cm)
+        run {
             val saved = prefs().getString(KEY_SESSION + to.id, null)
             if (!saved.isNullOrBlank()) {
                 saved.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { pair ->
@@ -303,6 +335,19 @@ class SoomgoWebActivity : AppCompatActivity() {
         }
     }
 
+    /** 숨고(soomgo.com) 쿠키만 만료시킨다. 같은 앱의 미소·청소비서 로그인 쿠키는 그대로 둔다 */
+    private fun clearSoomgoCookies(cm: CookieManager) {
+        for (u in listOf("https://soomgo.com", "https://www.soomgo.com", "https://api.soomgo.com")) {
+            val raw = cm.getCookie(u) ?: continue
+            raw.split(";").map { it.trim().substringBefore("=").trim() }.filter { it.isNotBlank() }.distinct().forEach { n ->
+                cm.setCookie(u, "$n=; Max-Age=0; Path=/")
+                cm.setCookie(u, "$n=; Max-Age=0; Path=/; Domain=.soomgo.com")
+                cm.setCookie(u, "$n=; Max-Age=0; Path=/; Domain=soomgo.com")
+            }
+        }
+        cm.flush()
+    }
+
     private fun saveSession(brandId: String) {
         val c = CookieManager.getInstance().getCookie(SOOMGO) ?: return
         if (c.isBlank()) return
@@ -315,6 +360,10 @@ class SoomgoWebActivity : AppCompatActivity() {
         if (isProUrl(url)) {
             loginTries = 0
             saveSession(b.id)
+            if (pendingFind != null && !switching && !finding) {
+                val path = Uri.parse(url).path?.trimEnd('/') ?: ""
+                if (path == "/pro/chats") runFind() else web.loadUrl(CHAT_LIST)
+            }
             return
         }
         if (url.contains("/login") || url.contains("/sign")) {
@@ -474,17 +523,76 @@ class SoomgoWebActivity : AppCompatActivity() {
 
     // ───────────── 방 바로 열기 ─────────────
 
+    private val findScript: String by lazy {
+        try {
+            assets.open("soomgo/find-room.js").bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    /** 채팅 목록 검색칸에 닉네임을 넣고, 맞는 채팅방이 하나면 그 방을 연다 */
+    private fun runFind() {
+        val req = pendingFind ?: return
+        if (findScript.isBlank()) {
+            pendingFind = null
+            Toast.makeText(this, "숨고 방 찾기 기능을 불러오지 못했어요", Toast.LENGTH_LONG).show()
+            return
+        }
+        finding = true
+        Toast.makeText(this, "숨고에서 「${req.nick.ifBlank { req.name }}」 채팅방을 찾는 중…", Toast.LENGTH_SHORT).show()
+        val call = "window.__cbFindRoom(${JSONObject.quote(req.nick)},${JSONObject.quote(req.name)},${JSONObject.quote(req.address)});"
+        web.evaluateJavascript("$findScript\n$call", null)
+        val started = System.currentTimeMillis()
+        fun poll() {
+            if (isDestroyed) return
+            web.evaluateJavascript("(function(){var r=window.__cbFindRoomResult;return r?JSON.stringify(r):'';})()") { raw ->
+                val txt = try {
+                    if (raw == null || raw == "null") "" else org.json.JSONArray("[$raw]").optString(0)
+                } catch (e: Exception) {
+                    ""
+                }
+                if (txt.isBlank()) {
+                    if (System.currentTimeMillis() - started < 25000) main.postDelayed({ poll() }, 400)
+                    else {
+                        finding = false
+                        pendingFind = null
+                        Toast.makeText(this, "숨고 채팅방을 찾지 못했어요. 목록에서 직접 골라 주세요", Toast.LENGTH_LONG).show()
+                    }
+                    return@evaluateJavascript
+                }
+                finding = false
+                pendingFind = null
+                val r = try { JSONObject(txt) } catch (e: Exception) { JSONObject() }
+                val chatId = r.optString("chatId")
+                if (r.optBoolean("ok") && chatId.isNotBlank()) {
+                    web.loadUrl(roomUrl(chatId))
+                } else {
+                    Toast.makeText(this, r.optString("error").ifBlank { "숨고 채팅방을 찾지 못했어요" }, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        main.postDelayed({ poll() }, 600)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val room = roomFrom(intent) ?: return
+        val room = roomFrom(intent)
+        val find = findFrom(intent)
+        if (room == null && find == null) return
+        cameFromWork = true
+        renderBackLabel()
         val want = intent.data?.getQueryParameter("brand") ?: intent.getStringExtra(EXTRA_BRAND)
         val target = brands.firstOrNull { it.id == want }
+        pendingFind = if (room == null) find else null
         if (target != null && target.id != current?.id) {
             pendingRoom = room
             switchBrand(target)
-        } else {
+        } else if (room != null) {
             web.loadUrl(roomUrl(room))
+        } else {
+            web.loadUrl(CHAT_LIST)
         }
     }
 
@@ -511,6 +619,29 @@ class SoomgoWebActivity : AppCompatActivity() {
         private const val KEY_SESSION = "session_"
         const val EXTRA_ROOM = "soomgo_room"
         const val EXTRA_BRAND = "soomgo_brand"
+        const val EXTRA_NICK = "soomgo_nick"
+        const val EXTRA_NAME = "soomgo_name"
+        const val EXTRA_ADDR = "soomgo_addr"
+
+        /** 숨고 고객(닉네임)으로 채팅방 열기 — 채팅 목록 검색으로 찾는다 (PC 확장과 같은 규칙) */
+        fun openByNickname(context: Context, nickname: String, customerName: String, address: String, brandId: String?) {
+            val i = Intent(context, SoomgoWebActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(EXTRA_NICK, nickname)
+                .putExtra(EXTRA_NAME, customerName)
+                .putExtra(EXTRA_ADDR, address)
+            if (!brandId.isNullOrBlank()) i.putExtra(EXTRA_BRAND, brandId)
+            if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(i)
+        }
+
+        private fun findFrom(intent: Intent?): FindReq? {
+            intent ?: return null
+            val nick = intent.getStringExtra(EXTRA_NICK)?.trim().orEmpty()
+            val name = intent.getStringExtra(EXTRA_NAME)?.trim().orEmpty()
+            if (nick.length < 2 && name.length < 2) return null
+            return FindReq(nick, name, intent.getStringExtra(EXTRA_ADDR)?.trim().orEmpty())
+        }
 
         fun roomUrl(chatId: String) = "https://soomgo.com/pro/chats/$chatId?from=chatroom"
 

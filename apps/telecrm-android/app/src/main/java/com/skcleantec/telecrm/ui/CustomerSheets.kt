@@ -83,6 +83,120 @@ object CustomerSheets {
         }
     }
 
+    /**
+     * 숨고 고객이면 숨고 창에서 그 고객 채팅방을 바로 여는 버튼.
+     * 채팅방 번호가 저장돼 있지 않아 숨고 채팅 목록에서 닉네임(없으면 고객명)으로 찾는다(PC 확장과 같은 규칙).
+     * row 의 브랜드(operatingCompanyId)로 숨고 계정을 맞춘다. 뒤로가기 한 번에 이 화면으로 돌아온다.
+     */
+    fun soomgoRoomButton(c: Context, src: DetailKit.Source?, row: JSONObject?, heightDp: Int = 38): TextView? {
+        if (src == null || !src.isSoomgo || row == null) return null
+        val nick = DetailKit.str(row, "nickname")
+        val name = DetailKit.str(row, "customerName")
+        if (nick.length < 2 && name.length < 2) return null
+        val brand = DetailKit.str(row, "operatingCompanyId").ifBlank { null }
+        return DetailKit.button(c, "숨고 채팅방", heightDp = heightDp) {
+            com.skcleantec.telecrm.soomgo.SoomgoWebActivity.openByNickname(c, nick, name, DetailKit.str(row, "address"), brand)
+        }.apply {
+            background = DetailKit.rounded(Color.parseColor("#CCFBF1"), 10, c, Color.parseColor("#5EEAD4"))
+            setTextColor(Color.parseColor("#0F766E"))
+        }
+    }
+
+    // ── 부재·보류 접촉 이력 ───────────────────────────
+
+    /** 목록 한 줄 요약: 「부재 3회 · 통화 5회(연결 1) · 마지막 12/04 15:20 부재」 — 이력이 없으면 null */
+    fun contactLine(row: JSONObject): String? {
+        val sum = row.optJSONObject("contactSummary")
+        val defer = sum?.optInt("deferCount", row.optInt("deferCount", 0)) ?: row.optInt("deferCount", 0)
+        val calls = sum?.optInt("callCount", 0) ?: 0
+        val connected = sum?.optInt("connectedCount", 0) ?: 0
+        val lastAt = sum?.let { DetailKit.str(it, "lastContactAt") }.orEmpty()
+        val lastKind = sum?.let { contactKindLabel(DetailKit.str(it, "lastContactKind")) }.orEmpty()
+        val parts = mutableListOf<String>()
+        parts += "부재 ${defer}회"
+        if (calls > 0) parts += "통화 ${calls}회" + if (connected > 0) "(연결 $connected)" else "(연결 없음)"
+        if (lastAt.isNotBlank()) parts += "마지막 ${DetailKit.short(lastAt)}" + if (lastKind.isNotBlank()) " $lastKind" else ""
+        if (defer == 0 && calls == 0 && lastAt.isBlank()) return null
+        return parts.joinToString(" · ")
+    }
+
+    private fun contactKindLabel(kind: String): String = when (kind.uppercase()) {
+        "NO_ANSWER" -> "안 받음"
+        "CONNECTED" -> "통화됨"
+        "DIAL_ATTEMPT" -> "전화 걺"
+        "DEFER", "DEFERRED" -> "부재"
+        "STATUS", "STATUS_CHANGE" -> "상태 변경"
+        "MEMO" -> "메모"
+        "SMS" -> "문자"
+        else -> ""
+    }
+
+    /** 접촉 이력 창 — 언제·누가·무엇(부재·통화·상태 변경)을 했는지 최신순 */
+    fun openContactHistory(activity: AppCompatActivity, row: JSONObject, token: String, api: com.skcleantec.telecrm.api.ApiClient) {
+        val c = activity
+        val id = DetailKit.str(row, "id")
+        if (id.isBlank()) return
+        val root = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, DetailKit.dp(c, 16))
+        }
+        val t = Target(DetailKit.str(row, "customerName"), DetailKit.str(row, "customerPhone"), DetailKit.str(row, "inquiryId").ifBlank { null })
+        root.addView(header(c, "접촉 이력", t))
+        contactLine(row)?.let {
+            root.addView(DetailKit.text(c, it, 12f, Color.parseColor("#B91C1C"), bold = true).apply {
+                setPadding(DetailKit.dp(c, 16), 0, DetailKit.dp(c, 16), DetailKit.dp(c, 8))
+            })
+        }
+        val list = DetailKit.card(c)
+        list.addView(DetailKit.text(c, "불러오는 중…", 12f, DetailKit.MUTED).apply {
+            setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12))
+        })
+        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = DetailKit.dp(c, 12)
+            marginEnd = DetailKit.dp(c, 12)
+        })
+        val dialog = sheet(activity, root)
+        dialog.show()
+        Thread {
+            val res = api.followupContactHistory(token, id)
+            activity.runOnUiThread {
+                if (!dialog.isShowing) return@runOnUiThread
+                list.removeAllViews()
+                val items = res.getOrNull()?.optJSONArray("items")
+                if (items == null || items.length() == 0) {
+                    list.addView(DetailKit.text(c, res.exceptionOrNull()?.message ?: "남은 접촉 기록이 없어요.", 12f, DetailKit.MUTED).apply {
+                        setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12))
+                    })
+                    return@runOnUiThread
+                }
+                for (i in 0 until items.length()) {
+                    val it = items.optJSONObject(i) ?: continue
+                    if (i > 0) list.addView(DetailKit.divider(c))
+                    val at = DetailKit.str(it, "at").ifBlank { DetailKit.str(it, "createdAt") }
+                    val kind = DetailKit.str(it, "kind").ifBlank { DetailKit.str(it, "action") }
+                    val label = DetailKit.str(it, "label").ifBlank { contactKindLabel(kind).ifBlank { kind } }
+                    val who = DetailKit.str(it, "actorName").ifBlank { it.optJSONObject("actor")?.let { a -> DetailKit.str(a, "name") }.orEmpty() }
+                    val dur = it.optInt("durationSec", 0)
+                    val line = LinearLayout(c).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 9), DetailKit.dp(c, 12), DetailKit.dp(c, 9))
+                    }
+                    val tone = when (kind.uppercase()) {
+                        "NO_ANSWER", "DEFER", "DEFERRED" -> Color.parseColor("#B91C1C")
+                        "CONNECTED" -> Color.parseColor("#15803D")
+                        else -> DetailKit.INK
+                    }
+                    line.addView(DetailKit.text(c, listOf(label, DetailKit.duration(dur).takeIf { dur > 0 }.orEmpty()).filter { s -> s.isNotBlank() }.joinToString(" · "), 13f, tone, bold = true))
+                    val meta = listOf(DetailKit.dateTime(at), who).filter { s -> s.isNotBlank() }.joinToString(" · ")
+                    if (meta.isNotBlank()) line.addView(DetailKit.text(c, meta, 11f, DetailKit.MUTED).apply { setPadding(0, DetailKit.dp(c, 2), 0, 0) })
+                    val note = DetailKit.str(it, "note")
+                    if (note.isNotBlank()) line.addView(DetailKit.text(c, note, 11f, DetailKit.TEXT).apply { setPadding(0, DetailKit.dp(c, 2), 0, 0) })
+                    list.addView(line)
+                }
+            }
+        }.start()
+    }
+
     /** 부재·보류(또는 접수) 한 건으로 발주서 발급 화면 열기 */
     fun openOrderIssueFrom(c: Context, row: JSONObject?, phoneFallback: String = "") {
         CrmWebActivity.openOrderIssue(

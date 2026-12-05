@@ -236,6 +236,15 @@ class ApiClient(private val baseUrl: String) {
         authorizedGet("/api/order-followups/hot-summary", token)
 
     /** 부재·보류 목록 (PC CRM 부재보류와 같은 목록). platform = soomgo / miso / null */
+    /** 부재·보류 한 건의 접촉 이력(통화·부재 등) — 새 서버. 없으면(404) 예전 기록(logs)으로 */
+    fun followupContactHistory(token: String, followupId: String): Result<JSONObject> {
+        val id = java.net.URLEncoder.encode(followupId, "UTF-8")
+        return authorizedGet("/api/order-followups/$id/contact-history", token).recoverCatching {
+            val logs = authorizedGet("/api/order-followups/$id/logs", token).getOrThrow()
+            JSONObject().put("items", logs.optJSONArray("logs") ?: logs.optJSONArray("items") ?: org.json.JSONArray()).put("legacy", true)
+        }
+    }
+
     fun listFollowups(token: String, platform: String?, status: String?, offset: Int, limit: Int = 30): Result<JSONObject> {
         val q = mutableListOf("limit=$limit", "offset=$offset")
         if (!platform.isNullOrBlank()) q += "platform=$platform"

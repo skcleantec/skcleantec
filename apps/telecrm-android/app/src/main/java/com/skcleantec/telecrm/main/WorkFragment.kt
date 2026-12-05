@@ -321,6 +321,20 @@ class WorkFragment : Fragment() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, DetailKit.dp(c, 3), 0, 0)
         })
+        // 접촉 이력 — 몇 번 부재였는지·언제 마지막으로 연락했는지 보고 또 걸지 정한다. 누르면 이력 전체
+        com.skcleantec.telecrm.ui.CustomerSheets.contactLine(row)?.let { line ->
+            left.addView(DetailKit.text(c, "$line  ›", 11f, Color.parseColor("#B91C1C"), bold = true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, DetailKit.dp(c, 3), 0, DetailKit.dp(c, 1))
+                setOnClickListener {
+                    val t = tokenStore.getToken() ?: return@setOnClickListener
+                    (activity as? androidx.appcompat.app.AppCompatActivity)?.let { a ->
+                        com.skcleantec.telecrm.ui.CustomerSheets.openContactHistory(a, row, t, apiClient)
+                    }
+                }
+            })
+        }
         val memo = DetailKit.str(row, "memo").lines().lastOrNull { it.isNotBlank() }.orEmpty()
         if (memo.isNotBlank()) {
             left.addView(DetailKit.text(c, memo, 11f, DetailKit.TEXT).apply {
@@ -329,7 +343,7 @@ class WorkFragment : Fragment() {
                 setPadding(0, DetailKit.dp(c, 2), 0, 0)
             })
         }
-        // 버튼 줄: 통화 · 부재+1 · 발주서 · 미소 채팅방
+        // 버튼 줄: 통화 · 부재+1 · 발주서 · 미소/숨고 채팅방
         val deferCount = row.optInt("deferCount", 0)
         val callBtn = DetailKit.button(c, "통화", primary = true, heightDp = 34) {
             if (phone.length < 4) return@button
@@ -347,6 +361,10 @@ class WorkFragment : Fragment() {
         val buttons = mutableListOf(callBtn, deferBtn, issueBtn)
         com.skcleantec.telecrm.ui.CustomerSheets.misoRoomButton(c, DetailKit.source(row), heightDp = 34)?.let {
             it.text = "미소"
+            buttons += it
+        }
+        com.skcleantec.telecrm.ui.CustomerSheets.soomgoRoomButton(c, DetailKit.source(row), row, heightDp = 34)?.let {
+            it.text = "숨고"
             buttons += it
         }
         left.addView(DetailKit.buttonRow(c, *buttons.toTypedArray()))

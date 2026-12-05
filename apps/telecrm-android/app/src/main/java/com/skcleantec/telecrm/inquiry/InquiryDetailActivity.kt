@@ -108,6 +108,7 @@ class InquiryDetailActivity : AppCompatActivity() {
             }
         }
         CustomerSheets.misoRoomButton(c, DetailKit.source(inq))?.let { second += it }
+        CustomerSheets.soomgoRoomButton(c, DetailKit.source(inq), inq)?.let { second += it }
         if (second.isNotEmpty()) inner.addView(DetailKit.buttonRow(c, *second.toTypedArray()))
         head.addView(inner)
         content.addView(head)
