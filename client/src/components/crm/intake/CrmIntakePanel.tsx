@@ -229,15 +229,28 @@ export function CrmIntakePanel({
   const [hotSlotHost, setHotSlotHost] = useState<HTMLDivElement | null>(null);
   const [nameSlotHost, setNameSlotHost] = useState<HTMLDivElement | null>(null);
   const [nameSearch, setNameSearch] = useState('');
-  const searchText = searchMode === 'phone' ? outboundPhone : nameSearch;
+  /**
+   * 기존 고객의 연락처를 고치는 동안에는 찾은 고객이 바뀌지 않게 찾기 조건을 붙잡아 둔다.
+   * (번호로 찾은 고객의 번호를 고치면 새 번호로 다시 찾아 접수가 사라지던 문제)
+   */
+  const [frozenSearch, setFrozenSearch] = useState<{ mode: CrmCustomerSearchMode; text: string } | null>(null);
+  // 접수란 초기화(formResetKey)되면 붙잡아 둔 찾기 조건도 푼다
+  const [frozenResetKey, setFrozenResetKey] = useState(formResetKey);
+  if (frozenResetKey !== formResetKey) {
+    setFrozenResetKey(formResetKey);
+    if (frozenSearch) setFrozenSearch(null);
+  }
+  const liveSearchText = searchMode === 'phone' ? outboundPhone : nameSearch;
+  const effectiveSearchMode = frozenSearch?.mode ?? searchMode;
+  const searchText = frozenSearch?.text ?? liveSearchText;
   const lookupEnabled =
     mode === 'existing' &&
     Boolean(operatingCompanyId) &&
-    (searchMode === 'phone' ? outboundPhone.trim().length >= 4 : nameSearch.trim().length >= 2);
+    (effectiveSearchMode === 'phone' ? searchText.trim().length >= 4 : searchText.trim().length >= 2);
   const lookupBlockedByBrand = mode === 'existing' && !operatingCompanyId;
 
   const { data, loading, error, refresh, resolveByPhone } = useCrmCustomerLookup(
-    searchMode,
+    effectiveSearchMode,
     searchText,
     lookupEnabled,
     operatingCompanyId,
@@ -483,6 +496,7 @@ export function CrmIntakePanel({
   };
 
   const switchMode = (next: CrmCustomerMode) => {
+    setFrozenSearch(null);
     if (next === 'new' && mode === 'existing') {
       setFormSeed({ customerName: '', nickname: '', phone: '', memo: '', address: '' });
       onCustomerNameChange('');
@@ -544,8 +558,9 @@ export function CrmIntakePanel({
               inputType="text"
               placeholder="010-1234-5678 또는 홍길동 · 닉네임"
               clearLabel="지우기"
-              value={searchMode === 'phone' ? outboundPhone : nameSearch}
+              value={frozenSearch ? frozenSearch.text : searchMode === 'phone' ? outboundPhone : nameSearch}
               onChange={(v) => {
+                setFrozenSearch(null);
                 // 숫자(4자리 이상)만 있으면 전화번호, 글자가 섞이면 이름·닉네임으로 찾음
                 if (looksLikePhoneQuery(v)) {
                   setSearchMode('phone');
@@ -561,16 +576,60 @@ export function CrmIntakePanel({
                 }
               }}
               onClear={() => {
+                setFrozenSearch(null);
                 onContactPhoneChange('');
                 onSafePhoneChange('');
                 setNameSearch('');
                 setSearchMode('phone');
               }}
-              canDial={searchMode === 'phone' && canDial}
+              canDial={searchMode === 'phone' && !frozenSearch && canDial}
               onCall={() => void handleCall()}
               callLabel={isTelecrmNativeApp() ? '앱 통화' : '통화'}
             />
             </div>
+
+            {/* 찾은 고객의 연락처 — 보고·고치고·바로 통화 (저장하면 그 접수 연락처가 바뀐다) */}
+            {data && (data.match === 'existing' || existingInquiryForSave || (data.inquiries?.length ?? 0) > 0) && !followupImport?.snapshot ? (
+              <div className="space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/40 p-2.5">
+                <p className="text-fluid-2xs font-semibold text-emerald-900">접수 고객 연락처</p>
+                <CrmPhoneField
+                  label="연락처"
+                  value={contactPhone}
+                  onChange={(v) => {
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    onContactPhoneChange(v);
+                    if (v.trim()) onContactUnknownChange(false);
+                  }}
+                  onClear={() => {
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    onContactPhoneChange('');
+                  }}
+                  canDial={canDial}
+                  onCall={() => void handleCall()}
+                  callLabel={isTelecrmNativeApp() ? '앱 통화' : '통화'}
+                />
+                <CrmPhoneField
+                  label="안심번호"
+                  value={safePhone}
+                  onChange={(v) => {
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    onSafePhoneChange(v);
+                  }}
+                  onClear={() => {
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    onSafePhoneChange('');
+                  }}
+                  canDial={false}
+                  onCall={() => {}}
+                  callLabel="통화"
+                />
+                {frozenSearch ? (
+                  <p className="text-fluid-2xs leading-snug text-emerald-900/80">
+                    번호를 고쳤어요. 아래에서 저장하면 이 접수의 연락처가 바뀌어요.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             {followupImport?.snapshot ? (
               <CrmLinkedCustomerPhones
