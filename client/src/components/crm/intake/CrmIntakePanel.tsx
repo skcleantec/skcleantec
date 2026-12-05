@@ -147,6 +147,7 @@ export function CrmIntakePanel({
   onSaved,
   soomgoBridgeStatus = null,
   externalNameSearch = null,
+  externalPhoneSearch = null,
   namesFirst = false,
   defaultLeadSource,
   initialFormDraft,
@@ -218,6 +219,8 @@ export function CrmIntakePanel({
   soomgoBridgeStatus?: SoomgoBridgeStatus | null;
   /** 미소 웹: 저장된 고객을 닉네임(미소 고객번호)으로 찾아 불러오기 — key 가 바뀔 때마다 한 번 */
   externalNameSearch?: { key: number; text: string } | null;
+  /** 이 번호로 다시 찾기(숨고 기존 고객 등) — key 가 바뀔 때마다 */
+  externalPhoneSearch?: { key: number; phone: string } | null;
   /** 미소 연동 중: 닉네임·고객명을 안심번호 위로 */
   namesFirst?: boolean;
   /** 미소 연동 중: 유입 경로 기본값 */
@@ -326,6 +329,15 @@ export function CrmIntakePanel({
     setNameSearch(externalNameSearch.text.trim());
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key 가 바뀔 때만
   }, [externalNameSearch?.key, mode]);
+
+  useEffect(() => {
+    if (!externalPhoneSearch?.phone.trim()) return;
+    autoFilledKeyRef.current = null;
+    setNameSearch('');
+    setFrozenSearch(null);
+    setSearchMode('phone');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key 가 바뀔 때만
+  }, [externalPhoneSearch?.key]);
 
   useEffect(() => {
     if (mode !== 'new') return;

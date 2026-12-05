@@ -88,7 +88,7 @@ export function isSoomgoAppUpdateAvailable(
   status: SoomgoBridgeStatus | null | undefined,
   manifest?: SoomgoBridgeManifest | null,
 ): boolean {
-  if (!status?.bridgeRunning) return false;
+  if (!status?.bridgeRunning || status.viaExtension) return false;
   return isSoomgoAppOutdated(status.appVersion, manifest);
 }
 
@@ -120,7 +120,7 @@ export function isSoomgoBridgeUseBlocked(
   status: SoomgoBridgeStatus | null | undefined,
   manifest?: SoomgoBridgeManifest | null,
 ): boolean {
-  if (!status?.bridgeRunning) return false;
+  if (!status?.bridgeRunning || status.viaExtension) return false;
   if (isSoomgoBridgeApiOutdated(status, manifest)) return true;
   return isSoomgoBridgeUpdateInstalling(status, manifest);
 }
@@ -236,6 +236,15 @@ export type SoomgoBridgeStatus = {
   extractInProgress?: boolean;
   /** /scan-stale-chats 등 오래된 채팅 정리 진행 중 */
   staleCleanupInProgress?: boolean;
+  /** 크롬 확장 「청소비서 숨고 연동」으로 일하는 중 (업체 설정 soomgoConnectMode=extension) */
+  viaExtension?: boolean;
+  /** 확장 — 숨고 창에 로그인한 고수 계정 이름 */
+  soomgoAccount?: string | null;
+  /** 확장 — 브랜드를 바꿨는데 그 브랜드 보관 로그인이 없어 직접 로그인해야 함 */
+  soomgoNeedLogin?: boolean;
+  /** 확장 — 이 브랜드에서 전에 본 계정 이름과 지금 로그인 계정이 다름 */
+  soomgoAccountMismatch?: boolean;
+  soomgoExpectedAccount?: string | null;
 };
 
 export type SoomgoRequestPair = {

@@ -151,12 +151,27 @@ export function sortSoomgoInboxItems(items: CrmSoomgoInboxItem[]): CrmSoomgoInbo
   });
 }
 
-/** 숨고 목록에서 현재 알림 대상인 행인지 — 미읽음 배지 또는 견적 읽음만 */
+/** 숨고가 보낸 안내·우리가 보낸 견적·자동 응답처럼 고객이 직접 쓰지 않은 미리보기 */
+const SOOMGO_NOT_CUSTOMER_TEXT =
+  /🏆|숨고\s*(?:고용|알림|알리미|패스|페이)|자동\s*응답|캐시|보너스|보상해\s*드렸|견적(?:을|서를)?\s*(?:읽|보냈|확인|발송)|고용\s*요청|요청서|채팅방을\s*나갔|스마트\s*견적|총\s*[\d,]+\s*원/;
+
+/**
+ * 고객이 직접 쓴 채팅인지 — 미읽음이 있고, 미리보기가 일반 메시지(시스템·견적 읽음·스마트견적 아님)일 때만.
+ * 숨고 알림함·위쪽 알림은 이것만 받는다.
+ */
+export function isSoomgoCustomerWrittenAlert(
+  row: Pick<SoomgoChatListSnapshotRow, 'previewKind' | 'unreadCount' | 'messagePreview' | 'previewText'>,
+): boolean {
+  if ((row.unreadCount ?? 0) < 1) return false;
+  if (row.previewKind !== 'message') return false;
+  const text = (row.messagePreview ?? row.previewText ?? '').trim();
+  if (!text || text === '(내용 없음)') return false;
+  return !SOOMGO_NOT_CUSTOMER_TEXT.test(text);
+}
+
+/** 숨고 목록에서 현재 알림 대상인 행인지 — 고객이 직접 쓴 안 읽은 채팅만 */
 export function isSoomgoScanAlertActive(row: SoomgoChatListSnapshotRow): boolean {
-  if (row.previewKind === 'smart_quote') return false;
-  if ((row.unreadCount ?? 0) > 0) return true;
-  if (row.previewKind === 'quote_read') return true;
-  return false;
+  return isSoomgoCustomerWrittenAlert(row);
 }
 
 export function isSoomgoAlertChangedSinceDismiss(
@@ -231,6 +246,7 @@ export function loadSoomgoChatInbox(userId: string | null, brandSlug: string | n
     const migrated = parsed
       .filter((row) => row && typeof row.chatId === 'string' && row.chatId.trim())
       .filter((row) => row.readAt == null)
+      .filter((row) => row.pinnedAt != null || isSoomgoCustomerWrittenAlert(row as SoomgoChatListSnapshotRow))
       .map((row) =>
         normalizeItem({
           ...row,
@@ -328,10 +344,9 @@ export function upsertSoomgoChatAlerts(
     const chatId = alert?.chatId?.trim();
     if (!chatId) continue;
 
-    const previewKind = alert.previewKind ?? 'unknown';
     const unread = alert.unreadCount ?? 0;
-    if (previewKind === 'smart_quote') continue;
-    if (unread < 1 && previewKind !== 'quote_read') continue;
+    // 고객이 직접 쓴 채팅만 알린다 (숨고 안내·견적 읽음·스마트견적·우리가 보낸 글 제외)
+    if (!isSoomgoCustomerWrittenAlert(alert)) continue;
 
     const prev = byChatId.get(chatId);
     const previewText = resolveSoomgoInboxDisplayPreview(alert);

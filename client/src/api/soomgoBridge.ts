@@ -21,6 +21,7 @@ import {
   isSoomgoBridgeUseBlocked,
 } from '@shared/soomgoBridge';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
+import { SOOMGO_EXT_NOT_INSTALLED_MESSAGE, soomgoExtensionFetch } from './soomgoExtension';
 import type { SoomgoSplitScreenBounds } from '../utils/crmSoomgoSplitLayout';
 
 export type SoomgoBusyAction = 'open' | 'extract' | 'call' | 'stale-cleanup';
@@ -32,8 +33,11 @@ export const SOOMGO_BUSY_LABELS: Record<SoomgoBusyAction, string> = {
   'stale-cleanup': '오래된 채팅 정리 중…',
 };
 
-export const SOOMGO_BRIDGE_NOT_RUNNING_MESSAGE =
+const SOOMGO_BRIDGE_PROGRAM_NOT_RUNNING_MESSAGE =
   '숨고 연동 프로그램이 실행 중이 아닙니다. PC에서「청소비서 숨고 연동」을 실행한 뒤 다시 시도해 주세요. PC 시작 메뉴에서 \'청소비서 숨고 연동\'을 검색해 실행하세요. 안 되면 컴퓨터를 다시 켜 주세요.';
+
+/** 업체가 크롬 확장 방식이면 확장 안내로 바뀐다 (setSoomgoTransport) — 화면들은 이 값을 그대로 쓴다 */
+export let SOOMGO_BRIDGE_NOT_RUNNING_MESSAGE = SOOMGO_BRIDGE_PROGRAM_NOT_RUNNING_MESSAGE;
 
 export const SOOMGO_BRIDGE_LOCAL_NETWORK_BLOCKED_MESSAGE =
   'Chrome이 로컬 숨고 연동(127.0.0.1) 접근을 차단했습니다. ① 주소창 🔒 → 사이트 설정 → 「로컬 네트워크」(로컬 네트워크 액세스) 허용 ② PC에서「청소비서 숨고 연동」을 실행한 뒤 다시 시도해 주세요.';
@@ -110,6 +114,20 @@ function bridgeOutdatedError(): Error {
   return new Error(SOOMGO_BRIDGE_OUTDATED_MESSAGE);
 }
 
+/**
+ * 숨고 연동 방식 — 'bridge'(숨고 연동 프로그램, 127.0.0.1) / 'extension'(크롬 확장).
+ * 업체 설정 soomgoConnectMode 가 extension 이면 CRM 이 'extension' 으로 바꾼다.
+ */
+let soomgoTransport: 'bridge' | 'extension' = 'bridge';
+export function setSoomgoTransport(mode: 'bridge' | 'extension') {
+  soomgoTransport = mode;
+  SOOMGO_BRIDGE_NOT_RUNNING_MESSAGE =
+    mode === 'extension' ? SOOMGO_EXT_NOT_INSTALLED_MESSAGE : SOOMGO_BRIDGE_PROGRAM_NOT_RUNNING_MESSAGE;
+}
+export function getSoomgoTransport() {
+  return soomgoTransport;
+}
+
 /** localhost 브릿지 — 동시 요청 시 WinError 10053 등 연결 중단 완화 */
 let bridgeFetchChain: Promise<unknown> = Promise.resolve();
 
@@ -128,6 +146,7 @@ async function bridgeFetch<T>(
   timeoutMs?: number,
   options?: { allow404?: boolean },
 ): Promise<T> {
+  if (soomgoTransport === 'extension') return soomgoExtensionFetch<T>(path, init, options);
   return withBridgeFetchQueue(async () => {
     let res: Response;
     const controller = timeoutMs != null && timeoutMs > 0 ? new AbortController() : null;
@@ -187,7 +206,7 @@ export function isSoomgoBridgeUpdateNoticeVisible(
   manifest?: SoomgoBridgeManifest | null,
 ): boolean {
   if (!manifest?.latestVersion?.trim() || !manifest.downloadUrl?.trim()) return false;
-  if (!status?.bridgeRunning) return false;
+  if (!status?.bridgeRunning || status.viaExtension) return false;
   return isSoomgoBridgeOutdated(status, manifest) || isSoomgoAppUpdateAvailable(status, manifest);
 }
 
@@ -253,6 +272,16 @@ export async function fetchSoomgoBridgeStatus(
     }
     return status;
   } catch (e) {
+    if (soomgoTransport === 'extension') {
+      return {
+        ok: false,
+        viaExtension: true,
+        bridgeRunning: false,
+        browserRunning: false,
+        loggedIn: false,
+        lastError: e instanceof Error ? e.message : SOOMGO_EXT_NOT_INSTALLED_MESSAGE,
+      };
+    }
     if (e instanceof Error && e.message === SOOMGO_BRIDGE_OUTDATED_MESSAGE) {
       return {
         ok: false,

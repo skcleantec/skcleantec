@@ -1,4 +1,5 @@
 import type { SoomgoBridgeManifest, SoomgoBridgeStatus, SoomgoExtractedChat } from '@shared/soomgoBridge';
+import { soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import { isSoomgoBridgeOutdated, isSoomgoAppUpdateAvailable, isSoomgoBridgeUseBlocked, SOOMGO_BRIDGE_NOT_RUNNING_MESSAGE } from '../../../api/soomgoBridge';
 import { CrmIconSoomgo } from '../crmUi';
 
@@ -187,10 +188,23 @@ export function CrmSoomgoTopBar({
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-fluid-2xs">
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">브릿지 연결</span>
-            {status?.appVersion ? (
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">
+              {status?.viaExtension ? '크롬 확장 연결' : '브릿지 연결'}
+            </span>
+            {status?.viaExtension ? (
+              soomgoExtensionVersion() ? (
+                <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-sky-100">
+                  v{soomgoExtensionVersion()}
+                </span>
+              ) : null
+            ) : status?.appVersion ? (
               <span className="rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-sky-100">
                 v{status.appVersion}
+              </span>
+            ) : null}
+            {status?.viaExtension && status.soomgoAccount ? (
+              <span className="max-w-[12rem] truncate rounded-full bg-white px-2 py-0.5 text-slate-600 ring-1 ring-sky-100" title={status.soomgoAccount}>
+                {status.soomgoAccount}
               </span>
             ) : null}
             <span

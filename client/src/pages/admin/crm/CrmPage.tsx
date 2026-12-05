@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { canAccessAdminPath } from '@shared/marketerPermissionNav';
 import { computeEstimateTotalFromPyeong } from '@shared/estimateTotal';
@@ -159,7 +159,9 @@ import {
   loadSoomgoInboxRules,
   subscribeSoomgoInboxRulesChanged,
 } from '../../../utils/crmSoomgoInboxRules';
-import { arrangeSoomgoBridgeLayout } from '../../../api/soomgoBridge';
+import { arrangeSoomgoBridgeLayout, setSoomgoTransport } from '../../../api/soomgoBridge';
+import { soomgoExtRequest } from '../../../api/soomgoExtension';
+import { lookupSoomgoCustomers } from '../../../api/soomgoCustomers';
 import { useCrmWorkBrand } from '../../../hooks/useCrmWorkBrand';
 import { CrmWorkBrandBar } from '../../../components/crm/workBrand/CrmWorkBrandBar';
 import {
@@ -229,6 +231,11 @@ export function CrmPage() {
   const { telecrm, features, tenantSlug } = useTenantCapabilities();
   const soomgoPlatformEnabled = telecrmHasPlatform(telecrm, 'soomgo');
   const misoPlatformEnabled = telecrmHasPlatform(telecrm, 'miso');
+  /** 업체 설정 「숨고 연동 방식」 — extension 이면 숨고 연동 프로그램 대신 크롬 확장 「청소비서 숨고 연동」으로 일한다 */
+  const soomgoViaExtension = !isMobileApp && telecrm?.soomgoConnectMode === 'extension';
+  useLayoutEffect(() => {
+    setSoomgoTransport(soomgoViaExtension ? 'extension' : 'bridge');
+  }, [soomgoViaExtension]);
 
   const {
     loading: workBrandLoading,
@@ -1063,6 +1070,8 @@ export function CrmPage() {
     });
   }, [authUserId, workBrandSlug]);
 
+  /** 위쪽 「새 숨고 채팅」 알림 줄 — 고객이 직접 쓴 채팅이 들어오면 「채팅방으로 이동」 */
+  const [soomgoNewChat, setSoomgoNewChat] = useState<{ chatId: string; name: string; preview: string; count: number } | null>(null);
   const handleSoomgoChatAlerts = useCallback(
     (alerts: SoomgoChatAlert[]) => {
       if (alerts.length === 0) return;
@@ -1074,6 +1083,7 @@ export function CrmPage() {
           const head = notifyRows[0];
           const name = head.customerName ?? '고객';
           const preview = head.previewText.length > 36 ? `${head.previewText.slice(0, 36)}…` : head.previewText;
+          setSoomgoNewChat({ chatId: head.chatId, name, preview, count: notifyRows.length });
           showDispatchNotice(
             notifyRows.length === 1
               ? `숨고 알림 · ${name}: ${preview}`
@@ -1509,6 +1519,7 @@ export function CrmPage() {
     operatingCompanyId: activeOperatingCompanyId,
     refreshManifest,
     soomgoBarOpen,
+    brandName: workBrandActive?.displayName ?? null,
     soomgoAlertDrawerOpen,
     inboxWatchChatIds: soomgoInboxPinnedChatIds,
   });
@@ -1573,7 +1584,8 @@ export function CrmPage() {
 
   useCrmSoomgoRoomLeave({
     // 미소 연동 중에는 뒤에서 켜져 있는 숨고 창의 방 바뀜을 무시한다
-    status: misoBarOpen ? null : soomgoStatus,
+    // 크롬 확장 방식은 아래 「숨고 웹」 흐름(미소와 같음)이 방 바뀜을 맡는다
+    status: misoBarOpen || soomgoViaExtension ? null : soomgoStatus,
     busy: soomgoBusyAction === 'open' || soomgoBusyAction === 'extract',
     selfNavRef: soomgoSelfNavRef,
     buildDraft: buildCurrentIntakeDraft,
@@ -1766,6 +1778,8 @@ export function CrmPage() {
   );
 
   const [misoSavedSearch, setMisoSavedSearch] = useState<{ key: number; text: string } | null>(null);
+  /** 숨고 기존 고객 — 저장된 번호로 다시 찾게(이름이 겹쳐도 한 사람으로) */
+  const [soomgoPhoneSearch, setSoomgoPhoneSearch] = useState<{ key: number; phone: string } | null>(null);
   /** 지금 접수란에 불러온 미소 고객이 「다른 업체 고용」 안내가 있는 고객인지 (전화 걸기 전 확인용) */
   const [misoHiredCustomerNo, setMisoHiredCustomerNo] = useState<string | null>(null);
   const lastMisoAutoRef = useRef<{ id: string; at: number } | null>(null);
@@ -1937,6 +1951,173 @@ export function CrmPage() {
       intakeOriginRef.current = null;
     }
   }, [soomgoBarOpen, intakeHasContent, clearIntakeForMiso, showDispatchNotice]);
+
+  // ── 숨고 크롬 확장 방식: 미소 웹과 같은 흐름 ──
+  // 방에 들어가면 정보 갖고오기(저장된 고객이면 기존 고객으로 찾기), 방을 나오거나 바뀌면 「저장할까요?」 후 비우기
+  const soomgoWebMode = soomgoViaExtension && soomgoBarOpen && !misoBarOpen;
+  const [soomgoWebBusy, setSoomgoWebBusy] = useState(false);
+  const soomgoWebRoomRef = useRef('');
+  const lastSoomgoAutoRef = useRef<{ id: string; at: number } | null>(null);
+  const soomgoAfterSaveNextRef = useRef<string | null | undefined>(undefined);
+  const [soomgoLeaveAsk, setSoomgoLeaveAsk] = useState<{ nextId: string | null } | null>(null);
+
+  const extractFromSoomgoWeb = useCallback(async () => {
+    setSoomgoWebBusy(true);
+    try {
+      // 1) 빠른 읽기(창을 열지 않음)로 방 번호·이름만 → 저장된 고객이면 숨고 요청서를 열지 않고 바로 불러온다
+      const pk = await soomgoExtRequest('peek', {}, 15000).catch(() => null);
+      const pkOk = Boolean(pk?.ok);
+      // 예전 확장(빠른 읽기 없음)이면 전체 읽기를 먼저 하고 그 결과로 찾는다
+      let full: Awaited<ReturnType<typeof soomgoExtRequest>> | null = null;
+      if (!pkOk && pk?.code !== 'NOT_IN_ROOM' && pk?.code !== 'WRONG_ACCOUNT') {
+        full = await soomgoExtRequest('extract', { noPhoneConsult: true }, 120000);
+      }
+      const src = pkOk ? pk : full?.ok ? full : null;
+      const chatId = String(src?.chatId || '').trim();
+      const nickname = String(src?.nickname ?? src?.customerName ?? '').trim();
+      const peekMobile = String((pkOk && pk?.mobilePhone) || '').trim();
+      const token = getToken();
+      let saved: Awaited<ReturnType<typeof lookupSoomgoCustomers>>['customers'][number] | null = null;
+      if (token && chatId && nickname.length >= 2) {
+        try {
+          const res = await lookupSoomgoCustomers(token, [{ chatId, nickname, region: null }], activeOperatingCompanyId);
+          saved = res.customers.find((c) => c.chatId === chatId) ?? null;
+        } catch {
+          /* 못 찾으면 새 고객으로 */
+        }
+      }
+      if (saved) {
+        const phoneNote = peekMobile && !saved.customerPhone ? ` · 숨고에 전화번호가 새로 보입니다 (${peekMobile})` : '';
+        const savedNotice = `청소비서에 저장된 고객입니다 (${saved.kind === 'inquiry' ? '예약 · ' : ''}${saved.statusLabel})${phoneNote}`;
+        // 저장된 기록을 직접 찾아 — 부재·보류면 그 기록을, 예약이면 그 번호로 불러온다(연락처·저장 단추가 보이게)
+        let hit: Awaited<ReturnType<typeof fetchTelecrmCustomerLookup>> | null = null;
+        if (token) {
+          try {
+            hit = await fetchTelecrmCustomerLookup(token, { name: nickname }, activeOperatingCompanyId);
+          } catch {
+            hit = null;
+          }
+        }
+        const same = (v: string | null | undefined) => (v ?? '').trim() === nickname;
+        const fu = hit?.followups?.find((f) => same(f.nickname)) ?? hit?.followups?.find((f) => same(f.customerName)) ?? null;
+        const inq = hit?.inquiries?.find((i) => same(i.nickname)) ?? hit?.inquiries?.find((i) => same(i.customerName)) ?? null;
+        if (saved.kind === 'followup' && fu) {
+          applyFollowupFieldsRef.current(crmFollowupApplyFromLookupRow(fu), { notice: savedNotice });
+          lastIntakeChatIdRef.current = chatId;
+          intakeOriginRef.current = 'soomgo';
+          return;
+        }
+        work.noteLoad('soomgo');
+        lastIntakeChatIdRef.current = chatId;
+        intakeOriginRef.current = 'soomgo';
+        resetQuotePricingState();
+        setMode('existing');
+        const inqPhone = (inq?.customerPhone || inq?.customerPhone2 || '').trim();
+        if (inqPhone.replace(/\D/g, '').length >= 8) {
+          setContactPhone(inqPhone);
+          setSafePhone('');
+          setSoomgoPhoneSearch({ key: Date.now(), phone: inqPhone });
+        } else {
+          setMisoSavedSearch({ key: Date.now(), text: nickname });
+        }
+        showDispatchNotice(savedNotice);
+        return;
+      }
+      // 2) 처음 보는 고객만 요청서·안심번호까지 읽는다. 저절로 가져올 때는 「전화상담 요청」을 보내지 않는다(고객에게 가는 일이라 상담사가 직접)
+      const r = full ?? (pkOk ? await soomgoExtRequest('extract', { noPhoneConsult: true }, 120000) : pk);
+      if (!r?.ok) {
+        showDispatchNotice(r?.error ?? '숨고 정보 가져오기에 실패했습니다.');
+        return;
+      }
+      const { ok: _ok, ...rest } = r;
+      void _ok;
+      const data = rest as unknown as SoomgoExtractedChat;
+      handleSoomgoImport(data);
+      showDispatchNotice(
+        soomgoImportNoticeText(summarizeSoomgoImport(data), {
+          safePhoneSkipped: data.safePhoneSkipped,
+          phoneConsultPending: data.phoneConsultPending,
+          phoneConsultAction: data.phoneConsultAction,
+        }),
+      );
+    } finally {
+      setSoomgoWebBusy(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- work 는 렌더마다 새로 만들어지는 기록 도우미
+  }, [activeOperatingCompanyId, handleSoomgoImport, resetQuotePricingState, showDispatchNotice]);
+
+  /** 숨고 창에서 방이 열리면 저절로 정보 갖고오기 (같은 방은 20초 안에 다시 안 함) */
+  const autoExtractSoomgoRoom = useCallback(
+    (chatId: string) => {
+      if (!chatId) return;
+      const last = lastSoomgoAutoRef.current;
+      if (last && last.id === chatId && Date.now() - last.at < 20000) return;
+      lastSoomgoAutoRef.current = { id: chatId, at: Date.now() };
+      void extractFromSoomgoWeb();
+    },
+    [extractFromSoomgoWeb],
+  );
+
+  const handleSoomgoWebRoomChange = useCallback(
+    (nextId: string | null) => {
+      const prev = soomgoWebRoomRef.current;
+      soomgoWebRoomRef.current = nextId ?? '';
+      if (prev === (nextId ?? '')) return;
+      const loaded = lastIntakeChatIdRef.current ?? '';
+      if (intakeHasContent() && loaded !== (nextId ?? '')) {
+        setSoomgoLeaveAsk({ nextId });
+        return;
+      }
+      if (nextId) autoExtractSoomgoRoom(nextId);
+    },
+    [autoExtractSoomgoRoom, intakeHasContent],
+  );
+
+  // 숨고 연동을 켠 순간 이미 열려 있던 방은 기억만 한다(그 뒤 방 바뀜만 따른다)
+  useEffect(() => {
+    if (!soomgoWebMode) {
+      soomgoWebRoomRef.current = '';
+      setSoomgoLeaveAsk(null);
+      return;
+    }
+    if (!soomgoWebRoomRef.current && soomgoStatus?.chatId) soomgoWebRoomRef.current = String(soomgoStatus.chatId);
+  }, [soomgoWebMode, soomgoStatus?.chatId]);
+
+  useEffect(() => {
+    if (!soomgoWebMode) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as { __cbSoomgo?: string; event?: { type?: string; chatId?: string | null } } | null;
+      if (!d || d.__cbSoomgo !== 'event' || d.event?.type !== 'room') return;
+      handleSoomgoWebRoomChange(d.event.chatId ? String(d.event.chatId) : null);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [soomgoWebMode, handleSoomgoWebRoomChange]);
+
+  const answerSoomgoLeave = useCallback(
+    (save: boolean) => {
+      const ask = soomgoLeaveAsk;
+      setSoomgoLeaveAsk(null);
+      if (!ask) return;
+      if (save) {
+        const btn = document.querySelector<HTMLButtonElement>('[data-crm-intake-save]');
+        if (btn && !btn.disabled) {
+          soomgoAfterSaveNextRef.current = ask.nextId;
+          btn.click();
+          return;
+        }
+        showDispatchNotice('지금은 저장할 수 없습니다. 접수란을 확인해 주세요.');
+        return;
+      }
+      clearIntakeForMiso(ask.nextId ? '숨고 방이 바뀌어 접수란을 비웠어요.' : '숨고 채팅 목록으로 나와서 접수란을 비웠어요.');
+      if (ask.nextId) {
+        lastSoomgoAutoRef.current = null;
+        autoExtractSoomgoRoom(ask.nextId);
+      }
+    },
+    [soomgoLeaveAsk, clearIntakeForMiso, autoExtractSoomgoRoom, showDispatchNotice],
+  );
 
   const answerMisoLeave = useCallback(
     (save: boolean) => {
@@ -2190,13 +2371,19 @@ export function CrmPage() {
       handleDismissSoomgoInbox([chatId], { refresh: false });
       void (async () => {
         try {
+          if (soomgoWebMode) {
+            // 크롬 확장 방식: 방만 열면 저절로 정보 갖고오기가 이어진다(미소와 같음)
+            const r = await soomgoExtRequest('openRoom', { chatId }, 45000);
+            if (!r.ok) showDispatchNotice(r.error ?? '숨고 채팅방을 열지 못했습니다.');
+            return;
+          }
           await openChatRoomAndExtract(chatId);
         } finally {
           await handleRefreshSoomgoInbox();
         }
       })();
     },
-    [handleDismissSoomgoInbox, handleRefreshSoomgoInbox, openChatRoomAndExtract],
+    [handleDismissSoomgoInbox, handleRefreshSoomgoInbox, openChatRoomAndExtract, soomgoWebMode, showDispatchNotice],
   );
 
   // 숨고 모드와 미소 모드는 하나만 — 한쪽을 켜면 다른 쪽 바·메뉴는 숨긴다
@@ -2246,14 +2433,22 @@ export function CrmPage() {
         misoSelfNavRef.current = { until: Date.now() + 12_000, kind: 'return-list' };
         void returnMisoToChatList();
       }
-      if (soomgoBarOpen || (inSoomgoRoom && !misoBarOpen)) {
+      const soomgoNext = soomgoAfterSaveNextRef.current;
+      soomgoAfterSaveNextRef.current = undefined;
+      if (soomgoWebMode && soomgoNext) {
+        // 「저장할까요? → 네」로 저장한 뒤 이미 다음 방에 들어와 있으면 이어서 정보 갖고오기
+        lastSoomgoAutoRef.current = null;
+        window.setTimeout(() => autoExtractSoomgoRoom(soomgoNext), 300);
+      } else if (soomgoWebMode && soomgoNext === null) {
+        /* 목록으로 나와서 저장한 것 — 숨고 창은 이미 목록 */
+      } else if (soomgoBarOpen || (inSoomgoRoom && !misoBarOpen)) {
         void returnToChatList();
         if (soomgoBarOpen) {
           void applyTelecrmSoomgoSplitLayout(arrangeSoomgoBridgeLayout, { resizeCrm: isPopup });
         }
       }
     },
-    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList, misoWebMode, refreshMisoBadges, autoExtractMisoRoom],
+    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList, misoWebMode, refreshMisoBadges, autoExtractMisoRoom, soomgoWebMode, autoExtractSoomgoRoom],
   );
 
   const pyeongNum = parseFloat(pyeong.replace(/,/g, ''));
@@ -2827,6 +3022,36 @@ export function CrmPage() {
                     onUnpin={() => sharedMemo.setPinned(false)}
                   />
                 ) : null}
+                {!isMobileApp && soomgoPlatformEnabled && soomgoNewChat && !misoModeOn ? (
+                  <div className="flex items-center gap-2 border-b border-cyan-200 bg-cyan-50 px-3 py-1.5 text-fluid-xs text-cyan-950">
+                    <span className="inline-flex h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-500" aria-hidden />
+                    <span className="shrink-0 font-semibold">숨고 새 채팅</span>
+                    <span className="min-w-0 truncate">
+                      <b>{soomgoNewChat.name}</b> · {soomgoNewChat.preview}
+                      {soomgoNewChat.count > 1 ? ` 외 ${soomgoNewChat.count - 1}건` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="ml-auto shrink-0 rounded-lg bg-cyan-600 px-2.5 py-1 font-semibold text-white hover:bg-cyan-700"
+                      onClick={() => {
+                        const id = soomgoNewChat.chatId;
+                        setSoomgoNewChat(null);
+                        if (!soomgoBarOpen) setIntegrationBar('soomgo');
+                        handleOpenSoomgoChatFromInbox(id);
+                      }}
+                    >
+                      채팅방으로 이동
+                    </button>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-lg px-1.5 py-1 text-cyan-800 hover:bg-cyan-100"
+                      aria-label="알림 닫기"
+                      onClick={() => setSoomgoNewChat(null)}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ) : null}
                 {!isMobileApp && soomgoPlatformEnabled && soomgoUpdateNoticeVisible && !misoModeOn ? (
                   <CrmSoomgoUpdateStrip
                     status={soomgoStatus}
@@ -2870,6 +3095,56 @@ export function CrmPage() {
                 updateBusy={soomgoUpdateBusy}
                 onRequestUpdate={() => void requestBridgeUpdate('install')}
                   />
+                ) : null}
+                {soomgoWebMode && soomgoWebBusy ? (
+                  <div className="border-b border-cyan-100 bg-cyan-50/60 px-3 py-1 text-fluid-2xs text-cyan-900">숨고 정보 갖고오는 중…</div>
+                ) : null}
+                {soomgoWebMode && soomgoLeaveAsk ? (
+                  <div
+                    className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 px-4"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="soomgo-leave-title"
+                  >
+                    <div className="w-full max-w-[340px] rounded-2xl bg-white px-6 pb-5 pt-6 text-center shadow-2xl">
+                      <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-cyan-50 text-cyan-600">
+                        <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                          <path d="M5 4h11l3 3v13H5z" strokeLinejoin="round" />
+                          <path d="M8 4v5h7V4M8 20v-6h8v6" strokeLinejoin="round" />
+                        </svg>
+                      </span>
+                      <h2 id="soomgo-leave-title" className="mt-3 text-fluid-base font-bold text-slate-900">
+                        내용을 저장하시겠습니까?
+                      </h2>
+                      <p className="mx-auto mt-2 max-w-[16rem] text-fluid-xs leading-relaxed text-slate-600 [text-wrap:balance]">
+                        {soomgoLeaveAsk.nextId ? '숨고에서 다른 고객 방으로 바뀌었어요.' : '숨고 채팅 목록으로 나왔어요.'}
+                        <br />
+                        지금 적힌 내용을 저장할까요?
+                      </p>
+                      <p className="mt-2 text-fluid-2xs text-slate-400">
+                        「아니오」를 눌러도 「이전 입력 복구」로
+                        <br />
+                        되살릴 수 있어요.
+                      </p>
+                      <div className="mt-5 flex justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => answerSoomgoLeave(false)}
+                          className="h-10 min-w-[6.5rem] rounded-xl border border-slate-200 bg-white px-4 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                        >
+                          아니오
+                        </button>
+                        <button
+                          type="button"
+                          autoFocus
+                          onClick={() => answerSoomgoLeave(true)}
+                          className="h-10 min-w-[6.5rem] rounded-xl bg-cyan-600 px-4 text-fluid-xs font-semibold text-white hover:bg-cyan-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 focus-visible:ring-offset-2"
+                        >
+                          네, 저장
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 ) : null}
                 {!isMobileApp && misoPlatformEnabled ? (
                   misoWebMode ? (
@@ -3257,6 +3532,7 @@ export function CrmPage() {
                 pyeong={pyeong}
                 onPyeongChange={onUserPyeong}
                 externalNameSearch={misoSavedSearch}
+                externalPhoneSearch={soomgoPhoneSearch}
                 namesFirst={misoBarOpen}
                 misoHiredOther={Boolean(misoWebMode && misoHiredCustomerNo && misoHiredCustomerNo === (lastIntakeChatIdRef.current ?? ''))}
                 defaultLeadSource={misoBarOpen ? BRIDGE_INQUIRY_LEAD_SOURCE_LABEL.miso : undefined}
