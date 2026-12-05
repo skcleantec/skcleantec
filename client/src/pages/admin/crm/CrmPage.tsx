@@ -1964,33 +1964,30 @@ export function CrmPage() {
   const extractFromSoomgoWeb = useCallback(async () => {
     setSoomgoWebBusy(true);
     try {
-      // 저절로 가져올 때는 「전화상담 요청」을 보내지 않는다(고객에게 가는 일이라 상담사가 직접)
-      const r = await soomgoExtRequest('extract', { noPhoneConsult: true }, 120000);
-      if (!r.ok) {
-        showDispatchNotice(r.error ?? '숨고 정보 가져오기에 실패했습니다.');
-        return;
+      // 1) 빠른 읽기(창을 열지 않음)로 방 번호·이름만 → 저장된 고객이면 숨고 요청서를 열지 않고 바로 불러온다
+      const pk = await soomgoExtRequest('peek', {}, 15000).catch(() => null);
+      const pkOk = Boolean(pk?.ok);
+      // 예전 확장(빠른 읽기 없음)이면 전체 읽기를 먼저 하고 그 결과로 찾는다
+      let full: Awaited<ReturnType<typeof soomgoExtRequest>> | null = null;
+      if (!pkOk && pk?.code !== 'NOT_IN_ROOM' && pk?.code !== 'WRONG_ACCOUNT') {
+        full = await soomgoExtRequest('extract', { noPhoneConsult: true }, 120000);
       }
-      const { ok: _ok, ...rest } = r;
-      void _ok;
-      const data = rest as unknown as SoomgoExtractedChat;
-      const chatId = String(data.chatId ?? '').trim();
-      const nickname = String(data.nickname ?? data.customerName ?? '').trim();
+      const src = pkOk ? pk : full?.ok ? full : null;
+      const chatId = String(src?.chatId || '').trim();
+      const nickname = String(src?.nickname ?? src?.customerName ?? '').trim();
+      const peekMobile = String((pkOk && pk?.mobilePhone) || '').trim();
       const token = getToken();
       let saved: Awaited<ReturnType<typeof lookupSoomgoCustomers>>['customers'][number] | null = null;
       if (token && chatId && nickname.length >= 2) {
         try {
-          const res = await lookupSoomgoCustomers(
-            token,
-            [{ chatId, nickname, region: data.region ?? data.address ?? null }],
-            activeOperatingCompanyId,
-          );
+          const res = await lookupSoomgoCustomers(token, [{ chatId, nickname, region: null }], activeOperatingCompanyId);
           saved = res.customers.find((c) => c.chatId === chatId) ?? null;
         } catch {
           /* 못 찾으면 새 고객으로 */
         }
       }
       if (saved) {
-        const phoneNote = data.phone && !saved.customerPhone ? ` · 숨고에 전화번호가 새로 보입니다 (${data.phone})` : '';
+        const phoneNote = peekMobile && !saved.customerPhone ? ` · 숨고에 전화번호가 새로 보입니다 (${peekMobile})` : '';
         const savedNotice = `청소비서에 저장된 고객입니다 (${saved.kind === 'inquiry' ? '예약 · ' : ''}${saved.statusLabel})${phoneNote}`;
         // 저장된 기록을 직접 찾아 — 부재·보류면 그 기록을, 예약이면 그 번호로 불러온다(연락처·저장 단추가 보이게)
         let hit: Awaited<ReturnType<typeof fetchTelecrmCustomerLookup>> | null = null;
@@ -2026,6 +2023,15 @@ export function CrmPage() {
         showDispatchNotice(savedNotice);
         return;
       }
+      // 2) 처음 보는 고객만 요청서·안심번호까지 읽는다. 저절로 가져올 때는 「전화상담 요청」을 보내지 않는다(고객에게 가는 일이라 상담사가 직접)
+      const r = full ?? (pkOk ? await soomgoExtRequest('extract', { noPhoneConsult: true }, 120000) : pk);
+      if (!r?.ok) {
+        showDispatchNotice(r?.error ?? '숨고 정보 가져오기에 실패했습니다.');
+        return;
+      }
+      const { ok: _ok, ...rest } = r;
+      void _ok;
+      const data = rest as unknown as SoomgoExtractedChat;
       handleSoomgoImport(data);
       showDispatchNotice(
         soomgoImportNoticeText(summarizeSoomgoImport(data), {
