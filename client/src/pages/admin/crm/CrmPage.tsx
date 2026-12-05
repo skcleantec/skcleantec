@@ -45,7 +45,6 @@ import { CrmSoomgoStaleCleanupModal } from '../../../components/crm/soomgo/CrmSo
 import { CrmSoomgoAlertDrawer, CrmIconBell } from '../../../components/crm/soomgo/CrmSoomgoAlertDrawer';
 import { CrmSoomgoTopBar } from '../../../components/crm/soomgo/CrmSoomgoTopBar';
 import { CrmSoomgoUpdateStrip } from '../../../components/crm/soomgo/CrmSoomgoUpdateStrip';
-import { CrmMisoTopBar } from '../../../components/crm/miso/CrmMisoTopBar';
 import { CrmMisoDrawer } from '../../../components/crm/miso/CrmMisoDrawer';
 import { CrmIconPhone, CrmIconMiso, CrmIconSoomgo, CrmIconReset, CrmIconSearch } from '../../../components/crm/crmUi';
 import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePageTitle';
@@ -55,7 +54,7 @@ import { useCrmSoomgoRoomLeave } from '../../../hooks/useCrmSoomgoRoomLeave';
 import type { SoomgoSelfNavKind } from '../../../utils/crmSoomgoRoomLeave';
 import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
-import { MISO_WEB_EXTENSION_PUBLISHED, misoWebBackToList, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
+import { misoWebBackToList, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
 import { useMisoRoomLink } from '../../../hooks/useMisoRoomLink';
 import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
 import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord } from '../../../api/misoCustomers';
@@ -65,9 +64,7 @@ import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebIn
 import { CrmMisoScanDrawer } from '../../../components/crm/miso/CrmMisoScanDrawer';
 import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
-import { isMisoBridgeReachable, misoBridgeUserMessage, openMisoAlert } from '../../../api/misoBridge';
-import type { MisoChatAlert } from '@shared/misoBridge';
-import { useMisoNewRoomAutoSend } from '../../../components/crm/miso/useMisoNewRoomAutoSend';
+import { isMisoBridgeReachable } from '../../../api/misoBridge';
 import { isSoomgoBridgeUpdateNoticeVisible, isSoomgoBridgeReachable, isSoomgoBridgeUseBlocked, SOOMGO_BRIDGE_NOT_RUNNING_MESSAGE, soomgoBridgeOutdatedMessage } from '../../../api/soomgoBridge';
 import { waitForSoomgoInChatRoom } from '../../../utils/crmSoomgoBridgeWait';
 import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
@@ -1594,44 +1591,27 @@ export function CrmPage() {
     ? '오래된 채팅 정리 중…'
     : soomgoBusyLabel;
 
+  // LD플레이어·미소 브릿지는 쓰지 않는다 — 미소 연동은 크롬 확장(미소 웹)으로만. 브릿지는 부르지도 않게 꺼 둠
   const misoBridge = useCrmMisoBridge({
-    misoBarOpen,
-    pollEnabled: !isMobileApp,
+    misoBarOpen: false,
+    pollEnabled: false,
     operatingCompanyId: activeOperatingCompanyId,
     onDispatchNotice: showDispatchNotice,
     onImport: handleMisoImport,
   });
 
   const {
-    openMiso,
-    loadMoreChats: loadMoreMisoChats,
-    chatHasMore: misoChatHasMore,
     extract: extractMiso,
     sendMessage: sendMisoMessage,
     busy: misoBusy,
     busyAction: misoBusyAction,
-    busyLabel: misoBusyLabel,
     status: misoStatus,
     bridgeUp: misoBridgeUp,
-    chatItems: misoChatItems,
-    error: misoError,
-    downloadUrl: misoDownloadUrl,
     refreshStatus: refreshMisoStatus,
-    startEmulator: startMisoEmulator,
-    showPhone: showMisoPhone,
     arrange: arrangeMisoWindow,
     sendSequence: sendMisoSteps,
-    chatAlerts: misoChatAlerts,
-    ackAlerts: ackMisoAlerts,
     returnToList: returnMisoToChatList,
     room: misoRoom,
-    fixResolution: fixMisoPhoneSize,
-    restartBridge: restartMisoBridgeApp,
-    rebootPhone: rebootMisoPhone,
-    installLdPlayer: installMisoLd,
-    runLdSetup: runMisoLdSetup,
-    openInstall: openMisoInstall,
-    openPartnerApp: openMisoPartnerApp,
   } = misoBridge;
 
   // 미소 웹(크롬 확장 「청소비서 미소 연동」)이 깔려 있으면 LD 대신 미소 웹 창으로 일한다
@@ -1714,38 +1694,7 @@ export function CrmPage() {
     },
   });
 
-  // 미소 새 방 자동 메시지: 목록에서 대기 중일 때만 새 고객 방에 한 번 보낸다(상담 중이면 기다림)
-  const misoAutoSend = useMisoNewRoomAutoSend({
-    enabled: misoBarOpen && !isMobileApp && misoPlatformEnabled,
-    operatingCompanyId: activeOperatingCompanyId ?? null,
-    status: misoStatus,
-    busy: misoBusyAction != null,
-    selfNavRef: misoSelfNavRef,
-    refreshStatus: refreshMisoStatus,
-    notify: showDispatchNotice,
-  });
 
-  // 고객 반응 「바로 열기」: 그 방을 열고 정보 갖고오기까지. 쓰던 접수 내용은 되살리기로 남긴다.
-  const openMisoAlertRoom = useCallback(
-    async (alert: MisoChatAlert) => {
-      if (!alert.alertId) return;
-      const draft = buildCurrentIntakeDraft();
-      misoSelfNavRef.current = { until: Date.now() + 30_000, kind: 'open-room' };
-      const res = await openMisoAlert(alert.alertId);
-      if (!res.ok) {
-        showDispatchNotice(misoBridgeUserMessage(res.code, res.error));
-        return;
-      }
-      if (draft) {
-        resetIntakeFormState(null);
-        saveCrmIntakeRecoverDraft(draft);
-        setRecoverableDraft(draft);
-      }
-      await ackMisoAlerts([alert.chatId]);
-      await extractMiso();
-    },
-    [buildCurrentIntakeDraft, showDispatchNotice, resetIntakeFormState, ackMisoAlerts, extractMiso],
-  );
 
   // 미소 바를 열면 숨고처럼 CRM 창을 왼쪽으로 줄이고 LD플레이어를 오른쪽에 붙인다(모니터 하나에 둘 다).
   // ① 미소 바가 켜지는 순간(새로고침 포함) CRM 창을 줄인다 — 연동 프로그램이 꺼져 있어도.
@@ -2974,43 +2923,10 @@ export function CrmPage() {
                       </div>
                     ) : null}
                     </>
-                  ) : (
-                  <>
-                  {MISO_WEB_EXTENSION_PUBLISHED && misoBarOpen && !misoWeb.available ? <CrmMisoWebInstallHint /> : null}
-                  <CrmMisoTopBar
-                    open={misoBarOpen}
-                    onClose={() => setMisoBarOpen(false)}
-                    status={misoStatus}
-                    bridgeUp={misoBridgeUp}
-                    busy={misoBusy}
-                    busyLabel={misoBusyLabel}
-                    error={misoError}
-                    onOpenMiso={() => void openMiso()}
-                    onRefresh={() => void refreshMisoStatus()}
-                    onStartEmulator={() => void startMisoEmulator()}
-                    onShowPhone={() => void showMisoPhone()}
-                    onFixResolution={() => void fixMisoPhoneSize()}
-                    onRestartBridge={() => void restartMisoBridgeApp()}
-                    onRebootPhone={() => void rebootMisoPhone()}
-                    onInstallLd={() => void installMisoLd()}
-                    onRunSetup={() => void runMisoLdSetup()}
-                    onOpenInstall={() => void openMisoInstall()}
-                    onOpenMisoApp={() => void openMisoPartnerApp()}
-                    downloadUrl={misoDownloadUrl}
-                    chatItems={misoChatItems}
-                    hasMore={misoChatHasMore}
-                    onLoadMore={() => void loadMoreMisoChats()}
-                    onExtractCurrent={() => void extractMiso()}
-                    onArrange={() => void arrangeMisoWindow({ resizeCrm: isPopup })}
-                    alerts={misoChatAlerts}
-                    onAckAlerts={(ids) => void ackMisoAlerts(ids)}
-                    onOpenAlert={(a) => void openMisoAlertRoom(a)}
-                    autoSend={misoAutoSend}
-                    onExtractChat={(chatId) => void extractMiso(chatId)}
-                    extractBusy={misoBusyAction === 'extract'}
-                  />
-                  </>
-                  )
+                  ) : misoBarOpen ? (
+                  /* 크롬 확장이 없는 PC — LD플레이어 대신 확장 설치만 안내 */
+                  <CrmMisoWebInstallHint onClose={() => setMisoBarOpen(false)} />
+                  ) : null
                 ) : null}
               </>
             ) : undefined
