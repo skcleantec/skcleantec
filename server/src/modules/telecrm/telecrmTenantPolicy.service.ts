@@ -3,8 +3,10 @@ import { prisma } from '../../lib/prisma.js';
 import {
   emptyTelecrmPolicyMeta,
   parseTelecrmPolicyMeta,
+  readStoredSoomgoConnectMode,
   resolveTelecrmUserAccess,
   validateTelecrmPolicyMeta,
+  type SoomgoConnectMode,
   type TelecrmPlatformId,
   type TelecrmTenantPolicyMeta,
   type TelecrmUserCapabilities,
@@ -93,7 +95,9 @@ export async function saveTelecrmPolicyForPlatform(
     platforms?: TelecrmPlatformId[];
   },
 ): Promise<TelecrmPolicyForPlatform> {
-  const current = await getTelecrmPolicyMeta(tenantId);
+  const row = await getTelecrmFeatureRow(tenantId);
+  const current = parseTelecrmPolicyMeta(row?.meta);
+  const storedMode = readStoredSoomgoConnectMode(row?.meta);
   const draft: TelecrmTenantPolicyMeta = {
     includedSeats: input.includedSeats ?? current.includedSeats,
     additionalSeats: input.additionalSeats ?? current.additionalSeats,
@@ -101,6 +105,7 @@ export async function saveTelecrmPolicyForPlatform(
     platforms: input.platforms ?? current.platforms,
     aiSummaryEnabled: current.aiSummaryEnabled,
     aiMonthlyLimit: current.aiMonthlyLimit,
+    ...(storedMode ? { soomgoConnectMode: storedMode } : {}),
   };
 
   const validated = validateTelecrmPolicyMeta(draft, { licensed: input.licensed });
@@ -129,6 +134,30 @@ export async function saveTelecrmPolicyForPlatform(
   });
 
   return { licensed: input.licensed, meta: validated.meta };
+}
+
+/** 업체 관리자가 숨고 연동 방식만 바꾼다. 다른 설정 키는 그대로 둔다. */
+export async function setTenantSoomgoConnectMode(
+  tenantId: string,
+  mode: SoomgoConnectMode,
+): Promise<{ mode: SoomgoConnectMode }> {
+  const row = await getTelecrmFeatureRow(tenantId);
+  if (!row) {
+    throw new Error('텔레CRM 설정을 찾을 수 없어요.');
+  }
+  const raw =
+    row.meta && typeof row.meta === 'object' && !Array.isArray(row.meta)
+      ? { ...(row.meta as Record<string, unknown>) }
+      : {};
+  raw.soomgoConnectMode = mode;
+  const updated = await prisma.tenantFeature.updateMany({
+    where: { tenantId, moduleId: TELECRM_MODULE_ID },
+    data: { meta: raw as Prisma.InputJsonValue },
+  });
+  if (updated.count !== 1) {
+    throw new Error('숨고 연동 방식을 저장하지 못했어요.');
+  }
+  return { mode };
 }
 
 export async function resolveTelecrmAccessForUser(

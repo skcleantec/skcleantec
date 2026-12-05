@@ -8,6 +8,10 @@ export const TELECRM_DEFAULT_INCLUDED_SEATS = 3;
 export const TELECRM_PLATFORM_IDS = ['soomgo', 'miso'] as const;
 export type TelecrmPlatformId = (typeof TELECRM_PLATFORM_IDS)[number];
 
+/** 숨고 연동. bridge = 지금 프로그램, extension = 크롬 확장. 값이 없으면 extension. */
+export const SOOMGO_CONNECT_MODES = ['bridge', 'extension'] as const;
+export type SoomgoConnectMode = (typeof SOOMGO_CONNECT_MODES)[number];
+
 export type TelecrmTenantPolicyMeta = {
   includedSeats: number;
   additionalSeats: number;
@@ -15,6 +19,7 @@ export type TelecrmTenantPolicyMeta = {
   platforms: TelecrmPlatformId[];
   aiSummaryEnabled?: boolean;
   aiMonthlyLimit?: number;
+  soomgoConnectMode?: SoomgoConnectMode;
 };
 
 export type TelecrmAccessDenyReason = 'not_licensed' | 'not_allowed';
@@ -23,6 +28,8 @@ export type TelecrmUserCapabilities = {
   licensed: boolean;
   canAccess: boolean;
   platforms: TelecrmPlatformId[];
+  /** 숨고 연동 방식. 저장값이 없어도 extension. */
+  soomgoConnectMode?: SoomgoConnectMode;
   seats: {
     included: number;
     additional: number;
@@ -45,13 +52,46 @@ export function emptyTelecrmPolicyMeta(): TelecrmTenantPolicyMeta {
   };
 }
 
+export function parseSoomgoConnectMode(raw: unknown): SoomgoConnectMode {
+  return raw === 'bridge' || raw === 'extension' ? raw : 'extension';
+}
+
+/** JSON에 실제로 bridge·extension 이 있을 때만. 없거나 잘못된 값은 저장하지 않은 것으로 본다. */
+export function readStoredSoomgoConnectMode(raw: unknown): SoomgoConnectMode | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const value = (raw as Record<string, unknown>).soomgoConnectMode;
+  return value === 'bridge' || value === 'extension' ? value : undefined;
+}
+
+/**
+ * 한 번만 채운다. 이미 bridge·extension 이 있으면 그대로 둔다.
+ * platforms 에 soomgo 가 있고 값이 없을 때만 bridge.
+ */
+export function soomgoConnectModeBackfillAction(meta: unknown): 'set-bridge' | 'skip' {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return 'skip';
+  const o = meta as Record<string, unknown>;
+  if (o.soomgoConnectMode === 'bridge' || o.soomgoConnectMode === 'extension') return 'skip';
+  const platforms = Array.isArray(o.platforms) ? o.platforms : [];
+  return platforms.includes('soomgo') ? 'set-bridge' : 'skip';
+}
+
+/** 텔레CRM 공용 설정 권한(관리자·crm.settings)만 저장. 일반 마케터는 읽기만. */
+export function canChangeSoomgoConnectMode(
+  role: string | null | undefined,
+  hasCrmSettings: boolean,
+): boolean {
+  if (role === 'ADMIN') return true;
+  if (role !== 'MARKETER') return false;
+  return hasCrmSettings;
+}
+
 function isTelecrmPlatformId(v: unknown): v is TelecrmPlatformId {
   return typeof v === 'string' && (TELECRM_PLATFORM_IDS as readonly string[]).includes(v);
 }
 
 export function parseTelecrmPolicyMeta(raw: unknown): TelecrmTenantPolicyMeta {
   const base = emptyTelecrmPolicyMeta();
-  if (!raw || typeof raw !== 'object') return base;
+  if (!raw || typeof raw !== 'object') return { ...base, soomgoConnectMode: 'extension' };
   const o = raw as Record<string, unknown>;
   const includedSeats =
     typeof o.includedSeats === 'number' && Number.isFinite(o.includedSeats) && o.includedSeats >= 0
@@ -72,7 +112,8 @@ export function parseTelecrmPolicyMeta(raw: unknown): TelecrmTenantPolicyMeta {
     typeof o.aiMonthlyLimit === 'number' && Number.isFinite(o.aiMonthlyLimit) && o.aiMonthlyLimit >= 0
       ? Math.floor(o.aiMonthlyLimit)
       : undefined;
-  return { includedSeats, additionalSeats, allowedUserIds, platforms, aiSummaryEnabled, aiMonthlyLimit };
+  const soomgoConnectMode = parseSoomgoConnectMode(o.soomgoConnectMode);
+  return { includedSeats, additionalSeats, allowedUserIds, platforms, aiSummaryEnabled, aiMonthlyLimit, soomgoConnectMode };
 }
 
 export type TelecrmPolicyValidationResult =
@@ -88,7 +129,14 @@ export function validateTelecrmPolicyMeta(
     ...input,
     allowedUserIds: input.allowedUserIds ?? emptyTelecrmPolicyMeta().allowedUserIds,
     platforms: input.platforms ?? emptyTelecrmPolicyMeta().platforms,
+    soomgoConnectMode:
+      input.soomgoConnectMode === undefined
+        ? undefined
+        : parseSoomgoConnectMode(input.soomgoConnectMode),
   };
+  if (merged.soomgoConnectMode === undefined) {
+    delete merged.soomgoConnectMode;
+  }
 
   if (merged.includedSeats < TELECRM_DEFAULT_INCLUDED_SEATS) {
     return { ok: false, error: `기본 포함 좌석은 ${TELECRM_DEFAULT_INCLUDED_SEATS}명 이상이어야 합니다.` };
@@ -137,6 +185,7 @@ export function resolveTelecrmUserAccess(
       licensed: false,
       canAccess: false,
       platforms: [],
+      soomgoConnectMode: parseSoomgoConnectMode(meta.soomgoConnectMode),
       seats,
       denyReason: 'not_licensed',
     };
@@ -149,6 +198,7 @@ export function resolveTelecrmUserAccess(
     licensed: true,
     canAccess: allowed,
     platforms: [...meta.platforms],
+    soomgoConnectMode: parseSoomgoConnectMode(meta.soomgoConnectMode),
     seats,
     denyReason: allowed ? null : 'not_allowed',
   };
