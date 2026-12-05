@@ -90,6 +90,7 @@ type ExtStatus = {
   chatId?: string | null;
   inChatRoom?: boolean;
   account?: string | null;
+  wrongAccount?: boolean;
   error?: string;
 };
 
@@ -125,7 +126,13 @@ function toBridgeStatus(st: ExtResponse | ExtStatus, extra?: Partial<SoomgoBridg
     callWatchActive: false,
     chatAlerts: [],
     chatAlertCount: 0,
-    lastError: s.window ? (s.loggedIn ? null : '숨고 창에서 로그인해 주세요.') : null,
+    lastError: s.window
+      ? s.wrongAccount
+        ? `숨고 창이 다른 브랜드 계정(${s.account ?? ''})으로 로그인돼 있습니다. 「채팅 열기 / 로그인」을 다시 누르거나 숨고 창에서 로그아웃 후 작업 브랜드 계정으로 로그인해 주세요.`
+        : s.loggedIn
+          ? null
+          : '숨고 창에서 로그인해 주세요.'
+      : null,
     soomgoAccount: s.account ?? null,
     ...extra,
   };
