@@ -69,7 +69,7 @@ const TAB_GROUPS: { title: string; items: { id: CrmSettingsTab; label: string }[
     title: '고객에게 보내는 것',
     items: [
       { id: 'sms', label: '문자 문구' },
-      { id: 'soomgo-presets', label: '숨고 메시지 단추' },
+      { id: 'soomgo-presets', label: '숨고 메시지' },
       { id: 'soomgo-auto', label: '자동 메시지' },
       { id: 'miso-presets', label: '미소 메시지' },
     ],
@@ -211,8 +211,8 @@ export function CrmSettingsDrawer({
                       : '우리 업체 상담사 모두가 쓰는 미소 문구예요. 새 방 자동 메시지도 여기서 정해요.'
                   : tab === 'soomgo-presets'
                     ? catalogScope === 'personal'
-                      ? '나만 쓰는 숨고 메시지 단추예요.'
-                      : '우리 업체 상담사 모두가 쓰는 숨고 메시지 단추예요.'
+                      ? '나만 쓰는 숨고 메시지예요.'
+                      : '우리 업체 상담사 모두가 쓰는 숨고 메시지예요.'
                     : catalogScope === 'personal'
                       ? '나만 보는 항목이에요. 상담 화면에서 내 것이 먼저 보여요.'
                       : '우리 업체 상담사 모두에게 보여요.'}
