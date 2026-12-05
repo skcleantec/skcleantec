@@ -399,6 +399,7 @@ async function autoLogin(tabId, login) {
     if (isProSession(t0.url)) return { ok: true };
     await dismissOverlays(tabId, 2);
     const r = await runSafe(tabId, fillSoomgoLoginInPage, [login.email, login.password]);
+    await chrome.storage.session.set({ lastFill: { at: Date.now(), attempt, r: r || null } });
     if (!r || !r.ok) {
       if (attempt === 0) continue;
       return { ok: false, reason: (r && r.step) || 'fill' };
@@ -492,6 +493,9 @@ async function useBrand(args) {
   }
   // 3) 이 브랜드로 로그인돼 있게 (보관본이 안 살아나면 자동 로그인, 카카오는 직접)
   const r = await ensureBrandLogin(tab, key, login, prevAccount);
+  await chrome.storage.session.set({
+    lastUseBrand: { at: Date.now(), switching, via: r.via, reason: r.reason || null, loginMode: login ? login.mode : null, hasEmail: Boolean(login && login.email), loggedIn: r.st.loggedIn, page: r.st.page },
+  });
   const expected = accounts[key] || null;
   return {
     ...r.st,
@@ -942,6 +946,8 @@ async function handle(msg) {
     }
     case 'useBrand':
       return useBrand(a);
+    case 'lastLogin':
+      return { ok: true, ...(await chrome.storage.session.get(['lastUseBrand', 'lastFill'])) };
     case 'resetBrands':
       // 보관한 브랜드 로그인을 모두 지운다(지금 숨고 로그인은 그대로) — 다음에 처음처럼 지금 로그인을 받아들인다
       await chrome.storage.local.remove(['brandSessions', 'brandAccounts', 'currentBrand', 'pendingLoginKey']);
