@@ -1076,6 +1076,17 @@ async function handle(msg) {
       }
       return { ok: true, sent };
     }
+    case 'setPhrases': {
+      // CRM 이 넘겨 준 「내 문구」 — 숨고 창 입력칸 위 줄에 보인다 (글만, 사진은 개수 표시)
+      const items = (Array.isArray(a.items) ? a.items : []).slice(0, 40).map((x) => ({
+        id: String(x.id || ''),
+        label: String(x.label || '').slice(0, 40),
+        text: String(x.text || '').slice(0, 4000),
+        imageCount: Number(x.imageCount) || 0,
+      })).filter((x) => x.id && x.label);
+      await chrome.storage.local.set({ soomgoPhrases: items });
+      return { ok: true, count: items.length };
+    }
     case 'setWatchIds': {
       await wLoad();
       const ids = (Array.isArray(a.ids) ? a.ids : []).map(String).filter((x) => /^\d+$/.test(x)).sort();
@@ -1117,6 +1128,10 @@ async function handle(msg) {
 // 한 번에 하나씩 — 숨고 창을 두 요청이 동시에 만지지 않게
 let queue = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.kind === 'whoami') {
+    sess('soomgoTabId').then((id) => sendResponse({ tabId: sender.tab ? sender.tab.id : null, mine: Boolean(sender.tab && sender.tab.id === id) }));
+    return true;
+  }
   if (!msg || msg.kind !== 'req') return;
   const busyFree = msg.cmd === 'ping' || msg.cmd === 'status';
   const job = async () => {
