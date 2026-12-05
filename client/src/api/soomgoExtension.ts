@@ -8,7 +8,7 @@
  */
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 
-export const SOOMGO_EXT_MIN_VERSION = '0.1.11';
+export const SOOMGO_EXT_MIN_VERSION = '0.2.0';
 /** 설치 묶음 — install.bat 이 확장 폴더를 받고 새 버전을 저절로 받게 해 둔다 */
 export const SOOMGO_EXT_SETUP_URL =
   'https://github.com/skcleantec/skcleantec/raw/staging/tools/soomgo-extension/dist/SoomgoExtension-Install.zip';
@@ -92,6 +92,15 @@ type ExtStatus = {
   account?: string | null;
   wrongAccount?: boolean;
   error?: string;
+  chatWatchActive?: boolean;
+  callWatchActive?: boolean;
+  chatAlerts?: SoomgoBridgeStatus['chatAlerts'];
+  chatAlertCount?: number;
+  chatInbox?: SoomgoBridgeStatus['chatInbox'];
+  chatListSnapshot?: SoomgoBridgeStatus['chatListSnapshot'];
+  watchedChatIds?: string[];
+  pendingCallPhone?: string | null;
+  pendingCallAt?: number | null;
 };
 
 function toBridgeStatus(st: ExtResponse | ExtStatus, extra?: Partial<SoomgoBridgeStatus>): SoomgoBridgeStatus {
@@ -122,10 +131,15 @@ function toBridgeStatus(st: ExtResponse | ExtStatus, extra?: Partial<SoomgoBridg
     chatId: s.chatId ?? null,
     nickname: null,
     appVersion: EMULATED_APP_VERSION,
-    chatWatchActive: false,
-    callWatchActive: false,
-    chatAlerts: [],
-    chatAlertCount: 0,
+    chatWatchActive: Boolean(s.chatWatchActive),
+    callWatchActive: Boolean(s.callWatchActive),
+    chatAlerts: s.chatAlerts ?? [],
+    chatAlertCount: s.chatAlertCount ?? 0,
+    chatInbox: s.chatInbox ?? [],
+    chatListSnapshot: s.chatListSnapshot ?? [],
+    watchedChatIds: s.watchedChatIds ?? [],
+    pendingCallPhone: s.pendingCallPhone ?? null,
+    pendingCallAt: s.pendingCallAt ?? null,
     lastError: s.window
       ? s.wrongAccount
         ? `숨고 창이 다른 브랜드 계정(${s.account ?? ''})으로 로그인돼 있습니다. 「채팅 열기 / 로그인」을 다시 누르거나 숨고 창에서 로그아웃 후 작업 브랜드 계정으로 로그인해 주세요.`
@@ -265,14 +279,23 @@ export async function soomgoExtensionFetch<T>(
       if (!r.phone) throw new Error('안심번호를 찾지 못했습니다.');
       return as({ ok: true, phone: r.phone });
     }
-    // 아직 확장에서 하지 않는 감시들 — 상태만 돌려준다
+    // 새 채팅 알림·안심번호 통화 감지는 확장이 상태를 물을 때마다 모아 준다
     case '/watch-chat-list':
-    case '/watch-chat-ids':
     case '/watch-call-button':
     case '/open-call-modal':
       return as(await extStatus());
-    case '/ack-chat-alerts':
-    case '/ack-pending-call':
+    case '/watch-chat-ids': {
+      await soomgoExtRequest('setWatchIds', { ids: Array.isArray(body?.chatIds) ? body?.chatIds : [] }, 10000);
+      return as(await extStatus());
+    }
+    case '/ack-chat-alerts': {
+      await soomgoExtRequest('ackAlerts', { ids: Array.isArray(body?.ids) ? body?.ids : [] }, 10000);
+      return as({ ok: true });
+    }
+    case '/ack-pending-call': {
+      await soomgoExtRequest('ackCall', { at: Number(body?.pendingCallAt) || 0 }, 10000);
+      return as({ ok: true });
+    }
     case '/request-update':
       return as({ ok: true });
     case '/restart-bridge': {

@@ -58,7 +58,7 @@ sys.modules['selenium.webdriver.chrome.service'].Service = _Any
 
 sys.path.insert(0, str(BRIDGE))
 
-from automation import customer_request, call_modal, chat_list_search, overlay_modals, chat_room  # noqa: E402
+from automation import customer_request, call_modal, chat_list_search, overlay_modals, chat_room, chat_list_watcher  # noqa: E402
 from automation import selectors as sel  # noqa: E402
 
 PICK = {
@@ -93,6 +93,13 @@ PICK = {
     # 채팅방 보내기
     'sendMessage': chat_room._SEND_MESSAGE_JS,
     'ensureComposer': chat_room._ENSURE_COMPOSER_VISIBLE_JS,
+    # 새 채팅 알림 (채팅 목록 감시 — 읽기만)
+    'installChatWatcher': chat_list_watcher._INSTALL_WATCHER_JS,
+    'setWatchChatIds': chat_list_watcher._SET_WATCH_JS,
+    'drainChatEvents': chat_list_watcher._DRAIN_JS,
+    'chatListSnapshot': chat_list_watcher._SNAPSHOT_JS,
+    # 안심번호로 통화하기 감지
+    'installCallWatcher': call_modal._INSTALL_WATCHER_JS,
     'displayNameHelpers': sel.SOOMGO_DISPLAY_NAME_JS + '\nreturn { trustSoomgoNameSlot: trustSoomgoNameSlot, isSoomgoDisplayName: isSoomgoDisplayName };',
 }
 
