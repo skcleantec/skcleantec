@@ -22,8 +22,7 @@
 #cb-sg-bar .v{margin-left:auto;font-weight:500;font-size:11px;opacity:.85;white-space:nowrap}
 #cb-sg-bar button{flex:none;border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.15);color:#fff;border-radius:6px;padding:4px 8px;font:600 11px/1 system-ui,sans-serif;cursor:pointer}
 #cb-sg-bar.up button{background:#fde047;color:#422006;border-color:#fde047}
-html.cb-sg-on body{margin-top:${H}px!important}
-html.cb-sg-on header, html.cb-sg-on [class*="Header"][style*="fixed"]{top:${H}px!important}`;
+html.cb-sg-on body{margin-top:${H}px!important}`;
   (document.head || document.documentElement).appendChild(style);
 
   const bar = document.createElement('div');
@@ -44,6 +43,7 @@ html.cb-sg-on header, html.cb-sg-on [class*="Header"][style*="fixed"]{top:${H}px
     }
     if (!bar.isConnected) document.documentElement.appendChild(bar);
     document.documentElement.classList.add('cb-sg-on');
+    schedulePush();
     bar.style.background = brand ? colorFor(brand) : '#475569';
     nameEl.textContent = brand?.name ? `${brand.name} 숨고` : '브랜드 미선택 — CRM에서 숨고 연동을 켜 주세요';
     let running = '';
@@ -90,6 +90,69 @@ html.cb-sg-on header, html.cb-sg-on [class*="Header"][style*="fixed"]{top:${H}px
     if (ch.soomgoUpdate) update = ch.soomgoUpdate.newValue || null;
     if (ch.currentBrand || ch.soomgoUpdate) render();
   });
+  // 숨고 화면이 줄 아래에서 시작하게 — 화면 맨 위에 붙은(고정) 머리줄·전체 화면 칸을 줄 높이만큼 내린다.
+  // 숨고 채팅방 머리(고객 이름·뒤로)가 줄에 가려 잘리던 것을 막는다.
+  function pushDown() {
+    if (!mine || !document.body) return;
+    const vh = window.innerHeight;
+    // 모든 요소를 보면 무거우므로 위쪽 몇 단계와 머리줄 후보만 본다
+    const all = document.body.querySelectorAll(
+      'body>*,body>*>*,body>*>*>*,body>*>*>*>*,body>*>*>*>*>*,body>*>*>*>*>*>*,header,nav,[class*="header" i]',
+    );
+    for (let i = 0; i < all.length; i++) {
+      const el = all[i];
+      if (el === bar || bar.contains(el)) continue;
+      const st = getComputedStyle(el);
+      if (st.position !== 'fixed' && st.position !== 'sticky') continue;
+      if (el.dataset.cbSgTop) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top > 1 || r.height < 4 || r.width < 40) continue;
+      if (st.position === 'fixed') {
+        el.style.setProperty('top', `${H}px`, 'important');
+        // 화면을 꽉 채우는 칸이면 아래가 넘치지 않게 높이도 줄인다
+        if (r.height >= vh - 2 && st.bottom === 'auto') el.style.setProperty('height', `calc(100% - ${H}px)`, 'important');
+      } else {
+        el.style.setProperty('top', `${H}px`, 'important');
+      }
+      el.dataset.cbSgTop = '1';
+    }
+    // 화면 높이(100vh)로 짜인 칸은 줄 높이만큼 줄여 입력칸이 아래로 밀려 잘리지 않게
+    let node = document.body;
+    for (let d = 0; d < 5 && node; d++) {
+      let next = null;
+      for (const ch of node.children) {
+        if (ch === bar) continue;
+        const r = ch.getBoundingClientRect();
+        if (r.height >= vh - 1 && getComputedStyle(ch).position !== 'fixed') {
+          if (!ch.dataset.cbSgH) {
+            ch.style.setProperty('height', `calc(100vh - ${H}px)`, 'important');
+            ch.style.setProperty('max-height', `calc(100vh - ${H}px)`, 'important');
+            ch.dataset.cbSgH = '1';
+          }
+          next = ch;
+          break;
+        }
+      }
+      node = next;
+    }
+  }
+  let pushT = null;
+  function schedulePush() {
+    if (pushT) return;
+    pushT = setTimeout(() => {
+      pushT = null;
+      pushDown();
+    }, 500);
+  }
+  new MutationObserver(schedulePush).observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener('resize', () => {
+    document.querySelectorAll('[data-cb-sg-top],[data-cb-sg-h]').forEach((el) => {
+      delete el.dataset.cbSgTop;
+      delete el.dataset.cbSgH;
+    });
+    schedulePush();
+  });
+
   // 숨고는 화면 이동 때 페이지를 새로 읽지 않으므로 가끔 제목·줄을 다시 맞춘다
   setInterval(() => {
     if (mine && !bar.isConnected) render();
