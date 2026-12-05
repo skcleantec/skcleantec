@@ -666,6 +666,73 @@ async function openRequest(tabId) {
   return Boolean(open && (await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS])));
 }
 
+/** 정보 갖고온 뒤 숨고 화면에 남은 창(요청서·프로필·전화 창 등)을 모두 닫는다 */
+function closeOpenWindowsInPage() {
+  function vis(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    var st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0.05;
+  }
+  var hosts = document.querySelectorAll('.modal.show, [id*="BV_modal_outer"], .mobile-full-modal, [role="dialog"], [aria-modal="true"]');
+  var closed = 0;
+  for (var i = 0; i < hosts.length; i++) {
+    var h = hosts[i];
+    if (!vis(h)) continue;
+    var btns = h.querySelectorAll('button, [role="button"], a');
+    var hit = null;
+    for (var j = 0; j < btns.length && !hit; j++) {
+      var b = btns[j];
+      if (!vis(b)) continue;
+      var lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('title') || '') + ' ' + (b.className && b.className.baseVal == null ? b.className : '')).toLowerCase();
+      var txt = (b.textContent || '').replace(/\s+/g, '').trim();
+      if (/닫기|close|btn-close/.test(lab) || txt === '닫기' || txt === '×' || txt === '✕' || txt === 'X') hit = b;
+    }
+    if (hit) {
+      hit.click();
+      closed++;
+    }
+  }
+  var ev = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true };
+  try {
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', ev));
+    document.dispatchEvent(new KeyboardEvent('keydown', ev));
+  } catch (e) {}
+  var bd = document.querySelector('.modal-backdrop, [class*="backdrop"]');
+  if (bd && vis(bd)) {
+    bd.click();
+    closed++;
+  }
+  return closed;
+}
+function anyOpenWindowInPage() {
+  var hosts = document.querySelectorAll('.modal.show, [id*="BV_modal_outer"], .mobile-full-modal, [role="dialog"], [aria-modal="true"]');
+  for (var i = 0; i < hosts.length; i++) {
+    var r = hosts[i].getBoundingClientRect();
+    var st = getComputedStyle(hosts[i]);
+    if (r.width > 2 && r.height > 2 && st.display !== 'none' && st.visibility !== 'hidden') return true;
+  }
+  return false;
+}
+async function closeAllWindows(tabId, roomUrl) {
+  for (let i = 0; i < 4; i++) {
+    if (!(await runSafe(tabId, anyOpenWindowInPage))) break;
+    await runSafe(tabId, closeOpenWindowsInPage);
+    await sleep(200);
+  }
+  // 창을 열면서 주소가 바뀐 경우(요청서 화면 등) 원래 채팅방 주소로 되돌린다
+  if (roomUrl) {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    const now = String(t?.url || '').split('#')[0];
+    const path = (u) => u.split('?')[0].replace(/\/$/, '');
+    if (t && now && path(now) !== path(roomUrl)) {
+      await runSafe(tabId, function () { history.back(); });
+      await sleep(400);
+    }
+  }
+}
+
 async function extractCustomerRequest(tabId) {
   const empty = {};
   await dismissOverlays(tabId, 2);
@@ -790,7 +857,9 @@ async function extract(args) {
   const chatId = chatIdFromUrl(tab.url);
   if (!chatId) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
   await dismissOverlays(tabId, 1);
+  const roomUrl = String(tab.url || '').split('#')[0];
   const req = await extractCustomerRequest(tabId);
+  await closeAllWindows(tabId, roomUrl);
   const header = await runSafe(tabId, SG.getHeaderName);
   const headerName = typeof header === 'string' && header.trim() ? header.trim() : null;
   const customerName = req.customerName || headerName || null;
@@ -841,6 +910,7 @@ async function extract(args) {
     preferredDate = SGP.dateFromTexts(src);
   }
   const phone = mobilePhone || safePhone;
+  await closeAllWindows(tabId, roomUrl);
   const t2 = await chrome.tabs.get(tabId).catch(() => tab);
   return {
     ok: true,
