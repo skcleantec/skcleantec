@@ -13,14 +13,19 @@ function readDismissed(): boolean {
 }
 
 /**
- * 크롬 확장 「청소비서 미소 연동」이 없는 PC — LD플레이어 줄 위에 한 줄로 설치를 권한다.
+ * 크롬 확장 「청소비서 미소 연동」이 없는 PC — 미소 연동은 이 확장으로만 한다(LD플레이어 안 씀).
  * 설치 파일을 실행하면 크롬이 확장을 자동으로 깔고, 업데이트도 알아서 한다.
  */
-export function CrmMisoWebInstallHint() {
+export function CrmMisoWebInstallHint({ onClose }: { onClose?: () => void }) {
   const [hidden, setHidden] = useState(readDismissed);
-  if (hidden) return null;
+  // 확장이 없으면 미소 연동을 쓸 수 없으므로 「닫기」는 미소 바 자체를 닫는다
+  if (hidden && !onClose) return null;
 
   const close = () => {
+    if (onClose) {
+      onClose();
+      return;
+    }
     setHidden(true);
     try {
       window.localStorage.setItem(DISMISS_KEY, '1');
@@ -36,7 +41,7 @@ export function CrmMisoWebInstallHint() {
           <CrmIconMiso className="h-3.5 w-3.5" />
         </span>
         <p className="min-w-0 flex-1 text-fluid-2xs text-violet-950">
-          <b>LD플레이어 없이</b> 크롬 창으로 미소를 쓸 수 있습니다. 설치 묶음을 받아 압축을 풀고 <b>install.bat</b>을 실행한 뒤, 검은 창 안내대로 크롬에 한 번 넣어 주세요.
+          미소 연동은 크롬 확장 <b>「청소비서 미소 연동」</b>으로 합니다. 이 PC에는 아직 없어요. 설치 묶음을 받아 압축을 풀고 <b>install.bat</b>을 실행한 뒤, 검은 창 안내대로 크롬에 한 번 넣고 이 화면을 새로고침해 주세요. 새 버전은 저절로 받아요.
         </p>
         <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
           <a
