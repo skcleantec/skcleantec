@@ -9,6 +9,7 @@ import {
   listUnparsedBankDeposits,
   uncancelBankDeposit,
   type BankDepositKind,
+  type BankDepositStatus,
   resolveUnparsedBankDeposit,
   unlinkBankDeposit,
   type BankDepositUnparsedItem,
@@ -321,14 +322,17 @@ export function BankDepositPanel({ token }: { token: string }) {
   const [unparsed, setUnparsed] = useState<BankDepositUnparsedItem[]>([]);
   const [unparsedOpen, setUnparsedOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const viewKey = `${range}|${date}|${brandFilter}`;
+  // 고른 칸(확인 필요 등)도 서버에서 걸러 온다 — 화면에서만 거르면 앞 100건에 없으면 비어 보였음
+  const viewKey = `${range}|${date}|${brandFilter}|${filter}`;
   const dateRef = useRef(viewKey);
   dateRef.current = viewKey;
 
   const load = useCallback(
     async (opts?: { more?: boolean; quiet?: boolean }) => {
       const ymd = dateRef.current;
-      const [r0, d0, b0] = ymd.split('|') as [Range, string, string];
+      const [r0, d0, b0, f0] = ymd.split('|') as [Range, string, string, Filter];
+      const serverStatus: BankDepositStatus | undefined =
+        f0 === 'REVIEW' ? 'NEEDS_REVIEW' : f0 === 'IGNORED' ? 'IGNORED' : f0 === 'CANCELLED' ? 'CANCELLED' : undefined;
       if (!opts?.quiet) setLoading(true);
       setError(null);
       try {
@@ -336,6 +340,7 @@ export function BankDepositPanel({ token }: { token: string }) {
         const r = await listBankDeposits(token, {
           ...rangeBounds(r0, d0, kstTodayYmd()),
           ...(b0 ? { operatingCompanyId: b0 } : {}),
+          ...(serverStatus ? { status: serverStatus } : {}),
           limit: PAGE,
           offset,
         });
