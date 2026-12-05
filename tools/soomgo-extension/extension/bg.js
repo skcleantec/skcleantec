@@ -1199,6 +1199,12 @@ async function reloadIfNewOnDisk() {
   const cur = (await chrome.storage.local.get('soomgoUpdate')).soomgoUpdate || null;
   if (has && (!cur || cur.latest !== disk)) await chrome.storage.local.set({ soomgoUpdate: { latest: disk } });
   if (!has && cur) await chrome.storage.local.remove('soomgoUpdate');
+  // 저절로 바꾼다 — 정보 갖고오기·보내기 중이 아닐 때만. CRM 화면은 새로고침하지 않고(쓰던 접수란이 날아가지 않게) 다리만 다시 심는다
+  if (has && busyJobs === 0) {
+    await chrome.storage.local.set({ reloadSoomgoAfterUpdate: Date.now() });
+    chrome.runtime.reload();
+    return true;
+  }
   return false;
 }
 /** 업데이트·새로고침 단추 — 새 파일을 받아 두고 확장을 다시 읽은 뒤 숨고 창·CRM 화면도 새로 읽는다 */
@@ -1255,16 +1261,18 @@ if (!chrome.runtime.getManifest().update_url) {
 // 새 버전으로 바뀌면 이미 열려 있는 CRM 화면에 다리를 다시 심는다 (CRM 새로고침 없이 이어서 쓰게)
 chrome.runtime.onInstalled.addListener(async () => {
   await chrome.storage.local.remove('soomgoUpdate');
-  const v = await chrome.storage.local.get('reloadTabsAfterUpdate');
+  const v = await chrome.storage.local.get(['reloadTabsAfterUpdate', 'reloadSoomgoAfterUpdate']);
   const reloadAll = v.reloadTabsAfterUpdate && Date.now() - v.reloadTabsAfterUpdate < 60000;
-  await chrome.storage.local.remove('reloadTabsAfterUpdate');
+  const reloadSoomgo = reloadAll || (v.reloadSoomgoAfterUpdate && Date.now() - v.reloadSoomgoAfterUpdate < 60000);
+  await chrome.storage.local.remove(['reloadTabsAfterUpdate', 'reloadSoomgoAfterUpdate']);
   const tabs = await chrome.tabs.query({ url: CRM_MATCH });
   for (const t of tabs) {
     // 「업데이트」를 눌렀으면 CRM 도 새로 읽고, 아니면 다리만 다시 심는다
     if (reloadAll) chrome.tabs.reload(t.id).catch(() => {});
     else chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['relay.js'] }).catch(() => {});
   }
-  if (reloadAll) {
+  if (reloadSoomgo) {
+    // 숨고 창 위쪽 줄·내 문구 줄을 새 버전으로 (숨고 창만 새로 읽음)
     const sg = await chrome.tabs.query({ url: SOOMGO_MATCH });
     for (const t of sg) {
       const w = await chrome.windows.get(t.windowId).catch(() => null);
