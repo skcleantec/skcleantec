@@ -1076,6 +1076,8 @@ async function handle(msg) {
       }
       return { ok: true, sent };
     }
+    case 'applyUpdate':
+      return applyUpdate();
     case 'setPhrases': {
       // CRM 이 넘겨 준 「내 문구」 — 숨고 창 입력칸 위 줄에 보인다 (글만, 사진은 개수 표시)
       const items = (Array.isArray(a.items) ? a.items : []).slice(0, 40).map((x) => ({
@@ -1189,12 +1191,29 @@ async function diskVersion() {
   const d = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
   return d && d.version ? d.version : null;
 }
+// 새 버전이 폴더에 받아지면 숨고 창 위쪽 줄 단추가 「업데이트」로 바뀐다 (누르면 확장·숨고 창·CRM 을 함께 새로 읽음)
 async function reloadIfNewOnDisk() {
   const disk = await diskVersion();
-  if (!disk || verNum(disk) <= verNum(chrome.runtime.getManifest().version)) return false;
-  if (busyJobs > 0) return false; // 정보 갖고오기·보내기 중에는 기다린다
-  chrome.runtime.reload();
-  return true;
+  const running = chrome.runtime.getManifest().version;
+  const has = Boolean(disk && verNum(disk) > verNum(running));
+  const cur = (await chrome.storage.local.get('soomgoUpdate')).soomgoUpdate || null;
+  if (has && (!cur || cur.latest !== disk)) await chrome.storage.local.set({ soomgoUpdate: { latest: disk } });
+  if (!has && cur) await chrome.storage.local.remove('soomgoUpdate');
+  return false;
+}
+/** 업데이트·새로고침 단추 — 새 파일을 받아 두고 확장을 다시 읽은 뒤 숨고 창·CRM 화면도 새로 읽는다 */
+async function applyUpdate() {
+  try {
+    const res = await fetch(LATEST_URL, { cache: 'no-store' });
+    const j = res.ok ? await res.json() : null;
+    const disk = await diskVersion();
+    if (j && typeof j.version === 'string' && (!disk || verNum(disk) < verNum(j.version))) await nativeUpdate(j);
+  } catch {
+    /* 받은 것까지만 */
+  }
+  await chrome.storage.local.set({ reloadTabsAfterUpdate: Date.now() });
+  setTimeout(() => chrome.runtime.reload(), 200);
+  return { ok: true, reloading: true };
 }
 function nativeUpdate(latest) {
   return new Promise((resolve) => {
@@ -1235,9 +1254,22 @@ if (!chrome.runtime.getManifest().update_url) {
 
 // 새 버전으로 바뀌면 이미 열려 있는 CRM 화면에 다리를 다시 심는다 (CRM 새로고침 없이 이어서 쓰게)
 chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.storage.local.remove('soomgoUpdate');
+  const v = await chrome.storage.local.get('reloadTabsAfterUpdate');
+  const reloadAll = v.reloadTabsAfterUpdate && Date.now() - v.reloadTabsAfterUpdate < 60000;
+  await chrome.storage.local.remove('reloadTabsAfterUpdate');
   const tabs = await chrome.tabs.query({ url: CRM_MATCH });
   for (const t of tabs) {
-    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['relay.js'] }).catch(() => {});
+    // 「업데이트」를 눌렀으면 CRM 도 새로 읽고, 아니면 다리만 다시 심는다
+    if (reloadAll) chrome.tabs.reload(t.id).catch(() => {});
+    else chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['relay.js'] }).catch(() => {});
+  }
+  if (reloadAll) {
+    const sg = await chrome.tabs.query({ url: SOOMGO_MATCH });
+    for (const t of sg) {
+      const w = await chrome.windows.get(t.windowId).catch(() => null);
+      if (w && w.type === 'popup') chrome.tabs.reload(t.id).catch(() => {});
+    }
   }
 });
 
