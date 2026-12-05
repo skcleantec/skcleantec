@@ -212,7 +212,7 @@ async function rememberAccount(key, account) {
 }
 
 async function snapshotCookies() {
-  const list = await chrome.cookies.getAll({ domain: 'soomgo.com' });
+  const list = await allSoomgoCookies();
   return list.map((c) => ({
     name: c.name,
     value: c.value,
@@ -229,9 +229,36 @@ function cookieUrl(c) {
   const host = c.domain.replace(/^\./, '');
   return `https://${host}${c.path || '/'}`;
 }
+async function allSoomgoCookies() {
+  // 분할(partitioned) 쿠키까지 — partitionKey 를 주지 않으면 빠진다
+  const plain = await chrome.cookies.getAll({ domain: 'soomgo.com' }).catch(() => []);
+  let parted = [];
+  try {
+    parted = await chrome.cookies.getAll({ domain: 'soomgo.com', partitionKey: {} });
+  } catch {
+    parted = [];
+  }
+  const seen = new Set();
+  const out = [];
+  for (const c of [...plain, ...parted]) {
+    const id = `${c.domain}|${c.path}|${c.name}|${JSON.stringify(c.partitionKey || null)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(c);
+  }
+  return out;
+}
 async function clearCookies() {
-  const list = await chrome.cookies.getAll({ domain: 'soomgo.com' });
-  await Promise.all(list.map((c) => chrome.cookies.remove({ url: cookieUrl(c), name: c.name }).catch(() => null)));
+  const list = await allSoomgoCookies();
+  const res = await Promise.all(
+    list.map((c) =>
+      chrome.cookies
+        .remove({ url: cookieUrl(c), name: c.name, storeId: c.storeId, ...(c.partitionKey ? { partitionKey: c.partitionKey } : {}) })
+        .then((r) => Boolean(r))
+        .catch(() => false),
+    ),
+  );
+  return { total: list.length, removed: res.filter(Boolean).length };
 }
 async function restoreCookies(saved) {
   for (const c of saved || []) {
@@ -306,7 +333,10 @@ async function useBrand(args) {
     return { ...st, switched: false };
   }
   // 1) 지금 브랜드의 로그인 상태를 보관 (로그인돼 있을 때만)
-  if (cur?.key && tab && isProSession(tab.url)) await saveSessionFor(cur.key, tab);
+  if (cur?.key && tab && isProSession(tab.url)) {
+    const acc = await runSafe(tab.id, readAccountInPage);
+    if (!acc || (await accountFitsBrand(cur.key, acc))) await saveSessionFor(cur.key, tab);
+  }
   // 2) 바꿀 브랜드의 보관본으로 바꿔 끼운다
   const v = await chrome.storage.local.get(['brandSessions', 'brandAccounts']);
   const saved = (v.brandSessions || {})[key] || null;
@@ -787,6 +817,14 @@ async function handle(msg) {
       delete aa[k];
       await chrome.storage.local.set({ brandSessions: ss, brandAccounts: aa });
       return { ok: true };
+    }
+    case 'debugCookies': {
+      // 진단: 쿠키 이름·도메인만 (값은 보내지 않음)
+      const list = await allSoomgoCookies();
+      const names = list.map((c) => `${c.domain}${c.path} ${c.name}${c.httpOnly ? ' (http)' : ''}${c.partitionKey ? ' (part)' : ''}`);
+      const r = a.clear ? await clearCookies() : null;
+      const after = a.clear ? (await allSoomgoCookies()).map((c) => c.name) : null;
+      return { ok: true, count: list.length, auth: names.filter((n) => /auth|token|session|sid/i.test(n)), cleared: r, after: after && after.filter((n) => /auth|token/i.test(n)) };
     }
     case 'saveSession':
       return saveCurrentSession();
