@@ -821,10 +821,21 @@ async function handle(msg) {
     case 'debugCookies': {
       // 진단: 쿠키 이름·도메인만 (값은 보내지 않음)
       const list = await allSoomgoCookies();
+      const byUrl = await chrome.cookies.getAll({ url: 'https://soomgo.com/pro/chats' }).catch((e) => String(e));
+      const every = await chrome.cookies.getAll({}).catch((e) => String(e));
+      const stores = await chrome.cookies.getAllCookieStores().catch((e) => String(e));
+      const diag = {
+        byUrl: Array.isArray(byUrl) ? byUrl.length : byUrl,
+        everySoomgo: Array.isArray(every) ? every.filter((c) => c.domain.indexOf('soomgo') >= 0).length : every,
+        everyTotal: Array.isArray(every) ? every.length : null,
+        stores: Array.isArray(stores) ? stores.map((x) => `${x.id}:${x.tabIds.length}`) : stores,
+        soomgoTab: (await findSoomgoTab())?.id ?? null,
+        oneDomain: list[0] ? list[0].domain : null,
+      };
       const names = list.map((c) => `${c.domain}${c.path} ${c.name}${c.httpOnly ? ' (http)' : ''}${c.partitionKey ? ' (part)' : ''}`);
       const r = a.clear ? await clearCookies() : null;
       const after = a.clear ? (await allSoomgoCookies()).map((c) => c.name) : null;
-      return { ok: true, count: list.length, auth: names.filter((n) => /auth|token|session|sid/i.test(n)), cleared: r, after: after && after.filter((n) => /auth|token/i.test(n)) };
+      return { ok: true, diag, count: list.length, auth: names.filter((n) => /auth|token|session|sid/i.test(n)), cleared: r, after: after && after.filter((n) => /auth|token/i.test(n)) };
     }
     case 'saveSession':
       return saveCurrentSession();
