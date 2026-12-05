@@ -161,7 +161,7 @@ function readAccountInPage() {
   var imgs = document.querySelectorAll('header img, nav img');
   for (var i = 0; i < imgs.length; i++) {
     var alt = (imgs[i].getAttribute('alt') || '').trim();
-    if (alt && alt.length >= 2 && !/숨고|아이콘|메뉴|로고|icon|logo|menu/i.test(alt)) return alt.slice(0, 60);
+    if (alt && alt.length >= 2 && /[가-힣]/.test(alt) && !/숨고|아이콘|메뉴|로고|화살표|닫기|뒤로/i.test(alt)) return alt.slice(0, 60);
   }
   return null;
 }
@@ -172,8 +172,11 @@ async function status() {
   if (!t) return { ok: true, window: false, loggedIn: false, page: null, chatId: null, brand: cur };
   const url = t.url || '';
   const loggedIn = isProSession(url);
-  const account = loggedIn ? (await runSafe(t.id, readAccountInPage)) || null : null;
-  if (loggedIn && cur?.key) await rememberAccount(cur.key, account);
+  let account = loggedIn ? (await runSafe(t.id, readAccountInPage)) || null : null;
+  if (loggedIn && cur?.key) {
+    if (account) await rememberAccount(cur.key, account);
+    else account = ((await chrome.storage.local.get('brandAccounts')).brandAccounts || {})[cur.key] || null; // 채팅방 화면엔 계정 그림이 없다
+  }
   return {
     ok: true,
     window: true,
@@ -913,3 +916,11 @@ if (!chrome.runtime.getManifest().update_url) {
   });
   void checkRemote();
 }
+
+// 새 버전으로 바뀌면 이미 열려 있는 CRM 화면에 다리를 다시 심는다 (CRM 새로고침 없이 이어서 쓰게)
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: CRM_MATCH });
+  for (const t of tabs) {
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['relay.js'] }).catch(() => {});
+  }
+});

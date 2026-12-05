@@ -12,10 +12,22 @@
   mark();
   document.addEventListener('DOMContentLoaded', mark);
 
-  window.addEventListener('message', (e) => {
+  // 확장이 새 버전으로 바뀌면 이 다리는 끊긴다 — 끊긴 다리는 조용히 물러나고, 새 다리(새로 심김)가 대답한다
+  const alive = () => {
+    try {
+      return Boolean(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  };
+  const onReq = (e) => {
     if (e.source !== window || e.origin !== origin) return;
     const d = e.data;
     if (!d || d.__cbSoomgo !== 'req' || typeof d.id !== 'string' || typeof d.cmd !== 'string') return;
+    if (!alive()) {
+      window.removeEventListener('message', onReq);
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ kind: 'req', cmd: d.cmd, args: d.args ?? null }, (res) => {
         const err = chrome.runtime.lastError;
@@ -34,7 +46,8 @@
         origin,
       );
     }
-  });
+  };
+  window.addEventListener('message', onReq);
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.kind === 'event') window.postMessage({ __cbSoomgo: 'event', event: msg.event }, origin);
