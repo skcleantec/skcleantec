@@ -23,6 +23,7 @@ import { CrmScriptAiCenterPanel } from '../../../components/crm/scripts/CrmScrip
 import { CrmPricingPanel } from '../../../components/crm/pricing/CrmPricingPanel';
 import { CrmSessionBar } from '../../../components/crm/session/CrmSessionBar';
 import { CrmHeaderStats } from '../../../components/crm/session/CrmHeaderStats';
+import { CrmAppConnectBadge } from '../../../components/crm/session/CrmAppConnectBadge';
 import { CrmToolSideNav, CrmIconMessage } from '../../../components/crm/layout/CrmToolSideNav';
 import {
   CrmIconWorkHistory,
@@ -3051,6 +3052,8 @@ export function CrmPage() {
                 onOpenQuickSchedule={handleOpenQuickSchedule}
               />
               <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 lg:ml-0 lg:flex-nowrap">
+                {/* 휴대폰 마케터 앱 연결 상태 — 앱 안에서 연 CRM에서는 숨김 */}
+                <CrmAppConnectBadge hidden={isMobileApp} />
                 {isMobileApp ? (
                   <button
                     type="button"
