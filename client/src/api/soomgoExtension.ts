@@ -8,7 +8,7 @@
  */
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 
-export const SOOMGO_EXT_MIN_VERSION = '0.1.5';
+export const SOOMGO_EXT_MIN_VERSION = '0.1.7';
 /** 설치 묶음 — install.bat 이 확장 폴더를 받고 새 버전을 저절로 받게 해 둔다 */
 export const SOOMGO_EXT_SETUP_URL =
   'https://github.com/skcleantec/skcleantec/raw/staging/tools/soomgo-extension/dist/SoomgoExtension-Install.zip';
@@ -197,7 +197,9 @@ export async function soomgoExtensionFetch<T>(
           reusedSession: !r.switched,
           lastError: loggedIn
             ? null
-            : `숨고 창에서 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 이 브랜드 것으로 저절로 보관됩니다.`,
+            : r.stillPrevAccount
+              ? `숨고 창이 아직 다른 브랜드 계정(${(r.account as string | null) ?? ''})으로 로그인돼 있습니다. 숨고 창에서 로그아웃한 뒤 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 저절로 보관됩니다.`
+              : `숨고 창에서 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 이 브랜드 것으로 저절로 보관됩니다.`,
           soomgoNeedLogin: !loggedIn,
           soomgoAccountMismatch: Boolean(r.accountMismatch),
           soomgoExpectedAccount: (r.expectedAccount as string | null) ?? null,
