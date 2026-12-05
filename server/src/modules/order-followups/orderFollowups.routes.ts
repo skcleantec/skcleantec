@@ -37,6 +37,7 @@ import {
   mapLeadSourceValidationError,
 } from '../inquiry-lead-sources/inquiryLeadSource.service.js';
 import { appendOrderFollowupPlatformFilter } from './orderFollowupPlatformFilter.js';
+import { attachContactSummaries, contactHistoryForFollowup } from './orderFollowupContact.service.js';
 import { canAdminOrMarketerViewInquiry } from '../inquiry-cleaning-photos/inquiryCleaningPhotos.access.js';
 import { notifyInboxRefresh } from '../realtime/inboxNotify.js';
 import { allocateNextInquiryNumber } from '../inquiries/inquiryNumber.js';
@@ -507,7 +508,12 @@ router.get('/', async (req, res) => {
       rows,
       rows.map((row) => serializeFollowup(row)),
     );
-    res.json({ items: await attachPageBookings(tenantId, items, rows), total: rows.length, bookingSummary });
+    const withBookings = await attachPageBookings(tenantId, items, rows);
+    res.json({
+      items: await attachContactSummaries(tenantId, rows, withBookings),
+      total: rows.length,
+      bookingSummary,
+    });
     return;
   }
 
@@ -536,7 +542,12 @@ router.get('/', async (req, res) => {
       page.rows,
       page.rows.map((row) => serializeFollowupWithHotMark(row, marks.get(row.id) ?? null)),
     );
-    res.json({ items: await attachPageBookings(tenantId, items, page.rows), total: page.total, bookingSummary });
+    const withBookings = await attachPageBookings(tenantId, items, page.rows);
+    res.json({
+      items: await attachContactSummaries(tenantId, page.rows, withBookings),
+      total: page.total,
+      bookingSummary,
+    });
     return;
   }
 
@@ -561,7 +572,12 @@ router.get('/', async (req, res) => {
     rows,
     rows.map((row) => serializeFollowupWithHotMark(row, marks.get(row.id) ?? null)),
   );
-  res.json({ items: await attachPageBookings(tenantId, items, rows), total, bookingSummary });
+  const withBookings = await attachPageBookings(tenantId, items, rows);
+  res.json({
+    items: await attachContactSummaries(tenantId, rows, withBookings),
+    total,
+    bookingSummary,
+  });
 });
 
 router.get('/hot-summary', async (req, res) => {
@@ -867,6 +883,22 @@ router.get('/:id', async (req, res) => {
   );
   const bookings = await bookingsForFollowups(prisma, tenantId, [followupMatchInput(row)]);
   res.json({ item: { ...item, booking: bookings.get(0) ?? null } });
+});
+
+router.get('/:id/contact-history', async (req, res) => {
+  const user = (req as unknown as { user: AuthPayload }).user;
+  const tenantId = getTenantIdFromAuth(user);
+  if (!tenantId) {
+    res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+    return;
+  }
+  const { id } = req.params;
+  const history = await contactHistoryForFollowup(tenantId, id);
+  if (!history) {
+    res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
+    return;
+  }
+  res.json(history);
 });
 
 router.get('/:id/logs', async (req, res) => {
