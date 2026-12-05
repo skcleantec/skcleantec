@@ -1,4 +1,9 @@
 import { WebSocket } from 'ws';
+import {
+  ensureTelecrmAppPresenceHeartbeat,
+  stopTelecrmAppPresenceHeartbeat,
+  touchTelecrmAppLastSeen,
+} from './telecrmAppPresence.js';
 
 export type RealtimeClientPlatform = 'web' | 'telecrm-app';
 
@@ -24,6 +29,28 @@ export function userSocketKey(userId: string, tenantId?: string): string {
   if (userId.startsWith('crew:')) return userId;
   if (tenantId) return `${tenantId}:${userId}`;
   return userId;
+}
+
+/** 이 직원의 telecrm-app 소켓이 하나라도 열려 있는지. 업체 전체 수와는 별개다. */
+export function isTelecrmAppConnected(userId: string, tenantId: string): boolean {
+  if (!userId || !tenantId) return false;
+  const set = socketsByUser.get(userSocketKey(userId, tenantId));
+  if (!set) return false;
+  for (const entry of set) {
+    if (entry.platform === 'telecrm-app' && entry.ws.readyState === WebSocket.OPEN) return true;
+  }
+  return false;
+}
+
+function emitTelecrmAppPresence(userId: string, tenantId: string): void {
+  const connected = isTelecrmAppConnected(userId, tenantId);
+  touchTelecrmAppLastSeen(userId, tenantId);
+  sendJsonToWebStaff(userId, { type: 'telecrm:app-presence', connected }, tenantId);
+  if (connected) {
+    ensureTelecrmAppPresenceHeartbeat(userId, tenantId, () => isTelecrmAppConnected(userId, tenantId));
+  } else {
+    stopTelecrmAppPresenceHeartbeat(userId, tenantId);
+  }
 }
 
 function addSocketToUser(key: string, entry: RegisteredSocket): void {
@@ -64,9 +91,11 @@ export function registerUserSocket(
     if (set && set.size === 0) socketsByUser.delete(key);
     ws.off('close', onDone);
     ws.off('error', onDone);
+    if (platform === 'telecrm-app' && tenantId) emitTelecrmAppPresence(userId, tenantId);
   };
   ws.on('close', onDone);
   ws.on('error', onDone);
+  if (platform === 'telecrm-app' && tenantId) emitTelecrmAppPresence(userId, tenantId);
 }
 
 export function registerPlatformSocket(platformUserId: string, ws: WebSocket): void {

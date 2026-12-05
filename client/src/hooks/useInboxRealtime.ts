@@ -365,6 +365,9 @@ function connectBucket(bucket: Bucket) {
       if (data?.type === 'bank_deposit:team') {
         window.dispatchEvent(new CustomEvent('cbiseo:bank-deposit-team', { detail: data }));
       }
+      if (data?.type === 'telecrm:app-presence') {
+        window.dispatchEvent(new CustomEvent('cbiseo:telecrm-app-presence', { detail: data }));
+      }
       if (data?.type === 'bank_deposit') {
         window.dispatchEvent(new CustomEvent('cbiseo:bank-deposit', { detail: data }));
       }

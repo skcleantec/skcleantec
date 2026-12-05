@@ -2184,6 +2184,10 @@ model User {
   staffIdCardUrl      String? @map("staff_id_card_url") @db.VarChar(2048)
   /// 접수 변경 이력 알림 — 이 사용자가 변경 이력을 마지막으로 확인한 시각. 이후 생성분이 미확인 알림.
   changeLogSeenAt     DateTime? @map("change_log_seen_at")
+  /// 휴대폰 「청소비서 마케터」 앱 연결 안내를 관리자가 끈 직원
+  telecrmAppNoticeOff Boolean @default(false) @map("telecrm_app_notice_off")
+  /// 휴대폰 앱 소켓이 마지막으로 이어져 있던 시각 (붙음·끊김은 1분에 한 번, 열린 동안은 5분마다)
+  telecrmAppLastSeenAt DateTime? @map("telecrm_app_last_seen_at")
   scheduleAlertAcks   InquiryScheduleAlertAck[]
   /// 플랫폼 지원 접속 — 테넌트별 자동 생성 ADMIN (목록·일반 로그인에서 숨김)
   platformSupportAccessId String? @map("platform_support_access_id")

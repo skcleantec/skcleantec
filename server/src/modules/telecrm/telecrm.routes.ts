@@ -14,6 +14,7 @@ import {
 import { telecrmCustomerLookupRouter } from './telecrmCustomerLookup.routes.js';
 import { telecrmOrderOptionsRouter } from './telecrmOrderOptions.routes.js';
 import { telecrmMobileRouter } from './telecrmMobile.routes.js';
+import { telecrmAppPresenceRouter } from './telecrmAppPresence.routes.js';
 import { telecrmSmsTemplatesRouter } from './telecrmSmsTemplates.routes.js';
 import { telecrmCallNotesRouter } from './telecrmCallNotes.routes.js';
 import { telecrmConsultationQuotesRouter } from './telecrmConsultationQuotes.routes.js';
@@ -55,6 +56,7 @@ router.use('/quick-schedule', crmQuickScheduleRouter);
 router.use('/quick-quote', telecrmQuickQuoteRouter);
 router.use('/response-cards', telecrmResponseCardsRouter);
 router.use('/work-history', telecrmWorkHistoryRouter);
+router.use('/mobile-app', telecrmAppPresenceRouter);
 router.use('/', telecrmMobileRouter);
 
 export const telecrmRoutes = router;
