@@ -161,7 +161,7 @@ function readAccountInPage() {
   var imgs = document.querySelectorAll('header img, nav img');
   for (var i = 0; i < imgs.length; i++) {
     var alt = (imgs[i].getAttribute('alt') || '').trim();
-    if (alt && alt.indexOf('숨고') < 0 && alt.length >= 2) return alt.slice(0, 60);
+    if (alt && alt.length >= 2 && !/숨고|아이콘|메뉴|로고|icon|logo|menu/i.test(alt)) return alt.slice(0, 60);
   }
   return null;
 }
