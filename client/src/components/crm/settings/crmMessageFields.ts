@@ -57,7 +57,7 @@ export const CRM_MESSAGE_FIELD_MENUS: Record<CrmMessageFieldsMenu, MenuDef> = {
     example: '{고객명}님, 말씀해 주신 {평수}평 기준으로 기본 청소는 {예상가}부터예요.',
   },
   'soomgo-macro': {
-    title: '숨고 메시지 단추',
+    title: '숨고 메시지',
     when: '「숨고 메시지」에서 단추를 누를 때 지금 고객 값으로 바뀌어요.',
     fields: ['닉네임', '고객명', '마케터명', '평수', '예상가'],
     example:

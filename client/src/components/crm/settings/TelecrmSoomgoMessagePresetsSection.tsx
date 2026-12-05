@@ -200,8 +200,15 @@ export function TelecrmSoomgoMessagePresetsSection({
       if (draft.id) {
         await updateTelecrmSoomgoMessagePreset(token, draft.id, { label, steps, isActive: draft.isActive });
       } else {
-        await createTelecrmSoomgoMessagePreset(token, { label, steps, ownerScope: catalogScope });
+        const created = await createTelecrmSoomgoMessagePreset(token, { label, steps, ownerScope: catalogScope });
         setNewDraft(null);
+        // 새로 만든 메시지는 맨 위로 — 기존 단추는 한 칸씩 아래로
+        const saved = drafts.filter((d): d is PresetDraft & { id: string } => d.id != null);
+        try {
+          await persistPresetSortOrder(token, [{ id: created.id }, ...saved]);
+        } catch {
+          /* 순서만 못 바꿨으면 저장은 된 것 — 아래 다시 불러오기로 맞춘다 */
+        }
       }
       setMsg('프리셋을 저장했습니다.');
       window.setTimeout(() => setMsg(null), 3500);
@@ -229,6 +236,31 @@ export function TelecrmSoomgoMessagePresetsSection({
       {error ? <p className="text-fluid-sm text-red-600">{error}</p> : null}
       {loading ? <p className="text-fluid-sm text-slate-500">불러오는 중…</p> : null}
 
+      {newDraft ? (
+        <SoomgoMessagePresetEditor
+          draft={newDraft}
+          index={0}
+          busy={busy}
+          onChange={(patch) => setNewDraft((prev) => (prev ? { ...prev, ...patch } : prev))}
+          onSave={() => void saveDraft(newDraft)}
+          onImagePick={(stepIndex, file) => void onImagePick(null, stepIndex, file)}
+          fieldsMenu="soomgo-macro"
+        />
+      ) : null}
+
+      {canAddMore ? (
+        <button
+          type="button"
+          disabled={busy || newDraft != null}
+          onClick={() => setNewDraft(emptyDraft())}
+          className="w-full rounded-xl border border-dashed border-slate-300 px-4 py-3 text-fluid-sm text-slate-600 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50"
+        >
+          + 프리셋 추가
+        </button>
+      ) : (
+        <p className="text-fluid-xs text-slate-500">프리셋은 최대 {SOOMGO_MESSAGE_PRESET_MAX}개까지 등록할 수 있습니다.</p>
+      )}
+
       {!loading && drafts.length >= 2 ? (
         <PresetOrderPanel drafts={drafts} busy={busy || draggingOrder} onReorder={(a, b) => void handleReorderPresets(a, b)} />
       ) : null}
@@ -251,30 +283,6 @@ export function TelecrmSoomgoMessagePresetsSection({
         />
       ))}
 
-      {newDraft ? (
-        <SoomgoMessagePresetEditor
-          draft={newDraft}
-          index={drafts.length}
-          busy={busy}
-          onChange={(patch) => setNewDraft((prev) => (prev ? { ...prev, ...patch } : prev))}
-          onSave={() => void saveDraft(newDraft)}
-          onImagePick={(stepIndex, file) => void onImagePick(null, stepIndex, file)}
-          fieldsMenu="soomgo-macro"
-        />
-      ) : null}
-
-      {canAddMore ? (
-        <button
-          type="button"
-          disabled={busy || newDraft != null}
-          onClick={() => setNewDraft(emptyDraft())}
-          className="w-full rounded-xl border border-dashed border-slate-300 px-4 py-3 text-fluid-sm text-slate-600 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-50"
-        >
-          + 프리셋 추가
-        </button>
-      ) : (
-        <p className="text-fluid-xs text-slate-500">프리셋은 최대 {SOOMGO_MESSAGE_PRESET_MAX}개까지 등록할 수 있습니다.</p>
-      )}
 
       <DeletePasswordModal
         open={deleteTargetId != null}
