@@ -76,7 +76,7 @@ async function placeWindow(args) {
 }
 
 async function requireRightAccount() {
-  const st = await status();
+  const st = await status({ light: true });
   if (st.wrongAccount) {
     throw codeErr('WRONG_ACCOUNT', `숨고 창이 다른 브랜드 계정(${st.account})으로 로그인돼 있습니다. 숨고 창에서 로그아웃한 뒤 ${st.brand?.name ?? '작업 브랜드'} 계정으로 로그인해 주세요.`);
   }
@@ -172,7 +172,7 @@ function readAccountInPage() {
   return null;
 }
 
-async function status() {
+async function status(opts) {
   const t = await findSoomgoTab();
   const cur = await currentBrand();
   if (!t) return { ok: true, window: false, loggedIn: false, page: null, chatId: null, brand: cur };
@@ -185,7 +185,7 @@ async function status() {
   }
   // 이 브랜드가 아닌 다른 브랜드 계정으로 로그인돼 있으면 「로그인 안 됨」으로 보고 일을 막는다(엉뚱한 계정으로 보내지 않게)
   const wrongAccount = Boolean(loggedIn && account && cur?.key && !(await accountFitsBrand(cur.key, account)));
-  const watch = loggedIn && !wrongAccount ? await pollWatchers(t) : await watchState();
+  const watch = opts && opts.light ? {} : loggedIn && !wrongAccount ? await pollWatchers(t) : await watchState();
   return {
     ok: true,
     window: true,
@@ -610,7 +610,7 @@ async function waitRequestReady(tabId, timeoutMs = 8000) {
       stable = n === lastCount && n > 0 ? stable + 1 : 1;
       lastCount = n;
       if (stable >= 2) return true;
-      await sleep(550);
+      await sleep(250);
     } else {
       stable = 0;
       lastCount = -1;
@@ -628,10 +628,7 @@ async function tryOpenVia(tabId, fn, waitMs) {
     await runSafe(tabId, SG.clickRequestDetailTab);
     await sleep(DELAY * 0.25);
   }
-  if (await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS])) {
-    await sleep(550);
-    return true;
-  }
+  if (await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS])) return true;
   return waitRequestReady(tabId, waitMs);
 }
 
@@ -683,7 +680,7 @@ async function extractCustomerRequest(tabId) {
   await waitRequestReady(tabId, 8000);
   let best = {};
   for (let i = 0; i < 6; i++) {
-    await sleep(i === 0 ? 550 : 450);
+    if (i > 0) await sleep(300);
     if (!(await runSafe(tabId, SG.isRequestOpen))) break;
     const data = (await readRequestOnce(tabId)) || {};
     if (headerName && !data.customerName) data.customerName = headerName;
@@ -875,6 +872,24 @@ async function extract(args) {
   };
 }
 
+/** 빠른 읽기: 창을 열지 않고 방 번호·고객 이름·채팅만 읽는다(기존 고객 확인용, 0.2초 안팎) */
+async function peek() {
+  await requireRightAccount();
+  const tab = await requireTab();
+  const chatId = chatIdFromUrl(tab.url);
+  if (!chatId) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+  let header = await runSafe(tab.id, SG.getHeaderName);
+  for (let i = 0; i < 8 && !(typeof header === 'string' && header.trim()); i++) {
+    await sleep(150); // 방이 막 열려 이름이 아직 안 그려졌을 때
+    header = await runSafe(tab.id, SG.getHeaderName);
+  }
+  const name = typeof header === 'string' && header.trim() ? header.trim() : null;
+  const messages = (await runSafe(tab.id, customerMessagesInPage)) || [];
+  const parsed = SGP.fieldsFromTexts(messages);
+  const mobile = parsed.phone && String(parsed.phone).replace(/\D/g, '').startsWith('01') ? String(parsed.phone) : null;
+  return { ok: true, chatId, nickname: name, customerName: name, mobilePhone: mobile };
+}
+
 // ───────────── 방 열기 ─────────────
 async function openRoom(args) {
   const chatId = String(args?.chatId || '').trim();
@@ -1029,6 +1044,8 @@ async function handle(msg) {
       return backToList();
     case 'extract':
       return extract(a);
+    case 'peek':
+      return peek();
     case 'selfReload':
       // 폴더판(압축해제) 확장: 디스크의 새 파일로 다시 읽는다
       setTimeout(() => chrome.runtime.reload(), 300);
