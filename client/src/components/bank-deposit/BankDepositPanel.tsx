@@ -419,6 +419,7 @@ export function BankDepositPanel({ token }: { token: string }) {
 
   const afterChange = async () => {
     await loadRef.current({ quiet: true });
+    void loadStatus();
     notifyBankDepositNavBadgeRefresh();
   };
 
@@ -625,6 +626,24 @@ export function BankDepositPanel({ token }: { token: string }) {
               </Button>
             ) : null}
           </div>
+          {/* 메뉴 숫자(최근 14일·모든 브랜드)와 지금 보는 기간이 달라 숫자가 안 줄어 보이던 문제 — 숨은 「확인 필요」로 바로 이동 */}
+          {(summary?.needsReviewCount ?? 0) > counts.needsReview ? (
+            <div className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-fluid-xs text-amber-900">
+              <span className="min-w-0 flex-1">
+                최근 14일 안에 「확인 필요」 입금이 {summary?.needsReviewCount}건 있어요. 지금 보는 기간·브랜드에는 {counts.needsReview}건만 보여요.
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setDate(today);
+                  patchPrefs({ range: '30d', filter: 'REVIEW', brandId: '' });
+                }}
+              >
+                확인 필요 모두 보기
+              </Button>
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-1" role="tablist" aria-label="입금 구분">
             {FILTERS.map((f) => (
               <button
