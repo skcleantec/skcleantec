@@ -276,36 +276,55 @@ async function restoreCookies(saved) {
     await chrome.cookies.set(d).catch(() => null);
   }
 }
+// 숨고 로그인 표(authToken 등)는 페이지에서 읽히는 쿠키에 있다. 확장 쿠키 기능으로 안 보이는 PC가 있어
+// 페이지 안에서 직접 읽고(document.cookie) 다시 써서 바꿔 끼운다.
 async function snapshotStorage(tabId) {
   return runSafe(tabId, function () {
-    var out = {};
+    var ls = {};
     try {
       for (var i = 0; i < localStorage.length; i++) {
         var k = localStorage.key(i);
-        out[k] = localStorage.getItem(k);
+        ls[k] = localStorage.getItem(k);
       }
     } catch (e) {}
-    return out;
+    return { v: 2, ls: ls, jsCookies: document.cookie || '' };
   });
 }
 async function restoreStorage(tabId, data) {
-  await runSafe(tabId, function (d) {
+  return runSafe(tabId, function (d) {
+    function names() {
+      return (document.cookie || '').split(';').map(function (c) { return c.split('=')[0].trim(); }).filter(Boolean);
+    }
+    var past = 'expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    names().forEach(function (n) {
+      document.cookie = n + '=; ' + past + '; path=/';
+      document.cookie = n + '=; ' + past + '; path=/; domain=.soomgo.com';
+      document.cookie = n + '=; ' + past + '; path=/; domain=soomgo.com';
+    });
+    var ls = d && d.v === 2 ? d.ls : d;
     try {
       localStorage.clear();
-      Object.keys(d || {}).forEach(function (k) {
-        localStorage.setItem(k, d[k]);
-      });
       sessionStorage.clear();
+      Object.keys(ls || {}).forEach(function (k) {
+        localStorage.setItem(k, ls[k]);
+      });
     } catch (e) {}
-    return true;
+    if (d && d.v === 2 && d.jsCookies) {
+      d.jsCookies.split(';').forEach(function (pair) {
+        var t = pair.trim();
+        if (!t) return;
+        document.cookie = t + '; path=/; domain=.soomgo.com; max-age=31536000; secure; samesite=lax';
+      });
+    }
+    return { left: names().length, hasAuth: names().indexOf('authToken') >= 0 };
   }, [data || {}]);
 }
 
 async function saveSessionFor(key, tab) {
   if (!key) return false;
   const cookies = await snapshotCookies();
-  if (!cookies.length) return false;
   const storage = tab ? await snapshotStorage(tab.id) : null;
+  if (!cookies.length && !storage) return false;
   const v = await chrome.storage.local.get('brandSessions');
   const map = v.brandSessions || {};
   map[key] = { cookies, storage: storage || {}, savedAt: Date.now() };
@@ -807,6 +826,10 @@ async function handle(msg) {
     }
     case 'useBrand':
       return useBrand(a);
+    case 'resetBrands':
+      // 보관한 브랜드 로그인을 모두 지운다(지금 숨고 로그인은 그대로) — 다음에 처음처럼 지금 로그인을 받아들인다
+      await chrome.storage.local.remove(['brandSessions', 'brandAccounts', 'currentBrand', 'pendingLoginKey']);
+      return { ok: true };
     case 'forgetBrand': {
       // 잘못 보관된 브랜드 로그인 지우기 (다음에 그 브랜드로 바꾸면 다시 로그인)
       const k = String(a.key || '');
