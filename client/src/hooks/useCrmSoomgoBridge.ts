@@ -412,14 +412,21 @@ export function useCrmSoomgoBridge({
       const viaExtension = getSoomgoTransport() === 'extension';
       const [, creds] = await Promise.all([
         startSoomgoBridge(screen),
-        // 크롬 확장 방식은 비밀번호를 쓰지 않는다 — 브랜드별로 보관한 숨고 로그인으로 바꿔 끼운다
+        // 크롬 확장 방식도 숨고 연동 프로그램처럼 브랜드별 숨고 계정으로 로그인한다(보관 로그인이 없거나 안 살아날 때)
         viaExtension
-          ? Promise.resolve({ email: '', password: '', loginMode: 'email' as const })
+          ? fetchTelecrmSoomgoCredentials(token, operatingCompanyId).catch(() => ({
+              email: '',
+              password: '',
+              loginMode: 'email' as const,
+            }))
           : fetchTelecrmSoomgoCredentials(token, operatingCompanyId),
       ]);
       if (viaExtension) {
         setSoomgoExtensionBrand(operatingCompanyId, brandName ?? null);
-        const loginRes = await loginSoomgoBridge('', '', 'email');
+        if (creds.loginMode === 'kakao') {
+          notify('카카오 로그인 브랜드입니다. 숨고 창에서 로그인이 필요하면 「카카오로 시작하기」를 직접 눌러 주세요.');
+        }
+        const loginRes = await loginSoomgoBridge(creds.email, creds.password, creds.loginMode);
         if (loginRes.soomgoAccountMismatch) {
           notify(
             `숨고 창의 계정(${loginRes.soomgoAccount ?? '?'})이 이 브랜드에서 쓰던 계정(${loginRes.soomgoExpectedAccount ?? '?'})과 다릅니다. 숨고 창의 계정을 확인해 주세요.`,

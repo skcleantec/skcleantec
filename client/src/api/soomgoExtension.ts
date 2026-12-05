@@ -8,7 +8,7 @@
  */
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 
-export const SOOMGO_EXT_MIN_VERSION = '0.1.7';
+export const SOOMGO_EXT_MIN_VERSION = '0.1.11';
 /** 설치 묶음 — install.bat 이 확장 폴더를 받고 새 버전을 저절로 받게 해 둔다 */
 export const SOOMGO_EXT_SETUP_URL =
   'https://github.com/skcleantec/skcleantec/raw/staging/tools/soomgo-extension/dist/SoomgoExtension-Install.zip';
@@ -187,7 +187,14 @@ export async function soomgoExtensionFetch<T>(
       // 비밀번호는 확장에 넘기지 않는다 — 브랜드별로 보관한 숨고 로그인으로 바꿔 끼운다
       const brand = currentBrand;
       if (!brand) throw new Error('작업 브랜드를 확인하지 못했습니다. CRM 위쪽에서 브랜드를 골라 주세요.');
-      const r = await soomgoExtRequest('useBrand', { key: brand.key, name: brand.name }, 60000);
+      // 숨고 계정(브랜드 설정에 저장된 것)은 로그인 칸을 채우는 데만 쓰고 확장에 보관하지 않는다
+      const login =
+        body && typeof body.email === 'string' && body.email.trim()
+          ? { email: String(body.email), password: String(body.password ?? ''), mode: body.mode === 'kakao' ? 'kakao' : 'email' }
+          : body?.mode === 'kakao'
+            ? { email: '', password: '', mode: 'kakao' }
+            : null;
+      const r = await soomgoExtRequest('useBrand', { key: brand.key, name: brand.name, login }, 90000);
       if (!r.ok) fail(r, '숨고 계정을 바꾸지 못했습니다.');
       const loggedIn = Boolean(r.loggedIn);
       return as(
@@ -197,9 +204,11 @@ export async function soomgoExtensionFetch<T>(
           reusedSession: !r.switched,
           lastError: loggedIn
             ? null
-            : r.stillPrevAccount
-              ? `숨고 창이 아직 다른 브랜드 계정(${(r.account as string | null) ?? ''})으로 로그인돼 있습니다. 숨고 창에서 로그아웃한 뒤 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 저절로 보관됩니다.`
-              : `숨고 창에서 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 이 브랜드 것으로 저절로 보관됩니다.`,
+            : r.via === 'auto_login_failed'
+              ? `${brand.name ?? '이 브랜드'} 숨고 자동 로그인이 되지 않았습니다. 숨고 창에서 직접 로그인해 주세요(보안 확인이 떴을 수 있습니다). 설정 → 숨고에서 이 브랜드 숨고 계정을 확인해 주세요.`
+              : r.via === 'kakao_manual'
+                ? `숨고 창에서 「카카오로 시작하기」를 눌러 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 저절로 보관됩니다.`
+                : `숨고 창에서 ${brand.name ?? '이 브랜드'} 숨고 계정으로 로그인해 주세요. 로그인하면 저절로 보관됩니다.`,
           soomgoNeedLogin: !loggedIn,
           soomgoAccountMismatch: Boolean(r.accountMismatch),
           soomgoExpectedAccount: (r.expectedAccount as string | null) ?? null,
