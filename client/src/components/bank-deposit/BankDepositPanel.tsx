@@ -312,6 +312,9 @@ export function BankDepositPanel({ token }: { token: string }) {
   const [manualOpen, setManualOpen] = useState(false);
   const [muteTarget, setMuteTarget] = useState<BankDepositItem | null>(null);
   const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
+  /** 「확인 필요」 여러 건을 골라 한 번에 확인 처리(알림에서 빼기) */
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [summary, setSummary] = useState<BankDepositSummary | null>(null);
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -423,6 +426,26 @@ export function BankDepositPanel({ token }: { token: string }) {
     notifyBankDepositNavBadgeRefresh();
   };
 
+  /** 고른 「확인 필요」 입금을 한 번에 확인 처리 — 「청소와 무관」으로 접혀 메뉴 숫자에서 빠진다(되돌리기 가능) */
+  const confirmPicked = async () => {
+    const ids = [...picked];
+    if (ids.length === 0) return;
+    setBulkBusy(true);
+    setError(null);
+    let failed = 0;
+    for (const id of ids) {
+      try {
+        await ignoreBankDeposit(token, id, '일괄 확인');
+      } catch {
+        failed += 1;
+      }
+    }
+    setPicked(new Set());
+    setBulkBusy(false);
+    await afterChange();
+    if (failed > 0) setError(`${ids.length}건 중 ${failed}건은 처리하지 못했어요. 다시 시도해 주세요.`);
+  };
+
   const act = async (row: BankDepositItem, fn: () => Promise<unknown>) => {
     setBusyId(row.id);
     setError(null);
@@ -466,6 +489,25 @@ export function BankDepositPanel({ token }: { token: string }) {
   const sum = shown.reduce((acc, row) => acc + (row.status === 'IGNORED' || row.status === 'CANCELLED' ? 0 : row.amountWon), 0);
   const brandName = (id: string | null) => (id ? brandOptions.find((b) => b.id === id)?.name ?? '' : '');
   const showBrand = brandOptions.length > 1;
+
+  const pickable = shown.filter((row) => row.status === 'NEEDS_REVIEW');
+  const pickedShown = pickable.filter((row) => picked.has(row.id));
+  const allPicked = pickable.length > 0 && pickedShown.length === pickable.length;
+  const togglePick = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = () =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (allPicked) for (const row of pickable) next.delete(row.id);
+      else for (const row of pickable) next.add(row.id);
+      return next;
+    });
+  const checkboxClass = 'h-4 w-4 shrink-0 cursor-pointer accent-slate-900 disabled:cursor-default disabled:opacity-25';
 
   const FILTERS: Array<{ id: Filter; label: string; count: number }> = [
     { id: 'ALL', label: '전체', count: counts.today },
@@ -732,12 +774,39 @@ export function BankDepositPanel({ token }: { token: string }) {
           </p>
         ) : (
           <>
+            {pickedShown.length > 0 ? (
+              <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-900 px-4 py-2 text-fluid-xs text-white">
+                <span className="font-semibold">{pickedShown.length}건 선택</span>
+                <span className="text-white/70">확인하면 「청소와 무관」으로 접혀 메뉴 숫자에서 빠져요. 되돌리기 가능.</span>
+                <span className="ml-auto flex gap-1.5">
+                  <Button size="sm" variant="quiet" className="!text-white/80" disabled={bulkBusy} onClick={() => setPicked(new Set())}>
+                    선택 풀기
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={bulkBusy} onClick={() => void confirmPicked()}>
+                    {bulkBusy ? '처리 중' : `${pickedShown.length}건 확인`}
+                  </Button>
+                </span>
+              </div>
+            ) : null}
             {/* PC */}
             <div className="hidden lg:block">
               <table className="w-full table-fixed text-left">
                 <thead>
                   <tr className="border-b border-slate-100 text-fluid-2xs font-semibold text-slate-500">
-                    <th className="w-[104px] px-4 py-2">시각</th>
+                    <th className="w-[132px] px-4 py-2">
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className={checkboxClass}
+                          checked={allPicked}
+                          disabled={pickable.length === 0}
+                          onChange={toggleAll}
+                          aria-label="확인 필요 전체 선택"
+                          title={pickable.length === 0 ? '고를 「확인 필요」 입금이 없어요' : '보이는 「확인 필요」 입금 전체 선택'}
+                        />
+                        시각
+                      </label>
+                    </th>
                     <th className="w-[120px] px-2 py-2 text-right">금액</th>
                     <th className="w-[220px] px-4 py-2">입금자</th>
                     <th className="w-[104px] px-2 py-2">상태</th>
@@ -755,6 +824,16 @@ export function BankDepositPanel({ token }: { token: string }) {
                       }`}
                     >
                       <td className="whitespace-nowrap px-4 py-2.5 text-fluid-xs tabular-nums text-slate-600">
+                        <span className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            className={`${checkboxClass} mt-0.5`}
+                            checked={picked.has(row.id)}
+                            disabled={row.status !== 'NEEDS_REVIEW'}
+                            onChange={() => togglePick(row.id)}
+                            aria-label={`${row.depositorName || '입금'} 선택`}
+                          />
+                          <span>
                         {range !== 'day' ? <span className="block text-fluid-2xs text-slate-500">{kstDayLabel(ymdOf(row.depositedAt))}</span> : null}
                         {kstTime(row.depositedAt)}
                         {row.source === 'manual' ? (
@@ -775,6 +854,8 @@ export function BankDepositPanel({ token }: { token: string }) {
                             <Tag>{lateArrivalText(row.receivedAt, row.ingestedAt)} 들어옴</Tag>
                           </span>
                         ) : null}
+                          </span>
+                        </span>
                       </td>
                       <td
                         className={`px-2 py-2.5 text-right text-fluid-sm font-bold tabular-nums ${
@@ -822,10 +903,25 @@ export function BankDepositPanel({ token }: { token: string }) {
             </div>
 
             {/* 모바일 */}
+            {pickable.length > 0 ? (
+              <label className="flex items-center gap-2 border-b border-slate-100 px-4 py-2 text-fluid-xs text-slate-600 lg:hidden">
+                <input type="checkbox" className={checkboxClass} checked={allPicked} onChange={toggleAll} aria-label="확인 필요 전체 선택" />
+                확인 필요 전체 선택 ({pickable.length})
+              </label>
+            ) : null}
             <ul className="divide-y divide-slate-100 lg:hidden">
               {shown.map((row) => (
                 <li key={row.id} className={`px-4 py-3 ${freshIds.has(row.id) ? 'bg-emerald-50' : ''}`}>
                   <div className="flex items-baseline gap-2">
+                    {row.status === 'NEEDS_REVIEW' ? (
+                      <input
+                        type="checkbox"
+                        className={`${checkboxClass} self-center`}
+                        checked={picked.has(row.id)}
+                        onChange={() => togglePick(row.id)}
+                        aria-label={`${row.depositorName || '입금'} 선택`}
+                      />
+                    ) : null}
                     <span className={`text-fluid-base font-bold tabular-nums ${row.status === 'IGNORED' ? 'text-slate-400' : 'text-slate-900'}`}>
                       {won(row.amountWon)}
                     </span>
