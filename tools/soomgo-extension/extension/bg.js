@@ -71,7 +71,15 @@ async function placeWindow(args) {
   const w = await chrome.windows.create({ url: CHAT_LIST_URL, type: 'popup', focused, ...bounds });
   const [t] = await chrome.tabs.query({ windowId: w.id });
   await chrome.storage.session.set({ soomgoTabId: t?.id ?? null, soomgoWindowId: w.id });
-  if (t?.id != null) await waitLoaded(t.id, 15000);
+  if (t?.id != null) {
+    // 뼈대만 그려지면 바로 — 사진·광고까지 기다리지 않는다
+    const end = Date.now() + 15000;
+    while (Date.now() < end) {
+      const rs = await runSafe(t.id, function () { return document.readyState; });
+      if (rs === 'interactive' || rs === 'complete') break;
+      await sleep(150);
+    }
+  }
   return { ok: true, created: true };
 }
 
@@ -114,11 +122,20 @@ function waitLoaded(tabId, timeoutMs = 15000) {
   });
 }
 
+/** 주소를 바꾸고 화면 뼈대(DOM)가 준비되면 바로 다음으로 — 사진·광고까지 다 받을 때까지 기다리지 않는다 */
 async function navigate(tabId, url, settleMs = 900) {
   await chrome.tabs.update(tabId, { url });
-  await sleep(150);
-  await waitLoaded(tabId, 20000);
-  await sleep(settleMs);
+  await sleep(120);
+  const end = Date.now() + 20000;
+  while (Date.now() < end) {
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t) break;
+    if (t.status === 'complete') break;
+    const rs = await runSafe(tabId, function () { return document.readyState; });
+    if ((rs === 'interactive' || rs === 'complete') && t.url && !t.pendingUrl) break;
+    await sleep(150);
+  }
+  await sleep(Math.min(settleMs, 350));
 }
 
 // 숨고 연동 프로그램의 execute_script 와 같다 — 페이지 안(MAIN)에서 함수를 돌린다
@@ -376,10 +393,18 @@ async function fillSoomgoLoginInPage(email, password) {
     return false;
   }
   var SOCIAL = /네이버|카카오|구글|애플|페이스북|naver|kakao|google|apple|facebook/i;
-  var emailEl = first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
+  // 화면 뼈대만 받은 직후일 수 있다 — 로그인 칸이 그려질 때까지 기다린다(최대 8초)
+  var emailEl = null;
+  var pwEl = null;
+  for (var w = 0; w < 40; w++) {
+    emailEl = first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
+    pwEl = first("input#password, input[name='password'], input[type='password']");
+    if (emailEl && pwEl) break;
+    await wait(200);
+  }
   if (!emailEl) return { ok: false, step: 'email_input' };
-  var pwEl = first("input#password, input[name='password'], input[type='password']");
   if (!pwEl) return { ok: false, step: 'password_input' };
+  await wait(400); // 숨고가 예전 아이디를 채워 넣는 걸 기다린 뒤 지우고 넣는다
   if (!(await fill(emailEl, email))) return { ok: false, step: 'email_fill' };
   if (!(await fill(pwEl, password))) return { ok: false, step: 'password_fill' };
   await wait(200);
@@ -407,10 +432,21 @@ async function fillSoomgoLoginInPage(email, password) {
 async function waitProSession(tabId, ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
-    await sleep(700);
+    await sleep(250);
     const t = await chrome.tabs.get(tabId).catch(() => null);
-    if (t && isProSession(t.url)) return true;
-    if (t && /accounts\.kakao\.com|nid\.naver\.com/.test(t.url || '')) return false;
+    if (!t) return false;
+    const url = t.pendingUrl || t.url || '';
+    if (isProSession(url)) return true;
+    if (/accounts\.kakao\.com|nid\.naver\.com/.test(url)) return false;
+    // 로그인이 끝나 숨고 첫 화면 등으로 넘어가면 기다리지 말고 바로 채팅 목록으로
+    if (/^https:\/\/([a-z0-9-]+\.)?soomgo\.com/.test(url) && !/\/login|\/sign/.test(url)) {
+      const authed = await runSafe(tabId, function () { return (document.cookie || '').indexOf('authToken=') >= 0; });
+      if (authed) {
+        await navigate(tabId, CHAT_LIST_URL, 300);
+        const t2 = await chrome.tabs.get(tabId).catch(() => null);
+        return Boolean(t2 && isProSession(t2.url));
+      }
+    }
   }
   return false;
 }
@@ -419,7 +455,7 @@ async function waitProSession(tabId, ms) {
 async function autoLogin(tabId, login) {
   if (!login || login.mode !== 'email' || !login.email || !login.password) return { ok: false, reason: 'no_login' };
   for (let attempt = 0; attempt < 2; attempt++) {
-    await navigate(tabId, LOGIN_URL, 1200);
+    await navigate(tabId, LOGIN_URL, 300);
     const t0 = await chrome.tabs.get(tabId);
     if (isProSession(t0.url)) return { ok: true };
     await dismissOverlays(tabId, 2);
@@ -442,7 +478,7 @@ async function autoLogin(tabId, login) {
       // 로그인 뒤 숨고 첫 화면으로 가는 경우 — 채팅으로 가 본다
       const t = await chrome.tabs.get(tabId);
       if (!/\/login|\/sign/.test(t.url || '')) {
-        await navigate(tabId, CHAT_LIST_URL, 1200);
+        await navigate(tabId, CHAT_LIST_URL, 300);
         ok = isProSession((await chrome.tabs.get(tabId)).url);
       }
     }
@@ -454,14 +490,16 @@ async function autoLogin(tabId, login) {
 /** 로그아웃 — 숨고 페이지 쿠키·저장소를 비운다 */
 async function logoutSoomgo(tabId) {
   await clearCookies();
-  await navigate(tabId, SOOMGO_ORIGIN + '/', 200);
+  const t = await chrome.tabs.get(tabId).catch(() => null);
+  // 이미 숨고 화면이면 그 자리에서 비운다(숨고 첫 화면을 새로 받지 않아 빠름)
+  if (!t || !/^https:\/\/soomgo\.com\//.test(t.url || '')) await navigate(tabId, SOOMGO_ORIGIN + '/login', 200);
   await restoreStorage(tabId, {});
   await clearCookies();
 }
 
 /** 지금 숨고 창이 이 브랜드로 로그인돼 있게 만든다 (보관본 → 자동 로그인 → 로그인 화면) */
 async function ensureBrandLogin(tab, key, login, prevAccount) {
-  let st = await status();
+  let st = await status({ light: true });
   const fits = async () => st.loggedIn && (!st.account || (await accountFitsBrand(key, st.account))) && !(prevAccount && st.account === prevAccount);
   if (await fits()) {
     if (st.page !== 'chat_list' && st.page !== 'chat_room') await navigate(tab.id, CHAT_LIST_URL, 900);
@@ -470,7 +508,7 @@ async function ensureBrandLogin(tab, key, login, prevAccount) {
   if (login && login.mode === 'email' && login.email && login.password) {
     await logoutSoomgo(tab.id);
     const r = await autoLogin(tab.id, login);
-    st = await status();
+    st = await status({ light: true });
     if (r.ok && st.loggedIn) {
       await saveSessionFor(key, await chrome.tabs.get(tab.id));
       if (st.account) await rememberAccount(key, st.account);
