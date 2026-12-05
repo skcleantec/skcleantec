@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "청소비서 숨고 연동",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "청소비서 CRM 전용: 숨고 고수 웹을 CRM 옆에 띄우고, 브랜드별 숨고 로그인 전환·고객 정보 갖고오기·채팅방 열기·보내기를 할 수 있게 합니다.",
   "background": {
     "service_worker": "bg.js"

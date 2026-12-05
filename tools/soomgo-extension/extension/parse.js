@@ -208,7 +208,7 @@ var SGP = (function () {
       if (q && isBoilerplate(q)) return;
       memoLines.push(q ? q + '\n' + a : a);
       var pm;
-      if (q.indexOf('서비스') >= 0 && (q.indexOf('원하') >= 0 || q.indexOf('종류') >= 0)) r.serviceType = a;
+      if (q.indexOf('서비스') >= 0 && q.indexOf('추가') < 0 && (q.indexOf('원하') >= 0 || q.indexOf('종류') >= 0)) r.serviceType = a;
       else if (q.indexOf('건물') >= 0 || q.indexOf('주거') >= 0) r.buildingType = a;
       else if (q.indexOf('방 개수') >= 0 || (/방$/.test(q) && q.indexOf('화') < 0)) r.roomCount = a;
       else if (q.indexOf('화장실') >= 0) r.bathroomCount = a;

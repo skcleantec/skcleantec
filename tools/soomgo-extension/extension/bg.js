@@ -284,6 +284,13 @@ async function useBrand(args) {
   if (!key) throw codeErr('BAD_ARGS', '브랜드 정보가 없습니다.');
   const cur = await currentBrand();
   const tab = await findSoomgoTab();
+  // 처음 쓰는 PC — 지금 크롬의 숨고 로그인을 이 브랜드 것으로 받아들인다(지우지 않는다). 계정 이름으로 CRM이 맞는지 확인.
+  if (!cur?.key && tab && isProSession(tab.url)) {
+    await chrome.storage.local.set({ currentBrand: { key, name } });
+    await saveSessionFor(key, tab);
+    const st = await status();
+    return { ...st, switched: false, adopted: true };
+  }
   if (cur?.key === key) {
     if (name && cur.name !== name) await chrome.storage.local.set({ currentBrand: { key, name } });
     const st = await status();
@@ -764,6 +771,18 @@ async function handle(msg) {
       return backToList();
     case 'extract':
       return extract(a);
+    case 'selfReload':
+      // 폴더판(압축해제) 확장: 디스크의 새 파일로 다시 읽는다
+      setTimeout(() => chrome.runtime.reload(), 300);
+      return { ok: true };
+    case 'probeCall': {
+      // 진단용: 전화 창을 열어 글자만 읽고(숫자는 가림) 닫는다. 전화는 걸지 않는다.
+      const t = await requireTab();
+      const opened = await openCallModal(t.id);
+      const text = (await callModalText(t.id)).replace(/\d(?=[\d-]{2,}\d)/g, '#').slice(0, 400);
+      await closeCallModal(t.id);
+      return { ok: true, opened, text };
+    }
     case 'putText':
       return putText(a);
     case 'sendText':
