@@ -332,59 +332,175 @@ async function saveSessionFor(key, tab) {
   return true;
 }
 
-/** CRM 작업 브랜드에 맞춰 숨고 로그인을 바꾼다. args: { key, name } */
+// 숨고 로그인 화면에서 이메일·비밀번호를 채우고 「이메일 로그인」을 누른다 (숨고 연동 프로그램 login_to_soomgo 와 같음)
+function fillSoomgoLoginInPage(email, password) {
+  function visible(el) {
+    if (!el) return false;
+    var r = el.getBoundingClientRect();
+    var st = window.getComputedStyle(el);
+    return r.width > 4 && r.height > 4 && st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  function first(sel) {
+    var list = document.querySelectorAll(sel);
+    for (var i = 0; i < list.length; i++) if (visible(list[i])) return list[i];
+    return null;
+  }
+  function fill(el, v) {
+    var desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+    el.focus();
+    desc.set.call(el, v);
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: v }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return (el.value || '') === v;
+  }
+  var SOCIAL = /네이버|카카오|구글|애플|페이스북|naver|kakao|google|apple|facebook/i;
+  var emailEl = first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
+  if (!emailEl) return { ok: false, step: 'email_input' };
+  var pwEl = first("input#password, input[name='password'], input[type='password']");
+  if (!pwEl) return { ok: false, step: 'password_input' };
+  if (!fill(emailEl, email)) return { ok: false, step: 'email_fill' };
+  if (!fill(pwEl, password)) return { ok: false, step: 'password_fill' };
+  var btns = document.querySelectorAll('button');
+  var btn = null;
+  for (var i = 0; i < btns.length; i++) {
+    var b = btns[i];
+    if (!visible(b) || b.disabled) continue;
+    var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).trim();
+    if (SOCIAL.test(label)) continue;
+    if (label.indexOf('이메일 로그인') >= 0 || label.indexOf('로그인') >= 0 && b.type === 'submit') { btn = b; break; }
+  }
+  if (!btn) {
+    var form = pwEl.closest('form');
+    var sb = form && form.querySelector("button[type='submit']");
+    if (sb && visible(sb) && !SOCIAL.test(sb.textContent || '')) btn = sb;
+  }
+  if (!btn) return { ok: false, step: 'button' };
+  btn.click();
+  return { ok: true };
+}
+
+async function waitProSession(tabId, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    await sleep(700);
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (t && isProSession(t.url)) return true;
+    if (t && /accounts\.kakao\.com|nid\.naver\.com/.test(t.url || '')) return false;
+  }
+  return false;
+}
+
+/** 이메일 로그인 브랜드 — 숨고 로그인 화면을 채워 로그인 (비밀번호는 저장하지 않는다) */
+async function autoLogin(tabId, login) {
+  if (!login || login.mode !== 'email' || !login.email || !login.password) return { ok: false, reason: 'no_login' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await navigate(tabId, LOGIN_URL, 1200);
+    const t0 = await chrome.tabs.get(tabId);
+    if (isProSession(t0.url)) return { ok: true };
+    await dismissOverlays(tabId, 2);
+    const r = await runSafe(tabId, fillSoomgoLoginInPage, [login.email, login.password]);
+    if (!r || !r.ok) {
+      if (attempt === 0) continue;
+      return { ok: false, reason: (r && r.step) || 'fill' };
+    }
+    let ok = await waitProSession(tabId, 12000);
+    if (!ok) {
+      // 로그인 뒤 숨고 첫 화면으로 가는 경우 — 채팅으로 가 본다
+      const t = await chrome.tabs.get(tabId);
+      if (!/\/login|\/sign/.test(t.url || '')) {
+        await navigate(tabId, CHAT_LIST_URL, 1200);
+        ok = isProSession((await chrome.tabs.get(tabId)).url);
+      }
+    }
+    if (ok) return { ok: true };
+  }
+  return { ok: false, reason: 'still_login' };
+}
+
+/** 로그아웃 — 숨고 페이지 쿠키·저장소를 비운다 */
+async function logoutSoomgo(tabId) {
+  await clearCookies();
+  await navigate(tabId, SOOMGO_ORIGIN + '/', 200);
+  await restoreStorage(tabId, {});
+  await clearCookies();
+}
+
+/** 지금 숨고 창이 이 브랜드로 로그인돼 있게 만든다 (보관본 → 자동 로그인 → 로그인 화면) */
+async function ensureBrandLogin(tab, key, login, prevAccount) {
+  let st = await status();
+  const fits = async () => st.loggedIn && (!st.account || (await accountFitsBrand(key, st.account))) && !(prevAccount && st.account === prevAccount);
+  if (await fits()) {
+    if (st.page !== 'chat_list' && st.page !== 'chat_room') await navigate(tab.id, CHAT_LIST_URL, 900);
+    return { st: await status(), via: 'session' };
+  }
+  if (login && login.mode === 'email' && login.email && login.password) {
+    await logoutSoomgo(tab.id);
+    const r = await autoLogin(tab.id, login);
+    st = await status();
+    if (r.ok && st.loggedIn) {
+      await saveSessionFor(key, await chrome.tabs.get(tab.id));
+      if (st.account) await rememberAccount(key, st.account);
+      await chrome.storage.local.set({ pendingLoginKey: null });
+      if (st.page !== 'chat_list' && st.page !== 'chat_room') await navigate(tab.id, CHAT_LIST_URL, 900);
+      return { st: await status(), via: 'auto_login' };
+    }
+    return { st, via: 'auto_login_failed', reason: r.reason };
+  }
+  if (st.loggedIn) await logoutSoomgo(tab.id);
+  await chrome.storage.local.set({ pendingLoginKey: key });
+  await navigate(tab.id, LOGIN_URL, 1000);
+  return { st: await status(), via: login && login.mode === 'kakao' ? 'kakao_manual' : 'manual' };
+}
+
+/** CRM 작업 브랜드에 맞춰 숨고 로그인을 바꾼다. args: { key, name, login?: { email, password, mode } } */
 async function useBrand(args) {
   const key = String(args?.key || '').trim();
   const name = String(args?.name || '').trim() || null;
+  const login = args?.login || null;
   if (!key) throw codeErr('BAD_ARGS', '브랜드 정보가 없습니다.');
   const cur = await currentBrand();
   const tab = await findSoomgoTab();
-  // 처음 쓰는 PC — 지금 크롬의 숨고 로그인을 이 브랜드 것으로 받아들인다(지우지 않는다). 계정 이름으로 CRM이 맞는지 확인.
-  if (!cur?.key && tab && isProSession(tab.url)) {
+  if (!tab) throw codeErr('NO_WINDOW', '숨고 창이 없습니다. 「숨고 연동」을 다시 켜 주세요.');
+  const v0 = await chrome.storage.local.get(['brandAccounts']);
+  const accounts = v0.brandAccounts || {};
+  // 처음 쓰는 PC — 지금 크롬의 숨고 로그인을 이 브랜드 것으로 받아들인다(지우지 않는다)
+  if (!cur?.key && isProSession(tab.url)) {
     await chrome.storage.local.set({ currentBrand: { key, name } });
     await saveSessionFor(key, tab);
-    const st = await status();
-    return { ...st, switched: false, adopted: true };
+    return { ...(await status()), switched: false, adopted: true };
   }
-  if (cur?.key === key) {
-    if (name && cur.name !== name) await chrome.storage.local.set({ currentBrand: { key, name } });
-    const st = await status();
-    return { ...st, switched: false };
+  const switching = cur?.key !== key;
+  const prevAccount = switching && cur?.key ? accounts[cur.key] || null : null;
+  if (switching) {
+    // 1) 지금 브랜드 로그인 보관 (그 브랜드 계정일 때만)
+    if (cur?.key && isProSession(tab.url)) {
+      const acc = await runSafe(tab.id, readAccountInPage);
+      if (!acc || (await accountFitsBrand(cur.key, acc))) await saveSessionFor(cur.key, tab);
+    }
+    await chrome.storage.local.set({ currentBrand: { key, name }, pendingLoginKey: null });
+    // 2) 바꿀 브랜드 보관본이 있으면 먼저 넣어 본다
+    const v = await chrome.storage.local.get('brandSessions');
+    const saved = (v.brandSessions || {})[key] || null;
+    await logoutSoomgo(tab.id);
+    if (saved) {
+      await restoreStorage(tab.id, saved.storage);
+      await restoreCookies(saved.cookies);
+      await navigate(tab.id, CHAT_LIST_URL, 1200);
+    }
+  } else if (name && cur?.name !== name) {
+    await chrome.storage.local.set({ currentBrand: { key, name } });
   }
-  // 1) 지금 브랜드의 로그인 상태를 보관 (로그인돼 있을 때만)
-  if (cur?.key && tab && isProSession(tab.url)) {
-    const acc = await runSafe(tab.id, readAccountInPage);
-    if (!acc || (await accountFitsBrand(cur.key, acc))) await saveSessionFor(cur.key, tab);
-  }
-  // 2) 바꿀 브랜드의 보관본으로 바꿔 끼운다
-  const v = await chrome.storage.local.get(['brandSessions', 'brandAccounts']);
-  const saved = (v.brandSessions || {})[key] || null;
-  const prevAccount = cur?.key ? (v.brandAccounts || {})[cur.key] || null : null;
-  await chrome.storage.local.set({ currentBrand: { key, name }, pendingLoginKey: saved ? null : key });
-  // 숨고 로그인은 쿠키와 숨고 페이지 저장소(localStorage) 둘 다에 있다 — 둘 다 비우고 바꿔 끼운다
-  await clearCookies();
-  if (tab) {
-    await navigate(tab.id, SOOMGO_ORIGIN + '/', 200);
-    await restoreStorage(tab.id, saved ? saved.storage : {});
-    await clearCookies();
-    if (saved) await restoreCookies(saved.cookies);
-    await navigate(tab.id, saved ? CHAT_LIST_URL : LOGIN_URL, 1200);
-  } else if (saved) {
-    await restoreCookies(saved.cookies);
-  }
-  let st = await status();
-  // 아직 예전 브랜드 계정이면 로그아웃이 안 된 것 — 이 브랜드 것으로 보관하지 않고 다시 로그인하게 한다
-  if (!saved && st.loggedIn && prevAccount && st.account === prevAccount) {
-    st = { ...st, loggedIn: false, stillPrevAccount: true };
-  }
-  const expected = (v.brandAccounts || {})[key] || null;
+  // 3) 이 브랜드로 로그인돼 있게 (보관본이 안 살아나면 자동 로그인, 카카오는 직접)
+  const r = await ensureBrandLogin(tab, key, login, prevAccount);
+  const expected = accounts[key] || null;
   return {
-    ...st,
-    switched: true,
-    hadSaved: Boolean(saved),
-    needLogin: !st.loggedIn,
+    ...r.st,
+    switched: switching,
+    via: r.via,
+    loginFailReason: r.reason || null,
+    needLogin: !r.st.loggedIn,
     expectedAccount: expected,
-    accountMismatch: Boolean(expected && st.account && expected !== st.account),
+    accountMismatch: Boolean(expected && r.st.account && expected !== r.st.account),
   };
 }
 
