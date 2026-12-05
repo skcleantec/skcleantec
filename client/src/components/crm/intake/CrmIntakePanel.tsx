@@ -36,7 +36,8 @@ import {
   noticeForSoomgoFollowupAutoSend,
   trySoomgoFollowupAutoMessage,
 } from '../../../utils/soomgoFollowupAutoSend';
-import { resolveCrmOutboundPhone } from '../../../utils/crmContactPhone';
+import { resolveCrmOutboundPhone, resolveCrmStoredPhones } from '../../../utils/crmContactPhone';
+import { updateInquiry } from '../../../api/inquiries';
 import type { CrmFollowupApplySnapshot } from '../../../utils/crmFollowupApply';
 
 export type CrmCustomerMode = 'new' | 'existing';
@@ -233,7 +234,14 @@ export function CrmIntakePanel({
    * 기존 고객의 연락처를 고치는 동안에는 찾은 고객이 바뀌지 않게 찾기 조건을 붙잡아 둔다.
    * (번호로 찾은 고객의 번호를 고치면 새 번호로 다시 찾아 접수가 사라지던 문제)
    */
-  const [frozenSearch, setFrozenSearch] = useState<{ mode: CrmCustomerSearchMode; text: string } | null>(null);
+  const [frozenSearch, setFrozenSearch] = useState<{
+    mode: CrmCustomerSearchMode;
+    text: string;
+    contact: string;
+    safe: string;
+  } | null>(null);
+  const [phoneSaving, setPhoneSaving] = useState(false);
+  const [phoneSaveMsg, setPhoneSaveMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   // 접수란 초기화(formResetKey)되면 붙잡아 둔 찾기 조건도 푼다
   const [frozenResetKey, setFrozenResetKey] = useState(formResetKey);
   if (frozenResetKey !== formResetKey) {
@@ -596,12 +604,12 @@ export function CrmIntakePanel({
                   label="연락처"
                   value={contactPhone}
                   onChange={(v) => {
-                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText, contact: contactPhone, safe: safePhone });
                     onContactPhoneChange(v);
                     if (v.trim()) onContactUnknownChange(false);
                   }}
                   onClear={() => {
-                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText, contact: contactPhone, safe: safePhone });
                     onContactPhoneChange('');
                   }}
                   canDial={canDial}
@@ -612,21 +620,67 @@ export function CrmIntakePanel({
                   label="안심번호"
                   value={safePhone}
                   onChange={(v) => {
-                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText, contact: contactPhone, safe: safePhone });
                     onSafePhoneChange(v);
                   }}
                   onClear={() => {
-                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText });
+                    if (!frozenSearch) setFrozenSearch({ mode: searchMode, text: liveSearchText, contact: contactPhone, safe: safePhone });
                     onSafePhoneChange('');
                   }}
                   canDial={false}
                   onCall={() => {}}
                   callLabel="통화"
                 />
-                {frozenSearch ? (
-                  <p className="text-fluid-2xs leading-snug text-emerald-900/80">
-                    번호를 고쳤어요. 아래에서 저장하면 이 접수의 연락처가 바뀌어요.
-                  </p>
+                {frozenSearch && activeInquiryId ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={phoneSaving || !(contactPhone.trim() || safePhone.trim())}
+                      onClick={async () => {
+                        if (!token || !activeInquiryId) return;
+                        setPhoneSaving(true);
+                        setPhoneSaveMsg(null);
+                        try {
+                          // 번호만 바꾼다 — 상태·메모 등 다른 접수 내용은 그대로
+                          const stored = resolveCrmStoredPhones(contactPhone, safePhone);
+                          await updateInquiry(token, activeInquiryId, {
+                            customerPhone: stored.customerPhone,
+                            customerPhone2: stored.customerPhone2,
+                          });
+                          setPhoneSaveMsg({ tone: 'ok', text: '연락처를 저장했어요.' });
+                          // 새 번호로 다시 찾아 화면을 맞춘다
+                          setFrozenSearch(null);
+                          setSearchMode('phone');
+                        } catch (e) {
+                          setPhoneSaveMsg({ tone: 'error', text: e instanceof Error ? e.message : '저장하지 못했어요.' });
+                        } finally {
+                          setPhoneSaving(false);
+                        }
+                      }}
+                      className="inline-flex h-8 items-center rounded-lg bg-emerald-700 px-3 text-fluid-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {phoneSaving ? '저장 중' : '번호 저장'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={phoneSaving}
+                      onClick={() => {
+                        // 고치기 전 번호로 되돌리기 — 붙잡아 둔 찾기 조건으로 다시 찾는다
+                        const back = frozenSearch;
+                        setFrozenSearch(null);
+                        setPhoneSaveMsg(null);
+                        onContactPhoneChange(back.contact);
+                        onSafePhoneChange(back.safe);
+                      }}
+                      className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-3 text-fluid-xs text-slate-700"
+                    >
+                      취소
+                    </button>
+                    <span className="text-fluid-2xs text-emerald-900/80">번호만 바뀌고 다른 접수 내용은 그대로예요.</span>
+                  </div>
+                ) : null}
+                {phoneSaveMsg ? (
+                  <p className={`text-fluid-2xs ${phoneSaveMsg.tone === 'ok' ? 'text-emerald-800' : 'text-rose-700'}`}>{phoneSaveMsg.text}</p>
                 ) : null}
               </div>
             ) : null}
