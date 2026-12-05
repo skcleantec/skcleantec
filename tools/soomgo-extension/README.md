@@ -3,7 +3,9 @@
 숨고 고수 웹을 CRM 옆 좁은 창으로 띄우고, CRM에서 정보 갖고오기·방 열기·보내기·브랜드별 숨고 로그인 전환을 하게 하는 크롬 확장.
 숨고 연동 프로그램(`tools/soomgo-bridge`)을 대신하는 방식이다. 업체 설정 「숨고 연동 방식」이 extension 인 업체만 쓴다(기존 업체는 bridge 유지).
 
-- `extension/` — 확장 원본. 개발 중에는 chrome://extensions → 개발자 모드 → 「압축해제된 확장 프로그램 로드」로 이 폴더를 넣는다.
+- `extension/` — 확장 원본. 폴더판(압축해제)으로 배포하고, 확장 ID 는 manifest `key` 로 고정(`extension-id-folder.txt`).
+- 설치: `dist/SoomgoExtension-Install.zip` → `install.bat` → 크롬에 `%LOCALAPPDATA%\Cbiseo\SoomgoExtension\extension` 폴더를 「압축해제된 확장 프로그램」으로 한 번 넣는다.
+- 새 버전 내기: `extension/manifest.json` 버전 올리기 → `./publish.sh` (dist 만들기 → staging 푸시). 확장이 2분마다 `dist/latest.json` 을 보고 PC 도우미(`com.cbiseo.soomgo_updater`)로 받고, 숨고 일을 하지 않을 때 스스로 다시 읽는다. 예비로 작업 스케줄러 `CbiseoSoomgoExtensionUpdate`(10분).
 - `extension/soomgo-scripts.gen.js` — 숨고 화면 읽기 스크립트. **손으로 고치지 않는다.** 숨고 연동 프로그램의
   `automation/*.py` 화면 스크립트를 그대로 옮긴 것이라, 그쪽을 고치면 `python3 scripts/gen_scripts.py` 로 다시 만든다.
 - `extension/parse.js` — 읽은 내용 다듬기(숨고 연동 프로그램 파이썬 규칙을 JS로 옮김).
