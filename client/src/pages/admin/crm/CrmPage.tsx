@@ -61,6 +61,7 @@ import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord }
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
 import { CrmMisoWebBar } from '../../../components/crm/miso/CrmMisoWebBar';
 import { CrmMisoWebInstallHint } from '../../../components/crm/miso/CrmMisoWebInstallHint';
+import { CrmSoomgoExtInstallHint } from '../../../components/crm/soomgo/CrmSoomgoExtInstallHint';
 import { CrmMisoScanDrawer } from '../../../components/crm/miso/CrmMisoScanDrawer';
 import { useMisoRoomLeave, type MisoSelfNav } from '../../../components/crm/miso/useMisoRoomLeave';
 import { useSoomgoBridgeManifestRefresh } from '../../../hooks/useSoomgoBridgeManifestRefresh';
@@ -3096,6 +3097,7 @@ export function CrmPage() {
                 onRequestUpdate={() => void requestBridgeUpdate('install')}
                   />
                 ) : null}
+                {soomgoViaExtension && soomgoBarOpen && !misoModeOn ? <CrmSoomgoExtInstallHint /> : null}
                 {soomgoWebMode && soomgoWebBusy ? (
                   <div className="border-b border-cyan-100 bg-cyan-50/60 px-3 py-1 text-fluid-2xs text-cyan-900">숨고 정보 갖고오는 중…</div>
                 ) : null}
