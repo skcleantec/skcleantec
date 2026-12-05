@@ -41,8 +41,16 @@ export function useBankDepositNavBadge(enabled = true): number {
     void refresh();
     const fn = () => void refresh();
     listeners.add(fn);
+    // 다른 직원·팀장 앱이 처리해도 숫자가 따라가도록 — 창으로 돌아올 때와 2분마다 다시 센다
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fn();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(fn, 120_000);
     return () => {
       listeners.delete(fn);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
     };
   }, [enabled, refresh]);
 
