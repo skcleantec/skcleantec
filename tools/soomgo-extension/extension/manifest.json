@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "청소비서 숨고 연동",
+  "version": "0.1.0",
+  "description": "청소비서 CRM 전용: 숨고 고수 웹을 CRM 옆에 띄우고, 브랜드별 숨고 로그인 전환·고객 정보 갖고오기·채팅방 열기·보내기를 할 수 있게 합니다.",
+  "background": {
+    "service_worker": "bg.js"
+  },
+  "permissions": ["storage", "scripting", "cookies", "tabs"],
+  "host_permissions": [
+    "https://soomgo.com/*",
+    "https://*.soomgo.com/*",
+    "https://www.cbiseo.com/*",
+    "https://cbiseo.com/*",
+    "https://clean-solution-staging.up.railway.app/*",
+    "https://www.skcleantec.com/*",
+    "https://skcleantec.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.cbiseo.com/*",
+        "https://cbiseo.com/*",
+        "https://clean-solution-staging.up.railway.app/*",
+        "https://www.skcleantec.com/*",
+        "https://skcleantec.com/*"
+      ],
+      "js": ["relay.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
+}

@@ -1,0 +1,801 @@
+// 청소비서 숨고 연동 (크롬 확장) — 숨고 창 배치, 브랜드별 로그인 보관·전환, 정보 갖고오기·방 열기·보내기.
+// 숨고 화면 읽기는 숨고 연동 프로그램(tools/soomgo-bridge)과 같은 스크립트를 쓴다(soomgo-scripts.gen.js).
+importScripts('soomgo-scripts.gen.js', 'parse.js');
+
+const SOOMGO_ORIGIN = 'https://soomgo.com';
+const SOOMGO_MATCH = 'https://soomgo.com/*';
+const CHAT_LIST_URL = 'https://soomgo.com/pro/chats';
+const LOGIN_URL = 'https://soomgo.com/login';
+const CRM_MATCH = [
+  'https://www.cbiseo.com/*',
+  'https://cbiseo.com/*',
+  'https://clean-solution-staging.up.railway.app/*',
+  'https://www.skcleantec.com/*',
+  'https://skcleantec.com/*',
+];
+const DELAY = 450; // 숨고 연동 프로그램 REQUEST_MODAL_DELAY(0.45초)와 같게
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ───────────── 숨고 창 찾기·배치 ─────────────
+async function sess(key) {
+  const v = await chrome.storage.session.get(key);
+  return v[key];
+}
+
+async function findSoomgoTab() {
+  const tabId = await sess('soomgoTabId');
+  if (typeof tabId === 'number') {
+    try {
+      const t = await chrome.tabs.get(tabId);
+      if (t && (t.url || t.pendingUrl || '').startsWith(SOOMGO_ORIGIN)) return t;
+    } catch {
+      /* 닫힘 */
+    }
+  }
+  const all = await chrome.tabs.query({ url: SOOMGO_MATCH });
+  if (!all.length) return null;
+  for (const t of all) {
+    try {
+      const w = await chrome.windows.get(t.windowId);
+      if (w.type === 'popup') {
+        await chrome.storage.session.set({ soomgoTabId: t.id, soomgoWindowId: w.id });
+        return t;
+      }
+    } catch {
+      /* 닫힌 창 */
+    }
+  }
+  return null; // 일반 탭에 떠 있는 숨고는 상담사 것 — 쓰지 않는다
+}
+
+function clampBounds(b) {
+  const r = {};
+  for (const k of ['left', 'top', 'width', 'height']) {
+    const n = Math.round(Number(b?.[k]));
+    if (Number.isFinite(n)) r[k] = n;
+  }
+  if (r.width != null) r.width = Math.max(380, r.width);
+  if (r.height != null) r.height = Math.max(480, r.height);
+  return r;
+}
+
+async function placeWindow(args) {
+  const bounds = clampBounds(args?.bounds);
+  const focused = Boolean(args?.focus);
+  const tab = await findSoomgoTab();
+  if (tab) {
+    await chrome.windows.update(tab.windowId, { ...bounds, state: 'normal', focused });
+    return { ok: true, created: false };
+  }
+  const w = await chrome.windows.create({ url: CHAT_LIST_URL, type: 'popup', focused, ...bounds });
+  const [t] = await chrome.tabs.query({ windowId: w.id });
+  await chrome.storage.session.set({ soomgoTabId: t?.id ?? null, soomgoWindowId: w.id });
+  if (t?.id != null) await waitLoaded(t.id, 15000);
+  return { ok: true, created: true };
+}
+
+async function requireTab() {
+  const t = await findSoomgoTab();
+  if (!t) throw codeErr('NO_WINDOW', '숨고 창이 없습니다. CRM에서 「숨고 연동」을 다시 켜 주세요.');
+  return t;
+}
+
+function codeErr(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
+
+function waitLoaded(tabId, timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      chrome.tabs.onUpdated.removeListener(onUpd);
+      clearTimeout(timer);
+      resolve(v);
+    };
+    const onUpd = (id, info) => {
+      if (id === tabId && info.status === 'complete') finish(true);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    chrome.tabs.onUpdated.addListener(onUpd);
+    chrome.tabs.get(tabId).then((t) => {
+      if (t.status === 'complete') finish(true);
+    }).catch(() => finish(false));
+  });
+}
+
+async function navigate(tabId, url, settleMs = 900) {
+  await chrome.tabs.update(tabId, { url });
+  await sleep(150);
+  await waitLoaded(tabId, 20000);
+  await sleep(settleMs);
+}
+
+// 숨고 연동 프로그램의 execute_script 와 같다 — 페이지 안(MAIN)에서 함수를 돌린다
+async function run(tabId, fn, args = []) {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: fn, args });
+  return res ? res.result : undefined;
+}
+async function runSafe(tabId, fn, args = []) {
+  try {
+    return await run(tabId, fn, args);
+  } catch {
+    return undefined;
+  }
+}
+
+// ───────────── 화면 상태 ─────────────
+function chatIdFromUrl(url) {
+  const m = String(url || '').match(/\/pro\/chats\/(\d+)/);
+  return m ? m[1] : null;
+}
+function isProSession(url) {
+  const u = String(url || '').toLowerCase();
+  if (!u.startsWith(SOOMGO_ORIGIN)) return false;
+  if (/\/login|\/sign|\/signup|\/register/.test(u)) return false;
+  const path = new URL(u).pathname.replace(/\/$/, '') || '/';
+  return path.startsWith('/pro') || path.startsWith('/requests');
+}
+function pageMode(url) {
+  const id = chatIdFromUrl(url);
+  if (id) return 'chat_room';
+  const path = (() => {
+    try {
+      return new URL(url).pathname.replace(/\/$/, '');
+    } catch {
+      return '';
+    }
+  })();
+  if (path === '/pro/chats') return 'chat_list';
+  if (/\/login|\/sign/.test(path)) return 'login';
+  if (isProSession(url)) return 'other_pro';
+  return 'other';
+}
+
+function readAccountInPage() {
+  // 숨고 맨 위 프로필 그림의 이름(로고 제외) — 지금 로그인한 고수 계정 이름
+  var imgs = document.querySelectorAll('header img, nav img');
+  for (var i = 0; i < imgs.length; i++) {
+    var alt = (imgs[i].getAttribute('alt') || '').trim();
+    if (alt && alt.indexOf('숨고') < 0 && alt.length >= 2) return alt.slice(0, 60);
+  }
+  return null;
+}
+
+async function status() {
+  const t = await findSoomgoTab();
+  const cur = await currentBrand();
+  if (!t) return { ok: true, window: false, loggedIn: false, page: null, chatId: null, brand: cur };
+  const url = t.url || '';
+  const loggedIn = isProSession(url);
+  const account = loggedIn ? (await runSafe(t.id, readAccountInPage)) || null : null;
+  if (loggedIn && cur?.key) await rememberAccount(cur.key, account);
+  return {
+    ok: true,
+    window: true,
+    loggedIn,
+    page: pageMode(url),
+    chatId: chatIdFromUrl(url),
+    inChatRoom: Boolean(chatIdFromUrl(url)),
+    account,
+    brand: cur,
+  };
+}
+
+// ───────────── 브랜드별 로그인 보관·전환 ─────────────
+// 숨고 로그인 상태(soomgo.com 쿠키)를 브랜드마다 이 PC 확장 저장소에 따로 보관하고, 브랜드를 바꾸면 바꿔 끼운다.
+// 비밀번호는 다루지 않는다. 처음 한 번은 상담사가 숨고 창에서 직접 로그인한다.
+async function currentBrand() {
+  const v = await chrome.storage.local.get('currentBrand');
+  return v.currentBrand || null;
+}
+async function rememberAccount(key, account) {
+  if (!account) return;
+  const v = await chrome.storage.local.get('brandAccounts');
+  const map = v.brandAccounts || {};
+  if (map[key] === account) return;
+  map[key] = account;
+  await chrome.storage.local.set({ brandAccounts: map });
+}
+
+async function snapshotCookies() {
+  const list = await chrome.cookies.getAll({ domain: 'soomgo.com' });
+  return list.map((c) => ({
+    name: c.name,
+    value: c.value,
+    domain: c.domain,
+    path: c.path,
+    secure: c.secure,
+    httpOnly: c.httpOnly,
+    sameSite: c.sameSite,
+    expirationDate: c.expirationDate,
+    hostOnly: c.hostOnly,
+  }));
+}
+function cookieUrl(c) {
+  const host = c.domain.replace(/^\./, '');
+  return `https://${host}${c.path || '/'}`;
+}
+async function clearCookies() {
+  const list = await chrome.cookies.getAll({ domain: 'soomgo.com' });
+  await Promise.all(list.map((c) => chrome.cookies.remove({ url: cookieUrl(c), name: c.name }).catch(() => null)));
+}
+async function restoreCookies(saved) {
+  for (const c of saved || []) {
+    const d = {
+      url: cookieUrl(c),
+      name: c.name,
+      value: c.value,
+      path: c.path,
+      secure: c.secure,
+      httpOnly: c.httpOnly,
+      sameSite: c.sameSite,
+    };
+    if (!c.hostOnly) d.domain = c.domain;
+    if (c.expirationDate) d.expirationDate = c.expirationDate;
+    await chrome.cookies.set(d).catch(() => null);
+  }
+}
+async function snapshotStorage(tabId) {
+  return runSafe(tabId, function () {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        out[k] = localStorage.getItem(k);
+      }
+    } catch (e) {}
+    return out;
+  });
+}
+async function restoreStorage(tabId, data) {
+  await runSafe(tabId, function (d) {
+    try {
+      localStorage.clear();
+      Object.keys(d || {}).forEach(function (k) {
+        localStorage.setItem(k, d[k]);
+      });
+      sessionStorage.clear();
+    } catch (e) {}
+    return true;
+  }, [data || {}]);
+}
+
+async function saveSessionFor(key, tab) {
+  if (!key) return false;
+  const cookies = await snapshotCookies();
+  if (!cookies.length) return false;
+  const storage = tab ? await snapshotStorage(tab.id) : null;
+  const v = await chrome.storage.local.get('brandSessions');
+  const map = v.brandSessions || {};
+  map[key] = { cookies, storage: storage || {}, savedAt: Date.now() };
+  await chrome.storage.local.set({ brandSessions: map });
+  return true;
+}
+
+/** CRM 작업 브랜드에 맞춰 숨고 로그인을 바꾼다. args: { key, name } */
+async function useBrand(args) {
+  const key = String(args?.key || '').trim();
+  const name = String(args?.name || '').trim() || null;
+  if (!key) throw codeErr('BAD_ARGS', '브랜드 정보가 없습니다.');
+  const cur = await currentBrand();
+  const tab = await findSoomgoTab();
+  if (cur?.key === key) {
+    if (name && cur.name !== name) await chrome.storage.local.set({ currentBrand: { key, name } });
+    const st = await status();
+    return { ...st, switched: false };
+  }
+  // 1) 지금 브랜드의 로그인 상태를 보관 (로그인돼 있을 때만)
+  if (cur?.key && tab && isProSession(tab.url)) await saveSessionFor(cur.key, tab);
+  // 2) 바꿀 브랜드의 보관본으로 바꿔 끼운다
+  const v = await chrome.storage.local.get(['brandSessions', 'brandAccounts']);
+  const saved = (v.brandSessions || {})[key] || null;
+  await clearCookies();
+  if (saved) await restoreCookies(saved.cookies);
+  await chrome.storage.local.set({ currentBrand: { key, name } });
+  if (tab) {
+    if (saved) {
+      await navigate(tab.id, SOOMGO_ORIGIN + '/', 200);
+      await restoreStorage(tab.id, saved.storage);
+    }
+    await navigate(tab.id, saved ? CHAT_LIST_URL : LOGIN_URL, 1200);
+  }
+  const st = await status();
+  const expected = (v.brandAccounts || {})[key] || null;
+  return {
+    ...st,
+    switched: true,
+    hadSaved: Boolean(saved),
+    needLogin: !st.loggedIn,
+    expectedAccount: expected,
+    accountMismatch: Boolean(expected && st.account && expected !== st.account),
+  };
+}
+
+/** 상담사가 숨고 창에서 로그인을 마치면 그 상태를 지금 브랜드로 보관 */
+async function saveCurrentSession() {
+  const cur = await currentBrand();
+  const tab = await findSoomgoTab();
+  if (!cur?.key || !tab || !isProSession(tab.url)) return { ok: false, code: 'NOT_LOGGED_IN', error: '숨고 창에 로그인한 뒤 다시 눌러 주세요.' };
+  await saveSessionFor(cur.key, tab);
+  const account = await runSafe(tab.id, readAccountInPage);
+  await rememberAccount(cur.key, account);
+  return { ok: true, brand: cur, account };
+}
+
+// ───────────── 가리는 창·숨고 화면 도우미 ─────────────
+async function dismissOverlays(tabId, maxRounds = 2) {
+  let closed = 0;
+  for (let i = 0; i < maxRounds; i++) {
+    const blocking = await runSafe(tabId, SG.isBlockingOverlay);
+    if (!blocking) break;
+    let ok = await runSafe(tabId, SG.dismissBlocking);
+    if (!ok) ok = await runSafe(tabId, SG.dismissMaintenance);
+    if (!ok) break;
+    closed++;
+    await sleep(DELAY * 0.3);
+  }
+  return closed;
+}
+
+function customerMessagesInPage() {
+  var msgs = [];
+  var allLi = document.querySelectorAll('li');
+  for (var i = 0; i < allLi.length; i++) {
+    var li = allLi[i];
+    if (window.getComputedStyle(li).textAlign === 'right') continue;
+    var text = (li.textContent || '').replace(/오전|오후|안읽음|읽음/g, '').trim();
+    if (text.length > 1) msgs.push(text);
+  }
+  return msgs;
+}
+function hiredOtherInPage() {
+  return ((document.body && document.body.innerText) || '').indexOf('다른 고수를 고용함') >= 0;
+}
+
+// ───────────── 고객 요청 창 (CustomerRequestManager) ─────────────
+const REQ_ITEMS = `.modal.show li[data-name='request-item'], [id*='BV_modal_body'] li[data-name='request-item'], .mobile-full-modal li[data-name='request-item']`;
+function hasRequestItemsInPage(sel) {
+  return document.querySelectorAll(sel).length > 0;
+}
+
+async function readRequestOnce(tabId) {
+  let raw = await runSafe(tabId, SG.extractBvRequest);
+  if (!raw || typeof raw !== 'object') raw = await runSafe(tabId, SG.extractRequest);
+  return SGP.shapeRequestRaw(raw);
+}
+
+async function waitRequestReady(tabId, timeoutMs = 8000) {
+  const end = Date.now() + timeoutMs;
+  let stable = 0;
+  let lastCount = -1;
+  while (Date.now() < end) {
+    if (!(await runSafe(tabId, SG.isRequestOpen))) {
+      stable = 0;
+      await sleep(100);
+      continue;
+    }
+    const data = (await readRequestOnce(tabId)) || {};
+    const n = SGP.cleanPairCount(data);
+    if (SGP.isComplete(data)) {
+      stable = n === lastCount && n > 0 ? stable + 1 : 1;
+      lastCount = n;
+      if (stable >= 2) return true;
+      await sleep(550);
+    } else {
+      stable = 0;
+      lastCount = -1;
+      await sleep(100);
+    }
+  }
+  return SGP.isComplete((await readRequestOnce(tabId)) || {});
+}
+
+async function tryOpenVia(tabId, fn, waitMs) {
+  const clicked = await runSafe(tabId, fn);
+  if (!clicked) return false;
+  await sleep(DELAY * 0.35);
+  if (!(await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS]))) {
+    await runSafe(tabId, SG.clickRequestDetailTab);
+    await sleep(DELAY * 0.25);
+  }
+  if (await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS])) {
+    await sleep(550);
+    return true;
+  }
+  return waitRequestReady(tabId, waitMs);
+}
+
+async function closeRequest(tabId) {
+  for (let i = 0; i < 5; i++) {
+    if (!(await runSafe(tabId, SG.isRequestOpen))) return true;
+    await runSafe(tabId, SG.closeRequest);
+    await sleep(DELAY * 0.28);
+  }
+  await runSafe(tabId, function () {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+  });
+  await sleep(DELAY * 0.22);
+  return !(await runSafe(tabId, SG.isRequestOpen));
+}
+
+async function openRequest(tabId) {
+  await dismissOverlays(tabId, 2);
+  if (await runSafe(tabId, SG.isRequestOpen)) {
+    const d = await readRequestOnce(tabId);
+    if (d && SGP.isComplete(d)) return true;
+  }
+  for (const fn of [SG.openProfileRequest, SG.openCustomerRequestView, SG.openInlineRequestView, SG.openRequestByHeader]) {
+    await dismissOverlays(tabId, 2);
+    if (await tryOpenVia(tabId, fn, 4000)) return true;
+    const open = await runSafe(tabId, SG.isRequestOpen);
+    const items = await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS]);
+    if (open && items) return true;
+    if (open && !items) {
+      await closeRequest(tabId);
+      await sleep(DELAY * 0.2);
+    }
+  }
+  const open = await runSafe(tabId, SG.isRequestOpen);
+  return Boolean(open && (await runSafe(tabId, hasRequestItemsInPage, [REQ_ITEMS])));
+}
+
+async function extractCustomerRequest(tabId) {
+  const empty = {};
+  await dismissOverlays(tabId, 2);
+  // 전화 창이 열려 있으면 먼저 닫는다
+  if (await isCallModalOpen(tabId)) await closeCallModal(tabId);
+  const header = await runSafe(tabId, SG.getHeaderName);
+  const headerName = typeof header === 'string' && header.trim() ? header.trim() : null;
+  if (headerName) empty.customerName = headerName;
+  await closeRequest(tabId);
+  await sleep(DELAY * 0.15);
+  if (!(await openRequest(tabId))) return empty;
+  await waitRequestReady(tabId, 8000);
+  let best = {};
+  for (let i = 0; i < 6; i++) {
+    await sleep(i === 0 ? 550 : 450);
+    if (!(await runSafe(tabId, SG.isRequestOpen))) break;
+    const data = (await readRequestOnce(tabId)) || {};
+    if (headerName && !data.customerName) data.customerName = headerName;
+    best = SGP.mergePayload(best, data);
+    const memo = SGP.buildMemo(best);
+    if (memo) best.requestMemo = memo;
+    if (SGP.isComplete(best)) break;
+  }
+  if (headerName && !best.customerName) best.customerName = headerName;
+  await closeRequest(tabId);
+  await sleep(DELAY * 0.12);
+  return best;
+}
+
+// ───────────── 전화(안심번호) 창 (CallModalManager) ─────────────
+async function callModalText(tabId) {
+  const t = await runSafe(tabId, SG.callModalText);
+  return typeof t === 'string' ? t : '';
+}
+async function isCallModalOpen(tabId) {
+  const t = await callModalText(tabId);
+  return t.indexOf('안심번호') >= 0 || t.indexOf('숨고전화') >= 0;
+}
+async function closeCallModal(tabId) {
+  for (let i = 0; i < 3; i++) {
+    if (!(await isCallModalOpen(tabId))) return true;
+    await runSafe(tabId, SG.closeCallModal);
+    await sleep(DELAY * 0.22);
+  }
+  return !(await isCallModalOpen(tabId));
+}
+async function openCallModal(tabId) {
+  await dismissOverlays(tabId, 2);
+  if (await isCallModalOpen(tabId)) return true;
+  for (let i = 0; i < 3; i++) {
+    if (await runSafe(tabId, SG.openCallModal)) {
+      await sleep(DELAY * 0.35);
+      if (await isCallModalOpen(tabId)) return true;
+    }
+    await sleep(DELAY * 0.2);
+  }
+  return isCallModalOpen(tabId);
+}
+async function isPhoneConsultOpen(tabId) {
+  return Boolean(await runSafe(tabId, SG.isPhoneConsultOpen));
+}
+async function closePhoneConsult(tabId) {
+  for (let i = 0; i < 3; i++) {
+    if (!(await isPhoneConsultOpen(tabId))) return true;
+    await runSafe(tabId, SG.closePhoneConsult);
+    await sleep(DELAY * 0.2);
+  }
+  return !(await isPhoneConsultOpen(tabId));
+}
+/** 전화 아이콘 → 전화상담 요청하기 → 닫기 (고객에게 「전화상담 요청」이 간다) */
+async function requestPhoneConsultation(tabId) {
+  try {
+    await dismissOverlays(tabId, 1);
+    if (!(await isPhoneConsultOpen(tabId))) {
+      if (!(await openCallModal(tabId))) return 'failed';
+      await sleep(DELAY * 0.25);
+      if ((await isCallModalOpen(tabId)) && !(await isPhoneConsultOpen(tabId))) {
+        await closeCallModal(tabId);
+        return 'skipped';
+      }
+      if (!(await isPhoneConsultOpen(tabId))) return 'failed';
+    }
+    const clicked = await runSafe(tabId, SG.clickPhoneConsult);
+    await sleep(DELAY * 0.35);
+    await closePhoneConsult(tabId);
+    return clicked ? 'requested' : 'failed';
+  } catch {
+    await closePhoneConsult(tabId);
+    await closeCallModal(tabId);
+    return 'failed';
+  }
+}
+/** 전화 창 열기 → 050 번호 읽기 → 취소 (전화는 걸지 않는다) */
+async function tryExtractSafePhone(tabId) {
+  try {
+    if (await isCallModalOpen(tabId)) {
+      const p = SGP.safePhoneFromText(await callModalText(tabId));
+      if (p) {
+        await closeCallModal(tabId);
+        return p;
+      }
+    }
+    await dismissOverlays(tabId, 1);
+    if (!(await openCallModal(tabId))) return null;
+    await sleep(DELAY * 0.15);
+    const phone = SGP.safePhoneFromText(await callModalText(tabId));
+    await closeCallModal(tabId);
+    await sleep(DELAY * 0.1);
+    if (await isCallModalOpen(tabId)) await closeCallModal(tabId);
+    return phone || null;
+  } catch {
+    await closeCallModal(tabId);
+    return null;
+  }
+}
+
+// ───────────── 정보 갖고오기 (ChatRoomManager.extract_current_chat) ─────────────
+async function extract(args) {
+  const tab = await requireTab();
+  const tabId = tab.id;
+  const chatId = chatIdFromUrl(tab.url);
+  if (!chatId) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+  await dismissOverlays(tabId, 1);
+  const req = await extractCustomerRequest(tabId);
+  const header = await runSafe(tabId, SG.getHeaderName);
+  const headerName = typeof header === 'string' && header.trim() ? header.trim() : null;
+  const customerName = req.customerName || headerName || null;
+  let region = req.region || null;
+  if (region && !SGP.isPlausibleRegion(region)) region = null;
+
+  let messages = (await runSafe(tabId, customerMessagesInPage)) || [];
+  const parsed = SGP.fieldsFromTexts(messages);
+  if (req.pyeong) parsed.pyeong = String(req.pyeong);
+  if (region) parsed.address = region;
+
+  let requestMemo = SGP.buildMemo(req) || '';
+  if (requestMemo && !SGP.isBoilerplate(requestMemo) && !SGP.isSidebarNavMemo(requestMemo) && !SGP.isChatScrapeMemo(requestMemo)) {
+    parsed.memo = requestMemo;
+  }
+
+  const consultTexts = messages.slice();
+  if (req.requestMemo) consultTexts.push(String(req.requestMemo));
+  const phoneConsultPending = SGP.needsPhoneConsult(consultTexts);
+  let phoneConsultAction = 'skipped';
+
+  let mobilePhone = null;
+  if (parsed.phone && String(parsed.phone).replace(/\D/g, '').startsWith('01')) mobilePhone = String(parsed.phone);
+
+  let safePhone = null;
+  let safePhoneSkipped = false;
+  const known = String(args?.knownSafePhone || '').trim();
+  if (phoneConsultPending && !mobilePhone) {
+    // 숨고 연동 프로그램과 같이: 전화상담 승인 대기 고객은 「전화상담 요청」을 보낸다 (args.noPhoneConsult 면 안 함)
+    if (!args?.noPhoneConsult) {
+      phoneConsultAction = await requestPhoneConsultation(tabId);
+      await sleep(DELAY * 0.12);
+      messages = (await runSafe(tabId, customerMessagesInPage)) || messages;
+    }
+    safePhoneSkipped = true;
+  } else if (known && known.replace(/\D/g, '').length >= 10) {
+    safePhone = known;
+    safePhoneSkipped = true;
+  } else if (!args?.noSafePhone) {
+    safePhone = await tryExtractSafePhone(tabId);
+  }
+
+  let preferredDate = req.preferredDate || null;
+  if (!preferredDate) {
+    const src = [];
+    if (req.requestMemo) src.push(String(req.requestMemo));
+    for (const p of req.requestPairs || []) src.push(String(p.question || ''), String(p.answer || ''));
+    preferredDate = SGP.dateFromTexts(src);
+  }
+  const phone = mobilePhone || safePhone;
+  const t2 = await chrome.tabs.get(tabId).catch(() => tab);
+  return {
+    ok: true,
+    chatId,
+    nickname: customerName,
+    customerName,
+    phone,
+    mobilePhone,
+    safePhone,
+    safePhoneSkipped: safePhone == null && (safePhoneSkipped || phoneConsultPending),
+    phoneConsultPending: phoneConsultPending && !phone,
+    phoneConsultAction,
+    address: parsed.address || null,
+    pyeong: parsed.pyeong || null,
+    memo: parsed.memo || null,
+    preferredDate,
+    serviceType: req.serviceType || null,
+    buildingType: req.buildingType || null,
+    region: region || req.region || null,
+    requestMemo: requestMemo || parsed.memo || null,
+    requestPairs: req.requestPairs || [],
+    roomCount: SGP.parseCount(req.roomCount),
+    bathroomCount: SGP.parseCount(req.bathroomCount),
+    balconyCount: SGP.parseCount(req.verandaCount),
+    lastMessage: messages.length ? messages[messages.length - 1] : null,
+    customerMessages: messages.slice(-12),
+    currentUrl: (t2.url || '').split('?')[0],
+    hiredOther: Boolean(await runSafe(tabId, hiredOtherInPage)),
+  };
+}
+
+// ───────────── 방 열기 ─────────────
+async function openRoom(args) {
+  const chatId = String(args?.chatId || '').trim();
+  if (!/^\d+$/.test(chatId)) throw codeErr('BAD_ARGS', '채팅방 번호가 올바르지 않습니다.');
+  const tab = await requireTab();
+  if (chatIdFromUrl(tab.url) === chatId) return { ok: true, chatId, already: true };
+  await navigate(tab.id, `${SOOMGO_ORIGIN}/pro/chats/${chatId}?from=chatroom`, 1000);
+  const t = await chrome.tabs.get(tab.id);
+  if (chatIdFromUrl(t.url) !== chatId) throw codeErr('OPEN_FAILED', '채팅방을 열지 못했습니다.');
+  await dismissOverlays(tab.id, 2);
+  return { ok: true, chatId };
+}
+
+async function backToList() {
+  const tab = await requireTab();
+  if (pageMode(tab.url) !== 'chat_list') await navigate(tab.id, CHAT_LIST_URL, 900);
+  return { ok: true };
+}
+
+/** 닉네임(고객명)으로 채팅 목록 검색 → 방 열기 (chat_list_search.open_chat_room_by_nickname) */
+async function openByNickname(args) {
+  const nickname = String(args?.nickname || '').trim();
+  const customerName = String(args?.customerName || '').trim();
+  const address = String(args?.address || '').trim();
+  const aliases = SGP.queryAliases(nickname, customerName);
+  if (!aliases.length) throw codeErr('BAD_ARGS', '닉네임이 너무 짧습니다.');
+  const query = nickname || customerName;
+  const tab = await requireTab();
+  if (pageMode(tab.url) !== 'chat_list') await navigate(tab.id, CHAT_LIST_URL, 1000);
+  await sleep(DELAY * 0.4);
+  const fill = await runSafe(tab.id, SG.fillSearch, [query]);
+  if (!fill || !fill.ok) throw codeErr('NO_SEARCH', '숨고 채팅 목록 검색창을 찾지 못했습니다.');
+  await sleep(900);
+  let lastError = null;
+  for (let round = 0; round < 14; round++) {
+    const res = await runSafe(tab.id, SG.findAllInRows, [aliases]);
+    const items = res && res.ok && Array.isArray(res.items) ? res.items.filter((r) => r && r.chatId) : [];
+    if (items.length) {
+      let pick = SGP.pickByAddress(items, address);
+      if (!pick) {
+        const exact = items.filter((r) => r.match === 'exact');
+        if (exact.length === 1) pick = exact[0];
+      }
+      if (pick) {
+        await openRoom({ chatId: String(pick.chatId) });
+        return { ok: true, chatId: String(pick.chatId), nickname: pick.nickname || query, match: pick.match || 'exact', searchUsed: true };
+      }
+      lastError = address
+        ? `「${query}」 이름은 ${items.length}건 찾았지만, 저장된 주소와 맞는 채팅방을 찾지 못했습니다. 주소를 확인해 주세요.`
+        : `「${query}」 동명이인 채팅방이 ${items.length}건입니다. 부재·보류에 주소를 저장한 뒤 다시 시도해 주세요.`;
+    }
+    await sleep(550);
+  }
+  throw codeErr('NOT_FOUND', lastError || `검색창으로 「${query}」을(를) 찾지 못했습니다.`);
+}
+
+// ───────────── 보내기 ─────────────
+/** 열린 채팅방에 글을 보낸다. 실제 고객에게 간다 — CRM 「보내기」에서만 부른다. */
+async function sendText(args) {
+  const text = String(args?.text || '');
+  if (!text.trim()) throw codeErr('BAD_ARGS', '보낼 글이 없습니다.');
+  const tab = await requireTab();
+  const want = String(args?.chatId || '').trim();
+  const cur = chatIdFromUrl(tab.url);
+  if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+  if (want && want !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
+  await dismissOverlays(tab.id, 1);
+  const res = await run(tab.id, SG.sendMessage, [text]);
+  if (!res || !res.ok) throw codeErr('SEND_FAILED', '보내기 단추를 찾지 못했습니다.');
+  return { ok: true, chatId: cur, via: res.reason };
+}
+
+/** 입력칸에 글만 넣는다(보내지 않음) — 상담사가 확인 후 직접 보낸다 */
+async function putText(args) {
+  const tab = await requireTab();
+  const ok = await run(tab.id, function (text) {
+    var input = document.querySelector('textarea[name="message-input"], textarea.message-input') || document.querySelector('textarea');
+    if (!input) return false;
+    var desc = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+    input.focus();
+    desc.set.call(input, text);
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+    return true;
+  }, [String(args?.text || '')]);
+  if (!ok) throw codeErr('NO_INPUT', '숨고 입력칸을 찾지 못했습니다.');
+  return { ok: true };
+}
+
+// ───────────── 요청 받기 ─────────────
+async function handle(msg) {
+  const a = msg.args || {};
+  switch (msg.cmd) {
+    case 'ping':
+      return { ok: true, version: chrome.runtime.getManifest().version };
+    case 'status':
+      return status();
+    case 'place':
+      return placeWindow(a);
+    case 'show': {
+      const t = await requireTab();
+      await chrome.windows.update(t.windowId, { focused: true, state: 'normal' });
+      return { ok: true };
+    }
+    case 'useBrand':
+      return useBrand(a);
+    case 'saveSession':
+      return saveCurrentSession();
+    case 'openRoom':
+      return openRoom(a);
+    case 'openByNickname':
+      return openByNickname(a);
+    case 'backToList':
+      return backToList();
+    case 'extract':
+      return extract(a);
+    case 'putText':
+      return putText(a);
+    case 'sendText':
+      return sendText(a);
+    default:
+      return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${msg.cmd}` };
+  }
+}
+
+// 한 번에 하나씩 — 숨고 창을 두 요청이 동시에 만지지 않게
+let queue = Promise.resolve();
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.kind !== 'req') return;
+  const busyFree = msg.cmd === 'ping' || msg.cmd === 'status';
+  const job = async () => {
+    try {
+      return await handle(msg);
+    } catch (e) {
+      return { ok: false, code: e?.code || 'ERROR', error: e?.message || String(e) };
+    }
+  };
+  const p = busyFree ? job() : (queue = queue.then(job, job));
+  p.then(sendResponse);
+  return true;
+});
+
+// 숨고 창의 방이 바뀌면 CRM 에 알린다
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (!info.url) return;
+  const mine = await sess('soomgoTabId');
+  if (tabId !== mine) return;
+  const event = { type: 'room', chatId: chatIdFromUrl(info.url), page: pageMode(info.url) };
+  const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
+  for (const t of crmTabs) chrome.tabs.sendMessage(t.id, { kind: 'event', event }).catch(() => {});
+});
