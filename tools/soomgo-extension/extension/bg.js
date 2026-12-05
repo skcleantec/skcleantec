@@ -185,6 +185,7 @@ async function status() {
   }
   // 이 브랜드가 아닌 다른 브랜드 계정으로 로그인돼 있으면 「로그인 안 됨」으로 보고 일을 막는다(엉뚱한 계정으로 보내지 않게)
   const wrongAccount = Boolean(loggedIn && account && cur?.key && !(await accountFitsBrand(cur.key, account)));
+  const watch = loggedIn && !wrongAccount ? await pollWatchers(t) : await watchState();
   return {
     ok: true,
     window: true,
@@ -195,6 +196,7 @@ async function status() {
     inChatRoom: Boolean(chatIdFromUrl(url)),
     account,
     brand: cur,
+    ...watch,
   };
 }
 
@@ -1046,17 +1048,62 @@ async function handle(msg) {
     }
     case 'sendSteps': {
       const steps = Array.isArray(a.steps) ? a.steps : [];
-      if (steps.some((x) => x && x.type === 'images')) {
-        throw codeErr('IMAGES_UNSUPPORTED', '숨고 연동 확장은 아직 사진 보내기를 못 합니다. 사진은 숨고 창에서 직접 올려 주세요.');
+      // 사진은 먼저 모두 받아 둔다 — 중간에 못 받으면 아무것도 보내지 않게
+      const imageCache = {};
+      for (const st of steps) {
+        if (!st || st.type !== 'images') continue;
+        for (const u of Array.isArray(st.urls) ? st.urls : []) {
+          if (!imageCache[u]) imageCache[u] = await fetchImageFile(u);
+        }
       }
       let sent = 0;
       for (const st of steps) {
-        if (!st || st.type !== 'text' || !String(st.text || '').trim()) continue;
-        await sendText({ text: st.text, chatId: a.chatId });
-        sent++;
-        await sleep(700);
+        if (!st) continue;
+        if (st.type === 'text' && String(st.text || '').trim()) {
+          await sendText({ text: st.text, chatId: a.chatId });
+          sent++;
+          await sleep(700);
+        } else if (st.type === 'images') {
+          const files = (Array.isArray(st.urls) ? st.urls : []).map((u) => imageCache[u]).filter(Boolean);
+          if (!files.length) continue;
+          const batches = st.mode === 'single' ? files.map((f) => [f]) : [files];
+          for (const batch of batches) {
+            await sendImages({ files: batch, chatId: a.chatId });
+            sent++;
+            await sleep(1200);
+          }
+        }
       }
       return { ok: true, sent };
+    }
+    case 'setWatchIds': {
+      await wLoad();
+      const ids = (Array.isArray(a.ids) ? a.ids : []).map(String).filter((x) => /^\d+$/.test(x)).sort();
+      if (ids.join(',') !== W.watchIds.join(',')) {
+        W.watchIds = ids;
+        W.idsDirty = true;
+        await wSave();
+      }
+      return { ok: true };
+    }
+    case 'ackAlerts': {
+      await wLoad();
+      const ids = new Set((Array.isArray(a.ids) ? a.ids : []).map(String));
+      W.pending = W.pending.filter((x) => !ids.has(x.id));
+      await wSave();
+      return { ok: true };
+    }
+    case 'ackCall': {
+      await wLoad();
+      const at = Number(a.at) || 0;
+      if (W.call && (!at || W.call.at <= at)) {
+        W.ackedCallAt = Math.max(W.ackedCallAt || 0, W.call.at);
+        W.call = null;
+      }
+      await wSave();
+      const t = await findSoomgoTab();
+      if (t) await runSafe(t.id, function () { window.__soomgoBridgePendingCall = null; return true; });
+      return { ok: true };
     }
     case 'putText':
       return putText(a);
@@ -1178,3 +1225,217 @@ chrome.runtime.onInstalled.addListener(async () => {
     chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['relay.js'] }).catch(() => {});
   }
 });
+
+
+// ───────────── 사진 보내기 (ChatRoomManager.upload_images) ─────────────
+async function fetchImageFile(url) {
+  const u = String(url || '');
+  if (!/^https:\/\//.test(u)) throw codeErr('BAD_IMAGE', '사진 주소가 올바르지 않습니다.');
+  const res = await fetch(u, { cache: 'no-store' });
+  if (!res.ok) throw codeErr('IMAGE_DOWNLOAD', `사진을 받지 못했습니다 (${res.status}).`);
+  const blob = await res.blob();
+  if (blob.size > 15 * 1024 * 1024) throw codeErr('IMAGE_TOO_BIG', '사진이 너무 큽니다.');
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  const type = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+  const ext = type.split('/')[1].replace('jpeg', 'jpg');
+  return { b64: btoa(bin), type, name: `photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}` };
+}
+
+async function uploadImagesInPage(files) {
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function visible(el) {
+    if (!el || !el.getBoundingClientRect) return false;
+    var r = el.getBoundingClientRect();
+    var st = window.getComputedStyle(el);
+    return r.width > 6 && r.height > 6 && st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  function findInput() {
+    var list = document.querySelectorAll('input[type="file"], input[accept*="image"]');
+    for (var i = 0; i < list.length; i++) if (!list[i].disabled) return list[i];
+    return null;
+  }
+  var msg = document.querySelector('textarea[name="message-input"], textarea.message-input') || document.querySelector('textarea');
+  if (msg) { try { msg.focus(); msg.click(); } catch (e) {} await wait(200); }
+  var input = findInput();
+  if (!input) {
+    var sels = ['button[aria-label*="이미지"]', 'button[aria-label*="사진"]', 'button[aria-label*="첨부"]', '[class*="attach"]', 'img[alt*="첨부"]', 'img[alt*="이미지"]'];
+    for (var s = 0; s < sels.length && !input; s++) {
+      var els = document.querySelectorAll(sels[s]);
+      for (var k = 0; k < els.length && !input; k++) {
+        if (!visible(els[k])) continue;
+        try { els[k].click(); } catch (e) {}
+        await wait(350);
+        input = findInput();
+      }
+    }
+  }
+  if (!input) return { ok: false, step: 'file_input' };
+  var dt = new DataTransfer();
+  files.forEach(function (f) {
+    var bin = atob(f.b64);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    dt.items.add(new File([arr], f.name, { type: f.type }));
+  });
+  input.files = dt.files;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  await wait(1100);
+  // 첨부 뒤 보내기 단추 (입력칸 오른쪽 · 「전송」)
+  var btn = null;
+  var cands = document.querySelectorAll('button, [role="button"], img.btn-submit, .btn-submit');
+  for (var j = 0; j < cands.length; j++) {
+    var b = cands[j];
+    if (!visible(b)) continue;
+    var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '') + ' ' + (b.getAttribute('alt') || '')).trim();
+    if (/전송|보내기|submit|send/i.test(label) || String(b.className || '').indexOf('submit') >= 0) { btn = b; break; }
+  }
+  if (!btn && msg) {
+    var ir = msg.getBoundingClientRect();
+    var best = null, bestDist = 1e9;
+    var all = document.querySelectorAll('button, [role="button"]');
+    for (var q = 0; q < all.length; q++) {
+      var c = all[q];
+      if (!visible(c)) continue;
+      var br = c.getBoundingClientRect();
+      if (br.left < ir.right - 8 || Math.abs(br.bottom - ir.bottom) > 72 || br.width < 28) continue;
+      if (br.left - ir.right < bestDist) { bestDist = br.left - ir.right; best = c; }
+    }
+    btn = best;
+  }
+  if (!btn) return { ok: false, step: 'send_button', attached: true };
+  btn.click();
+  return { ok: true };
+}
+
+/** 열린 채팅방에 사진을 보낸다 (실제 고객에게 간다) */
+async function sendImages(args) {
+  await requireRightAccount();
+  const tab = await requireTab();
+  const cur = chatIdFromUrl(tab.url);
+  if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+  if (args.chatId && String(args.chatId) !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
+  await dismissOverlays(tab.id, 1);
+  const r = await run(tab.id, uploadImagesInPage, [args.files]);
+  if (!r || !r.ok) {
+    throw codeErr('IMAGE_SEND', r && r.attached ? '사진은 넣었는데 보내기 단추를 찾지 못했습니다. 숨고 창에서 확인해 주세요.' : '숨고 사진 첨부 칸을 찾지 못했습니다.');
+  }
+  return { ok: true };
+}
+
+// ───────────── 새 채팅 알림·안심번호 통화 감지 (ChatListWatcher · CallModalManager) ─────────────
+// 숨고 창 안에서 목록 글자만 읽는다(클릭·입력 없음). CRM 이 상태를 물을 때마다 모아 둔 것을 가져온다.
+const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0 };
+async function wLoad() {
+  if (W.loaded) return;
+  const v = await chrome.storage.session.get('chatWatch');
+  Object.assign(W, v.chatWatch || {});
+  W.loaded = true;
+}
+async function wSave() {
+  const { loaded: _l, ...rest } = W;
+  void _l;
+  await chrome.storage.session.set({ chatWatch: rest });
+}
+function wShouldEmit(row) {
+  const chatId = String(row.chatId || '');
+  const preview = String(row.previewText || '').trim();
+  const unread = Number(row.unreadCount || 0);
+  const kind = String(row.previewKind || '');
+  const watched = W.watchIds.includes(chatId);
+  const now = Number(row.capturedAt) || Date.now();
+  if (watched) {
+    if (W.lastPreview[chatId] !== preview) {
+      W.lastPreview[chatId] = preview;
+      const key = `watch|${chatId}|${preview}`;
+      if (W.dedupe[key] && now - W.dedupe[key] < 4000) return false;
+      W.dedupe[key] = now;
+      return true;
+    }
+    if (!(unread >= 1 || kind === 'quote_read')) return false;
+  } else if (unread < 1 && kind !== 'quote_read') return false;
+  if (!String(row.customerName || '').trim() && !String(row.messagePreview || '').trim()) return false;
+  if (kind === 'smart_quote' && !watched) return false;
+  const key = `${chatId}|${preview}|${unread}`;
+  const ttl = watched ? 4000 : 60000;
+  if (W.dedupe[key] && now - W.dedupe[key] < ttl) return false;
+  W.dedupe[key] = now;
+  if (preview) W.lastPreview[chatId] = preview;
+  return true;
+}
+function wRow(row, withId) {
+  const out = {
+    chatId: String(row.chatId || ''),
+    customerName: row.customerName || null,
+    hiredMe: Boolean(row.hiredMe),
+    hiredOther: Boolean(row.hiredOther),
+    serviceRegion: row.serviceRegion || null,
+    previewText: String(row.previewText || '').trim() || '(내용 없음)',
+    messagePreview: String(row.messagePreview || '').trim() || null,
+    parseQuality: row.parseQuality || 'fallback',
+    previewKind: row.previewKind || 'unknown',
+    unreadCount: Number(row.unreadCount || 0),
+    listTimeLabel: row.listTimeLabel || null,
+    rawLines: Array.isArray(row.rawLines) ? row.rawLines : null,
+    capturedAt: Number(row.capturedAt) || Date.now(),
+  };
+  return withId ? { id: crypto.randomUUID(), ...out } : out;
+}
+async function watchState() {
+  await wLoad();
+  return {
+    chatWatchActive: true,
+    callWatchActive: true,
+    chatAlerts: W.pending,
+    chatAlertCount: W.pending.length,
+    chatInbox: W.store.slice().reverse(),
+    chatListSnapshot: W.snapshot,
+    watchedChatIds: W.watchIds,
+    pendingCallPhone: W.call ? W.call.phone : null,
+    pendingCallAt: W.call ? W.call.at : null,
+  };
+}
+async function pollWatchers(tab) {
+  await wLoad();
+  const mode = pageMode(tab.url);
+  try {
+    if (mode === 'chat_list' || mode === 'chat_room') {
+      const installed = await runSafe(tab.id, function () {
+        return !!(window.__soomgoBridgeChatListWatch && window.__soomgoBridgeChatListWatch.installed);
+      });
+      if (!installed) await runSafe(tab.id, SG.installChatWatcher);
+      if (!installed || W.idsDirty) {
+        await runSafe(tab.id, SG.setWatchChatIds, [W.watchIds]);
+        W.idsDirty = false;
+      }
+      const raw = (await runSafe(tab.id, SG.drainChatEvents)) || [];
+      for (const item of Array.isArray(raw) ? raw : []) {
+        if (!item || typeof item !== 'object' || !wShouldEmit(item)) continue;
+        const alert = wRow(item, true);
+        W.store.push(alert);
+        W.pending.push(alert);
+      }
+      if (W.store.length > 200) W.store = W.store.slice(-200);
+      if (W.pending.length > 50) W.pending = W.pending.slice(-50);
+      const cut = Date.now() - 10 * 60000;
+      for (const k of Object.keys(W.dedupe)) if (W.dedupe[k] < cut) delete W.dedupe[k];
+      if (mode === 'chat_list') {
+        const snap = await runSafe(tab.id, SG.chatListSnapshot);
+        if (Array.isArray(snap)) W.snapshot = snap.filter((r) => r && r.chatId).map((r) => wRow(r, false));
+      }
+    }
+    if (mode === 'chat_room') {
+      await runSafe(tab.id, SG.installCallWatcher);
+      const pc = await runSafe(tab.id, function () { return window.__soomgoBridgePendingCall || null; });
+      if (pc && pc.phone && Number(pc.at) > (W.ackedCallAt || 0) && (!W.call || W.call.at !== pc.at)) {
+        W.call = { phone: SGP.safePhoneFromText(pc.phone) || SGP.formatSafePhone(pc.phone), at: Number(pc.at) || Date.now() };
+      }
+    }
+  } catch {
+    /* 감시는 못 해도 일은 계속 */
+  }
+  await wSave();
+  return watchState();
+}
