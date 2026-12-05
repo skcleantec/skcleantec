@@ -1778,6 +1778,8 @@ export function CrmPage() {
   );
 
   const [misoSavedSearch, setMisoSavedSearch] = useState<{ key: number; text: string } | null>(null);
+  /** 숨고 기존 고객 — 저장된 번호로 다시 찾게(이름이 겹쳐도 한 사람으로) */
+  const [soomgoPhoneSearch, setSoomgoPhoneSearch] = useState<{ key: number; phone: string } | null>(null);
   /** 지금 접수란에 불러온 미소 고객이 「다른 업체 고용」 안내가 있는 고객인지 (전화 걸기 전 확인용) */
   const [misoHiredCustomerNo, setMisoHiredCustomerNo] = useState<string | null>(null);
   const lastMisoAutoRef = useRef<{ id: string; at: number } | null>(null);
@@ -1988,16 +1990,40 @@ export function CrmPage() {
         }
       }
       if (saved) {
+        const phoneNote = data.phone && !saved.customerPhone ? ` · 숨고에 전화번호가 새로 보입니다 (${data.phone})` : '';
+        const savedNotice = `청소비서에 저장된 고객입니다 (${saved.kind === 'inquiry' ? '예약 · ' : ''}${saved.statusLabel})${phoneNote}`;
+        // 저장된 기록을 직접 찾아 — 부재·보류면 그 기록을, 예약이면 그 번호로 불러온다(연락처·저장 단추가 보이게)
+        let hit: Awaited<ReturnType<typeof fetchTelecrmCustomerLookup>> | null = null;
+        if (token) {
+          try {
+            hit = await fetchTelecrmCustomerLookup(token, { name: nickname }, activeOperatingCompanyId);
+          } catch {
+            hit = null;
+          }
+        }
+        const same = (v: string | null | undefined) => (v ?? '').trim() === nickname;
+        const fu = hit?.followups?.find((f) => same(f.nickname)) ?? hit?.followups?.find((f) => same(f.customerName)) ?? null;
+        const inq = hit?.inquiries?.find((i) => same(i.nickname)) ?? hit?.inquiries?.find((i) => same(i.customerName)) ?? null;
+        if (saved.kind === 'followup' && fu) {
+          applyFollowupFieldsRef.current(crmFollowupApplyFromLookupRow(fu), { notice: savedNotice });
+          lastIntakeChatIdRef.current = chatId;
+          intakeOriginRef.current = 'soomgo';
+          return;
+        }
         work.noteLoad('soomgo');
         lastIntakeChatIdRef.current = chatId;
         intakeOriginRef.current = 'soomgo';
         resetQuotePricingState();
         setMode('existing');
-        setMisoSavedSearch({ key: Date.now(), text: nickname });
-        const phoneNote = data.phone && !saved.customerPhone ? ` · 숨고에 전화번호가 새로 보입니다 (${data.phone})` : '';
-        showDispatchNotice(
-          `청소비서에 저장된 고객입니다 (${saved.kind === 'inquiry' ? '예약 · ' : ''}${saved.statusLabel})${phoneNote}`,
-        );
+        const inqPhone = (inq?.customerPhone || inq?.customerPhone2 || '').trim();
+        if (inqPhone.replace(/\D/g, '').length >= 8) {
+          setContactPhone(inqPhone);
+          setSafePhone('');
+          setSoomgoPhoneSearch({ key: Date.now(), phone: inqPhone });
+        } else {
+          setMisoSavedSearch({ key: Date.now(), text: nickname });
+        }
+        showDispatchNotice(savedNotice);
         return;
       }
       handleSoomgoImport(data);
@@ -3500,6 +3526,7 @@ export function CrmPage() {
                 pyeong={pyeong}
                 onPyeongChange={onUserPyeong}
                 externalNameSearch={misoSavedSearch}
+                externalPhoneSearch={soomgoPhoneSearch}
                 namesFirst={misoBarOpen}
                 misoHiredOther={Boolean(misoWebMode && misoHiredCustomerNo && misoHiredCustomerNo === (lastIntakeChatIdRef.current ?? ''))}
                 defaultLeadSource={misoBarOpen ? BRIDGE_INQUIRY_LEAD_SOURCE_LABEL.miso : undefined}
