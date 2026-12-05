@@ -392,6 +392,8 @@ export function CrmPage() {
   const [recoverableDraft, setRecoverableDraft] = useState<CrmIntakeDraft | null>(null);
   /** 접수란 내용이 속한 숨고 채팅방(가져오기·빈 접수란에서 방 진입 시) */
   const lastIntakeChatIdRef = useRef<string | null>(null);
+  /** 지금 접수란 내용이 어느 연동에서 왔는지 — 미소 고객을 숨고 연동으로 넘겨 숨고 방을 엉뚱하게 찾지 않게 */
+  const intakeOriginRef = useRef<'miso' | 'soomgo' | null>(null);
   /** 기존 고객 찾기로 숨고 채팅방을 연 고객 — 같은 고객을 다시 불러와도 또 이동하지 않게 */
   const lookupChatOpenedKeyRef = useRef<string | null>(null);
   /** CRM이 숨고 창을 옮긴 직후 12초. 다른 방으로 연 것만 접수란 비우기에서 뺀다. */
@@ -1167,6 +1169,7 @@ export function CrmPage() {
       formSnapshotRef.current = null;
       pricingContextPhoneRef.current = '';
       lastIntakeChatIdRef.current = null;
+      intakeOriginRef.current = null;
       lookupChatOpenedKeyRef.current = null;
       if (notice) showDispatchNotice(notice);
     },
@@ -1274,6 +1277,7 @@ export function CrmPage() {
   const handleSoomgoImport = useCallback(
     (data: SoomgoExtractedChat) => {
       work.noteLoad('soomgo');
+      intakeOriginRef.current = 'soomgo';
       if (data.chatId?.trim()) lastIntakeChatIdRef.current = data.chatId.trim();
       const mergeBase = followupSoomgoMergeRef.current;
       if (mergeBase) {
@@ -1415,6 +1419,7 @@ export function CrmPage() {
   const handleMisoImport = useCallback(
     (data: MisoExtractPayload) => {
       work.noteLoad('miso');
+      intakeOriginRef.current = 'miso';
       if (data.chatId?.trim()) lastIntakeChatIdRef.current = data.chatId.trim();
       resetQuotePricingState();
       const intakeDefaults = deriveMisoIntakeDefaults(data);
@@ -1498,7 +1503,8 @@ export function CrmPage() {
     onChatAlerts: handleSoomgoChatAlerts,
     onChatListSnapshot: handleSoomgoChatListSnapshot,
     pollEnabled: !isMobileApp,
-    intakeRoomWatch: Boolean(buildCurrentIntakeDraft()),
+    // 미소 연동 중에는 숨고 방 바뀜으로 접수란을 지키지 않는다(미소 고객 내용이 숨고 창 때문에 지워지지 않게)
+    intakeRoomWatch: !misoBarOpen && Boolean(buildCurrentIntakeDraft()),
     isPopup,
     operatingCompanyId: activeOperatingCompanyId,
     refreshManifest,
@@ -1566,7 +1572,8 @@ export function CrmPage() {
   }, [markSoomgoSelfNav, returnToChatListRaw]);
 
   useCrmSoomgoRoomLeave({
-    status: soomgoStatus,
+    // 미소 연동 중에는 뒤에서 켜져 있는 숨고 창의 방 바뀜을 무시한다
+    status: misoBarOpen ? null : soomgoStatus,
     busy: soomgoBusyAction === 'open' || soomgoBusyAction === 'extract',
     selfNavRef: soomgoSelfNavRef,
     buildDraft: buildCurrentIntakeDraft,
@@ -1725,6 +1732,8 @@ export function CrmPage() {
     async (snapshot: Pick<CrmFollowupApplySnapshot, 'nickname' | 'customerName' | 'address'>) => {
       const label = resolveSoomgoChatSearchLabel(snapshot);
       if (label.length < 2 || !soomgoBarOpen) return null;
+      // 미소 고객(닉네임 = 미소 고객번호 숫자)은 숨고에 방이 없다 — 엉뚱한 숨고 방을 열지 않게 찾지 않는다
+      if (/^\d{5,10}$/.test(snapshot.nickname?.trim() ?? '')) return null;
       const { nickname, customerName } = resolveSoomgoChatSearchQuery(snapshot);
       return openChatByNickname(
         nickname.length >= 2 ? nickname : customerName,
@@ -1803,6 +1812,7 @@ export function CrmPage() {
         if (saved) {
           work.noteLoad('miso');
           lastIntakeChatIdRef.current = customerNo;
+          intakeOriginRef.current = 'miso';
           resetQuotePricingState();
           setMode('existing');
           setMisoSavedSearch({ key: Date.now(), text: customerNo });
@@ -1896,6 +1906,37 @@ export function CrmPage() {
     const id = misoWebRoom?.customerId ?? '';
     if (id && !misoWebRoomIdRef.current) misoWebRoomIdRef.current = id;
   }, [misoWeb.status, misoWebRoom?.customerId]);
+
+  // 미소 연동을 끄면 미소 쪽 기억을 비운다 — 숨고로 넘어간 뒤 「저장할까요?」 창이 남거나, 다시 켰을 때 옛 방 기준으로 묻지 않게
+  const misoBarWasOpenRef = useRef(misoBarOpen);
+  useEffect(() => {
+    const was = misoBarWasOpenRef.current;
+    misoBarWasOpenRef.current = misoBarOpen;
+    if (!was || misoBarOpen) return;
+    setMisoLeaveAsk(null);
+    setMisoScanOpen(false);
+    setMisoHiredCustomerNo(null);
+    misoScanningRef.current = false;
+    misoWebRoomIdRef.current = '';
+    misoWebRoomSeededRef.current = false;
+    misoAfterSaveNextRef.current = undefined;
+    lastMisoAutoRef.current = null;
+  }, [misoBarOpen]);
+
+  // 숨고 연동을 켤 때 접수란에 미소 고객 내용이 남아 있으면 비운다 — 미소 고객번호로 숨고 방을 찾거나 섞이지 않게.
+  // 지운 내용은 「이전 입력 복구」로 되살릴 수 있다.
+  const soomgoBarWasOpenRef = useRef(soomgoBarOpen);
+  useEffect(() => {
+    const was = soomgoBarWasOpenRef.current;
+    soomgoBarWasOpenRef.current = soomgoBarOpen;
+    if (was || !soomgoBarOpen || intakeOriginRef.current !== 'miso') return;
+    if (intakeHasContent()) {
+      clearIntakeForMiso('');
+      showDispatchNotice('숨고 연동으로 바꿔 미소 고객 내용을 접수란에서 비웠어요. 「이전 입력 복구」로 되살릴 수 있어요.');
+    } else {
+      intakeOriginRef.current = null;
+    }
+  }, [soomgoBarOpen, intakeHasContent, clearIntakeForMiso, showDispatchNotice]);
 
   const answerMisoLeave = useCallback(
     (save: boolean) => {
@@ -2019,7 +2060,8 @@ export function CrmPage() {
       if (isSoomgoBridgeReachable(s)) {
         const nick = intakeIdentity.nickname.trim();
         const customerName = intakeIdentity.customerName.trim();
-        if (nick.length >= 2 || customerName.length >= 2) {
+        // 미소에서 불러온 고객(닉네임 = 미소 고객번호)으로는 숨고 방을 찾지 않는다
+        if (intakeOriginRef.current !== 'miso' && (nick.length >= 2 || customerName.length >= 2)) {
           await openSoomgoChatForNickname({
             nickname: intakeIdentity.nickname,
             customerName: intakeIdentity.customerName,
@@ -2069,7 +2111,7 @@ export function CrmPage() {
     }
     const nick = intakeIdentity.nickname.trim();
     const customerName = intakeIdentity.customerName.trim();
-    if (nick.length >= 2 || customerName.length >= 2) {
+    if (intakeOriginRef.current !== 'miso' && (nick.length >= 2 || customerName.length >= 2)) {
       await openSoomgoChatForNickname({
         nickname: intakeIdentity.nickname,
         customerName: intakeIdentity.customerName,
@@ -2204,7 +2246,7 @@ export function CrmPage() {
         misoSelfNavRef.current = { until: Date.now() + 12_000, kind: 'return-list' };
         void returnMisoToChatList();
       }
-      if (soomgoBarOpen || inSoomgoRoom) {
+      if (soomgoBarOpen || (inSoomgoRoom && !misoBarOpen)) {
         void returnToChatList();
         if (soomgoBarOpen) {
           void applyTelecrmSoomgoSplitLayout(arrangeSoomgoBridgeLayout, { resizeCrm: isPopup });
