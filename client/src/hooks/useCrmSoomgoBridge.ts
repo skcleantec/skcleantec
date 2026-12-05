@@ -7,7 +7,8 @@ import type {
   SoomgoChatListSnapshotRow,
 } from '@shared/soomgoBridge';
 import { getToken } from '../stores/auth';
-import { setSoomgoExtensionBrand } from '../api/soomgoExtension';
+import { setSoomgoExtensionBrand, soomgoExtRequest } from '../api/soomgoExtension';
+import { fetchTelecrmSoomgoMessagePresets } from '../api/telecrmSoomgoMessagePresets';
 import { fetchTelecrmSoomgoCredentials } from '../api/telecrmSoomgo';
 import type { SoomgoBusyAction } from '../api/soomgoBridge';
 import {
@@ -487,6 +488,37 @@ export function useCrmSoomgoBridge({
   useEffect(() => {
     setSoomgoExtensionBrand(operatingCompanyId, brandName);
   }, [operatingCompanyId, brandName]);
+  // 크롬 확장 방식 — 숨고 창 입력칸 위 「내 문구」 줄에 쓸 문구(숨고 프리셋)를 확장에 넘긴다
+  const viaExtensionNow = Boolean(status?.viaExtension);
+  useEffect(() => {
+    if (!soomgoBarOpen || !viaExtensionNow) return;
+    const token = getToken();
+    if (!token) return;
+    let dead = false;
+    void fetchTelecrmSoomgoMessagePresets(token, { scope: 'work' })
+      .then(({ presets }) => {
+        if (dead) return;
+        const items = presets
+          .filter((p) => p.isActive && !p.triggerKind)
+          .map((p) => ({
+            id: p.id,
+            label: p.label,
+            text: p.steps
+              .filter((st): st is Extract<typeof st, { type: 'text' }> => st.type === 'text')
+              .map((st) => st.text)
+              .join('\n\n'),
+            imageCount: p.steps.reduce((n, st) => n + (st.type === 'images' ? st.urls.length : 0), 0),
+          }));
+        void soomgoExtRequest('setPhrases', { items }, 10000);
+      })
+      .catch(() => {
+        /* 문구 줄은 못 띄워도 일은 계속 */
+      });
+    return () => {
+      dead = true;
+    };
+  }, [soomgoBarOpen, viaExtensionNow, operatingCompanyId]);
+
   const autoBrandRef = useRef(operatingCompanyId);
   useEffect(() => {
     if (autoBrandRef.current === operatingCompanyId) return;
