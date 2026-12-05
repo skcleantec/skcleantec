@@ -303,7 +303,7 @@ async function useBrand(args) {
   const saved = (v.brandSessions || {})[key] || null;
   await clearCookies();
   if (saved) await restoreCookies(saved.cookies);
-  await chrome.storage.local.set({ currentBrand: { key, name } });
+  await chrome.storage.local.set({ currentBrand: { key, name }, pendingLoginKey: saved ? null : key });
   if (tab) {
     if (saved) {
       await navigate(tab.id, SOOMGO_ORIGIN + '/', 200);
@@ -783,6 +783,25 @@ async function handle(msg) {
       await closeCallModal(t.id);
       return { ok: true, opened, text };
     }
+    case 'safePhone': {
+      const t = await requireTab();
+      if (!chatIdFromUrl(t.url)) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+      return { ok: true, phone: (await tryExtractSafePhone(t.id)) || null };
+    }
+    case 'sendSteps': {
+      const steps = Array.isArray(a.steps) ? a.steps : [];
+      if (steps.some((x) => x && x.type === 'images')) {
+        throw codeErr('IMAGES_UNSUPPORTED', '숨고 연동 확장은 아직 사진 보내기를 못 합니다. 사진은 숨고 창에서 직접 올려 주세요.');
+      }
+      let sent = 0;
+      for (const st of steps) {
+        if (!st || st.type !== 'text' || !String(st.text || '').trim()) continue;
+        await sendText({ text: st.text, chatId: a.chatId });
+        sent++;
+        await sleep(700);
+      }
+      return { ok: true, sent };
+    }
     case 'putText':
       return putText(a);
     case 'sendText':
@@ -822,6 +841,17 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (!info.url) return;
   const mine = await sess('soomgoTabId');
   if (tabId !== mine) return;
+  // 브랜드 전환 뒤 상담사가 숨고에 로그인을 마치면 그 로그인을 지금 브랜드로 저절로 보관
+  if (isProSession(info.url)) {
+    const v = await chrome.storage.local.get(['pendingLoginKey', 'currentBrand']);
+    if (v.pendingLoginKey && v.currentBrand?.key === v.pendingLoginKey) {
+      await sleep(1500);
+      await saveSessionFor(v.pendingLoginKey, tab);
+      const account = await runSafe(tabId, readAccountInPage);
+      await rememberAccount(v.pendingLoginKey, account);
+      await chrome.storage.local.set({ pendingLoginKey: null });
+    }
+  }
   const event = { type: 'room', chatId: chatIdFromUrl(info.url), page: pageMode(info.url) };
   const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
   for (const t of crmTabs) chrome.tabs.sendMessage(t.id, { kind: 'event', event }).catch(() => {});
