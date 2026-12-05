@@ -726,7 +726,8 @@ async function closeAllWindows(tabId, roomUrl) {
     const t = await chrome.tabs.get(tabId).catch(() => null);
     const now = String(t?.url || '').split('#')[0];
     const path = (u) => u.split('?')[0].replace(/\/$/, '');
-    if (t && now && path(now) !== path(roomUrl)) {
+    // 같은 방 안의 다른 화면(요청서 등)일 때만 — 사용자가 다른 방으로 옮겼으면 건드리지 않는다
+    if (t && now && path(now) !== path(roomUrl) && path(now).startsWith(path(roomUrl))) {
       await runSafe(tabId, function () { history.back(); });
       await sleep(400);
     }
