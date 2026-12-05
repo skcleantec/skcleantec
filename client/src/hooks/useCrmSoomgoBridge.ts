@@ -7,9 +7,11 @@ import type {
   SoomgoChatListSnapshotRow,
 } from '@shared/soomgoBridge';
 import { getToken } from '../stores/auth';
+import { setSoomgoExtensionBrand } from '../api/soomgoExtension';
 import { fetchTelecrmSoomgoCredentials } from '../api/telecrmSoomgo';
 import type { SoomgoBusyAction } from '../api/soomgoBridge';
 import {
+  getSoomgoTransport,
   ackSoomgoPendingCall,
   ackSoomgoChatAlerts,
   arrangeSoomgoBridgeLayout,
@@ -60,7 +62,8 @@ export function useCrmSoomgoBridge({
   bridgeManifest = null,
   operatingCompanyId = null,
   refreshManifest,
-  soomgoBarOpen: _soomgoBarOpen = false,
+  soomgoBarOpen = false,
+  brandName = null,
   soomgoAlertDrawerOpen = false,
   inboxWatchChatIds = [],
   intakeRoomWatch = false,
@@ -79,6 +82,8 @@ export function useCrmSoomgoBridge({
   refreshManifest?: () => Promise<SoomgoBridgeManifest | null>;
   /** 숨고 메시지 바 열림 (URL `soomgoBar=1`) — 레이아웃·폴링 연동용 */
   soomgoBarOpen?: boolean;
+  /** 작업 브랜드 이름 — 크롬 확장 방식에서 브랜드별 숨고 로그인 안내에 쓴다 */
+  brandName?: string | null;
   /** 알림함 드로어 열림 — 폴링 가속 */
   soomgoAlertDrawerOpen?: boolean;
   /** 대기(집중 감시) chatId — 브릿지 동기화 */
@@ -120,7 +125,7 @@ export function useCrmSoomgoBridge({
     chatWatchStartedRef.current = false;
     watchBlockedRef.current = false;
     setPreview(null);
-    if (operatingCompanyId) {
+    if (operatingCompanyId && getSoomgoTransport() !== 'extension') {
       notify('작업 브랜드가 변경되었습니다. 숨고 연동 시 해당 브랜드 계정으로 다시 로그인합니다.');
     }
   }, [notify, operatingCompanyId]);
@@ -404,10 +409,35 @@ export function useCrmSoomgoBridge({
       const screen = readSoomgoSplitBoundsAfterCrmResize();
       const token = getToken();
       if (!token) throw new Error('로그인이 필요합니다.');
+      const viaExtension = getSoomgoTransport() === 'extension';
       const [, creds] = await Promise.all([
         startSoomgoBridge(screen),
-        fetchTelecrmSoomgoCredentials(token, operatingCompanyId),
+        // 크롬 확장 방식은 비밀번호를 쓰지 않는다 — 브랜드별로 보관한 숨고 로그인으로 바꿔 끼운다
+        viaExtension
+          ? Promise.resolve({ email: '', password: '', loginMode: 'email' as const })
+          : fetchTelecrmSoomgoCredentials(token, operatingCompanyId),
       ]);
+      if (viaExtension) {
+        setSoomgoExtensionBrand(operatingCompanyId, brandName ?? null);
+        const loginRes = await loginSoomgoBridge('', '', 'email');
+        if (loginRes.soomgoAccountMismatch) {
+          notify(
+            `숨고 창의 계정(${loginRes.soomgoAccount ?? '?'})이 이 브랜드에서 쓰던 계정(${loginRes.soomgoExpectedAccount ?? '?'})과 다릅니다. 숨고 창의 계정을 확인해 주세요.`,
+          );
+        }
+        if (!loginRes.loggedIn) {
+          await applySplitLayout();
+          await refreshStatus();
+          notify(loginRes.lastError ?? '숨고 창에서 로그인해 주세요.');
+          return false;
+        }
+        if (loginRes.switchedAccount) notify(`${brandName ?? '작업 브랜드'} 숨고 계정으로 바꿨습니다.`);
+        const pre = await refreshStatus({ lite: true });
+        await openSoomgoChats(screen, { preserveRoom: Boolean(pre.inChatRoom) });
+        await applySplitLayout();
+        await refreshStatus();
+        return true;
+      }
       if (creds.loginMode === 'kakao') {
         notify(
           'Chrome 숨고 로그인 화면에서 「카카오로 시작하기」를 직접 누르고 카카오 로그인을 완료해 주세요. 최대 3분 대기합니다.',
@@ -444,7 +474,19 @@ export function useCrmSoomgoBridge({
     } finally {
       setBusyAction(null);
     }
-  }, [applySplitLayout, bridgeManifest, ensureCallWatch, ensureChatWatch, isPopup, notify, operatingCompanyId, refreshManifest, refreshStatus]);
+  }, [applySplitLayout, brandName, bridgeManifest, ensureCallWatch, ensureChatWatch, isPopup, notify, operatingCompanyId, refreshManifest, refreshStatus]);
+
+  // 크롬 확장 방식 — 작업 브랜드를 바꾸면 숨고 창도 그 브랜드 숨고 계정으로 저절로 바꾼다
+  useEffect(() => {
+    setSoomgoExtensionBrand(operatingCompanyId, brandName);
+  }, [operatingCompanyId, brandName]);
+  const autoBrandRef = useRef(operatingCompanyId);
+  useEffect(() => {
+    if (autoBrandRef.current === operatingCompanyId) return;
+    autoBrandRef.current = operatingCompanyId;
+    if (!soomgoBarOpen || !operatingCompanyId || getSoomgoTransport() !== 'extension') return;
+    void openSoomgo();
+  }, [operatingCompanyId, soomgoBarOpen, openSoomgo]);
 
   const returnToChatList = useCallback(async () => {
     setBusyAction('open');

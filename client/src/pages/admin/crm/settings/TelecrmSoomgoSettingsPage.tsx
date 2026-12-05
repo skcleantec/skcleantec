@@ -9,6 +9,7 @@ import {
 } from '../../../../api/telecrmSoomgo';
 import { DeletePasswordModal, SettingsCard } from '../../../../components/crm/settings/DeletePasswordModal';
 import { TelecrmBrandSoomgoSettingsSection } from '../../../../components/crm/settings/TelecrmBrandSoomgoSettingsSection';
+import { TelecrmSoomgoConnectModeSection } from '../../../../components/crm/settings/TelecrmSoomgoConnectModeSection';
 
 /** 업체 공통 숨고 연동 설정 (계정·PC 프로그램) */
 export function TelecrmSoomgoSettingsPage({
@@ -99,6 +100,8 @@ export function TelecrmSoomgoSettingsPage({
         <strong>업체 공통</strong> 숨고 연동 계정·PC 프로그램입니다. 채팅 매크로·자동 안내는 설정{' '}
         <strong>「숨고 프리셋」</strong> 탭에서 편집합니다.
       </p>
+
+      <TelecrmSoomgoConnectModeSection />
 
       {msg ? (
         <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-fluid-sm text-green-800">{msg}</p>

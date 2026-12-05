@@ -143,3 +143,17 @@ export async function fetchTelecrmSoomgoBridgeManifest(token: string): Promise<S
   if (!res.ok) throw new Error(data.error ?? '브릿지 배포 정보를 불러오지 못했습니다.');
   return data;
 }
+
+export type SoomgoConnectMode = 'bridge' | 'extension';
+
+/** 업체 「숨고 연동 방식」 저장 (관리자·CRM 공용 설정 권한) */
+export async function updateTelecrmSoomgoConnectMode(token: string, mode: SoomgoConnectMode): Promise<SoomgoConnectMode> {
+  const res = await fetch('/api/crm/settings/soomgo-connect-mode', {
+    method: 'PATCH',
+    headers: authHeaders(token),
+    body: JSON.stringify({ mode }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { mode?: SoomgoConnectMode; error?: string };
+  if (!res.ok) throw new Error(data.error ?? (res.status === 403 ? '관리자만 바꿀 수 있습니다.' : '저장하지 못했습니다.'));
+  return data.mode === 'bridge' ? 'bridge' : 'extension';
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { canAccessAdminPath } from '@shared/marketerPermissionNav';
 import { computeEstimateTotalFromPyeong } from '@shared/estimateTotal';
@@ -159,7 +159,7 @@ import {
   loadSoomgoInboxRules,
   subscribeSoomgoInboxRulesChanged,
 } from '../../../utils/crmSoomgoInboxRules';
-import { arrangeSoomgoBridgeLayout } from '../../../api/soomgoBridge';
+import { arrangeSoomgoBridgeLayout, setSoomgoTransport } from '../../../api/soomgoBridge';
 import { useCrmWorkBrand } from '../../../hooks/useCrmWorkBrand';
 import { CrmWorkBrandBar } from '../../../components/crm/workBrand/CrmWorkBrandBar';
 import {
@@ -229,6 +229,11 @@ export function CrmPage() {
   const { telecrm, features, tenantSlug } = useTenantCapabilities();
   const soomgoPlatformEnabled = telecrmHasPlatform(telecrm, 'soomgo');
   const misoPlatformEnabled = telecrmHasPlatform(telecrm, 'miso');
+  /** 업체 설정 「숨고 연동 방식」 — extension 이면 숨고 연동 프로그램 대신 크롬 확장 「청소비서 숨고 연동」으로 일한다 */
+  const soomgoViaExtension = !isMobileApp && telecrm?.soomgoConnectMode === 'extension';
+  useLayoutEffect(() => {
+    setSoomgoTransport(soomgoViaExtension ? 'extension' : 'bridge');
+  }, [soomgoViaExtension]);
 
   const {
     loading: workBrandLoading,
@@ -1509,6 +1514,7 @@ export function CrmPage() {
     operatingCompanyId: activeOperatingCompanyId,
     refreshManifest,
     soomgoBarOpen,
+    brandName: workBrandActive?.displayName ?? null,
     soomgoAlertDrawerOpen,
     inboxWatchChatIds: soomgoInboxPinnedChatIds,
   });
