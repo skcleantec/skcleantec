@@ -293,13 +293,25 @@ export async function deleteBankDepositAccount(token: string, id: string): Promi
 
 export async function listBankDeposits(
   token: string,
-  query?: { date?: string; from?: string; to?: string; status?: BankDepositStatus; operatingCompanyId?: string; q?: string; limit?: number; offset?: number },
-): Promise<{ items: BankDepositItem[]; counts: BankDepositCounts }> {
+  query?: {
+    date?: string;
+    from?: string;
+    to?: string;
+    /** LINKED_ANY = 자동·직접 연결 모두 (새 서버) */
+    status?: BankDepositStatus | 'LINKED_ANY';
+    kind?: BankDepositKind;
+    operatingCompanyId?: string;
+    q?: string;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<{ items: BankDepositItem[]; counts: BankDepositCounts; total?: number }> {
   const q = new URLSearchParams();
   if (query?.date) q.set('date', query.date);
   if (query?.from) q.set('from', query.from);
   if (query?.to) q.set('to', query.to);
   if (query?.status) q.set('status', query.status);
+  if (query?.kind) q.set('kind', query.kind);
   if (query?.operatingCompanyId) q.set('operatingCompanyId', query.operatingCompanyId);
   if (query?.q) q.set('q', query.q);
   if (query?.limit != null) q.set('limit', String(query.limit));

@@ -1,4 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { ListPaginationBar } from '../ui/ListPaginationBar';
+import {
+  INQUIRY_LIST_PAGE_SIZE_OPTIONS,
+  parseInquiryListPageSize,
+  parseListPage,
+  type InquiryListPageSize,
+} from '../../utils/listPagination';
 import {
   deleteBankDeposit,
   fetchBankDepositSummary,
@@ -87,7 +95,6 @@ function rangeBounds(range: Range, day: string, today: string): { date?: string;
 function ymdOf(iso: string): string {
   return new Date(iso).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
 }
-const PAGE = 100;
 
 function isLinked(row: BankDepositItem): boolean {
   return row.status === 'AUTO_LINKED' || row.status === 'LINKED';
@@ -291,21 +298,53 @@ export function BankDepositPanel({ token }: { token: string }) {
     () => brands.filter((b) => b.isActive).map((b) => ({ id: b.id, name: b.displayName || b.name })),
     [brands],
   );
-  const [date, setDate] = useState(() => kstTodayYmd());
+  const [date, setDateRaw] = useState(() => kstTodayYmd());
   const [prefs, setPrefs] = useState<Prefs>(() => readPrefs());
   const { range, filter, brandId: brandFilter, kind: kindFilter } = prefs;
-  const patchPrefs = (patch: Partial<Prefs>) =>
+  // 목록 30건씩 — 페이지·페이지당 건수는 주소에 남긴다(새로고침해도 그대로)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const page = parseListPage(searchParams.get('page'));
+  const pageSize = parseInquiryListPageSize(searchParams.get('pageSize'));
+  const setPaging = (next: { page?: number; pageSize?: InquiryListPageSize }) =>
+    setSearchParams(
+      (prev) => {
+        const sp = new URLSearchParams(prev);
+        const p = next.page ?? page;
+        const ps = next.pageSize ?? pageSize;
+        if (p > 1) sp.set('page', String(p));
+        else sp.delete('page');
+        if (ps !== 30) sp.set('pageSize', String(ps));
+        else sp.delete('pageSize');
+        return sp;
+      },
+      { replace: true },
+    );
+  const [total, setTotal] = useState(0);
+  /** 서버가 「연결됨 전체」 거르기와 정확한 건수(total)를 아는지 — 아는 서버면 연결됨 칸도 서버에서 거른다 */
+  const serverHasTotal = useRef(false);
+  const resetPage = () => {
+    if (page !== 1) setPaging({ page: 1 });
+  };
+  const setDate = (ymd: string) => {
+    resetPage();
+    setDateRaw(ymd);
+  };
+  // 기간·칸·브랜드·종류를 바꾸면 1쪽부터
+  const patchPrefs = (patch: Partial<Prefs>) => {
+    resetPage();
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
       writePrefs(next);
       return next;
     });
-  const setFilter = (f: Filter) => patchPrefs({ filter: f });
+  };
+  const setFilter = (f: Filter) => {
+    patchPrefs({ filter: f });
+  };
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<BankDepositItem[]>([]);
   const [counts, setCounts] = useState<BankDepositCounts>({ today: 0, autoLinked: 0, needsReview: 0, ignored: 0 });
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [linkTarget, setLinkTarget] = useState<BankDepositItem | null>(null);
@@ -323,40 +362,67 @@ export function BankDepositPanel({ token }: { token: string }) {
   const [unparsedOpen, setUnparsedOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // 고른 칸(확인 필요 등)도 서버에서 걸러 온다 — 화면에서만 거르면 앞 100건에 없으면 비어 보였음
-  const viewKey = `${range}|${date}|${brandFilter}|${filter}`;
+  const viewKey = `${range}|${date}|${brandFilter}|${filter}|${kindFilter}|${page}|${pageSize}`;
   const dateRef = useRef(viewKey);
   dateRef.current = viewKey;
 
   const load = useCallback(
-    async (opts?: { more?: boolean; quiet?: boolean }) => {
+    async (opts?: { quiet?: boolean }) => {
       const ymd = dateRef.current;
-      const [r0, d0, b0, f0] = ymd.split('|') as [Range, string, string, Filter];
-      const serverStatus: BankDepositStatus | undefined =
-        f0 === 'REVIEW' ? 'NEEDS_REVIEW' : f0 === 'IGNORED' ? 'IGNORED' : f0 === 'CANCELLED' ? 'CANCELLED' : undefined;
+      const [r0, d0, b0, f0, k0, p0, ps0] = ymd.split('|') as [Range, string, string, Filter, KindFilter, string, string];
+      const pageNo = Math.max(1, Number(p0) || 1);
+      const size = Math.max(1, Number(ps0) || 30);
+      const serverStatus: BankDepositStatus | 'LINKED_ANY' | undefined =
+        f0 === 'REVIEW'
+          ? 'NEEDS_REVIEW'
+          : f0 === 'IGNORED'
+            ? 'IGNORED'
+            : f0 === 'CANCELLED'
+              ? 'CANCELLED'
+              : f0 === 'LINKED' && serverHasTotal.current
+                ? 'LINKED_ANY'
+                : undefined;
       if (!opts?.quiet) setLoading(true);
       setError(null);
       try {
-        const offset = opts?.more ? items.length : 0;
         const r = await listBankDeposits(token, {
           ...rangeBounds(r0, d0, kstTodayYmd()),
           ...(b0 ? { operatingCompanyId: b0 } : {}),
           ...(serverStatus ? { status: serverStatus } : {}),
-          limit: PAGE,
-          offset,
+          ...(k0 && k0 !== 'ALL' ? { kind: k0 } : {}),
+          limit: size,
+          offset: (pageNo - 1) * size,
         });
         if (dateRef.current !== ymd) return;
-        setItems((prev) => (opts?.more ? [...prev, ...r.items] : r.items));
+        setItems(r.items);
         setCounts(r.counts);
-        setHasMore(r.items.length === PAGE);
+        if (typeof r.total === 'number') {
+          serverHasTotal.current = true;
+          setTotal(r.total);
+        } else {
+          // 예전 서버 — 칸별 숫자로 맞추고, 종류를 고른 경우엔 다음 쪽이 있을 만큼만
+          const c = r.counts;
+          const cancelled = c.cancelled ?? 0;
+          const byFilter =
+            f0 === 'REVIEW'
+              ? c.needsReview
+              : f0 === 'IGNORED'
+                ? c.ignored
+                : f0 === 'CANCELLED'
+                  ? cancelled
+                  : f0 === 'LINKED'
+                    ? Math.max(0, c.today - c.needsReview - c.ignored - cancelled)
+                    : c.today;
+          const fallback = (pageNo - 1) * size + r.items.length + (r.items.length === size ? 1 : 0);
+          setTotal(k0 && k0 !== 'ALL' ? fallback : byFilter);
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : '입금 내역을 불러오지 못했어요.');
       } finally {
         setLoading(false);
       }
     },
-    // items.length 는 더 보기에서만 쓴다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [token, items.length],
+    [token],
   );
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -470,10 +536,9 @@ export function BankDepositPanel({ token }: { token: string }) {
     const q = query.trim().toLowerCase();
     return items.filter((row) => {
       if (filter === 'REVIEW' && row.status !== 'NEEDS_REVIEW') return false;
-      if (filter === 'LINKED' && !isLinked(row)) return false;
+      if (filter === 'LINKED' && !isLinked(row)) return false; // 예전 서버일 때만 의미 있음
       if (filter === 'IGNORED' && row.status !== 'IGNORED') return false;
       if (filter === 'CANCELLED' && row.status !== 'CANCELLED') return false;
-      if (kindFilter !== 'ALL' && row.linkedKind !== kindFilter) return false;
       if (!q) return true;
       return (
         row.depositorName.toLowerCase().includes(q) ||
@@ -482,7 +547,7 @@ export function BankDepositPanel({ token }: { token: string }) {
         String(row.amountWon).includes(q.replace(/[^\d]/g, '') || '\u0000')
       );
     });
-  }, [items, filter, kindFilter, query]);
+  }, [items, filter, query]);
 
   const today = kstTodayYmd();
   const device = summary?.devices ?? null;
@@ -779,6 +844,16 @@ export function BankDepositPanel({ token }: { token: string }) {
           </p>
         ) : (
           <>
+            <ListPaginationBar
+              mode="summary"
+              className="border-b border-slate-100 px-4 py-2"
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              pageSizeOptions={INQUIRY_LIST_PAGE_SIZE_OPTIONS}
+              onPageChange={(p) => setPaging({ page: p })}
+              onPageSizeChange={(ps) => setPaging({ page: 1, pageSize: ps as InquiryListPageSize })}
+            />
             {pickedShown.length > 0 ? (
               <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-900 px-4 py-2 text-fluid-xs text-white">
                 <span className="font-semibold">{pickedShown.length}건 선택</span>
@@ -976,12 +1051,17 @@ export function BankDepositPanel({ token }: { token: string }) {
                 {shown.length}건 · 합계 <span className="font-bold tabular-nums text-slate-800">{won(sum)}</span>
                 {filter === 'ALL' && counts.ignored + cancelledCount > 0 ? ' (청소와 무관·예약취소 제외)' : ''}
               </span>
-              {hasMore ? (
-                <Button size="sm" className="ml-auto" onClick={() => void load({ more: true, quiet: true })}>
-                  더 보기
-                </Button>
-              ) : null}
             </div>
+            <ListPaginationBar
+              mode="nav"
+              className="border-t border-slate-100 px-4 py-2.5"
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              pageSizeOptions={INQUIRY_LIST_PAGE_SIZE_OPTIONS}
+              onPageChange={(p) => setPaging({ page: p })}
+              onPageSizeChange={(ps) => setPaging({ page: 1, pageSize: ps as InquiryListPageSize })}
+            />
           </>
         )}
       </div>
