@@ -1452,6 +1452,30 @@ async function watchState() {
     pendingCallAt: W.call ? W.call.at : null,
   };
 }
+/** 숨고 화면이 바뀔 때(목록으로 가기 등) DOM 변화마다 목록 전체를 다시 읽어 버벅이던 것을 막는다.
+ *  변화가 몰려도 최대 1초에 한 번만 읽고, 마지막 변화 뒤 한 번은 꼭 읽는다. */
+function throttleChatScanInPage() {
+  var w = window;
+  if (!w.__soomgoBridgeRunChatScan || w.__cbScanThrottled) return true;
+  var raw = w.__soomgoBridgeRunChatScan;
+  var last = 0;
+  var timer = null;
+  var GAP = 1000;
+  function run() {
+    timer = null;
+    last = Date.now();
+    raw();
+  }
+  w.__soomgoBridgeRunChatScan = function () {
+    if (timer) return;
+    var wait = last + GAP - Date.now();
+    if (wait <= 0) wait = 0;
+    timer = setTimeout(run, Math.max(wait, 150));
+  };
+  w.__cbScanThrottled = true;
+  return true;
+}
+
 async function pollWatchers(tab) {
   await wLoad();
   const mode = pageMode(tab.url);
@@ -1461,6 +1485,7 @@ async function pollWatchers(tab) {
         return !!(window.__soomgoBridgeChatListWatch && window.__soomgoBridgeChatListWatch.installed);
       });
       if (!installed) await runSafe(tab.id, SG.installChatWatcher);
+      await runSafe(tab.id, throttleChatScanInPage);
       if (!installed || W.idsDirty) {
         await runSafe(tab.id, SG.setWatchChatIds, [W.watchIds]);
         W.idsDirty = false;
