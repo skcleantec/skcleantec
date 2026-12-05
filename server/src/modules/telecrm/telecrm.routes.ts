@@ -24,6 +24,7 @@ import { telecrmSoomgoMessagePresetsRouter } from './telecrmSoomgoMessagePresets
 import { telecrmMisoMessagePresetsRouter } from './telecrmMisoMessagePresets.routes.js';
 import { telecrmMisoAutoMessageLogRouter } from './telecrmMisoAutoMessageLog.routes.js';
 import { telecrmMisoCustomersRouter } from './telecrmMisoCustomers.routes.js';
+import { telecrmSoomgoCustomersRouter } from './telecrmSoomgoCustomers.routes.js';
 import { telecrmMisoMarksRouter } from './telecrmMisoMarks.routes.js';
 import { telecrmAiRouter } from './telecrmAi.routes.js';
 import { telecrmQuoteCrewLearningRouter } from './telecrmQuoteCrewLearning.routes.js';
@@ -51,6 +52,7 @@ router.use('/miso-message-presets', telecrmMisoMessagePresetsRouter);
 router.use('/miso-auto-message-log', telecrmMisoAutoMessageLogRouter);
 router.use('/miso-customers', telecrmMisoMarksRouter);
 router.use('/miso-customers', telecrmMisoCustomersRouter);
+router.use('/soomgo-customers', telecrmSoomgoCustomersRouter);
 router.use('/ai', telecrmAiRouter);
 router.use('/quote-learning', telecrmQuoteCrewLearningRouter);
 router.use('/quick-schedule', crmQuickScheduleRouter);
