@@ -100,6 +100,8 @@ class SoomgoWebActivity : AppCompatActivity() {
             databaseEnabled = true
             displayZoomControls = false
         }
+        // 폰의 자동 채움(저장된 다른 브랜드 아이디·비번)이 로그인 칸을 덮어쓰지 않게
+        web.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val uri = request.url
@@ -354,34 +356,51 @@ class SoomgoWebActivity : AppCompatActivity() {
     /** 숨고 로그인 칸을 지우고 이 브랜드 계정을 넣은 뒤 「이메일 로그인」을 누른다 (PC 확장과 같음) */
     private fun fillLoginJs(email: String, password: String): String = """
 (function(email,pw){
-  function vis(el){if(!el)return false;var r=el.getBoundingClientRect();return r.width>4&&r.height>4;}
+  if(window.__cbSgLogin)return;window.__cbSgLogin=true;
+  function wait(ms){return new Promise(function(r){setTimeout(r,ms)})}
+  function vis(el){if(!el)return false;var r=el.getBoundingClientRect();var s=getComputedStyle(el);return r.width>4&&r.height>4&&s.display!=='none'&&s.visibility!=='hidden';}
   function first(sel){var l=document.querySelectorAll(sel);for(var i=0;i<l.length;i++)if(vis(l[i]))return l[i];return null;}
-  function fill(el,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');el.focus();
-    d.set.call(el,'');el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
-    d.set.call(el,v);el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:v}));
-    el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('blur',{bubbles:true}));}
-  var SOCIAL=/네이버|카카오|구글|애플|페이스북|naver|kakao|google|apple|facebook/i;
-  function go(n){
-    var e=first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
-    var p=first("input#password, input[name='password'], input[type='password']");
-    if(!e||!p){
-      // 첫 화면에 소셜 단추만 있으면 「이메일로 시작/로그인」을 눌러 칸을 연다
-      if(n===0){var bs=document.querySelectorAll('button, a');for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'');
-        if(/이메일/.test(t)&&!SOCIAL.test(t)&&vis(bs[i])){bs[i].click();break;}}}
-      if(n<6) setTimeout(function(){go(n+1)},600);
-      return;
+  var D=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+  // 숨고·폰이 예전 아이디(다른 브랜드)를 미리 채워 두기도 한다 — 싹 지우고 넣은 뒤 정말 들어갔는지 확인
+  async function fill(el,v){
+    el.setAttribute('autocomplete','off');
+    for(var t=0;t<4;t++){
+      el.focus();try{el.select()}catch(e){}
+      D.set.call(el,'');el.dispatchEvent(new InputEvent('input',{bubbles:true,cancelable:true,inputType:'deleteContentBackward'}));
+      await wait(80);
+      D.set.call(el,v);el.dispatchEvent(new InputEvent('input',{bubbles:true,cancelable:true,inputType:'insertText',data:v}));
+      el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('blur',{bubbles:true}));
+      await wait(250);
+      if((el.value||'')===v)return true;
     }
-    fill(e,email);fill(p,pw);
-    setTimeout(function(){
-      if((e.value||'')!==email) fill(e,email);
-      var btn=null,bl=document.querySelectorAll('button');
-      for(var j=0;j<bl.length;j++){var b=bl[j],l=(b.textContent||'').trim();if(!vis(b)||b.disabled||SOCIAL.test(l))continue;
-        if(l.indexOf('이메일 로그인')>=0||(l.indexOf('로그인')>=0&&b.type==='submit')){btn=b;break;}}
-      if(!btn){var f=p.closest('form');var sb=f&&f.querySelector("button[type='submit']");if(sb&&!SOCIAL.test(sb.textContent||''))btn=sb;}
-      if(btn)btn.click();
-    },350);
+    return false;
   }
-  go(0);
+  var SOCIAL=/네이버|카카오|구글|애플|페이스북|naver|kakao|google|apple|facebook/i;
+  async function run(){
+    var e=null,p=null;
+    for(var n=0;n<20;n++){
+      e=first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
+      p=first("input#password, input[name='password'], input[type='password']");
+      if(e&&p)break;
+      if(n===0||n===5){var bs=document.querySelectorAll('button, a');for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'');
+        if(/이메일/.test(t)&&!SOCIAL.test(t)&&vis(bs[i])){bs[i].click();break;}}}
+      await wait(400);
+    }
+    if(!e||!p){window.__cbSgLogin=false;return;}
+    await wait(700); // 화면이 다 그려지고 숨고가 예전 아이디를 채우는 걸 기다린 뒤에 넣는다
+    if(!(await fill(e,email))){window.__cbSgLogin=false;return;}
+    if(!(await fill(p,pw))){window.__cbSgLogin=false;return;}
+    await wait(300);
+    if((e.value||'')!==email)await fill(e,email);
+    if((p.value||'')!==pw)await fill(p,pw);
+    var btn=null,bl=document.querySelectorAll('button');
+    for(var j=0;j<bl.length;j++){var b=bl[j],l=((b.getAttribute('aria-label')||'')+' '+(b.textContent||'')).trim();if(!vis(b)||b.disabled||SOCIAL.test(l))continue;
+      if(l.indexOf('이메일 로그인')>=0||(l.indexOf('로그인')>=0&&b.type==='submit')){btn=b;break;}}
+    if(!btn){var f=p.closest('form');var sb=f&&f.querySelector("button[type='submit']");if(sb&&vis(sb)&&!SOCIAL.test(sb.textContent||''))btn=sb;}
+    if(btn)btn.click();
+    setTimeout(function(){window.__cbSgLogin=false},4000);
+  }
+  run();
 })(${JSONObject.quote(email)},${JSONObject.quote(password)});
 """.trimIndent()
 
