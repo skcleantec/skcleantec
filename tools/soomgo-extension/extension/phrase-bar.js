@@ -9,11 +9,12 @@
 
   const style = document.createElement('style');
   style.textContent = `
-#${BAR_ID}{display:flex;gap:6px;overflow-x:auto;padding:6px 8px;background:#f0fbfd;border-top:1px solid #bfe9f1;scrollbar-width:thin;align-items:center}
+#${BAR_ID}{box-sizing:border-box;width:100%;flex:0 0 100%;display:flex;gap:6px;overflow-x:auto;padding:6px 8px;background:#f0fbfd;border-top:1px solid #bfe9f1;scrollbar-width:thin;align-items:center}
 #${BAR_ID} .cbl{flex:none;font:600 11px/1 system-ui,sans-serif;color:#0e7490;margin-right:2px}
 #${BAR_ID} button{flex:none;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid #a5e3ee;background:#fff;color:#0f172a;border-radius:999px;padding:5px 10px;font:500 12px/1.1 system-ui,sans-serif;cursor:pointer}
 #${BAR_ID} button:hover{background:#e0f7fb}
-#${BAR_ID} button .pic{color:#0891b2;margin-left:3px;font-size:11px}`;
+#${BAR_ID} button .pic{color:#0891b2;margin-left:3px;font-size:11px}
+textarea[name="message-input"],textarea.message-input{min-height:64px!important}`;
   (document.head || document.documentElement).appendChild(style);
 
   function composer() {
@@ -35,7 +36,16 @@
       if (old) old.remove();
       return;
     }
-    const anchor = el.closest('form') || el.parentElement;
+    // 입력칸·보내기 단추가 가로로 놓인 줄 전체의 바로 위에 넣는다(입력칸 옆에 끼어 좁아지지 않게)
+    let anchor = el.closest('form') || el.parentElement;
+    for (let i = 0; i < 6 && anchor && anchor.parentElement && anchor.parentElement !== document.body; i++) {
+      const ps = getComputedStyle(anchor.parentElement);
+      const rowFlex = ps.display.includes('flex') && !ps.flexDirection.startsWith('column');
+      const grid = ps.display.includes('grid');
+      if (!rowFlex && !grid) break;
+      if (anchor.parentElement.querySelectorAll('li').length > 3) break; // 대화 목록까지 올라가지 않게
+      anchor = anchor.parentElement;
+    }
     if (!anchor || !anchor.parentElement) return;
     if (old && old.nextElementSibling === anchor && old.dataset.sig === sig()) return;
     if (old) old.remove();
