@@ -174,7 +174,7 @@ async function status() {
   const loggedIn = isProSession(url);
   let account = loggedIn ? (await runSafe(t.id, readAccountInPage)) || null : null;
   if (loggedIn && cur?.key) {
-    if (account) await rememberAccount(cur.key, account);
+    if (account && (await accountFitsBrand(cur.key, account))) await rememberAccount(cur.key, account);
     else account = ((await chrome.storage.local.get('brandAccounts')).brandAccounts || {})[cur.key] || null; // 채팅방 화면엔 계정 그림이 없다
   }
   return {
@@ -195,6 +195,12 @@ async function status() {
 async function currentBrand() {
   const v = await chrome.storage.local.get('currentBrand');
   return v.currentBrand || null;
+}
+/** 이 계정 이름이 다른 브랜드 것으로 기억돼 있으면 false (로그아웃 전 예전 계정을 새 브랜드로 잘못 기억하지 않게) */
+async function accountFitsBrand(key, account) {
+  const v = await chrome.storage.local.get(['brandAccounts', 'pendingLoginKey']);
+  const map = v.brandAccounts || {};
+  return !Object.keys(map).some((k) => k !== key && map[k] === account);
 }
 async function rememberAccount(key, account) {
   if (!account) return;
@@ -304,17 +310,24 @@ async function useBrand(args) {
   // 2) 바꿀 브랜드의 보관본으로 바꿔 끼운다
   const v = await chrome.storage.local.get(['brandSessions', 'brandAccounts']);
   const saved = (v.brandSessions || {})[key] || null;
-  await clearCookies();
-  if (saved) await restoreCookies(saved.cookies);
+  const prevAccount = cur?.key ? (v.brandAccounts || {})[cur.key] || null : null;
   await chrome.storage.local.set({ currentBrand: { key, name }, pendingLoginKey: saved ? null : key });
+  // 숨고 로그인은 쿠키와 숨고 페이지 저장소(localStorage) 둘 다에 있다 — 둘 다 비우고 바꿔 끼운다
+  await clearCookies();
   if (tab) {
-    if (saved) {
-      await navigate(tab.id, SOOMGO_ORIGIN + '/', 200);
-      await restoreStorage(tab.id, saved.storage);
-    }
+    await navigate(tab.id, SOOMGO_ORIGIN + '/', 200);
+    await restoreStorage(tab.id, saved ? saved.storage : {});
+    await clearCookies();
+    if (saved) await restoreCookies(saved.cookies);
     await navigate(tab.id, saved ? CHAT_LIST_URL : LOGIN_URL, 1200);
+  } else if (saved) {
+    await restoreCookies(saved.cookies);
   }
-  const st = await status();
+  let st = await status();
+  // 아직 예전 브랜드 계정이면 로그아웃이 안 된 것 — 이 브랜드 것으로 보관하지 않고 다시 로그인하게 한다
+  if (!saved && st.loggedIn && prevAccount && st.account === prevAccount) {
+    st = { ...st, loggedIn: false, stillPrevAccount: true };
+  }
   const expected = (v.brandAccounts || {})[key] || null;
   return {
     ...st,
@@ -764,6 +777,17 @@ async function handle(msg) {
     }
     case 'useBrand':
       return useBrand(a);
+    case 'forgetBrand': {
+      // 잘못 보관된 브랜드 로그인 지우기 (다음에 그 브랜드로 바꾸면 다시 로그인)
+      const k = String(a.key || '');
+      const v = await chrome.storage.local.get(['brandSessions', 'brandAccounts']);
+      const ss = v.brandSessions || {};
+      const aa = v.brandAccounts || {};
+      delete ss[k];
+      delete aa[k];
+      await chrome.storage.local.set({ brandSessions: ss, brandAccounts: aa });
+      return { ok: true };
+    }
     case 'saveSession':
       return saveCurrentSession();
     case 'openRoom':
@@ -849,8 +873,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     const v = await chrome.storage.local.get(['pendingLoginKey', 'currentBrand']);
     if (v.pendingLoginKey && v.currentBrand?.key === v.pendingLoginKey) {
       await sleep(1500);
-      await saveSessionFor(v.pendingLoginKey, tab);
       const account = await runSafe(tabId, readAccountInPage);
+      if (account && !(await accountFitsBrand(v.pendingLoginKey, account))) return; // 아직 다른 브랜드 계정
+      await saveSessionFor(v.pendingLoginKey, tab);
       await rememberAccount(v.pendingLoginKey, account);
       await chrome.storage.local.set({ pendingLoginKey: null });
     }
