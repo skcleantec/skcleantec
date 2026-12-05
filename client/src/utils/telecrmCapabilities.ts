@@ -20,5 +20,7 @@ export function parseTelecrmCapabilitiesFromMe(raw: unknown): TelecrmUserCapabil
     },
     denyReason:
       o.denyReason === 'not_licensed' || o.denyReason === 'not_allowed' ? o.denyReason : null,
+    // 업체 「숨고 연동 방식」 — 서버가 값이 없으면 extension 으로 내려준다
+    soomgoConnectMode: o.soomgoConnectMode === 'bridge' ? 'bridge' : 'extension',
   };
 }
