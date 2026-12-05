@@ -281,6 +281,14 @@ class ApiClient(private val baseUrl: String) {
     fun getCustomerLinks(token: String, inquiryId: String): Result<JSONObject> =
         authorizedGet("/api/crm/customer-links?inquiryId=${java.net.URLEncoder.encode(inquiryId, "UTF-8")}", token)
 
+    /** 내가 쓸 수 있는 작업 브랜드(타나클린·SK클린텍 등) — PC CRM 브랜드 고르기와 같은 목록 */
+    fun myOperatingCompanies(token: String): Result<JSONArray> =
+        authorizedGet("/api/operating-companies/my", token).map { it.optJSONArray("items") ?: JSONArray() }
+
+    /** 이 브랜드의 숨고 로그인 계정 (숨고 화면 자동 로그인용 — 저장하지 않고 로그인 칸 채울 때만 쓴다) */
+    fun soomgoCredentials(token: String, operatingCompanyId: String): Result<JSONObject> =
+        authorizedGet("/api/crm/soomgo/credentials?operatingCompanyId=${java.net.URLEncoder.encode(operatingCompanyId, "UTF-8")}", token)
+
     /** 내 문구(모바일 CRM 「내 문구」와 같은 목록) */
     fun getMessagePresets(token: String): Result<JSONArray> =
         authorizedGet("/api/crm/soomgo-message-presets?scope=work", token).map { it.optJSONArray("presets") ?: JSONArray() }

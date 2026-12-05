@@ -1,0 +1,525 @@
+package com.skcleantec.telecrm.soomgo
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.skcleantec.telecrm.api.ApiClient
+import com.skcleantec.telecrm.auth.TokenStore
+import com.skcleantec.telecrm.ui.CustomerSheets
+import com.skcleantec.telecrm.ui.DetailKit
+import org.json.JSONObject
+
+/**
+ * 숨고 고수 화면을 앱 안에서 연다 — PC 크롬 확장 「청소비서 숨고 연동」과 같은 방식.
+ *  - 맨 위 색깔 줄: 지금 어느 브랜드 숨고인지(타나클린 초록·SK클린텍 파랑). 브랜드 단추로 바로 바꾼다.
+ *  - 브랜드마다 숨고 로그인(쿠키)을 이 폰 앱 안에만 따로 보관했다가 바꿔 끼운다. 보관본이 없거나 안 살아나면
+ *    청소비서에 저장된 그 브랜드 숨고 계정으로 로그인 칸을 채워 로그인한다(비밀번호는 저장하지 않음).
+ *  - 고객 방 바로 열기: cbtelecrm://soomgo/room/{채팅방번호}?brand={operatingCompanyId}
+ *  - 숨고에 메시지를 대신 보내지 않는다. 「내 문구」는 입력칸에 넣기만 한다.
+ */
+class SoomgoWebActivity : AppCompatActivity() {
+
+    data class Brand(val id: String, val name: String)
+
+    private lateinit var web: WebView
+    private lateinit var progress: ProgressBar
+    private lateinit var topBar: LinearLayout
+    private lateinit var brandTitle: TextView
+    private lateinit var brandChips: LinearLayout
+    private lateinit var phraseStrip: LinearLayout
+    private val main = Handler(Looper.getMainLooper())
+    private var brands: List<Brand> = emptyList()
+    private var current: Brand? = null
+    private var pendingRoom: String? = null
+    private var loginTries = 0
+    private var switching = false
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        fileCallback?.onReceiveValue(uris?.toTypedArray() ?: emptyArray())
+        fileCallback = null
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "숨고"
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(buildTopBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val frame = FrameLayout(this)
+        web = WebView(this)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(progress, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)))
+        root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(buildPhraseBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        setContentView(root)
+        root.setBackgroundColor(Color.WHITE)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+
+        val cookies = CookieManager.getInstance()
+        cookies.setAcceptCookie(true)
+        cookies.setAcceptThirdPartyCookies(web, true)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            displayZoomControls = false
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val uri = request.url
+                val host = uri.host ?: ""
+                if (uri.scheme == "https" && (host == "soomgo.com" || host.endsWith(".soomgo.com"))) return false
+                // 카카오 로그인은 화면 안에서
+                if (uri.scheme == "https" && (host.endsWith("kakao.com") || host.endsWith("naver.com"))) return false
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    true
+                } catch (e: Exception) {
+                    true
+                }
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                progress.visibility = View.VISIBLE
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                progress.visibility = View.GONE
+                onLanded(url ?: "")
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams,
+            ): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = filePathCallback
+                return try {
+                    pickFiles.launch(fileChooserParams.acceptTypes?.firstOrNull { it.isNotBlank() } ?: "image/*")
+                    true
+                } catch (e: Exception) {
+                    fileCallback = null
+                    false
+                }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack() && (web.url ?: "").contains("/pro/chats/")) web.goBack() else finish()
+            }
+        })
+
+        pendingRoom = roomFrom(intent)
+        val wantBrand = intent?.data?.getQueryParameter("brand") ?: intent?.getStringExtra(EXTRA_BRAND)
+        loadBrands(wantBrand)
+    }
+
+    // ───────────── 맨 위 브랜드 줄 ─────────────
+
+    private fun buildTopBar(): View {
+        topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#475569"))
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(6), dp(8), dp(6))
+        }
+        row.addView(DetailKit.text(this, "‹", 24f, Color.WHITE).apply {
+            setPadding(dp(10), 0, dp(10), dp(2))
+            setOnClickListener { finish() }
+        })
+        brandTitle = DetailKit.text(this, "숨고", 16f, Color.WHITE, bold = true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        row.addView(brandTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(DetailKit.text(this, "새로고침", 12f, Color.WHITE, bold = true).apply {
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            setOnClickListener { web.reload() }
+        })
+        topBar.addView(row)
+        brandChips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(10), 0, dp(10), dp(8))
+        }
+        topBar.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(brandChips)
+        })
+        return topBar
+    }
+
+    private fun renderBrandBar() {
+        val b = current
+        val color = colorFor(b)
+        topBar.setBackgroundColor(color)
+        brandTitle.text = if (b != null) "${b.name} 숨고" else "숨고"
+        brandChips.removeAllViews()
+        if (brands.size < 2) {
+            brandChips.visibility = View.GONE
+            return
+        }
+        brandChips.visibility = View.VISIBLE
+        brands.forEachIndexed { i, br ->
+            val on = br.id == b?.id
+            val chip = DetailKit.text(this, br.name, 12f, if (on) color else Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                background = DetailKit.rounded(if (on) Color.WHITE else Color.TRANSPARENT, 99, context, Color.WHITE)
+                setOnClickListener { if (!on && !switching) switchBrand(br) }
+            }
+            brandChips.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (i > 0) marginStart = dp(6)
+            })
+        }
+    }
+
+    private fun colorFor(b: Brand?): Int {
+        val n = b?.name ?: return Color.parseColor("#475569")
+        if (n.contains("타나")) return Color.parseColor("#16A34A")
+        if (n.contains("SK", ignoreCase = true)) return Color.parseColor("#2563EB")
+        val palette = listOf("#2563EB", "#16A34A", "#9333EA", "#EA580C", "#DB2777", "#0D9488")
+        return Color.parseColor(palette[Math.floorMod((b.id + n).hashCode(), palette.size)])
+    }
+
+    // ───────────── 브랜드 목록·전환 ─────────────
+
+    private fun loadBrands(want: String?) {
+        val token = TokenStore.get(this).getToken()
+        if (token.isNullOrBlank()) {
+            Toast.makeText(this, "앱에 다시 로그인해 주세요", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        val api = ApiClient.fromContext(this)
+        Thread {
+            val arr = api.myOperatingCompanies(token).getOrNull()
+            val list = mutableListOf<Brand>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.has("isActive") && !o.optBoolean("isActive", true)) continue
+                    val id = DetailKit.str(o, "operatingCompanyId").ifBlank { DetailKit.str(o, "id") }
+                    val name = DetailKit.str(o, "displayName").ifBlank { DetailKit.str(o, "name") }
+                    if (id.isNotBlank()) list += Brand(id, name.ifBlank { "브랜드" })
+                }
+            }
+            main.post {
+                if (isDestroyed) return@post
+                brands = list
+                val saved = prefs().getString(KEY_CURRENT, null)
+                val pick = list.firstOrNull { it.id == want } ?: list.firstOrNull { it.id == saved } ?: list.firstOrNull()
+                if (pick == null) {
+                    renderBrandBar()
+                    web.loadUrl(CHAT_LIST)
+                    return@post
+                }
+                if (saved != null && saved != pick.id) {
+                    // 앱을 닫았다 열었는데 다른 브랜드를 열어야 하면 바꿔 끼운다
+                    current = list.firstOrNull { it.id == saved }
+                    switchBrand(pick)
+                } else {
+                    current = pick
+                    prefs().edit().putString(KEY_CURRENT, pick.id).apply()
+                    renderBrandBar()
+                    loadPhrases()
+                    web.loadUrl(pendingRoom?.let { roomUrl(it) } ?: CHAT_LIST)
+                    pendingRoom = null
+                }
+            }
+        }.start()
+    }
+
+    private fun switchBrand(to: Brand) {
+        switching = true
+        loginTries = 0
+        val from = current
+        val cm = CookieManager.getInstance()
+        // 1) 지금 브랜드 숨고 로그인을 보관 (로그인된 화면일 때만)
+        if (from != null && isProUrl(web.url)) saveSession(from.id)
+        current = to
+        prefs().edit().putString(KEY_CURRENT, to.id).apply()
+        renderBrandBar()
+        loadPhrases()
+        Toast.makeText(this, "${to.name} 숨고로 바꾸는 중…", Toast.LENGTH_SHORT).show()
+        // 2) 숨고 쿠키 비우고, 바꿀 브랜드 보관본을 넣는다
+        cm.removeAllCookies {
+            val saved = prefs().getString(KEY_SESSION + to.id, null)
+            if (!saved.isNullOrBlank()) {
+                saved.split(";").map { it.trim() }.filter { it.contains("=") }.forEach { pair ->
+                    cm.setCookie(SOOMGO, "$pair; Domain=.soomgo.com; Path=/; Secure")
+                }
+            }
+            cm.flush()
+            main.post {
+                web.clearCache(false)
+                web.evaluateJavascript("try{localStorage.clear();sessionStorage.clear()}catch(e){}", null)
+                switching = false
+                web.loadUrl(pendingRoom?.let { roomUrl(it) } ?: CHAT_LIST)
+                pendingRoom = null
+            }
+        }
+    }
+
+    private fun saveSession(brandId: String) {
+        val c = CookieManager.getInstance().getCookie(SOOMGO) ?: return
+        if (c.isBlank()) return
+        prefs().edit().putString(KEY_SESSION + brandId, c).apply()
+    }
+
+    /** 화면이 다 열렸을 때 — 로그인 화면이면 자동 로그인, 고수 화면이면 지금 브랜드 로그인으로 보관 */
+    private fun onLanded(url: String) {
+        val b = current ?: return
+        if (isProUrl(url)) {
+            loginTries = 0
+            saveSession(b.id)
+            return
+        }
+        if (url.contains("/login") || url.contains("/sign")) {
+            autoLogin(b)
+        } else if (url.trimEnd('/') == "https://soomgo.com" || url.startsWith("https://soomgo.com/?")) {
+            // 로그인 뒤 숨고 첫 화면에 오면 채팅 목록으로
+            if (CookieManager.getInstance().getCookie(SOOMGO)?.contains("authToken") == true) web.loadUrl(CHAT_LIST)
+        }
+    }
+
+    private fun autoLogin(b: Brand) {
+        if (loginTries >= 2) {
+            Toast.makeText(this, "${b.name} 숨고 자동 로그인이 안 됩니다. 화면에서 직접 로그인해 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        loginTries++
+        val token = TokenStore.get(this).getToken() ?: return
+        val api = ApiClient.fromContext(this)
+        Thread {
+            val creds = api.soomgoCredentials(token, b.id).getOrNull()
+            main.post {
+                if (isDestroyed || current?.id != b.id) return@post
+                val mode = creds?.optString("loginMode") ?: ""
+                val email = creds?.optString("email") ?: ""
+                val password = creds?.optString("password") ?: ""
+                if (mode == "kakao") {
+                    Toast.makeText(this, "${b.name}은(는) 카카오 로그인 — 「카카오로 시작하기」를 눌러 주세요", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                if (email.isBlank() || password.isBlank()) {
+                    Toast.makeText(this, "${b.name} 숨고 계정이 청소비서 설정에 없어요. 직접 로그인해 주세요", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                web.evaluateJavascript(fillLoginJs(email, password), null)
+            }
+        }.start()
+    }
+
+    /** 숨고 로그인 칸을 지우고 이 브랜드 계정을 넣은 뒤 「이메일 로그인」을 누른다 (PC 확장과 같음) */
+    private fun fillLoginJs(email: String, password: String): String = """
+(function(email,pw){
+  function vis(el){if(!el)return false;var r=el.getBoundingClientRect();return r.width>4&&r.height>4;}
+  function first(sel){var l=document.querySelectorAll(sel);for(var i=0;i<l.length;i++)if(vis(l[i]))return l[i];return null;}
+  function fill(el,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');el.focus();
+    d.set.call(el,'');el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'deleteContentBackward'}));
+    d.set.call(el,v);el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:v}));
+    el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('blur',{bubbles:true}));}
+  var SOCIAL=/네이버|카카오|구글|애플|페이스북|naver|kakao|google|apple|facebook/i;
+  function go(n){
+    var e=first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
+    var p=first("input#password, input[name='password'], input[type='password']");
+    if(!e||!p){
+      // 첫 화면에 소셜 단추만 있으면 「이메일로 시작/로그인」을 눌러 칸을 연다
+      if(n===0){var bs=document.querySelectorAll('button, a');for(var i=0;i<bs.length;i++){var t=(bs[i].textContent||'');
+        if(/이메일/.test(t)&&!SOCIAL.test(t)&&vis(bs[i])){bs[i].click();break;}}}
+      if(n<6) setTimeout(function(){go(n+1)},600);
+      return;
+    }
+    fill(e,email);fill(p,pw);
+    setTimeout(function(){
+      if((e.value||'')!==email) fill(e,email);
+      var btn=null,bl=document.querySelectorAll('button');
+      for(var j=0;j<bl.length;j++){var b=bl[j],l=(b.textContent||'').trim();if(!vis(b)||b.disabled||SOCIAL.test(l))continue;
+        if(l.indexOf('이메일 로그인')>=0||(l.indexOf('로그인')>=0&&b.type==='submit')){btn=b;break;}}
+      if(!btn){var f=p.closest('form');var sb=f&&f.querySelector("button[type='submit']");if(sb&&!SOCIAL.test(sb.textContent||''))btn=sb;}
+      if(btn)btn.click();
+    },350);
+  }
+  go(0);
+})(${JSONObject.quote(email)},${JSONObject.quote(password)});
+""".trimIndent()
+
+    // ───────────── 맨 아래 「내 문구」 줄 ─────────────
+
+    private fun buildPhraseBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        bar.addView(View(this).apply { setBackgroundColor(DetailKit.LINE) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+        }
+        row.addView(DetailKit.text(this, "내 문구", 11f, DetailKit.MUTED, bold = true).apply { setPadding(0, 0, dp(8), 0) })
+        phraseStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(phraseStrip)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(row)
+        return bar
+    }
+
+    private fun loadPhrases() {
+        val token = TokenStore.get(this).getToken() ?: return
+        val api = ApiClient.fromContext(this)
+        Thread {
+            val items = CustomerSheets.loadPresets(api, token)
+            main.post {
+                if (isDestroyed) return@post
+                phraseStrip.removeAllViews()
+                if (items.isEmpty()) {
+                    phraseStrip.addView(DetailKit.text(this, "저장된 문구가 없어요", 11f, DetailKit.MUTED))
+                    return@post
+                }
+                items.forEachIndexed { i, p ->
+                    val chip = CustomerSheets.phraseChip(this, i + 1, p.label)
+                    chip.setOnClickListener { putIntoMessageBox(p.text, p.label, p.imageCount) }
+                    phraseStrip.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply {
+                        if (i > 0) marginStart = dp(6)
+                    })
+                }
+            }
+        }.start()
+    }
+
+    private fun putIntoMessageBox(text: String, label: String, imageCount: Int) {
+        val js = """
+(function(t){
+  var el=document.querySelector('textarea[name="message-input"], textarea.message-input')||document.querySelector('textarea');
+  if(!el) return 'none';
+  var d=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value');
+  el.focus(); d.set.call(el,t);
+  el.dispatchEvent(new InputEvent('input',{bubbles:true,data:t,inputType:'insertText'}));
+  el.dispatchEvent(new Event('change',{bubbles:true}));
+  return 'ok';
+})(${JSONObject.quote(text)})
+""".trimIndent()
+        web.evaluateJavascript(js) { r ->
+            if (r?.contains("ok") == true) {
+                val tip = if (imageCount > 0) " · 사진 ${imageCount}장은 직접 첨부해 주세요" else ""
+                Toast.makeText(this, "「$label」 넣었어요$tip", Toast.LENGTH_SHORT).show()
+            } else {
+                CustomerSheets.copy(this, text, "채팅방 입력칸을 못 찾아 복사했어요")
+            }
+        }
+    }
+
+    // ───────────── 방 바로 열기 ─────────────
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val room = roomFrom(intent) ?: return
+        val want = intent.data?.getQueryParameter("brand") ?: intent.getStringExtra(EXTRA_BRAND)
+        val target = brands.firstOrNull { it.id == want }
+        if (target != null && target.id != current?.id) {
+            pendingRoom = room
+            switchBrand(target)
+        } else {
+            web.loadUrl(roomUrl(room))
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        current?.let { if (isProUrl(web.url)) saveSession(it.id) }
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacksAndMessages(null)
+        web.destroy()
+        super.onDestroy()
+    }
+
+    private fun prefs() = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val SOOMGO = "https://soomgo.com"
+        private const val CHAT_LIST = "https://soomgo.com/pro/chats"
+        private const val PREFS = "soomgo_web"
+        private const val KEY_CURRENT = "current_brand"
+        private const val KEY_SESSION = "session_"
+        const val EXTRA_ROOM = "soomgo_room"
+        const val EXTRA_BRAND = "soomgo_brand"
+
+        fun roomUrl(chatId: String) = "https://soomgo.com/pro/chats/$chatId?from=chatroom"
+
+        fun isProUrl(url: String?): Boolean {
+            val u = url ?: return false
+            if (!u.startsWith("https://soomgo.com")) return false
+            if (u.contains("/login") || u.contains("/sign")) return false
+            val path = Uri.parse(u).path ?: ""
+            return path.startsWith("/pro") || path.startsWith("/requests")
+        }
+
+        fun open(context: Context, chatId: String? = null, brandId: String? = null) {
+            val i = Intent(context, SoomgoWebActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            if (!chatId.isNullOrBlank()) i.putExtra(EXTRA_ROOM, chatId)
+            if (!brandId.isNullOrBlank()) i.putExtra(EXTRA_BRAND, brandId)
+            if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(i)
+        }
+
+        /** 앱 내부 호출 또는 cbtelecrm://soomgo/room/{채팅방번호} */
+        fun roomFrom(intent: Intent?): String? {
+            intent ?: return null
+            val fromExtra = intent.getStringExtra(EXTRA_ROOM)
+            val fromLink = intent.data?.let { d ->
+                if (d.scheme == "cbtelecrm" && d.host == "soomgo") d.pathSegments.getOrNull(1) else null
+            }
+            return (fromExtra ?: fromLink)?.trim()?.takeIf { Regex("^\\d{4,12}$").matches(it) }
+        }
+    }
+}

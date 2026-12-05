@@ -106,6 +106,20 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".soomgo.SoomgoWebActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize">
+            <!-- cbtelecrm://soomgo/room/{채팅방번호}?brand={브랜드} — 알림에서 숨고 고객 방 바로 열기 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cbtelecrm" android:host="soomgo" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".main.MainActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />

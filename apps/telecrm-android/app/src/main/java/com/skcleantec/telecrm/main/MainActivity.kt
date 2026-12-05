@@ -175,12 +175,23 @@ class MainActivity : AppCompatActivity() {
         binding.viewPager.offscreenPageLimit = 1
         binding.bottomNav.selectedItemId = R.id.nav_dial
 
-        // 「미소」 탭: SK클린텍만. 누르면 미소 화면을 열고 탭 선택은 그대로 둔다
-        binding.bottomNav.menu.findItem(R.id.nav_miso)?.isVisible =
-            com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(this)
+        // 「채팅」 탭: 숨고(모든 업체) · 미소(SK클린텍만). 누르면 채팅 화면을 열고 탭 선택은 그대로 둔다
         binding.bottomNav.setOnItemSelectedListener { item ->
             if (item.itemId == R.id.nav_miso) {
-                com.skcleantec.telecrm.miso.MisoWebActivity.open(this)
+                if (!com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(this)) {
+                    com.skcleantec.telecrm.soomgo.SoomgoWebActivity.open(this)
+                } else {
+                    val anchor = binding.bottomNav.findViewById<android.view.View>(R.id.nav_miso) ?: binding.bottomNav
+                    android.widget.PopupMenu(this, anchor).apply {
+                        menu.add(0, 1, 0, "숨고")
+                        menu.add(0, 2, 1, "미소")
+                        setOnMenuItemClickListener { m ->
+                            if (m.itemId == 1) com.skcleantec.telecrm.soomgo.SoomgoWebActivity.open(this@MainActivity)
+                            else com.skcleantec.telecrm.miso.MisoWebActivity.open(this@MainActivity)
+                            true
+                        }
+                    }.show()
+                }
                 return@setOnItemSelectedListener false
             }
             binding.viewPager.currentItem = when (item.itemId) {
