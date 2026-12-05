@@ -1068,6 +1068,8 @@ export function CrmPage() {
     });
   }, [authUserId, workBrandSlug]);
 
+  /** 위쪽 「새 숨고 채팅」 알림 줄 — 고객이 직접 쓴 채팅이 들어오면 「채팅방으로 이동」 */
+  const [soomgoNewChat, setSoomgoNewChat] = useState<{ chatId: string; name: string; preview: string; count: number } | null>(null);
   const handleSoomgoChatAlerts = useCallback(
     (alerts: SoomgoChatAlert[]) => {
       if (alerts.length === 0) return;
@@ -1079,6 +1081,7 @@ export function CrmPage() {
           const head = notifyRows[0];
           const name = head.customerName ?? '고객';
           const preview = head.previewText.length > 36 ? `${head.previewText.slice(0, 36)}…` : head.previewText;
+          setSoomgoNewChat({ chatId: head.chatId, name, preview, count: notifyRows.length });
           showDispatchNotice(
             notifyRows.length === 1
               ? `숨고 알림 · ${name}: ${preview}`
@@ -2832,6 +2835,36 @@ export function CrmPage() {
                     onOpen={openSharedMemo}
                     onUnpin={() => sharedMemo.setPinned(false)}
                   />
+                ) : null}
+                {!isMobileApp && soomgoPlatformEnabled && soomgoNewChat && !misoModeOn ? (
+                  <div className="flex items-center gap-2 border-b border-cyan-200 bg-cyan-50 px-3 py-1.5 text-fluid-xs text-cyan-950">
+                    <span className="inline-flex h-2 w-2 shrink-0 animate-pulse rounded-full bg-rose-500" aria-hidden />
+                    <span className="shrink-0 font-semibold">숨고 새 채팅</span>
+                    <span className="min-w-0 truncate">
+                      <b>{soomgoNewChat.name}</b> · {soomgoNewChat.preview}
+                      {soomgoNewChat.count > 1 ? ` 외 ${soomgoNewChat.count - 1}건` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      className="ml-auto shrink-0 rounded-lg bg-cyan-600 px-2.5 py-1 font-semibold text-white hover:bg-cyan-700"
+                      onClick={() => {
+                        const id = soomgoNewChat.chatId;
+                        setSoomgoNewChat(null);
+                        if (!soomgoBarOpen) setIntegrationBar('soomgo');
+                        handleOpenSoomgoChatFromInbox(id);
+                      }}
+                    >
+                      채팅방으로 이동
+                    </button>
+                    <button
+                      type="button"
+                      className="shrink-0 rounded-lg px-1.5 py-1 text-cyan-800 hover:bg-cyan-100"
+                      aria-label="알림 닫기"
+                      onClick={() => setSoomgoNewChat(null)}
+                    >
+                      ✕
+                    </button>
+                  </div>
                 ) : null}
                 {!isMobileApp && soomgoPlatformEnabled && soomgoUpdateNoticeVisible && !misoModeOn ? (
                   <CrmSoomgoUpdateStrip
