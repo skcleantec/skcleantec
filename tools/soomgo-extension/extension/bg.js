@@ -342,7 +342,8 @@ async function saveSessionFor(key, tab) {
 }
 
 // 숨고 로그인 화면에서 이메일·비밀번호를 채우고 「이메일 로그인」을 누른다 (숨고 연동 프로그램 login_to_soomgo 와 같음)
-function fillSoomgoLoginInPage(email, password) {
+async function fillSoomgoLoginInPage(email, password) {
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   function visible(el) {
     if (!el) return false;
     var r = el.getBoundingClientRect();
@@ -354,21 +355,34 @@ function fillSoomgoLoginInPage(email, password) {
     for (var i = 0; i < list.length; i++) if (visible(list[i])) return list[i];
     return null;
   }
-  function fill(el, v) {
+  // 숨고가 예전에 쓴 아이디를 미리 채워 두기도 한다 — 먼저 싹 지우고 새로 넣는다
+  async function fill(el, v) {
     var desc = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
-    el.focus();
-    desc.set.call(el, v);
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: v }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    return (el.value || '') === v;
+    for (var t = 0; t < 3; t++) {
+      el.focus();
+      try { el.select(); } catch (e) {}
+      desc.set.call(el, '');
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' }));
+      await wait(80);
+      desc.set.call(el, v);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: v }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new Event('blur', { bubbles: true }));
+      await wait(250);
+      if ((el.value || '') === v) return true;
+    }
+    return false;
   }
   var SOCIAL = /네이버|카카오|구글|애플|페이스북|naver|kakao|google|apple|facebook/i;
   var emailEl = first("input#email, input[name='email'], input[type='email'], input[placeholder*='@'], input[placeholder*='이메일']");
   if (!emailEl) return { ok: false, step: 'email_input' };
   var pwEl = first("input#password, input[name='password'], input[type='password']");
   if (!pwEl) return { ok: false, step: 'password_input' };
-  if (!fill(emailEl, email)) return { ok: false, step: 'email_fill' };
-  if (!fill(pwEl, password)) return { ok: false, step: 'password_fill' };
+  if (!(await fill(emailEl, email))) return { ok: false, step: 'email_fill' };
+  if (!(await fill(pwEl, password))) return { ok: false, step: 'password_fill' };
+  await wait(200);
+  // 비밀번호를 넣는 사이 아이디 칸이 다시 바뀌었으면(자동 채움) 한 번 더
+  if ((emailEl.value || '') !== email && !(await fill(emailEl, email))) return { ok: false, step: 'email_refill' };
   var btns = document.querySelectorAll('button');
   var btn = null;
   for (var i = 0; i < btns.length; i++) {
@@ -414,6 +428,14 @@ async function autoLogin(tabId, login) {
       return { ok: false, reason: (r && r.step) || 'fill' };
     }
     let ok = await waitProSession(tabId, 12000);
+    if (!ok) {
+      const err = await runSafe(tabId, function () {
+        var t = document.body ? document.body.innerText : '';
+        var m = t.match(/[^\n]*(일치하지|올바르지|확인해 주세요|잘못|실패|인증|보안)[^\n]*/);
+        return m ? m[0].slice(0, 120) : null;
+      });
+      await chrome.storage.session.set({ lastLoginError: err || null });
+    }
     if (!ok) {
       // 로그인 뒤 숨고 첫 화면으로 가는 경우 — 채팅으로 가 본다
       const t = await chrome.tabs.get(tabId);
@@ -960,7 +982,7 @@ async function handle(msg) {
     case 'useBrand':
       return useBrand(a);
     case 'lastLogin':
-      return { ok: true, ...(await chrome.storage.session.get(['lastUseBrand', 'lastFill'])) };
+      return { ok: true, ...(await chrome.storage.session.get(['lastUseBrand', 'lastFill', 'lastLoginError'])) };
     case 'resetBrands':
       // 보관한 브랜드 로그인을 모두 지운다(지금 숨고 로그인은 그대로) — 다음에 처음처럼 지금 로그인을 받아들인다
       await chrome.storage.local.remove(['brandSessions', 'brandAccounts', 'currentBrand', 'pendingLoginKey']);
