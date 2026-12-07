@@ -428,6 +428,7 @@ class MisoWebActivity : AppCompatActivity() {
 
     // ── 위쪽 줄: ← CRM · 미소 · 📞 전화 ─────────────────────────
     private lateinit var callButton: TextView
+    private lateinit var smsButton: TextView
     private lateinit var roomLabel: TextView
 
     private fun buildTopBar(): View {
@@ -467,8 +468,27 @@ class MisoWebActivity : AppCompatActivity() {
             visibility = View.GONE
             setOnClickListener { callCurrent() }
         }
+        // 문자 — 전화 버튼 왼쪽. 폰 문자 앱을 이 고객 번호로 연다(보내기는 직원이 직접)
+        smsButton = TextView(this).apply {
+            text = "✉ 문자"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#2563EB"))
+            }
+            visibility = View.GONE
+            contentDescription = "이 고객에게 문자 보내기"
+            setOnClickListener { smsCurrent() }
+        }
         bar.addView(back)
         bar.addView(roomLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(smsButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(6)
+        })
         bar.addView(callButton)
         return bar
     }
@@ -533,7 +553,14 @@ class MisoWebActivity : AppCompatActivity() {
     private fun phoneFor(id: String?): String? = id?.let { crmPhones[it] ?: misoPhones[it] }
 
     private fun updateCallButton() {
-        callButton.visibility = if (phoneFor(currentRoomId) != null) View.VISIBLE else View.GONE
+        val v = if (phoneFor(currentRoomId) != null) View.VISIBLE else View.GONE
+        callButton.visibility = v
+        smsButton.visibility = v
+    }
+
+    private fun smsCurrent() {
+        val phone = phoneFor(currentRoomId) ?: return
+        TelecrmCallHelper.openSms(this, phone)
     }
 
     private fun callCurrent() {
