@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { updateTelecrmSoomgoConnectMode, type SoomgoConnectMode } from '../../../api/telecrmSoomgo';
-import { SOOMGO_EXT_SETUP_URL, soomgoExtensionVersion } from '../../../api/soomgoExtension';
+import { soomgoExtensionVersion } from '../../../api/soomgoExtension';
+import { CrmSoomgoExtInstallSteps } from '../soomgo/CrmSoomgoExtInstallSteps';
 import { SettingsCard } from './DeletePasswordModal';
 
 const OPTIONS: { mode: SoomgoConnectMode; title: string; desc: string }[] = [
@@ -71,17 +72,16 @@ export function TelecrmSoomgoConnectModeSection() {
           );
         })}
         {current === 'extension' ? (
-          <p className="text-fluid-xs leading-relaxed text-slate-600">
-            {extVersion ? (
-              <>이 PC에 크롬 확장이 설치돼 있습니다 (v{extVersion}). </>
-            ) : (
-              <>이 PC에는 아직 크롬 확장이 없습니다. </>
-            )}
-            <a href={SOOMGO_EXT_SETUP_URL} className="font-semibold text-cyan-700 underline" rel="noreferrer">
-              설치 묶음 받기
-            </a>{' '}
-            → 압축을 풀고 install.bat 실행 → 안내대로 크롬에 넣으면 됩니다. 새 버전은 저절로 받아집니다.
-          </p>
+          extVersion ? (
+            <p className="text-fluid-xs leading-relaxed text-slate-600">
+              이 PC에 크롬 확장이 설치돼 있습니다 (v{extVersion}). 새 버전은 저절로 받아집니다.
+            </p>
+          ) : (
+            <div className="rounded-xl border border-cyan-200 bg-cyan-50/60 px-3 py-2.5">
+              <p className="mb-2 text-fluid-xs font-semibold text-cyan-950">이 PC에는 아직 크롬 확장이 없습니다. 처음 한 번만 이렇게 설치하세요.</p>
+              <CrmSoomgoExtInstallSteps />
+            </div>
+          )
         ) : null}
         {error ? <p className="text-fluid-xs text-red-600">{error}</p> : null}
       </div>

@@ -63,12 +63,22 @@ try {
 try { Set-Clipboard -Value $Ext } catch {}
 Write-Host ''
 Write-Host '4) 크롬에 넣기 (처음 한 번만)' -ForegroundColor Cyan
-Write-Host '   - 크롬 주소창에  chrome://extensions  입력'
-Write-Host '   - 오른쪽 위 「개발자 모드」 켜기'
-Write-Host '   - 「압축해제된 확장 프로그램을 로드합니다」 누르기'
-Write-Host '   - 폴더 고르는 창 위쪽 주소칸에 붙여넣기(Ctrl+V) 후 「폴더 선택」'
-Write-Host ('     폴더: ' + $Ext) -ForegroundColor Green
-Write-Host '     (이 폴더 주소는 이미 복사해 두었습니다)'
+Write-Host '   ① 크롬 확장 화면을 엽니다 (지금 저절로 열어 봅니다. 안 열리면 주소창에  chrome://extensions  입력)'
+Write-Host '   ② 오른쪽 위 「개발자 모드」 스위치를 켭니다'
+Write-Host '   ③ 왼쪽 위 「압축해제된 확장 프로그램을 로드합니다」를 누릅니다'
+Write-Host '   ④ 폴더 고르는 창 위쪽 주소칸을 누르고 Ctrl+V(붙여넣기) → Enter → 「폴더 선택」'
+Write-Host ('      폴더: ' + $Ext) -ForegroundColor Green
+Write-Host '      (이 폴더 주소는 이미 복사해 두었습니다)'
+Write-Host '   ⑤ 목록에 「청소비서 숨고 연동」이 생기면 끝입니다'
 Write-Host ''
-Write-Host '이후 새 버전이 나오면 몇 분 안에 저절로 받아지고, 숨고 일을 하고 있지 않을 때 확장이 스스로 새 버전으로 바뀝니다.'
-Write-Host '다운로드 폴더에서 넣은 예전 시험판 「청소비서 숨고 연동」이 있으면 크롬 확장 화면에서 그쪽은 삭제해 주세요.'
+Write-Host '5) 청소비서 CRM 에서 쓰기' -ForegroundColor Cyan
+Write-Host '   ① 청소비서 CRM 화면을 새로고침(F5) 합니다'
+Write-Host '   ② 위쪽 「숨고 연동」을 켜면 옆에 숨고 창이 뜹니다'
+Write-Host '   ③ 브랜드마다 처음 한 번은 숨고 로그인이 필요할 수 있습니다'
+Write-Host '      - 설정 → 숨고에 이메일 계정을 넣어 두었으면 저절로 로그인합니다'
+Write-Host '      - 카카오 로그인 계정은 숨고 창에서 「카카오로 시작하기」를 직접 눌러 주세요'
+Write-Host '      - 한 번 로그인하면 기억해서, 다음부터 브랜드를 바꿔도 다시 로그인하지 않습니다'
+Write-Host ''
+Write-Host '- 새 버전은 몇 분 안에 저절로 받아지고, 숨고 일을 하고 있지 않을 때 스스로 바뀝니다.'
+Write-Host '- 크롬을 켤 때 「개발자 모드 확장 프로그램 사용 중지」 안내가 뜨면 X 로 닫으면 됩니다 (끄지 마세요).'
+try { Start-Process 'chrome.exe' 'chrome://extensions' -ErrorAction Stop } catch {}
