@@ -97,7 +97,7 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     const vh = window.innerHeight;
     // 모든 요소를 보면 무거우므로 위쪽 몇 단계와 머리줄 후보만 본다
     const all = document.body.querySelectorAll(
-      'body>*,body>*>*,body>*>*>*,body>*>*>*>*,body>*>*>*>*>*,body>*>*>*>*>*>*,header,nav,[class*="header" i]',
+      'body>*,body>*>*,body>*>*>*,body>*>*>*>*,body>*>*>*>*>*,body>*>*>*>*>*>*,body>*>*>*>*>*>*>*,header,nav,[class*="header" i],[class*="sticky" i],[class*="search" i],[class*="tab" i]',
     );
     for (let i = 0; i < all.length; i++) {
       const el = all[i];
@@ -106,13 +106,32 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
       if (st.position !== 'fixed' && st.position !== 'sticky') continue;
       if (el.dataset.cbSgTop) continue;
       const r = el.getBoundingClientRect();
-      if (r.top > 1 || r.height < 4 || r.width < 40) continue;
+      if (r.height < 4 || r.width < 40) continue;
+      const topPx = parseFloat(st.top);
+      if (st.top === 'auto' || Number.isNaN(topPx)) continue;
       if (st.position === 'fixed') {
-        el.style.setProperty('top', `${H}px`, 'important');
+        // 화면 위쪽에 붙은 고정 칸만(아래쪽 칸·가운데 창은 그대로)
+        if (r.top > 160 || topPx > 160) continue;
+        el.style.setProperty('top', `${topPx + H}px`, 'important');
         // 화면을 꽉 채우는 칸이면 아래가 넘치지 않게 높이도 줄인다
-        if (r.height >= vh - 2 && st.bottom === 'auto') el.style.setProperty('height', `calc(100% - ${H}px)`, 'important');
+        if (r.height >= vh - 2 && st.bottom === 'auto') el.style.setProperty('height', `calc(100% - ${topPx + H}px)`, 'important');
       } else {
-        el.style.setProperty('top', `${H}px`, 'important');
+        // 스크롤하면 위에 붙는 칸(머리줄·검색칸·탭) — 붙는 자리를 색 줄 높이만큼 내린다.
+        // 붙는 자리가 머리줄 아래(예: 72px)여도 머리줄이 같이 내려가므로 똑같이 내린다
+        if (topPx > 400) continue;
+        // 안쪽 스크롤 칸 안에서 붙는 것(그 칸 기준)은 건드리지 않는다 — 화면 전체 스크롤에 붙는 것만
+        let sc = el.parentElement;
+        let inner = false;
+        while (sc && sc !== document.body && sc !== document.documentElement) {
+          const o = getComputedStyle(sc).overflowY;
+          if (o === 'auto' || o === 'scroll' || o === 'overlay') {
+            inner = true;
+            break;
+          }
+          sc = sc.parentElement;
+        }
+        if (inner) continue;
+        el.style.setProperty('top', `${topPx + H}px`, 'important');
       }
       el.dataset.cbSgTop = '1';
     }

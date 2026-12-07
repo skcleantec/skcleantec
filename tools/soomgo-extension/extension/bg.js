@@ -1070,7 +1070,55 @@ async function sendText(args) {
   await dismissOverlays(tab.id, 1);
   const res = await run(tab.id, SG.sendMessage, [text]);
   if (!res || !res.ok) throw codeErr('SEND_FAILED', '보내기 단추를 찾지 못했습니다.');
-  return { ok: true, chatId: cur, via: res.reason };
+  // 글을 넣자마자 누르면 숨고 보내기 단추가 아직 꺼져 있어 입력칸에 글만 남을 때가 있다 — 남아 있으면 다시 누른다
+  let via = res.reason;
+  for (let i = 0; i < 4; i++) {
+    await sleep(350);
+    const r2 = await runSafe(tab.id, finishSendInPage, [text, PHRASE_BAR_ID]);
+    if (!r2 || r2.state === 'sent') break;
+    via = r2.state;
+  }
+  return { ok: true, chatId: cur, via };
+}
+
+const PHRASE_BAR_ID = 'cb-soomgo-phrase-bar';
+/** 입력칸에 보낼 글이 그대로 남아 있으면 보내기 단추(없으면 Enter)를 다시 누른다. 이미 보내졌으면 아무것도 안 함 */
+function finishSendInPage(text, skipId) {
+  var input = document.querySelector('textarea[name="message-input"], textarea.message-input') || document.querySelector('textarea');
+  if (!input) return { state: 'no_input' };
+  var cur = String(input.value || '').trim();
+  if (!cur || cur !== String(text).trim()) return { state: 'sent' };
+  function vis(el) {
+    var r = el.getBoundingClientRect();
+    if (r.width < 20 || r.height < 16) return false;
+    var st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  var ir = input.getBoundingClientRect();
+  var best = null;
+  var bestDist = 99999;
+  var all = document.querySelectorAll('button, [role="button"], img.btn-submit, .btn-submit');
+  for (var i = 0; i < all.length; i++) {
+    var b = all[i];
+    if (skipId && b.closest('#' + skipId)) continue;
+    if (!vis(b) || b.disabled) continue;
+    var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '') + ' ' + (b.getAttribute('alt') || '')).trim();
+    var br = b.getBoundingClientRect();
+    var near = br.left >= ir.right - 8 && Math.abs(br.bottom - ir.bottom) <= 80;
+    var named = /전송|보내기|submit|send/i.test(label) || String(b.className || '').indexOf('submit') >= 0;
+    if (!near && !named) continue;
+    if (!near && named && Math.abs(br.top - ir.top) > 200) continue;
+    var d = near ? br.left - ir.right : 5000;
+    if (d < bestDist) { bestDist = d; best = b; }
+  }
+  if (best) {
+    best.click();
+    return { state: 'reclicked' };
+  }
+  ['keydown', 'keypress', 'keyup'].forEach(function (type) {
+    input.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+  });
+  return { state: 'entered' };
 }
 
 /** 입력칸에 글만 넣는다(보내지 않음) — 상담사가 확인 후 직접 보낸다 */
