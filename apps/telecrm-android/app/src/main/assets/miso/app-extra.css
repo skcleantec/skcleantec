@@ -1,3 +1,7 @@
 /* 텔레CRM 앱 「미소」 화면 — 확장용 줄(버전·새로고침·오토봇 연결)은 앱에서 숨긴다 */
 #cb-bar .cb-ext, #cb-bar .cb-ext-reload, #cb-bar .cb-link { display: none !important; }
 html.cb-compact { -webkit-text-size-adjust: 100%; }
+/* 채팅 칸 높이를 앱 화면 실제 높이(--cb-vh, app-shim 이 잼)에 맞춰 — 아래 「내 문구」 줄 위에 흰 빈칸이 남지 않게 */
+html.cb-compact.cb-chat main > div > div > div { height: calc(var(--cb-vh, 100vh) - 44px) !important; }
+html.cb-compact.cb-chat.cb-open main > div > div > div > div:nth-child(2) > div:nth-child(2) > div:last-child,
+html.cb-compact.cb-chat.cb-open .sendbird-conversation { height: 100% !important; max-height: none !important; }

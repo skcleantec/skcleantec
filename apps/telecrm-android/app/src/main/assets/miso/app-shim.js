@@ -3,6 +3,20 @@
 (() => {
   if (window.__cbAppShim) return;
   window.__cbAppShim = true;
+  // 앱 화면의 실제 높이를 CSS 에 알려 준다 — 100vh 가 폰에서 실제 보이는 높이와 달라 채팅 아래 흰 빈칸이 생기던 것 막기
+  const setVh = () => {
+    try {
+      const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      if (h > 0) document.documentElement.style.setProperty('--cb-vh', h + 'px');
+    } catch (e) {
+      /* 못 재면 100vh 그대로 */
+    }
+  };
+  setVh();
+  window.addEventListener('resize', setVh);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', setVh);
+  document.addEventListener('DOMContentLoaded', setVh);
+  window.addEventListener('load', setVh);
   const listeners = [];
   const storageListeners = [];
   let store = {};
