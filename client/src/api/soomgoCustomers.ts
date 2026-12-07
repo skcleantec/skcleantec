@@ -4,6 +4,8 @@ const API = '/api/crm/soomgo-customers';
 
 export type SoomgoCustomerMatch = {
   chatId: string;
+  /** 찾은 줄 id (서버 2026-12-07~). 예전 서버면 없다 */
+  id?: string;
   kind: 'followup' | 'inquiry';
   status: string;
   statusLabel: string;

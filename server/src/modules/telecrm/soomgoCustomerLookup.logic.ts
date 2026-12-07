@@ -11,6 +11,8 @@ export type SoomgoLookupInput = {
 
 export type SoomgoCustomerMatch = {
   chatId: string;
+  /** 찾은 접수·부재보류 줄 id — CRM 이 이름 검색 없이 그 줄을 바로 불러오게 */
+  id: string;
   kind: MisoCustomerKind;
   status: string;
   statusLabel: string;
@@ -124,6 +126,7 @@ function pickAmong(rows: SoomgoCustomerStoredRow[], region: string | undefined):
 function toMatch(chatId: string, kind: MisoCustomerKind, row: SoomgoCustomerStoredRow): SoomgoCustomerMatch {
   return {
     chatId,
+    id: row.id,
     kind,
     status: row.status,
     statusLabel: misoStatusLabel(kind, row.status),
