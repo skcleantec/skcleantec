@@ -303,7 +303,8 @@ export function CrmIntakePanel({
     onModeChange('existing');
     onContactPhoneChange(s.contactPhone);
     onSafePhoneChange(s.safePhone);
-    onContactUnknownChange(false);
+    // 번호 없이 저장된 부재·보류(숨고 고객 등)는 「전화번호 없음」으로 — 다시 저장할 때 연락처를 요구하지 않게
+    onContactUnknownChange(!s.contactPhone.trim() && !s.safePhone.trim());
     onCustomerNameChange(s.customerName);
     onPyeongChange(s.pyeong);
     setFormSeed({
