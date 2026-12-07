@@ -1075,17 +1075,52 @@ async function sendText(args) {
   if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
   if (want && want !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
   await dismissOverlays(tab.id, 1);
-  const res = await run(tab.id, SG.sendMessage, [text]);
-  if (!res || !res.ok) throw codeErr('SEND_FAILED', '보내기 단추를 찾지 못했습니다.');
-  // 글을 넣자마자 누르면 숨고 보내기 단추가 아직 꺼져 있어 입력칸에 글만 남을 때가 있다 — 남아 있으면 다시 누른다
-  let via = res.reason;
-  for (let i = 0; i < 4; i++) {
-    await sleep(350);
+  // 예전(숨고 연동 프로그램) 보내기는 「보내기」 글자가 들어간 첫 단추를 눌러, 좁은 숨고 창에서는
+  // 「견적서 보내기」 같은 다른 단추를 눌러 채팅방을 벗어났다 — 입력칸 오른쪽 보내기 단추만 누른다
+  const put = await run(tab.id, putSendTextInPage, [text]);
+  if (!put || !put.ok) throw codeErr('SEND_FAILED', '숨고 입력칸을 찾지 못했습니다.');
+  let via = 'none';
+  let done = false;
+  for (let i = 0; i < 6; i++) {
+    await sleep(i === 0 ? 200 : 400);
     const r2 = await runSafe(tab.id, finishSendInPage, [text, PHRASE_BAR_ID]);
-    if (!r2 || r2.state === 'sent') break;
+    if (!r2 || r2.state === 'sent') {
+      done = true;
+      break;
+    }
     via = r2.state;
   }
+  const t2 = await chrome.tabs.get(tab.id).catch(() => null);
+  if (t2 && chatIdFromUrl(t2.url) !== cur) throw codeErr('ROOM_CHANGED', '보내는 중에 숨고 창이 채팅방을 벗어났습니다. 숨고 창을 확인해 주세요.');
+  if (!done) throw codeErr('SEND_FAILED', '글을 넣었지만 보내졌는지 확인하지 못했습니다. 숨고 창 입력칸을 확인해 주세요.');
   return { ok: true, chatId: cur, via };
+}
+
+/** 숨고 입력칸에 글만 넣는다(보내기는 finishSendInPage) */
+function putSendTextInPage(text) {
+  function vis(el) {
+    var r = el.getBoundingClientRect();
+    var st = getComputedStyle(el);
+    return r.width >= 20 && r.height >= 8 && st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  var input = document.querySelector('textarea[name="message-input"], textarea.message-input');
+  if (!input || !vis(input)) {
+    var list = document.querySelectorAll('textarea');
+    var bottom = -1;
+    input = null;
+    for (var i = 0; i < list.length; i++) {
+      if (!vis(list[i])) continue;
+      var r = list[i].getBoundingClientRect();
+      if (r.bottom >= bottom) { bottom = r.bottom; input = list[i]; }
+    }
+  }
+  if (!input) return { ok: false };
+  input.focus();
+  var desc = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value');
+  desc.set.call(input, text);
+  input.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: text }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  return { ok: true };
 }
 
 const PHRASE_BAR_ID = 'cb-soomgo-phrase-bar';
@@ -1105,17 +1140,23 @@ function finishSendInPage(text, skipId) {
   var best = null;
   var bestDist = 99999;
   var all = document.querySelectorAll('button, [role="button"], img.btn-submit, .btn-submit');
-  for (var i = 0; i < all.length; i++) {
+  // 같은 form 의 제출 단추가 있으면 그것(숨고 보내기 단추)
+  var form = input.closest('form');
+  var sub = form ? form.querySelector('button[type="submit"]') : null;
+  if (sub && vis(sub) && !sub.disabled && !(skipId && sub.closest('#' + skipId))) best = sub;
+  for (var i = 0; !best && i < all.length; i++) {
     var b = all[i];
     if (skipId && b.closest('#' + skipId)) continue;
     if (!vis(b) || b.disabled) continue;
+    // 다른 화면으로 가는 링크·숨고 기능 단추(견적서·고용·숨고페이·일정)는 절대 누르지 않는다
+    if (b.tagName === 'A' || b.closest('a[href]')) continue;
     var label = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '') + ' ' + (b.getAttribute('alt') || '')).trim();
+    if (/견적|요청|숨고페이|일정|고용|예약|결제|첨부|사진|파일|이모|템플릿|자주/.test(label)) continue;
     var br = b.getBoundingClientRect();
-    var near = br.left >= ir.right - 8 && Math.abs(br.bottom - ir.bottom) <= 80;
-    var named = /전송|보내기|submit|send/i.test(label) || String(b.className || '').indexOf('submit') >= 0;
-    if (!near && !named) continue;
-    if (!near && named && Math.abs(br.top - ir.top) > 200) continue;
-    var d = near ? br.left - ir.right : 5000;
+    // 입력칸 오른쪽, 입력칸과 같은 높이에 있는 단추만
+    var near = br.left >= ir.right - 8 && br.top < ir.bottom + 8 && br.bottom > ir.top - 8;
+    if (!near) continue;
+    var d = br.left - ir.right;
     if (d < bestDist) { bestDist = d; best = b; }
   }
   if (best) {
