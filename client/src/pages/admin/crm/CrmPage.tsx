@@ -2780,7 +2780,8 @@ export function CrmPage() {
       setMode('existing');
       setContactPhone(snapshot.contactPhone);
       setSafePhone(snapshot.safePhone);
-      setContactUnknown(false);
+      // 번호 없이 저장된 부재·보류(숨고 고객 등)는 「전화번호 없음」으로 불러와 그대로 저장되게 한다
+      setContactUnknown(!snapshot.contactPhone.trim() && !snapshot.safePhone.trim());
       setCustomerName(snapshot.customerName);
       setPyeong(snapshot.pyeong);
       setIntakeKind(snapshot.kind);
