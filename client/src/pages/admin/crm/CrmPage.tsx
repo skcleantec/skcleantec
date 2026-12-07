@@ -125,6 +125,8 @@ import {
   summarizeMisoImport,
 } from '../../../utils/crmMisoImport';
 import type { MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
+import { applySoomgoQuotePlaceholdersToSteps } from '@shared/telecrmSoomgoQuotePlaceholders';
+import { resolveTelecrmSoomgoQuoteAutoMessageForSend } from '../../../api/telecrmSoomgoMessagePresets';
 import { BRIDGE_INQUIRY_LEAD_SOURCE_LABEL } from '@shared/inquiryLeadSourceDefaults';
 import { useCrmConsultationQuote } from '../../../hooks/useCrmConsultationQuote';
 import { telecrmQuotePayloadHasContent } from '@shared/telecrmConsultationQuote';
@@ -2654,6 +2656,43 @@ export function CrmPage() {
     });
     setSoomgoQuoteSending(true);
     try {
+      // 미소 고객 — 같은 「견적보내기」 서식(브랜드별)을 미소 창의 그 고객 방으로 보낸다
+      if (misoWebMode) {
+        if (quoteGrandTotal == null || !Number.isFinite(quoteGrandTotal)) {
+          showDispatchNotice('합계 견적이 없습니다. 항목을 추가한 뒤 다시 시도해 주세요.');
+          return;
+        }
+        const { item: preset } = await resolveTelecrmSoomgoQuoteAutoMessageForSend(t, activeOperatingCompanyId);
+        if (!preset?.isActive || !preset.steps.length) {
+          showDispatchNotice('견적보내기 서식이 꺼져 있거나 없습니다. 설정 → 숨고 프리셋 → 자동메시지에서 켜 주세요.');
+          return;
+        }
+        const filled = applySoomgoQuotePlaceholdersToSteps(preset.steps, {
+          customerName: name,
+          // 미소는 닉네임 칸이 고객번호라 호칭에는 고객명을 쓴다
+          nickname: /^\d{5,10}$/.test(nickname) ? name : nickname,
+          quoteTotalWon: quoteGrandTotal,
+          paybackWon: preset.paybackWon,
+          pyeong,
+        });
+        const misoSteps: MisoSendStep[] = [];
+        for (const st of filled) {
+          if (st.type === 'text') misoSteps.push({ type: 'text', text: st.text });
+          else for (const url of st.urls) misoSteps.push({ type: 'image', url });
+        }
+        const room = (await misoWeb.refresh())?.room ?? null;
+        const expected = lastIntakeChatIdRef.current?.trim() || '';
+        if (room && expected && /^\d{5,10}$/.test(expected) && room.customerId !== expected) {
+          showDispatchNotice('미소 창에 다른 고객 방이 열려 있어요. 이 고객 방을 연 뒤 다시 눌러 주세요.');
+          return;
+        }
+        const ok = await sendMisoWebSteps(misoSteps);
+        if (ok) {
+          emitCrmWorkAction({ kind: 'quote', amountWon: quoteGrandTotal ?? null });
+          showDispatchNotice('미소 채팅으로 견적 안내를 보냈습니다.');
+        }
+        return;
+      }
       const result = await sendSoomgoQuoteAutoMessage(t, {
         operatingCompanyId: activeOperatingCompanyId,
         customerName: name,
@@ -2712,6 +2751,9 @@ export function CrmPage() {
     reloadQuotes,
     showDispatchNotice,
     soomgoStatus,
+    misoWebMode,
+    misoWeb,
+    sendMisoWebSteps,
   ]);
 
   const applyFollowupFieldsToCrm = useCallback(
