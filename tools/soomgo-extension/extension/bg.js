@@ -1287,6 +1287,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (!info.url) return;
   const mine = await sess('soomgoTabId');
   if (tabId !== mine) return;
+  // 카카오·직접 로그인을 마치면 숨고가 첫 화면 등으로 보낸다 — 로그인됐으면 바로 채팅 목록으로(그래야 아래에서 보관됨)
+  if (!isProSession(info.url) && /^https:\/\/soomgo\.com\//.test(info.url) && !/\/login|\/sign/.test(info.url)) {
+    const pv = await chrome.storage.local.get('pendingLoginKey');
+    if (pv.pendingLoginKey) {
+      await sleep(600);
+      const authed = await runSafe(tabId, function () { return (document.cookie || '').indexOf('authToken=') >= 0; });
+      if (authed) chrome.tabs.update(tabId, { url: CHAT_LIST_URL }).catch(() => {});
+    }
+  }
   // 브랜드 전환 뒤 상담사가 숨고에 로그인을 마치면 그 로그인을 지금 브랜드로 저절로 보관
   if (isProSession(info.url)) {
     const v = await chrome.storage.local.get(['pendingLoginKey', 'currentBrand']);
