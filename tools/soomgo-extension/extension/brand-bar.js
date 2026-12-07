@@ -136,6 +136,14 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
       el.dataset.cbSgTop = '1';
     }
     // 화면 높이(100vh)로 짜인 칸은 줄 높이만큼 줄여 입력칸이 아래로 밀려 잘리지 않게
+    // 화면 높이에 딱 맞춘 틀(채팅방)만 막대 높이만큼 줄인다. 내용이 화면보다 긴 틀(채팅 목록 — 페이지째 스크롤)은 줄이면
+    // 아래 안내(숨고소개·고객센터)가 목록 위로 겹쳐 올라오므로 건드리지 않는다. 숨고는 화면을 바꿔도 같은 틀을 쓰므로 매번 다시 잰다.
+    const fits = [];
+    document.querySelectorAll('[data-cb-sg-h]').forEach((el) => {
+      el.style.removeProperty('height');
+      el.style.removeProperty('max-height');
+      delete el.dataset.cbSgH;
+    });
     let node = document.body;
     for (let d = 0; d < 5 && node; d++) {
       let next = null;
@@ -143,16 +151,17 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
         if (ch === bar) continue;
         const r = ch.getBoundingClientRect();
         if (r.height >= vh - 1 && getComputedStyle(ch).position !== 'fixed') {
-          if (!ch.dataset.cbSgH) {
-            ch.style.setProperty('height', `calc(100vh - ${H}px)`, 'important');
-            ch.style.setProperty('max-height', `calc(100vh - ${H}px)`, 'important');
-            ch.dataset.cbSgH = '1';
-          }
+          if (r.height <= vh + H + 2) fits.push(ch);
           next = ch;
           break;
         }
       }
       node = next;
+    }
+    for (const ch of fits) {
+      ch.style.setProperty('height', `calc(100vh - ${H}px)`, 'important');
+      ch.style.setProperty('max-height', `calc(100vh - ${H}px)`, 'important');
+      ch.dataset.cbSgH = '1';
     }
   }
   let pushT = null;

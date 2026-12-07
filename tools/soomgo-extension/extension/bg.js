@@ -196,6 +196,7 @@ function readAccountInPage() {
   return null;
 }
 
+let lastWatch = null;
 async function status(opts) {
   const t = await findSoomgoTab();
   const cur = await currentBrand();
@@ -209,7 +210,15 @@ async function status(opts) {
   }
   // 이 브랜드가 아닌 다른 브랜드 계정으로 로그인돼 있으면 「로그인 안 됨」으로 보고 일을 막는다(엉뚱한 계정으로 보내지 않게)
   const wrongAccount = Boolean(loggedIn && account && cur?.key && !(await accountFitsBrand(cur.key, account)));
-  const watch = opts && opts.light ? {} : loggedIn && !wrongAccount ? await pollWatchers(t) : await watchState();
+  // CRM 이 상태를 너무 자주 물어도(예전 CRM 화면 오류: 1초에 수백 번) 숨고 화면 감시는 1.5초에 한 번만 돈다 — 숨고 화면이 흔들리지 않게
+  let watch;
+  if (opts && opts.light) watch = {};
+  else if (!(loggedIn && !wrongAccount)) watch = await watchState();
+  else if (lastWatch && lastWatch.tabId === t.id && Date.now() - lastWatch.at < 1500) watch = await watchState();
+  else {
+    watch = await pollWatchers(t);
+    lastWatch = { tabId: t.id, at: Date.now() };
+  }
   return {
     ok: true,
     window: true,
