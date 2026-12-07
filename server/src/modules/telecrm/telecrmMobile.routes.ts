@@ -23,6 +23,7 @@ import {
 } from './telecrmMobileDispatch.service.js';
 import { countTelecrmAppsInTenant } from '../realtime/realtimeHub.js';
 import { notifyTelecrmMobileIncomingRing } from './telecrmMobileIncoming.service.js';
+import { notifyTelecrmMobileOpenFollowup } from './telecrmMobileOpenFollowup.service.js';
 import { resolveTelecrmOrderFormLink } from './telecrmOrderLink.service.js';
 import { loadTelecrmCustomerLinks } from './telecrmCustomerLinks.service.js';
 import { telecrmPublicLinkOrigin } from './telecrmCustomerLinks.logic.js';
@@ -78,6 +79,29 @@ router.post('/mobile-incoming-ring', async (req, res) => {
   } catch (e) {
     console.error('[telecrm/mobile-incoming-ring]', e);
     res.status(500).json({ error: '수신 알림 처리에 실패했습니다.' });
+  }
+});
+
+/** 앱 업무에서 이 부재·보류 고객에게 전화 — 같은 마케터 PC CRM 이 고객과 채팅방을 연다 */
+router.post('/mobile-open-followup', requireStaffPermission('followup.view'), async (req, res) => {
+  const tenantId = await requireTelecrmTenantAsync(req, res);
+  if (!tenantId) return;
+  const user = (req as unknown as { user: AuthPayload }).user;
+  const followupId = typeof req.body?.followupId === 'string' ? req.body.followupId.trim() : '';
+  if (!followupId) {
+    res.status(400).json({ error: 'followupId가 필요합니다.' });
+    return;
+  }
+  try {
+    const result = await notifyTelecrmMobileOpenFollowup(tenantId, user.userId, followupId);
+    if ('error' in result) {
+      res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
+      return;
+    }
+    res.json({ ok: true, wsDelivered: result.wsDelivered });
+  } catch (e) {
+    console.error('[telecrm/mobile-open-followup]', e);
+    res.status(500).json({ error: 'PC CRM 열기 알림에 실패했습니다.' });
   }
 });
 

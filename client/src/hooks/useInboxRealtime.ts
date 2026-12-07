@@ -226,15 +226,30 @@ export type TelecrmIncomingRingRtPayload = {
   inquiryId?: string | null;
   inquiryStatus?: string | null;
   address?: string | null;
+  /**
+   * 마케터 앱 업무에서 이 고객에게 전화를 걸었음(`telecrm:mobile-open`) — PC CRM 은 이 부재·보류(접수)를 불러오고
+   * 숨고·미소 채팅방까지 연다. 없으면 일반 휴대폰 수신 벨.
+   */
+  mobileOpen?: {
+    followupId: string | null;
+    inquiryId: string | null;
+    operatingCompanyId: string | null;
+  } | null;
 };
 
 function parseTelecrmIncomingRingPayload(d: unknown): TelecrmIncomingRingRtPayload | null {
   if (!d || typeof d !== 'object') return null;
   const o = d as Record<string, unknown>;
-  if (o.type !== 'telecrm:incoming-ring') return null;
+  if (o.type !== 'telecrm:incoming-ring' && o.type !== 'telecrm:mobile-open') return null;
   const phone = typeof o.phone === 'string' ? o.phone.replace(/\D/g, '') : '';
   if (phone.length < 4) return null;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+  const mobileOpen =
+    o.type === 'telecrm:mobile-open'
+      ? { followupId: str(o.followupId), inquiryId: str(o.inquiryId), operatingCompanyId: str(o.operatingCompanyId) }
+      : null;
   return {
+    mobileOpen,
     type: 'telecrm:incoming-ring',
     phone,
     match: typeof o.match === 'string' ? o.match : undefined,
