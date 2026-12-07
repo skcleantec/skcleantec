@@ -67,7 +67,15 @@ object MemoKit {
      * 입력칸 + 저장. inquiryId 가 없으면 입력을 막고 안내만 보인다.
      * onSaved(새 메모 전체) 로 화면을 다시 그린다.
      */
-    fun editor(activity: AppCompatActivity, inquiryId: String?, onSaved: (String) -> Unit): View {
+    fun editor(activity: AppCompatActivity, inquiryId: String?, onSaved: (String) -> Unit): View =
+        editor(activity, inquiryId, null, onSaved)
+
+    /**
+     * 접수가 있으면 접수 메모에, 없고 부재·보류만 있으면 부재·보류 메모에 덧붙인다(둘 다 PC CRM과 같은 칸).
+     */
+    fun editor(activity: AppCompatActivity, inquiryId: String?, followupId: String?, onSaved: (String) -> Unit): View {
+        val useFollowup = inquiryId.isNullOrBlank() && !followupId.isNullOrBlank()
+        val canSave = !inquiryId.isNullOrBlank() || useFollowup
         val c = activity
         val row = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -75,7 +83,7 @@ object MemoKit {
             setPadding(DetailKit.dp(c, 10), DetailKit.dp(c, 8), DetailKit.dp(c, 10), DetailKit.dp(c, 8))
         }
         val input = EditText(c).apply {
-            hint = if (inquiryId.isNullOrBlank()) "접수가 없어 메모를 저장할 곳이 없어요" else "통화 내용을 짧게 적어 주세요"
+            hint = if (!canSave) "접수·부재보류가 없어 메모를 저장할 곳이 없어요" else "통화 내용을 짧게 적어 주세요"
             textSize = 13f
             setTextColor(DetailKit.INK)
             setHintTextColor(Color.parseColor("#94A3B8"))
@@ -83,18 +91,18 @@ object MemoKit {
             setPadding(DetailKit.dp(c, 10), DetailKit.dp(c, 8), DetailKit.dp(c, 10), DetailKit.dp(c, 8))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             maxLines = 4
-            isEnabled = !inquiryId.isNullOrBlank()
+            isEnabled = canSave
         }
         row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val save = DetailKit.button(c, "저장", primary = true, heightDp = 38) {}
-        save.isEnabled = !inquiryId.isNullOrBlank()
+        save.isEnabled = canSave
         save.alpha = if (save.isEnabled) 1f else 0.4f
         row.addView(save, LinearLayout.LayoutParams(DetailKit.dp(c, 58), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginStart = DetailKit.dp(c, 6)
         })
         save.setOnClickListener {
             val text = input.text.toString().trim().replace('\n', ' ')
-            if (text.isEmpty() || inquiryId.isNullOrBlank()) return@setOnClickListener
+            if (text.isEmpty() || !canSave) return@setOnClickListener
             val store = TokenStore.get(c)
             val token = store.getToken() ?: return@setOnClickListener
             save.isEnabled = false
@@ -104,11 +112,16 @@ object MemoKit {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         // 저장 직전 PC 메모를 다시 읽어 그 뒤에 붙인다 (PC에서 고친 내용이 지워지지 않게)
-                        val current = DetailKit.str(api.getInquiry(token, inquiryId).getOrThrow(), "memo")
+                        val current = if (useFollowup) {
+                            DetailKit.str(api.getFollowup(token, followupId!!).getOrThrow(), "memo")
+                        } else {
+                            DetailKit.str(api.getInquiry(token, inquiryId!!).getOrThrow(), "memo")
+                        }
                         val who = store.getUserName()?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
                         val line = "[${DetailKit.nowStamp()}$who] $text"
                         val next = if (current.isBlank()) line else "${current.trimEnd()}\n$line"
-                        api.patchInquiryMemo(token, inquiryId, next).getOrThrow()
+                        if (useFollowup) api.patchFollowupMemo(token, followupId!!, next).getOrThrow()
+                        else api.patchInquiryMemo(token, inquiryId!!, next).getOrThrow()
                         next
                     }
                 }
@@ -117,7 +130,7 @@ object MemoKit {
                 result.onSuccess { memo ->
                     input.setText("")
                     (c.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0)
-                    Toast.makeText(c, "메모를 저장했어요 (PC 접수 메모에도 보여요)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(c, if (useFollowup) "메모를 저장했어요 (PC 부재보류 메모에도 보여요)" else "메모를 저장했어요 (PC 접수 메모에도 보여요)", Toast.LENGTH_SHORT).show()
                     onSaved(memo)
                 }.onFailure {
                     Toast.makeText(c, it.message ?: "메모를 저장하지 못했어요", Toast.LENGTH_LONG).show()

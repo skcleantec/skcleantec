@@ -210,6 +210,29 @@ class ApiClient(private val baseUrl: String) {
             .map { it.optString("url") }
     }
 
+    /** 부재·보류 한 건 (메모 저장 직전 최신 메모 읽기용) */
+    fun getFollowup(token: String, followupId: String): Result<JSONObject> {
+        val id = java.net.URLEncoder.encode(followupId, Charsets.UTF_8.name())
+        return authorizedGet("/api/order-followups/$id", token).map { it.optJSONObject("item") ?: it }
+    }
+
+    /** 부재·보류 메모 바꾸기 — PC CRM 부재보류 메모와 같은 칸 (기록에 「메모」로 남음) */
+    fun patchFollowupMemo(token: String, followupId: String, memo: String): Result<Unit> = runCatching {
+        val body = JSONObject().put("memo", memo).toString().toRequestBody(jsonMedia)
+        val request = Request.Builder()
+            .url("$baseUrl/api/order-followups/${java.net.URLEncoder.encode(followupId, "UTF-8")}")
+            .addHeader("Authorization", "Bearer $token")
+            .patch(body)
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                val raw = response.body?.string().orEmpty()
+                val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                throw IllegalStateException(err?.takeIf { it.isNotBlank() } ?: "메모 저장 실패 (${response.code})")
+            }
+        }
+    }
+
     /** 접수 메모 바꾸기 — PC 접수 메모와 같은 칸 */
     fun patchInquiryMemo(token: String, inquiryId: String, memo: String): Result<Unit> = runCatching {
         val body = JSONObject().put("memo", memo).toString().toRequestBody(jsonMedia)

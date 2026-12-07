@@ -102,6 +102,43 @@ object CustomerSheets {
         }
     }
 
+    /** 부재·보류 메모 창 — 업무 목록에서 바로 메모 쓰기·지난 메모 보기 (PC 부재보류 메모와 같은 칸) */
+    fun openFollowupMemo(activity: AppCompatActivity, row: JSONObject, onSaved: (String) -> Unit) {
+        val c = activity
+        val root = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, DetailKit.dp(c, 16))
+        }
+        val t = Target(DetailKit.str(row, "customerName").ifBlank { DetailKit.str(row, "nickname") }, DetailKit.str(row, "customerPhone"), null)
+        root.addView(header(c, "메모", t))
+        val card = DetailKit.card(c)
+        val entriesSlot = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        fun draw(memo: String) {
+            entriesSlot.removeAllViews()
+            val entries = MemoKit.parse(memo)
+            if (entries.isEmpty()) {
+                entriesSlot.addView(DetailKit.divider(c))
+                entriesSlot.addView(DetailKit.text(c, "아직 메모가 없어요.", 12f, DetailKit.MUTED).apply {
+                    setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 10), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+                })
+            } else {
+                entriesSlot.addView(MemoKit.entriesView(c, entries))
+            }
+        }
+        card.addView(MemoKit.editor(activity, null, DetailKit.str(row, "id").ifBlank { null }) { saved ->
+            row.put("memo", saved)
+            draw(saved)
+            onSaved(saved)
+        })
+        card.addView(entriesSlot)
+        draw(DetailKit.str(row, "memo"))
+        root.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = DetailKit.dp(c, 12)
+            marginEnd = DetailKit.dp(c, 12)
+        })
+        sheet(activity, root).show()
+    }
+
     // ── 부재·보류 접촉 이력 ───────────────────────────
 
     /** 목록 한 줄 요약: 「부재 3회 · 통화 5회(연결 1) · 마지막 12/04 15:20 부재」 — 이력이 없으면 null */

@@ -343,7 +343,7 @@ class WorkFragment : Fragment() {
                 setPadding(0, DetailKit.dp(c, 2), 0, 0)
             })
         }
-        // 버튼 줄: 통화 · 부재+1 · 발주서 · 미소/숨고 채팅방
+        // 버튼 줄: 통화 · 부재+1 · 메모 · 발주서 · 미소/숨고 채팅방
         val deferCount = row.optInt("deferCount", 0)
         val callBtn = DetailKit.button(c, "통화", primary = true, heightDp = 34) {
             if (phone.length < 4) return@button
@@ -358,7 +358,12 @@ class WorkFragment : Fragment() {
         val issueBtn = DetailKit.button(c, "발주서", accent = true, heightDp = 34) {
             com.skcleantec.telecrm.ui.CustomerSheets.openOrderIssueFrom(c, row, phone)
         }
-        val buttons = mutableListOf(callBtn, deferBtn, issueBtn)
+        val memoBtn = DetailKit.button(c, "메모", heightDp = 34) {
+            (activity as? androidx.appcompat.app.AppCompatActivity)?.let { a ->
+                com.skcleantec.telecrm.ui.CustomerSheets.openFollowupMemo(a, row) { renderList(null) }
+            }
+        }
+        val buttons = mutableListOf(callBtn, deferBtn, memoBtn, issueBtn)
         com.skcleantec.telecrm.ui.CustomerSheets.misoRoomButton(c, DetailKit.source(row), heightDp = 34)?.let {
             it.text = "미소"
             buttons += it

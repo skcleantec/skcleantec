@@ -192,7 +192,6 @@ class IncomingCallDetailActivity : AppCompatActivity() {
                 card.addView(DetailKit.kvTable(c, listOf(
                     DetailKit.Kv("평수", TelecrmLookupDetailRenderer.pyeong(fu)),
                     DetailKit.Kv("주소", DetailKit.str(fu, "address"), wide = true),
-                    DetailKit.Kv("메모", DetailKit.str(fu, "memo"), wide = true),
                 )))
             }
             inquirySlot.addView(card)
@@ -219,13 +218,19 @@ class IncomingCallDetailActivity : AppCompatActivity() {
     private fun bindMemo() {
         memoSlot.removeAllViews()
         val c = this
-        if (memoText.isBlank()) memoText = DetailKit.str(inquiry(), "memo")
+        val fuId = DetailKit.str(followup(), "id").ifBlank { null }
+        if (memoText.isBlank()) memoText = if (inquiryId() != null) DetailKit.str(inquiry(), "memo") else DetailKit.str(followup(), "memo")
         val card = DetailKit.card(c)
-        card.addView(DetailKit.cardHeader(c, "통화 메모", note = if (inquiryId() != null) "PC 접수 메모에도 저장돼요" else null))
+        val note = when {
+            inquiryId() != null -> "PC 접수 메모에도 저장돼요"
+            fuId != null -> "PC 부재보류 메모에도 저장돼요"
+            else -> null
+        }
+        card.addView(DetailKit.cardHeader(c, "통화 메모", note = note))
         card.addView(DetailKit.divider(c))
-        card.addView(MemoKit.editor(this, inquiryId()) { saved ->
+        card.addView(MemoKit.editor(this, inquiryId(), fuId) { saved ->
             memoText = saved
-            inquiry()?.put("memo", saved)
+            if (inquiryId() != null) inquiry()?.put("memo", saved) else followup()?.put("memo", saved)
             bindMemo()
         })
         val entries = MemoKit.parse(memoText)
