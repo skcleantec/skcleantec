@@ -25,8 +25,9 @@ router.post('/lookup', requireStaffPermission('crm.view', 'crm.settings'), async
       rows: parsed.rows,
     });
     res.json({ customers });
-  } catch {
-    console.error('[telecrm/soomgo-customers/lookup] failed');
+  } catch (e) {
+    const err = e instanceof Error ? `${e.name}: ${e.message.slice(0, 300)}` : 'unknown';
+    console.error('[telecrm/soomgo-customers/lookup] failed', err);
     res.status(500).json({ error: '숨고 고객 상태를 불러오지 못했습니다.' });
   }
 });

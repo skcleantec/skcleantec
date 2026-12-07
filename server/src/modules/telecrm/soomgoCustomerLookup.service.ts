@@ -54,6 +54,7 @@ async function loadInquiries(tenantId: string, operatingCompanyId: string, keys:
   return rows.map(toStored);
 }
 
+// order_followups 에는 address_detail 칸이 없다(주소 한 칸) — 그 칸을 읽으려다 조회 전체가 실패했었다
 async function loadFollowups(tenantId: string, operatingCompanyId: string, keys: string[]) {
   if (keys.length === 0) return [];
   const rows = await prisma.$queryRaw<RawRow[]>`
@@ -66,7 +67,7 @@ async function loadFollowups(tenantId: string, operatingCompanyId: string, keys:
       customer_phone AS "customerPhone",
       customer_phone_2 AS "customerPhone2",
       address,
-      address_detail AS "addressDetail",
+      NULL::text AS "addressDetail",
       lead_source AS "leadSource",
       updated_at AS "updatedAt"
     FROM order_followups
