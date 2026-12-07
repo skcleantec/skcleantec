@@ -140,14 +140,20 @@ export function useCrmSoomgoBridge({
     await applyTelecrmSoomgoSplitLayout(arrangeSoomgoBridgeLayout, { resizeCrm: isPopup });
   }, [isPopup]);
 
+  // CRM 이 넘기는 콜백은 렌더마다 새로 만들어질 수 있다 — 상태 조회 함수가 매번 바뀌어 숨고 상태를 1초에 수백 번 묻던 문제를 막는다
+  const onImportPhoneRef = useRef(onImportPhone);
+  onImportPhoneRef.current = onImportPhone;
+  const statusChatRef = useRef<{ chatId: string | null; nickname: string | null }>({ chatId: null, nickname: null });
+  statusChatRef.current = { chatId: status?.chatId ?? null, nickname: status?.nickname ?? null };
+
   const applyCallPhone = useCallback(
     async (phone: string, nickname?: string | null) => {
       setPreview((prev) =>
         prev
           ? { ...prev, phone, safePhone: phone }
           : {
-              chatId: status?.chatId ?? null,
-              nickname: nickname ?? status?.nickname ?? null,
+              chatId: statusChatRef.current.chatId,
+              nickname: nickname ?? statusChatRef.current.nickname,
               phone,
               safePhone: phone,
               address: null,
@@ -157,13 +163,13 @@ export function useCrmSoomgoBridge({
               customerMessages: [],
             },
       );
-      onImportPhone?.(phone);
+      onImportPhoneRef.current?.(phone);
       const result = await telecrmPrefillPhone(phone, { customerMatch: 'new' });
       const notice = telecrmDispatchNotice(result, 'prefill');
       if (notice) notify(notice);
       notify('숨고 안심번호가 연락처에 입력되었습니다.');
     },
-    [notify, onImportPhone, status?.chatId, status?.nickname],
+    [notify],
   );
 
   const handlePendingCall = useCallback(
@@ -318,6 +324,9 @@ export function useCrmSoomgoBridge({
     [bridgeManifest, notify],
   );
 
+  // 주기 조회는 한 줄기만 돈다 — 함수가 새로 만들어져도 다시 시작하지 않고 최신 함수를 ref 로 부른다
+  const pollFnsRef = useRef({ refreshStatus, ensureCallWatch, ensureChatWatch, bridgeManifest });
+  pollFnsRef.current = { refreshStatus, ensureCallWatch, ensureChatWatch, bridgeManifest };
   useEffect(() => {
     if (!pollEnabled) return;
     let cancelled = false;
@@ -330,7 +339,14 @@ export function useCrmSoomgoBridge({
         timer = window.setTimeout(poll, 6000);
         return;
       }
-      const s = await refreshStatus({ lite: true });
+      const { refreshStatus, ensureCallWatch, ensureChatWatch, bridgeManifest } = pollFnsRef.current;
+      let s: SoomgoBridgeStatus;
+      try {
+        s = await refreshStatus({ lite: true });
+      } catch {
+        if (!cancelled) timer = window.setTimeout(poll, 12000);
+        return;
+      }
       if (cancelled) return;
       if (!s.bridgeRunning) failStreak = Math.min(failStreak + 1, 6);
       else failStreak = 0;
@@ -365,7 +381,7 @@ export function useCrmSoomgoBridge({
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [bridgeManifest, pollEnabled, refreshStatus, ensureCallWatch, ensureChatWatch]);
+  }, [pollEnabled]);
 
   useEffect(() => {
     if (!pollEnabled) return;
