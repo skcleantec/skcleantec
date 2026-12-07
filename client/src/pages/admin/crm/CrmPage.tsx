@@ -206,6 +206,19 @@ function sameIntakeDraftCustomer(a: CrmIntakeDraft, b: CrmIntakeDraft): boolean 
   return mine.some((p) => theirs.includes(p));
 }
 
+/** 미소 「방 개수」 글 → 방 수 (「거실 + 방 3개 이상」→3, 「방 2개」→2, 「투룸」→2, 「원룸」→1) */
+function parseMisoRoomCount(raw: string | null | undefined): string {
+  const t = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const m = t.match(/방\s*(\d{1,2})\s*개/) ?? t.match(/(\d{1,2})\s*개\s*이상/) ?? t.match(/(\d{1,2})\s*룸/);
+  if (m) return String(parseInt(m[1], 10));
+  if (/원룸/.test(t)) return '1';
+  if (/투룸/.test(t)) return '2';
+  if (/쓰리룸/.test(t)) return '3';
+  if (/포룸/.test(t)) return '4';
+  return '';
+}
+
 export function CrmPage() {
   const [searchParams] = useSearchParams();
   const isPopup = searchParams.get('popup') === '1';
@@ -1487,6 +1500,8 @@ export function CrmPage() {
         data.orderDetail?.serviceTypeDetail,
         data.orderDetail?.roomLayout,
       ]);
+      // 미소 「방 개수」는 「거실 + 방 3개 이상」·「방 2개」·「투룸」처럼 온다 — 방 수만 뽑는다(화장실·베란다는 미소에 없음)
+      const misoRoomCount = parseMisoRoomCount(data.orderDetail?.roomLayout);
 
       setContactPhone(data.phone?.trim() ?? '');
       setSafePhone('');
@@ -1503,7 +1518,7 @@ export function CrmPage() {
         address,
         preferredMoveInCleanYmd: preferredYmd,
         requestMemo,
-        roomCount: '',
+        roomCount: misoRoomCount,
         bathroomCount: '',
         balconyCount: '',
         propertyType: choice.propertyType,
@@ -1518,6 +1533,12 @@ export function CrmPage() {
         goldDb: false,
         leadSource: BRIDGE_INQUIRY_LEAD_SOURCE_LABEL.miso,
         extractPlatform: 'miso',
+      });
+      setIntakeStructure({
+        roomCount: misoRoomCount,
+        bathroomCount: '',
+        balconyCount: '',
+        ...choice,
       });
       setIntakeIdentity({
         customerName: name,
@@ -2043,9 +2064,21 @@ export function CrmPage() {
         const fu = hit?.followups?.find((f) => same(f.nickname)) ?? hit?.followups?.find((f) => same(f.customerName)) ?? null;
         const inq = hit?.inquiries?.find((i) => same(i.nickname)) ?? hit?.inquiries?.find((i) => same(i.customerName)) ?? null;
         if (saved.kind === 'followup' && fu) {
-          applyFollowupFieldsRef.current(crmFollowupApplyFromLookupRow(fu), { notice: savedNotice });
+          const snap = crmFollowupApplyFromLookupRow(fu);
+          applyFollowupFieldsRef.current(snap, { notice: savedNotice });
           lastIntakeChatIdRef.current = chatId;
           intakeOriginRef.current = 'soomgo';
+          // 저장된 기록에 방·화장실·베란다·평수·주소 등이 비어 있으면 숨고 요청서에서 마저 채운다(저장된 값은 그대로)
+          const needsMore = !snap.roomCount.trim() || !snap.bathroomCount.trim() || !snap.pyeong.trim() || !snap.address.trim();
+          if (needsMore) {
+            const full = await soomgoExtRequest('extract', { noPhoneConsult: true, noSafePhone: true }, 120000);
+            if (full?.ok && String(full.chatId ?? '') === chatId && lastIntakeChatIdRef.current === chatId) {
+              const { ok: _ok2, ...rest2 } = full;
+              void _ok2;
+              followupSoomgoMergeRef.current = snap;
+              handleSoomgoImport(rest2 as unknown as SoomgoExtractedChat);
+            }
+          }
           return;
         }
         work.noteLoad('soomgo');
