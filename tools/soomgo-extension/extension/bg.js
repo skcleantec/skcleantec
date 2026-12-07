@@ -60,6 +60,13 @@ function clampBounds(b) {
   return r;
 }
 
+/** 숨고 창을 새로 띄우거나 옮기면 윈도우가 다른 크롬 창을 앞으로 올릴 때가 있다 — CRM 창을 다시 앞으로 */
+async function refocusCrm(windowId) {
+  if (windowId == null) return;
+  await sleep(150);
+  await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+}
+
 async function placeWindow(args) {
   const bounds = clampBounds(args?.bounds);
   const focused = Boolean(args?.focus);
@@ -1146,8 +1153,11 @@ async function handle(msg) {
       return { ok: true, version: chrome.runtime.getManifest().version };
     case 'status':
       return status();
-    case 'place':
-      return placeWindow(a);
+    case 'place': {
+      const r = await placeWindow(a);
+      if (!a.focus) await refocusCrm(msg.fromWindowId);
+      return r;
+    }
     case 'show': {
       const t = await requireTab();
       await chrome.windows.update(t.windowId, { focused: true, state: 'normal' });
@@ -1309,6 +1319,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (!msg || msg.kind !== 'req') return;
+  // 숨고 창을 띄운 뒤 CRM 창을 다시 앞으로 — 다른 크롬 창이 앞에 뜨지 않게
+  if (sender && sender.tab && sender.tab.windowId != null) msg.fromWindowId = sender.tab.windowId;
   const busyFree = msg.cmd === 'ping' || msg.cmd === 'status';
   const job = async () => {
     try {

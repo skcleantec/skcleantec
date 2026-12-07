@@ -225,8 +225,15 @@ async function handle(msg) {
       const tab = await findMisoTab();
       return { ok: true, version, misoOpen: Boolean(tab) };
     }
-    case 'place':
-      return placeMisoWindow(msg.args);
+    case 'place': {
+      const r = await placeMisoWindow(msg.args);
+      // 미소 창을 새로 띄우거나 옮기면 윈도우가 다른 크롬 창을 앞으로 올릴 때가 있다 — CRM 창을 다시 앞으로
+      if (!(msg.args && msg.args.focus) && msg.fromWindowId != null) {
+        await new Promise((r2) => setTimeout(r2, 150));
+        await chrome.windows.update(msg.fromWindowId, { focused: true }).catch(() => {});
+      }
+      return r;
+    }
     case 'fetchImage':
       return fetchImage(msg.args);
     case 'show': {
@@ -285,6 +292,8 @@ async function handle(msg) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg) return false;
   if (msg.kind === 'req') {
+    // 미소 창을 띄운 뒤 CRM 창을 다시 앞으로 — 다른 크롬 창이 앞에 뜨지 않게
+    if (sender && sender.tab && sender.tab.windowId != null) msg.fromWindowId = sender.tab.windowId;
     handle(msg).then(sendResponse, (e) => sendResponse({ ok: false, code: 'EXT_ERROR', error: String(e?.message || e) }));
     return true;
   }
