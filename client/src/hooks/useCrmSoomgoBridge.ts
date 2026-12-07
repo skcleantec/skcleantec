@@ -118,6 +118,11 @@ export function useCrmSoomgoBridge({
   const lastSyncedWatchKeyRef = useRef('');
   const notify = useCallback((msg: string) => onDispatchNotice?.(msg), [onDispatchNotice]);
 
+  // 열 때 브랜드가 아직 안 정해졌으면(CRM 을 막 연 직후) 잠깐 기다리기 위해 최신 값을 둔다
+  const operatingCompanyIdRef = useRef(operatingCompanyId);
+  operatingCompanyIdRef.current = operatingCompanyId;
+  const brandNameRef = useRef(brandName);
+  brandNameRef.current = brandName;
   const prevOperatingCompanyIdRef = useRef(operatingCompanyId);
   useEffect(() => {
     if (prevOperatingCompanyIdRef.current === operatingCompanyId) return;
@@ -411,11 +416,19 @@ export function useCrmSoomgoBridge({
       const token = getToken();
       if (!token) throw new Error('로그인이 필요합니다.');
       const viaExtension = getSoomgoTransport() === 'extension';
+      // 크롬 확장 방식은 작업 브랜드로 숨고 계정을 고른다 — CRM 을 막 열어 브랜드를 아직 불러오는 중이면 최대 8초 기다린다
+      let brandId = operatingCompanyId;
+      if (viaExtension && !brandId) {
+        for (let i = 0; i < 40 && !operatingCompanyIdRef.current; i++) {
+          await new Promise((r) => window.setTimeout(r, 200));
+        }
+        brandId = operatingCompanyIdRef.current;
+      }
       const [, creds] = await Promise.all([
         startSoomgoBridge(screen),
         // 크롬 확장 방식도 숨고 연동 프로그램처럼 브랜드별 숨고 계정으로 로그인한다(보관 로그인이 없거나 안 살아날 때)
         viaExtension
-          ? fetchTelecrmSoomgoCredentials(token, operatingCompanyId).catch(() => ({
+          ? fetchTelecrmSoomgoCredentials(token, brandId).catch(() => ({
               email: '',
               password: '',
               loginMode: 'email' as const,
@@ -423,7 +436,7 @@ export function useCrmSoomgoBridge({
           : fetchTelecrmSoomgoCredentials(token, operatingCompanyId),
       ]);
       if (viaExtension) {
-        setSoomgoExtensionBrand(operatingCompanyId, brandName ?? null);
+        setSoomgoExtensionBrand(brandId, brandNameRef.current ?? brandName ?? null);
         if (creds.loginMode === 'kakao') {
           notify('카카오 로그인 브랜드입니다. 숨고 창에서 로그인이 필요하면 「카카오로 시작하기」를 직접 눌러 주세요.');
         }

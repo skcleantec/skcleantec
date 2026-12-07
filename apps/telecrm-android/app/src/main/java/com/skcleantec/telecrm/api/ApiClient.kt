@@ -268,10 +268,19 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
-    fun listFollowups(token: String, platform: String?, status: String?, offset: Int, limit: Int = 30): Result<JSONObject> {
+    fun listFollowups(token: String, platform: String?, status: String?, offset: Int, limit: Int = 30, query: String = ""): Result<JSONObject> {
         val q = mutableListOf("limit=$limit", "offset=$offset")
         if (!platform.isNullOrBlank()) q += "platform=$platform"
         if (!status.isNullOrBlank()) q += "status=$status"
+        val text = query.trim()
+        if (text.isNotEmpty()) {
+            val enc = java.net.URLEncoder.encode(text, "UTF-8")
+            // q = 이름·아이디(닉네임)·전화번호 중 하나. q 를 모르는 예전 서버도 이름·전화번호로는 찾게 같이 보낸다
+            q += "q=$enc"
+            val digits = text.filter { it.isDigit() }
+            if (digits.length >= 4 && digits.length == text.replace("-", "").replace(" ", "").length) q += "phone=$digits"
+            else q += "customerName=$enc"
+        }
         return authorizedGet("/api/order-followups?${q.joinToString("&")}", token)
     }
 

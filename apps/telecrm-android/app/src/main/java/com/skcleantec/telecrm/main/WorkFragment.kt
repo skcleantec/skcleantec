@@ -48,6 +48,10 @@ class WorkFragment : Fragment() {
 
     private var platform: String? = null // soomgo / miso
     private var status: String? = null
+    /** 고객 찾기 — 이름·아이디(닉네임)·전화번호 중 하나 */
+    private var query: String = ""
+    private val searchHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var searchRun: Runnable? = null
     private val rows = mutableListOf<JSONObject>()
     private var total = 0
     private var loadingList = false
@@ -86,6 +90,7 @@ class WorkFragment : Fragment() {
         binding.content.addView(dateText)
         binding.content.addView(statsSlot)
         binding.content.addView(filterSlot)
+        binding.content.addView(searchBox())
         binding.content.addView(listCard)
         renderStats(null, null)
         renderFilters()
@@ -179,6 +184,65 @@ class WorkFragment : Fragment() {
 
     // ── 부재·보류 거르기 ─────────────────────────────
 
+    /** 작은 검색칸 — 글자를 멈추면 0.4초 뒤 찾는다 */
+    private fun searchBox(): View {
+        val c = requireContext()
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = DetailKit.rounded(Color.WHITE, 10, c, Color.parseColor("#CBD5E1"))
+            setPadding(DetailKit.dp(c, 10), 0, DetailKit.dp(c, 4), 0)
+        }
+        row.addView(DetailKit.text(c, "⌕", 15f, DetailKit.MUTED))
+        val input = android.widget.EditText(c).apply {
+            hint = "이름 · 아이디 · 전화번호"
+            textSize = 13f
+            setSingleLine(true)
+            background = null
+            setPadding(DetailKit.dp(c, 6), 0, DetailKit.dp(c, 4), 0)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+        }
+        val clear = DetailKit.text(c, "✕", 13f, DetailKit.MUTED).apply {
+            setPadding(DetailKit.dp(c, 8), DetailKit.dp(c, 6), DetailKit.dp(c, 8), DetailKit.dp(c, 6))
+            visibility = View.GONE
+            contentDescription = "검색어 지우기"
+            setOnClickListener { input.setText("") }
+        }
+        fun search(now: Boolean) {
+            searchRun?.let { searchHandler.removeCallbacks(it) }
+            val next = input.text.toString().trim()
+            val r = Runnable {
+                if (_binding == null || next == query) return@Runnable
+                query = next
+                loadFollowups(reset = true)
+            }
+            searchRun = r
+            if (now) r.run() else searchHandler.postDelayed(r, 400)
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                clear.visibility = if (e.isNullOrEmpty()) View.GONE else View.VISIBLE
+                search(false)
+            }
+        })
+        input.setOnEditorActionListener { v, _, _ ->
+            search(true)
+            (c.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.hideSoftInputFromWindow(v.windowToken, 0)
+            true
+        }
+        row.addView(input, LinearLayout.LayoutParams(0, DetailKit.dp(c, 36), 1f))
+        row.addView(clear)
+        return row.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = DetailKit.dp(c, 6)
+            }
+        }
+    }
+
     private fun renderFilters() {
         val c = requireContext()
         filterSlot.removeAllViews()
@@ -240,16 +304,30 @@ class WorkFragment : Fragment() {
         loadingList = true
         val offset = if (reset) 0 else rows.size
         lifecycleScope.launch {
+            val q = query
             val res = withContext(Dispatchers.IO) {
                 com.skcleantec.telecrm.ui.BrandKit.ensure(apiClient, token)
-                apiClient.listFollowups(token, platform, status, offset)
+                apiClient.listFollowups(token, platform, status, offset, query = q)
+            }
+            if (q != query) {
+                loadingList = false
+                return@launch // 검색어가 바뀌는 중 — 새 검색 결과를 기다린다
             }
             loadingList = false
             if (_binding == null) return@launch
             res.onSuccess { json ->
                 if (reset) rows.clear()
                 val items = json.optJSONArray("items")
-                if (items != null) for (i in 0 until items.length()) items.optJSONObject(i)?.let { rows += it }
+                // 숫자로 찾으면 전화번호·아이디에 그 숫자가 실제로 들어 있는 고객만 (예전 서버는 끝 4자리로만 거른다)
+                val qDigits = q.filter { it.isDigit() }
+                val digitsOnly = qDigits.length >= 4 && qDigits.length == q.replace("-", "").replace(" ", "").length
+                if (items != null) for (i in 0 until items.length()) items.optJSONObject(i)?.let { r ->
+                    if (digitsOnly) {
+                        val hay = listOf("customerPhone", "customerPhone2", "nickname").joinToString("|") { k -> DetailKit.str(r, k).filter { ch -> ch.isDigit() } }
+                        if (!hay.contains(qDigits)) return@let
+                    }
+                    rows += r
+                }
                 total = json.optInt("total", rows.size)
                 renderFilters()
                 renderList(null)
@@ -262,7 +340,7 @@ class WorkFragment : Fragment() {
         listCard.removeAllViews()
         (listCard.layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 6)
         if (error != null || rows.isEmpty()) {
-            listCard.addView(DetailKit.text(c, error ?: "부재·보류 고객이 없어요.", 12f, DetailKit.MUTED).apply {
+            listCard.addView(DetailKit.text(c, error ?: if (query.isNotBlank()) "「$query」 고객을 찾지 못했어요." else "부재·보류 고객이 없어요.", 12f, DetailKit.MUTED).apply {
                 setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12), DetailKit.dp(c, 12))
             })
             return
