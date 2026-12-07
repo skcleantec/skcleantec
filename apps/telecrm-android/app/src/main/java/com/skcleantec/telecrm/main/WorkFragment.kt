@@ -240,7 +240,10 @@ class WorkFragment : Fragment() {
         loadingList = true
         val offset = if (reset) 0 else rows.size
         lifecycleScope.launch {
-            val res = withContext(Dispatchers.IO) { apiClient.listFollowups(token, platform, status, offset) }
+            val res = withContext(Dispatchers.IO) {
+                com.skcleantec.telecrm.ui.BrandKit.ensure(apiClient, token)
+                apiClient.listFollowups(token, platform, status, offset)
+            }
             loadingList = false
             if (_binding == null) return@launch
             res.onSuccess { json ->
@@ -297,6 +300,12 @@ class WorkFragment : Fragment() {
             ellipsize = android.text.TextUtils.TruncateAt.END
             maxWidth = DetailKit.dp(c, 120)
         })
+        // 브랜드 두 글자(타나·SK) — 브랜드가 둘 이상인 업체만
+        com.skcleantec.telecrm.ui.BrandKit.chip(c, DetailKit.str(row, "operatingCompanyId"))?.let { chip ->
+            top.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = DetailKit.dp(c, 5)
+            })
+        }
         DetailKit.source(row)?.let { src ->
             top.addView(DetailKit.sourceChip(c, src), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginStart = DetailKit.dp(c, 5)
@@ -350,6 +359,9 @@ class WorkFragment : Fragment() {
             TelecrmCallHelper.dial(c, phone)
             tokenStore.getToken()?.let { t ->
                 TelecrmCallHelper.logCall(c, apiClient, t, phone, "OUTBOUND", DetailKit.str(row, "inquiryId").ifBlank { null }, "existing")
+                // 켜져 있는 PC CRM 에도 이 고객을 불러오고 숨고·미소 채팅방까지 연다
+                val fid = DetailKit.str(row, "id")
+                if (fid.isNotBlank()) Thread { apiClient.notifyMobileOpenFollowup(t, fid) }.start()
             }
         }.apply { background = DetailKit.rounded(DetailKit.GREEN, 9, c) }
         val deferBtn = DetailKit.button(c, if (deferCount > 0) "부재+1 ($deferCount)" else "부재+1", heightDp = 34) { defer(row) }.apply {

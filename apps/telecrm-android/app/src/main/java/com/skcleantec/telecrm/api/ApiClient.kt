@@ -425,6 +425,20 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /**
+     * 업무에서 이 부재·보류 고객에게 전화를 걸 때 — 켜져 있는 PC CRM 이 그 고객을 불러오고 숨고·미소 채팅방까지 연다.
+     * PC CRM 이 안 켜져 있으면 아무 일도 없다. 실패해도 전화에는 영향 없음.
+     */
+    fun notifyMobileOpenFollowup(token: String, followupId: String): Result<Unit> = runCatching {
+        val body = JSONObject().put("followupId", followupId).toString().toRequestBody(jsonMedia)
+        val request = Request.Builder()
+            .url("$baseUrl/api/crm/mobile-open-followup")
+            .addHeader("Authorization", "Bearer $token")
+            .post(body)
+            .build()
+        client.newCall(request).execute().use { /* 응답은 보지 않는다 */ }
+    }
+
     /** SIM 수신 — PC CRM(브라우저)에 고객 lookup 실시간 전달 */
     fun notifyMobileIncomingRing(token: String, phone: String): Result<Unit> {
         return runCatching {

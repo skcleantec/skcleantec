@@ -79,7 +79,7 @@ import { CrmQuickScheduleDrawer } from '../../../components/crm/quick-schedule/C
 import { CrmQuickScheduleCenterNotice } from '../../../components/crm/quick-schedule/CrmQuickScheduleCenterNotice';
 import { buildQuickScheduleSnapshot } from '../../../components/crm/quick-schedule/quickScheduleSnapshot';
 import { useCrmPanelUrl } from '../../../hooks/useCrmPanelUrl';
-import { useTelecrmIncomingRingRealtime } from '../../../hooks/useInboxRealtime';
+import { useTelecrmIncomingRingRealtime, type TelecrmIncomingRingRtPayload } from '../../../hooks/useInboxRealtime';
 import type { CrmOrderIssueSeed } from '../../../components/orderform/OrderIssueInlinePanel';
 import { crmIntakeRequiredPermission, resolveCrmIntakeCustomerName } from '../../../components/crm/intake/crmIntakeValidation';
 import {
@@ -1029,9 +1029,49 @@ export function CrmPage() {
     ],
   );
 
+  /**
+   * 마케터 앱 업무에서 전화를 걸면 — PC CRM 에도 그 고객(부재·보류)을 불러오고 숨고·미소 채팅방까지 연다.
+   * 다른 브랜드 고객이면 작업 브랜드를 먼저 바꾸고(숨고 계정도 따라 바뀜) 브랜드가 바뀐 뒤 불러온다.
+   */
+  const pendingMobileOpenRef = useRef<{ followupId: string; brandId: string | null; at: number } | null>(null);
+  const runMobileOpenRef = useRef<(followupId: string) => void>(() => {});
+  const applyRingOrOpen = useCallback(
+    (payload: TelecrmIncomingRingRtPayload) => {
+      const mo = payload.mobileOpen;
+      if (!mo?.followupId) {
+        applyMobileIncomingRing(payload);
+        return;
+      }
+      const brandId = mo.operatingCompanyId;
+      if (brandId && activeOperatingCompanyId && brandId !== activeOperatingCompanyId) {
+        const target = workBrandItems.find((b) => b.operatingCompanyId === brandId);
+        if (target) {
+          pendingMobileOpenRef.current = { followupId: mo.followupId, brandId, at: Date.now() };
+          showDispatchNotice(`휴대폰 발신 · ${target.displayName} 고객이라 작업 브랜드를 바꿉니다`);
+          switchBrand(target.slug);
+          return;
+        }
+      }
+      runMobileOpenRef.current(mo.followupId);
+    },
+    [activeOperatingCompanyId, applyMobileIncomingRing, showDispatchNotice, switchBrand, workBrandItems],
+  );
+  useEffect(() => {
+    const p = pendingMobileOpenRef.current;
+    if (!p || !activeOperatingCompanyId) return;
+    if (Date.now() - p.at > 60_000) {
+      pendingMobileOpenRef.current = null;
+      return;
+    }
+    if (p.brandId && p.brandId !== activeOperatingCompanyId) return;
+    pendingMobileOpenRef.current = null;
+    // 브랜드가 바뀌면 숨고 창도 그 브랜드 계정으로 바뀌는 중이니 잠깐 기다렸다 연다
+    window.setTimeout(() => runMobileOpenRef.current(p.followupId), 1500);
+  }, [activeOperatingCompanyId]);
+
   useTelecrmIncomingRingRealtime(
     getToken(),
-    applyMobileIncomingRing,
+    applyRingOrOpen,
     Boolean(canView && telecrm && canAccessTelecrm(telecrm)),
   );
 
@@ -2827,6 +2867,26 @@ export function CrmPage() {
       soomgoBarOpen,
     ],
   );
+
+  runMobileOpenRef.current = (followupId: string) => {
+    const token = getToken();
+    if (!token) return;
+    void fetchOrderFollowup(token, followupId)
+      .then(({ item }) => {
+        const who = item.customerName?.trim() || item.nickname?.trim() || '고객';
+        const load = () => {
+          applyFollowupToCrm(crmFollowupApplyFromItem(item));
+          showDispatchNotice(`휴대폰 발신 · ${who} 불러옴`);
+        };
+        // 저장 안 한 입력이 있으면 바로 덮지 않고 묻는다
+        if (hasUnsavedDraft) {
+          showDispatchNotice(`휴대폰 발신 · ${who}`, { label: '불러오기', run: load });
+          return;
+        }
+        load();
+      })
+      .catch((e) => showDispatchNotice(e instanceof Error ? e.message : '휴대폰에서 건 고객을 불러오지 못했습니다.'));
+  };
 
   const handleApplyFollowupItem = useCallback(
     (item: OrderFollowupItem) => {
