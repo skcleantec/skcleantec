@@ -37,6 +37,12 @@ import {
   mapLeadSourceValidationError,
 } from '../inquiry-lead-sources/inquiryLeadSource.service.js';
 import { appendOrderFollowupPlatformFilter } from './orderFollowupPlatformFilter.js';
+import {
+  appendFollowupListSearchFilter,
+  buildFollowupListSearch,
+  followupListLegacyTextFilters,
+} from './orderFollowupListSearch.logic.js';
+import { followupIdsMatchingListSearch } from './orderFollowupListSearch.service.js';
 import { attachContactSummaries, contactHistoryForFollowup } from './orderFollowupContact.service.js';
 import { canAdminOrMarketerViewInquiry } from '../inquiry-cleaning-photos/inquiryCleaningPhotos.access.js';
 import { notifyInboxRefresh } from '../realtime/inboxNotify.js';
@@ -380,8 +386,14 @@ router.get('/', async (req, res) => {
   if (operatingCompanyIdRaw) {
     where.operatingCompanyId = operatingCompanyIdRaw;
   }
-  const phoneDigits =
-    typeof req.query.phone === 'string' ? req.query.phone.replace(/\D/g, '') : '';
+  const listQuery = typeof req.query.q === 'string' ? req.query.q : '';
+  const listSearch = buildFollowupListSearch(listQuery);
+  const legacyText = followupListLegacyTextFilters({
+    q: listQuery,
+    customerName,
+    phone: typeof req.query.phone === 'string' ? req.query.phone : '',
+  });
+  const phoneDigits = legacyText.phoneDigits;
   if (phoneDigits.length >= 4) {
     const last4 = phoneDigits.slice(-4);
     where.OR = [
@@ -463,8 +475,12 @@ router.get('/', async (req, res) => {
   if (preferredYmdRange) {
     where.preferredMoveInCleaningDate = { gte: preferredYmdRange.gte, lte: preferredYmdRange.lte };
   }
-  if (customerName) {
-    where.customerName = { contains: customerName, mode: 'insensitive' };
+  if (legacyText.customerName) {
+    where.customerName = { contains: legacyText.customerName, mode: 'insensitive' };
+  }
+  if (listSearch) {
+    const matchedIds = await followupIdsMatchingListSearch(tenantId, listSearch);
+    appendFollowupListSearchFilter(where, matchedIds);
   }
   const goldDbOnlyRaw = req.query.goldDbOnly;
   const goldDbOnly =
