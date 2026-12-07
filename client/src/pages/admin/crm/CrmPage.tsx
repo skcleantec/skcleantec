@@ -2065,8 +2065,18 @@ export function CrmPage() {
         const same = (v: string | null | undefined) => (v ?? '').trim() === nickname;
         const fu = hit?.followups?.find((f) => same(f.nickname)) ?? hit?.followups?.find((f) => same(f.customerName)) ?? null;
         const inq = hit?.inquiries?.find((i) => same(i.nickname)) ?? hit?.inquiries?.find((i) => same(i.customerName)) ?? null;
-        if (saved.kind === 'followup' && fu) {
-          const snap = crmFollowupApplyFromLookupRow(fu);
+        // 숨고 확인이 찾은 부재·보류 줄을 id 로 바로 불러온다 — 이름 검색은 동명이인·번호 없는 줄을 못 찾는다
+        let snapById: CrmFollowupApplySnapshot | null = null;
+        if (saved.kind === 'followup' && saved.id && token) {
+          try {
+            snapById = crmFollowupApplyFromItem((await fetchOrderFollowup(token, saved.id)).item);
+          } catch {
+            snapById = null;
+          }
+        }
+        const snapFound = snapById ?? (fu ? crmFollowupApplyFromLookupRow(fu) : null);
+        if (saved.kind === 'followup' && snapFound) {
+          const snap = snapFound;
           applyFollowupFieldsRef.current(snap, { notice: savedNotice });
           lastIntakeChatIdRef.current = chatId;
           intakeOriginRef.current = 'soomgo';
