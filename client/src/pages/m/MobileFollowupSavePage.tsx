@@ -96,6 +96,11 @@ function callLine(atMs: number, durSec: number, missed: boolean): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${time} ${what}`;
 }
 
+function md(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  return m ? `${Number(m[2])}/${Number(m[3])}` : '';
+}
+
 function digits(v: string) {
   return v.replace(/\D/g, '');
 }
@@ -335,7 +340,7 @@ export function MobileFollowupSavePage() {
         <p className="text-[14.5px] leading-relaxed text-slate-700">
           {activeInquiry.customerName || '이 고객'}은(는) 서비스 접수에{' '}
           <b>{INQUIRY_STATUS_KO[activeInquiry.status] ?? activeInquiry.status}</b>
-          {activeInquiry.preferredDate ? ` (${activeInquiry.preferredDate.slice(5, 10).replace('-', '/')})` : ''}로 있어요.
+          {activeInquiry.preferredDate ? ` (${md(activeInquiry.preferredDate)})` : ''}로 있어요.
           부재·보류에 넣으면 다른 마케터가 다시 전화할 수 있어 저장하지 않습니다.
         </p>
         <p className="text-[12.5px] text-slate-500">취소되거나 끝난 접수만 있으면 저장할 수 있어요.</p>
@@ -352,7 +357,7 @@ export function MobileFollowupSavePage() {
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-[13.5px] leading-relaxed text-blue-900">
           이미 부재·보류에 있는 고객이에요 ({ORDER_FOLLOWUP_STATUS_LABEL[openFollowup.status as OrderFollowupStatus] ?? openFollowup.status}
           {' · '}
-          {openFollowup.createdAt.slice(5, 10).replace('-', '/')} 저장). 새로 만들지 않고 이 고객 정보를 고칩니다.
+          {md(openFollowup.createdAt)} 저장). 새로 만들지 않고 이 고객 정보를 고칩니다.
         </div>
       ) : null}
       {lookup?.otherBrand ? (
