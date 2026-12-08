@@ -5,7 +5,7 @@ import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 import type { SoomgoMessagePresetDto, SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { CrmSlideDrawer } from '../layout/CrmSlideDrawer';
 import { confirmDialog } from '../../ui/Toast';
-import { matchSoomgoChatRoom, resolveSoomgoSendStatus } from '../../../utils/soomgoBridgeSendGuard';
+import { matchSoomgoChatRoom, resolveSoomgoSendStatus, withSoomgoRoomNickname } from '../../../utils/soomgoBridgeSendGuard';
 import { getToken } from '../../../stores/auth';
 import {
   isSoomgoBridgeSequenceSupported,
@@ -240,7 +240,7 @@ export function CrmSoomgoDrawer({
       const names = [messageFieldCtx?.nickname, messageFieldCtx?.customerName].filter((v) => v?.trim());
       const expectedChatId = getExpectedChatId?.() ?? null;
       if (names.length > 0 || expectedChatId) {
-        const status = await resolveSoomgoSendStatus(bridgeStatus);
+        const status = await withSoomgoRoomNickname(await resolveSoomgoSendStatus(bridgeStatus));
         const match = matchSoomgoChatRoom(status, { chatId: expectedChatId, names });
         if (match === 'different' || match === 'uncertain') {
           const ok = await confirmDialog({

@@ -5,6 +5,7 @@ import { sendSoomgoBridgeSequence } from '../api/soomgoBridge';
 import {
   resolveSoomgoSendStatus,
   soomgoAutoRoomBlocked,
+  withSoomgoRoomNickname,
   soomgoSendErrorMessage,
   soomgoSendPreflightMessage,
   SOOMGO_AUTO_NOT_THIS_ROOM,
@@ -45,7 +46,7 @@ export async function trySoomgoCallAutoMessage(
     const blocked = soomgoSendPreflightMessage(status);
     if (blocked) return { sent: false, reason: 'bridge', message: blocked };
     // 다른 고객 방에 자동 안내가 가지 않게 — 숨고 창이 바로 이 고객 방일 때만
-    if (soomgoAutoRoomBlocked(status, target)) {
+    if (soomgoAutoRoomBlocked(await withSoomgoRoomNickname(status), target)) {
       return { sent: false, reason: 'other_room', message: SOOMGO_AUTO_NOT_THIS_ROOM };
     }
     await sendSoomgoBridgeSequence(steps, status);

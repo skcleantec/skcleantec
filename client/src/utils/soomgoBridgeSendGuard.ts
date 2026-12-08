@@ -1,5 +1,6 @@
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 import { fetchSoomgoBridgeStatus, isSoomgoBridgeSequenceSupported } from '../api/soomgoBridge';
+import { isSoomgoExtensionReady, soomgoExtRequest } from '../api/soomgoExtension';
 
 /** 숨고 채팅 전송(견적보내기·자동 안내) 전 상태 확인 · 실패 이유를 쉬운 말로 */
 
@@ -110,9 +111,24 @@ export function soomgoAutoRoomBlocked(status: SoomgoBridgeStatus, target: Soomgo
   if (currentId && expectedId) {
     if (currentId !== expectedId) return true;
     // 같은 방이어도 접수란에 다른 고객을 새로 적었으면 보내지 않는다
-    if (nick.length >= 2 && names.length > 0 && !sameName) return true;
+    if (nick.length >= 2 && names.length > 0) return !sameName;
     return false;
   }
   // 방 번호로 못 가리면 닉네임이 글자 그대로 같을 때만(부분 일치로 다른 고객에게 가지 않게)
   return !sameName;
+}
+
+/** 숨고 확장 상태에는 방 닉네임이 없다 — 자동 안내 전에 지금 방의 닉네임을 직접 읽어 붙인다 */
+export async function withSoomgoRoomNickname(status: SoomgoBridgeStatus): Promise<SoomgoBridgeStatus> {
+  if (status.nickname?.trim() || !isSoomgoExtensionReady()) return status;
+  try {
+    const pk = await soomgoExtRequest('peek', null, 8000);
+    if (!pk?.ok) return status;
+    const nick = String(pk.nickname ?? pk.customerName ?? '').trim();
+    const chatId = String(pk.chatId ?? '').trim();
+    if (status.chatId && chatId && chatId !== status.chatId) return { ...status, chatId, nickname: nick || null };
+    return nick ? { ...status, nickname: nick } : status;
+  } catch {
+    return status;
+  }
 }
