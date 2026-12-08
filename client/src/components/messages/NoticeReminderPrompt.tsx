@@ -129,6 +129,7 @@ export function NoticeReminderPrompt({
   };
   const attach = attachmentSummary(prompt.imageCount ?? 0, prompt.fileCount ?? 0);
   const firstLine = prompt.content.trim();
+  const ack = prompt.ackRequired === true;
 
   return (
     <NoticeCenterDialog onClose={later} labelledBy="notice-reminder-prompt-title" zIndex={1300}>
@@ -136,10 +137,10 @@ export function NoticeReminderPrompt({
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-violet-100 text-violet-700" aria-hidden>
           <BellIcon className="h-6 w-6" />
         </div>
-        <h3 id="notice-reminder-prompt-title" className="mt-2.5 text-[17px] font-extrabold text-slate-900">
-          {NOTICE_REMIND_TITLE}
+        <h3 id="notice-reminder-prompt-title" className="mt-2.5 text-[18px] font-extrabold text-slate-900">
+          {ack ? '공지를 확인해 주세요' : NOTICE_REMIND_TITLE}
         </h3>
-        <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-700">{NOTICE_REMIND_BODY}</p>
+        {ack ? null : <p className="mt-1.5 text-[13.5px] leading-relaxed text-slate-700">{NOTICE_REMIND_BODY}</p>}
       </div>
       <div className="mt-3.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left">
         <p className="text-[12px] text-slate-500">
@@ -151,6 +152,21 @@ export function NoticeReminderPrompt({
         ) : null}
         {attach ? <p className="mt-0.5 text-[12px] text-slate-500">{attach}</p> : null}
       </div>
+      {ack ? (
+        <>
+          <p className="mt-3 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5 text-left text-[14px] leading-relaxed text-orange-900">
+            공지 아래 <b>「확인했습니다」</b>를 눌러야 알림이 멈춥니다. 누르지 않으면 <b>10분마다</b> 다시 알려 드려요.
+          </p>
+          <button
+            type="button"
+            onClick={open}
+            autoFocus
+            className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-xl bg-violet-700 text-[16px] font-extrabold text-white hover:bg-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2"
+          >
+            확인하러 가기
+          </button>
+        </>
+      ) : (
       <div className="mt-4 grid grid-cols-[1fr_1.6fr] gap-2">
         <button
           type="button"
@@ -168,6 +184,7 @@ export function NoticeReminderPrompt({
           확인
         </button>
       </div>
+      )}
     </NoticeCenterDialog>
   );
 }

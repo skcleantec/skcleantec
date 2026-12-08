@@ -52,6 +52,10 @@ interface Message {
   attachments?: MessageAttachment[];
   isNotice?: boolean;
   notice?: MessageNoticeRead | null;
+  /** 보낸 사람 아이디 — 같은 대화창을 여럿이 쓰므로 누가 보냈는지 */
+  senderLoginId?: string;
+  ackRequired?: boolean;
+  ackAt?: string | null;
 }
 
 /** 대화 목록 미리보기: 글이 없으면 「사진 7장 · 파일 1개」 */
@@ -215,6 +219,26 @@ function MineMessageMeta({ message, onOpenReaders }: { message: Message; onOpenR
   const notice = message.notice;
   return (
     <div className="flex flex-col items-end gap-0.5 flex-shrink-0 pb-0.5">
+      {message.senderLoginId ? (
+        <span className="max-w-[96px] truncate text-[11px] font-semibold text-slate-500" title={`보낸 사람 ${message.senderLoginId}`}>
+          {message.senderLoginId}
+        </span>
+      ) : null}
+      {notice?.ackRequired && onOpenReaders ? (
+        <button
+          type="button"
+          onClick={() => onOpenReaders(message)}
+          className="rounded px-0.5 text-[12px] font-extrabold tabular-nums text-orange-700 underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+          style={{ background: 'none', border: 'none', cursor: 'pointer' }}
+          title="누가 확인했는지 보기"
+        >
+          확인 {notice.ackCount ?? 0}/{notice.ackTotal ?? 0}
+        </button>
+      ) : !notice && message.ackRequired ? (
+        <span className={`text-[12px] font-extrabold ${message.ackAt ? 'text-emerald-700' : 'text-orange-700'}`}>
+          {message.ackAt ? '확인함' : '확인 전'}
+        </span>
+      ) : null}
       {notice && onOpenReaders ? (
         <button
           type="button"
@@ -267,6 +291,8 @@ export function AdminMessagesPage() {
   const [toExternalPartners, setToExternalPartners] = useState(false);
   const [toCrew, setToCrew] = useState(false);
   const [toMarketers, setToMarketers] = useState(false);
+  /** 「확인 요청」 — 팀장·외부업체가 「확인했습니다」를 누를 때까지 10분마다 다시 알림 */
+  const [ackRequired, setAckRequired] = useState(false);
   const canBroadcastToMarketers = bootstrapAuthMeFromLocal(token ?? '')?.role === 'ADMIN';
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -450,10 +476,12 @@ export function AdminMessagesPage() {
           toExternalPartners,
           toCrew,
           toMarketers: canBroadcastToMarketers && toMarketers,
+          ackRequired: ackRequired && (toTeamLeaders || toExternalPartners),
         },
         attachmentIds,
       );
       setBroadcastText('');
+      setAckRequired(false);
       broadcastDraft.clear();
       loadConversations();
       if (selectedId && selectedId !== PLATFORM_SUPPORT_THREAD_KEY) {
@@ -645,6 +673,29 @@ export function AdminMessagesPage() {
                   ))}
                 </div>
               </fieldset>
+
+              <label
+                htmlFor="admin-broadcast-ack"
+                className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 ${
+                  ackRequired ? 'border-violet-600 bg-violet-50' : 'border-slate-200 bg-white'
+                } ${toTeamLeaders || toExternalPartners ? '' : 'opacity-50'}`}
+              >
+                <input
+                  id="admin-broadcast-ack"
+                  type="checkbox"
+                  checked={ackRequired}
+                  onChange={(e) => setAckRequired(e.target.checked)}
+                  disabled={broadcasting || !(toTeamLeaders || toExternalPartners)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-[13.5px] font-extrabold text-violet-900">확인 요청</span>
+                  <span className="text-[12.5px] leading-snug text-slate-600">
+                    팀장·외부업체에게 「확인했습니다」 단추가 함께 나갑니다. 누를 때까지 <b className="text-violet-900">10분마다</b> 다시
+                    알림을 보내고, 앱을 열면 「공지를 확인해 주세요」 창이 뜹니다.
+                  </span>
+                </span>
+              </label>
 
               <div
                 onDragOver={(e) => {
@@ -1163,6 +1214,7 @@ export function AdminMessagesPage() {
         <NoticeSendConfirm
           targetsText={broadcastTargetsText}
           attachText={attachmentSummary(broadcastDraft.imageCount, broadcastDraft.fileCount)}
+          ackRequired={ackRequired && (toTeamLeaders || toExternalPartners)}
           onCancel={() => setConfirmBroadcast(false)}
           onConfirm={() => void doBroadcast()}
         />

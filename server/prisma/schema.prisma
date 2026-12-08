@@ -4827,6 +4827,15 @@ model Message {
   attachmentsViewedAt DateTime? @map("attachments_viewed_at")
   createdAt  DateTime @default(now()) @map("created_at")
   batchId    String?   @map("batch_id")
+  /// 공지 「확인 요청」 — 받는 사람이 「확인했습니다」를 누를 때까지 10분마다 다시 알린다
+  ackRequired       Boolean   @default(false) @map("ack_required")
+  /// 받는 사람이 「확인했습니다」를 누른 시각
+  ackAt             DateTime? @map("ack_at")
+  /// 마지막 자동 다시 알림 시각
+  ackRemindedAt     DateTime? @map("ack_reminded_at")
+  ackRemindCount    Int       @default(0) @map("ack_remind_count")
+  /// 관리자가 다시 알림을 멈춘 시각
+  ackStoppedAt      DateTime? @map("ack_stopped_at")
 
   sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
   receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
@@ -4836,6 +4845,7 @@ model Message {
   @@index([batchId])
   @@index([receiverId, readAt])
   @@index([senderId, receiverId, createdAt])
+  @@index([ackRequired, ackAt])
   @@map("messages")
 }
 

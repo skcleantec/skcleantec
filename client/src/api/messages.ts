@@ -72,6 +72,8 @@ export type BroadcastToFieldTargets = {
   toExternalPartners: boolean;
   toCrew: boolean;
   toMarketers?: boolean;
+  /** 「확인 요청」 — 팀장·외부업체가 「확인했습니다」를 누를 때까지 10분마다 다시 알림 */
+  ackRequired?: boolean;
 };
 
 /** 관리자·마케터: 현장(팀장·외부업체·크루) 대상 공지 — 대상은 플래그로 선택 */
@@ -90,6 +92,7 @@ export async function broadcastToField(
       toExternalPartners: targets.toExternalPartners,
       toCrew: targets.toCrew,
       toMarketers: targets.toMarketers === true,
+      ackRequired: targets.ackRequired === true,
       ...(attachmentIds && attachmentIds.length > 0 ? { attachmentIds } : {}),
     }),
   });
@@ -97,7 +100,7 @@ export async function broadcastToField(
     const err = await res.json().catch(() => ({}));
     throw new Error(typeof err?.error === 'string' ? err.error : '전송에 실패했습니다.');
   }
-  return res.json() as Promise<{ batchId: string; recipientCount: number; crewNoticeCount: number }>;
+  return res.json() as Promise<{ batchId: string; recipientCount: number; crewNoticeCount: number; ackRequiredCount?: number }>;
 }
 
 export async function sendMessage(
@@ -137,7 +140,15 @@ export type MessageAttachment = {
   originalUrl: string;
 };
 
-export type MessageNoticeRead = { batchId: string; readCount: number; totalCount: number };
+export type MessageNoticeRead = {
+  batchId: string;
+  readCount: number;
+  totalCount: number;
+  /** 확인 요청 공지 — 확인한 사람 수 / 확인 요청 받은 사람 수 */
+  ackRequired?: boolean;
+  ackCount?: number;
+  ackTotal?: number;
+};
 
 export const MESSAGE_ATTACH_MAX_IMAGES = 30;
 export const MESSAGE_ATTACH_MAX_PDFS = 5;
@@ -233,9 +244,19 @@ export async function listNotices(
   return { items: Array.isArray(data?.items) ? data.items : [], nextCursor: data?.nextCursor ?? null };
 }
 
+export type NoticeAckState = {
+  ackRequired?: boolean;
+  /** 「확인했습니다」 누른 시각 */
+  ackAt?: string | null;
+  /** 자동으로 다시 알린 횟수 */
+  ackRemindCount?: number;
+  /** 관리자가 다시 알림을 멈췄는지 */
+  ackStopped?: boolean;
+};
+
 export type NoticeReaders = {
-  read: { userId: string; name: string; role: string; readAt: string }[];
-  unread: { userId: string; name: string; role: string }[];
+  read: ({ userId: string; name: string; role: string; readAt: string } & NoticeAckState)[];
+  unread: ({ userId: string; name: string; role: string } & NoticeAckState)[];
   crew: { crewGroupId: string; name: string; readAt: string | null }[];
 };
 
@@ -268,6 +289,28 @@ export async function remindNotice(token: string, batchId: string): Promise<Noti
   if (!res.ok) throw await noticeActionError(res, '알림을 보내지 못했습니다.');
   const data = await res.json().catch(() => ({}));
   return { ...data, remindedCount: typeof data?.remindedCount === 'number' ? data.remindedCount : 0 };
+}
+
+/** 관리자·마케터: 확인 요청 공지의 10분 다시 알림을 멈춘다 */
+export async function stopNoticeAck(token: string, batchId: string): Promise<{ stoppedCount: number }> {
+  const res = await fetch(`${API}/messages/notices/${encodeURIComponent(batchId)}/ack-stop`, {
+    method: 'POST',
+    headers: headers(token),
+  });
+  if (!res.ok) throw new Error(await errorText(res, '다시 알림을 멈추지 못했습니다.'));
+  const data = await res.json().catch(() => ({}));
+  return { stoppedCount: typeof data?.stoppedCount === 'number' ? data.stoppedCount : 0 };
+}
+
+/** 팀장·외부업체: 확인 요청 공지에 「확인했습니다」 */
+export async function ackNoticeMessage(token: string, messageId: string): Promise<{ ackAt: string }> {
+  const res = await fetch(withTeamPreviewQuery(`${API}/messages/items/${encodeURIComponent(messageId)}/ack`), {
+    method: 'POST',
+    headers: headers(token),
+  });
+  if (!res.ok) throw new Error(await errorText(res, '확인을 저장하지 못했습니다.'));
+  const data = await res.json().catch(() => ({}));
+  return { ackAt: typeof data?.ackAt === 'string' ? data.ackAt : new Date().toISOString() };
 }
 
 export type NoticeResendPerson = {
@@ -336,6 +379,8 @@ export type NoticePrompt = {
   content: string;
   imageCount?: number;
   fileCount?: number;
+  /** 「확인했습니다」를 눌러야 닫히는 공지 */
+  ackRequired?: boolean;
 };
 
 function parsePrompt(data: unknown): NoticePrompt | null {
@@ -352,6 +397,7 @@ function parsePrompt(data: unknown): NoticePrompt | null {
     content: typeof p.content === 'string' ? p.content : '',
     imageCount: typeof p.imageCount === 'number' ? p.imageCount : 0,
     fileCount: typeof p.fileCount === 'number' ? p.fileCount : 0,
+    ackRequired: p.ackRequired === true,
   };
 }
 

@@ -1,3 +1,4 @@
+import { ackNoticeMessage, stopNoticeAck } from './messageNoticeAck.service.js';
 import { Router } from 'express';
 import multer from 'multer';
 import type { AuthPayload } from '../auth/auth.middleware.js';
@@ -226,6 +227,44 @@ export function registerMessageAttachmentRoutes(router: Router): void {
     }
     try {
       res.json(await resendNotice(tenantId, req.params.batchId, user.userId, user.role, userIds, crewGroupIds));
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** 받는 사람(팀장·외부업체): 확인 요청 공지에 「확인했습니다」 */
+  router.post('/items/:messageId/ack', async (req, res) => {
+    const user = userOf(req);
+    const tenantId = getTenantIdFromAuth(user);
+    if (!tenantId) {
+      res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+      return;
+    }
+    if (req.query.previewRole === 'team_leader' || req.query.previewRole === 'external' || user.crewJwtSource === 'preview') {
+      res.status(403).json({ error: '미리보기에서는 확인할 수 없어요.' });
+      return;
+    }
+    try {
+      res.json(await ackNoticeMessage(tenantId, user.userId, req.params.messageId));
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  /** 관리자·마케터: 이 공지의 10분 다시 알림을 멈춘다 */
+  router.post('/notices/:batchId/ack-stop', async (req, res) => {
+    const user = userOf(req);
+    const tenantId = getTenantIdFromAuth(user);
+    if (!tenantId) {
+      res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+      return;
+    }
+    if (!canManageNotices(user.role)) {
+      res.status(403).json({ error: '관리자·마케터만 멈출 수 있어요.' });
+      return;
+    }
+    try {
+      res.json(await stopNoticeAck(tenantId, req.params.batchId));
     } catch (error) {
       fail(res, error);
     }

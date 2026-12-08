@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { ackPending } from './messageNoticeAck.logic.js';
 import { notifyMessageInboxRefresh } from '../notifications/staffAppPushDispatch.helpers.js';
 import { notifyCrewGroupsInboxRefresh } from '../crew/crewFieldRealtime.js';
 import { isUserEmployedOnYmd, kstTodayYmd } from '../users/userEmployment.js';
@@ -489,9 +490,11 @@ async function promptPayload(input: {
   createdAt: Date;
   promptedAt: Date;
   content: string;
+  ackRequired?: boolean;
 }) {
   const counts = await attachmentCounts(input.tenantId, input.batchId);
   return {
+    ackRequired: input.ackRequired === true,
     batchId: input.batchId,
     messageId: input.messageId,
     crewNoticeId: input.crewNoticeId,
@@ -522,6 +525,9 @@ export async function noticePromptForUser(tenantId: string, userId: string) {
       createdAt: true,
       readAt: true,
       attachmentsViewedAt: true,
+      ackRequired: true,
+      ackAt: true,
+      ackStoppedAt: true,
       sender: { select: { id: true, name: true } },
     },
   });
@@ -544,11 +550,14 @@ export async function noticePromptForUser(tenantId: string, userId: string) {
           prompt,
           message,
           promptedAt: prompt.promptedAt,
-          read: noticeIsRead({
-            hasAttachments: withFiles.has(prompt.batchId),
-            readAt: message.readAt,
-            attachmentsViewedAt: message.attachmentsViewedAt,
-          }),
+          // 확인 요청 공지는 읽기만으로 닫히지 않는다 — 「확인했습니다」를 눌러야 닫힌다
+          read: message.ackRequired
+            ? !ackPending(message)
+            : noticeIsRead({
+                hasAttachments: withFiles.has(prompt.batchId),
+                readAt: message.readAt,
+                attachmentsViewedAt: message.attachmentsViewedAt,
+              }),
         },
       ];
     }),
@@ -557,6 +566,7 @@ export async function noticePromptForUser(tenantId: string, userId: string) {
   return {
     prompt: await promptPayload({
       tenantId,
+      ackRequired: ackPending(picked.message),
       batchId: picked.prompt.batchId,
       messageId: picked.message.id,
       crewNoticeId: null,

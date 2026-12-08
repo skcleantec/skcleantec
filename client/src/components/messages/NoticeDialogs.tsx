@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getNoticeReaders, type NoticeReaders } from '../../api/messages';
+import { getNoticeReaders, stopNoticeAck, type NoticeAckState, type NoticeReaders } from '../../api/messages';
 import { ghost, primary, roleLabel } from './noticeUi';
 import { NoticeSheet as Sheet } from './NoticeSheet';
 import { NoticeRemindFlow } from './NoticeActionDialogs';
@@ -7,11 +7,13 @@ import { NoticeRemindFlow } from './NoticeActionDialogs';
 export function NoticeSendConfirm({
   targetsText,
   attachText,
+  ackRequired = false,
   onCancel,
   onConfirm,
 }: {
   targetsText: string;
   attachText: string;
+  ackRequired?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -24,6 +26,12 @@ export function NoticeSendConfirm({
           <>
             <dt className="text-slate-500">붙인 것</dt>
             <dd className="font-bold text-slate-900">{attachText}</dd>
+          </>
+        ) : null}
+        {ackRequired ? (
+          <>
+            <dt className="text-slate-500">확인 요청</dt>
+            <dd className="font-bold text-violet-800">켬 · 팀장·외부업체가 「확인했습니다」를 누를 때까지 10분마다 다시 알림</dd>
           </>
         ) : null}
       </dl>
@@ -48,6 +56,14 @@ function shortTime(iso: string): string {
   return d.toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+function ackStatus(p: NoticeAckState & { readAt?: string }): { text: string; tone: string } {
+  if (p.ackAt) return { text: `확인함 · ${shortTime(p.ackAt)}`, tone: 'font-bold text-emerald-700' };
+  const reminded = p.ackRemindCount ? ` · 다시 알림 ${p.ackRemindCount}회` : '';
+  if (p.ackStopped) return { text: `확인 안 함 · 알림 멈춤`, tone: 'font-semibold text-slate-500' };
+  if (p.readAt) return { text: `읽음 · 확인 안 함${reminded}`, tone: 'font-bold text-orange-700' };
+  return { text: `안 읽음${reminded}`, tone: 'font-semibold text-amber-700' };
+}
+
 export function NoticeReadersDialog({
   token,
   batchId,
@@ -61,8 +77,10 @@ export function NoticeReadersDialog({
 }) {
   const [data, setData] = useState<NoticeReaders | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'unread' | 'read' | 'crew'>('unread');
+  const [tab, setTab] = useState<'ack' | 'unread' | 'read' | 'crew'>('unread');
   const [remindOpen, setRemindOpen] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [stopAsk, setStopAsk] = useState(false);
 
   const load = useCallback(() => {
     let alive = true;
@@ -79,6 +97,32 @@ export function NoticeReadersDialog({
   }, [token, batchId]);
 
   useEffect(() => load(), [load]);
+
+  const ackPeople = data
+    ? [
+        ...data.read.filter((p) => p.ackRequired),
+        ...data.unread.filter((p) => p.ackRequired).map((p) => ({ ...p, readAt: undefined as string | undefined })),
+      ].sort((a, b) => Number(Boolean(a.ackAt)) - Number(Boolean(b.ackAt)) || a.name.localeCompare(b.name, 'ko'))
+    : [];
+  const ackDone = ackPeople.filter((p) => p.ackAt).length;
+  const ackWaiting = ackPeople.filter((p) => !p.ackAt && !p.ackStopped).length;
+  const hasAck = ackPeople.length > 0;
+  useEffect(() => {
+    if (hasAck) setTab((t) => (t === 'unread' ? 'ack' : t));
+  }, [hasAck]);
+
+  const doStop = async () => {
+    setStopping(true);
+    try {
+      await stopNoticeAck(token, batchId);
+      setStopAsk(false);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '다시 알림을 멈추지 못했습니다.');
+    } finally {
+      setStopping(false);
+    }
+  };
 
   const total = data ? data.read.length + data.unread.length : 0;
   const pct = total > 0 && data ? Math.round((data.read.length / total) * 100) : 0;
@@ -114,12 +158,30 @@ export function NoticeReadersDialog({
           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200">
             <div className="h-full bg-violet-700" style={{ width: `${pct}%` }} />
           </div>
+          {hasAck ? (
+            <p className="mt-2 text-[13px] text-slate-700">
+              확인 요청 {ackPeople.length}명 중 <b className="text-emerald-700">{ackDone}명</b> 확인
+              {ackWaiting > 0 ? <span className="text-orange-700"> · {ackWaiting}명에게 10분마다 다시 알림 중</span> : null}
+            </p>
+          ) : null}
           <div className="mt-3 flex flex-wrap gap-1.5">
+            {hasAck ? chip('ack', `확인 ${ackDone}/${ackPeople.length}`) : null}
             {chip('unread', `안 읽음 ${data.unread.length}`)}
             {chip('read', `읽음 ${data.read.length}`)}
             {data.crew.length > 0 ? chip('crew', `팀원 그룹 ${data.crew.length}`) : null}
           </div>
           <ul className="mt-2 max-h-[38vh] divide-y divide-slate-100 overflow-y-auto">
+            {tab === 'ack' &&
+              ackPeople.map((u) => {
+                const st = ackStatus(u);
+                return (
+                  <li key={u.userId} className="flex items-center gap-2 py-2 text-[13.5px]">
+                    <span className="font-semibold text-slate-900">{u.name}</span>
+                    <span className="text-[12px] text-slate-500">{roleLabel(u.role)}</span>
+                    <span className={`ml-auto text-right text-[12px] tabular-nums ${st.tone}`}>{st.text}</span>
+                  </li>
+                );
+              })}
             {tab === 'unread' &&
               (data.unread.length === 0 ? (
                 <li className="py-4 text-center text-[13px] text-slate-500">모두 읽었습니다.</li>
@@ -163,6 +225,17 @@ export function NoticeReadersDialog({
             <button type="button" className={`${ghost} max-md:order-2`} onClick={onClose}>
               닫기
             </button>
+            {ackWaiting > 0 ? (
+              stopAsk ? (
+                <button type="button" className={ghost} disabled={stopping} onClick={() => void doStop()}>
+                  {stopping ? '멈추는 중…' : `${ackWaiting}명 다시 알림 멈추기 — 한 번 더 눌러 확정`}
+                </button>
+              ) : (
+                <button type="button" className={ghost} onClick={() => setStopAsk(true)}>
+                  다시 알림 멈추기
+                </button>
+              )
+            ) : null}
             {unreadCount > 0 ? (
               <button type="button" className={primary} onClick={() => setRemindOpen(true)}>
                 안 읽은 {unreadCount}명에게 알림 보내기
