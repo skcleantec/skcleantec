@@ -146,6 +146,7 @@ export function CrmIntakePanel({
   lookupRefreshKey,
   onSaved,
   soomgoBridgeStatus = null,
+  soomgoAutoTarget,
   externalNameSearch = null,
   externalPhoneSearch = null,
   namesFirst = false,
@@ -217,6 +218,8 @@ export function CrmIntakePanel({
   workBrandBar?: ReactNode;
   /** CRM 이 폴링한 숨고 연동 상태 — 자동 안내 전송 전 다시 묻지 않도록 */
   soomgoBridgeStatus?: SoomgoBridgeStatus | null;
+  /** 숨고 자동 안내(저장·통화)를 보낼지 — 숨고 연동 중이고 이 고객 방일 때만. 없으면 보내지 않는다 */
+  soomgoAutoTarget?: () => { enabled: boolean; expectedChatId: string | null };
   /** 미소 웹: 저장된 고객을 닉네임(미소 고객번호)으로 찾아 불러오기 — key 가 바뀔 때마다 한 번 */
   externalNameSearch?: { key: number; text: string } | null;
   /** 이 번호로 다시 찾기(숨고 기존 고객 등) — key 가 바뀔 때마다 */
@@ -444,12 +447,19 @@ export function CrmIntakePanel({
     if (mode === 'existing') refresh();
     const token = getToken();
     if (!token) return;
-    void trySoomgoFollowupAutoMessage(token, result.intakeKind, {
-      customerName: result.customerName,
-      nickname: result.nickname,
-      marketerName: userName ?? undefined,
-      operatingCompanyId,
-    }, soomgoBridgeStatus).then((auto) => {
+    const autoTarget = soomgoAutoTarget?.() ?? { enabled: false, expectedChatId: null };
+    void trySoomgoFollowupAutoMessage(
+      token,
+      result.intakeKind,
+      {
+        customerName: result.customerName,
+        nickname: result.nickname,
+        marketerName: userName ?? undefined,
+        operatingCompanyId,
+      },
+      soomgoBridgeStatus,
+      { ...autoTarget, names: [result.nickname, result.customerName] },
+    ).then((auto) => {
       const notice = noticeForSoomgoFollowupAutoSend(auto);
       if (notice) onDispatchNotice?.(notice);
     });
@@ -510,6 +520,7 @@ export function CrmIntakePanel({
         marketerName: userName ?? undefined,
       },
       bridgeStatus: soomgoBridgeStatus,
+      soomgoTarget: soomgoAutoTarget?.() ?? { enabled: false },
     });
     emitCrmWorkAction({ kind: 'call' });
     const notice = autoNotice ?? callNotice;

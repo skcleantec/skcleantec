@@ -62,7 +62,7 @@ export function soomgoSendErrorMessage(e: unknown): string {
 function normName(raw: string | null | undefined): string {
   return String(raw ?? '')
     .replace(/\s+/g, '')
-    .replace(/(고객|님)$/u, '')
+    .replace(/(고객님|고객|님)$/u, '')
     .toLowerCase();
 }
 
@@ -85,4 +85,28 @@ export function matchSoomgoChatRoom(
   if (!nick || names.length === 0) return 'unknown';
   const hit = names.some((n) => n === nick || n.includes(nick) || nick.includes(n));
   return hit ? 'same' : 'uncertain';
+}
+
+/** 자동 안내(접수 저장·통화)를 보낼 대상 — 숨고 연동이 켜져 있고, 숨고 창에 바로 그 고객 방이 열려 있을 때만 보낸다 */
+export type SoomgoAutoSendTarget = {
+  /** 숨고 연동 바가 열려 있고 미소 작업 중이 아님 */
+  enabled: boolean;
+  /** 숨고에서 불러온 고객이면 그 채팅방 번호 */
+  expectedChatId?: string | null;
+  /** 고객명·닉네임 — 채팅방 번호가 없을 때 숨고 창 닉네임과 비교 */
+  names: (string | null | undefined)[];
+};
+
+export const SOOMGO_AUTO_NOT_THIS_ROOM =
+  '숨고 창에 이 고객 채팅방이 열려 있지 않아 자동 안내는 보내지 않았어요.';
+
+/** 자동 안내는 확실히 같은 방일 때만(묻지 않고 건너뛴다) */
+export function soomgoAutoRoomBlocked(status: SoomgoBridgeStatus, target: SoomgoAutoSendTarget): boolean {
+  const currentId = status.chatId?.trim();
+  const expectedId = target.expectedChatId?.trim();
+  if (currentId && expectedId) return currentId !== expectedId;
+  // 방 번호로 못 가리면 닉네임이 글자 그대로 같을 때만(부분 일치로 다른 고객에게 가지 않게)
+  const nick = normName(status.nickname);
+  if (!nick || nick.length < 2) return true;
+  return !target.names.map(normName).some((n) => n === nick);
 }

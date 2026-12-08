@@ -2279,6 +2279,15 @@ export function CrmPage() {
   );
 
   /** 미소 웹 창의 열린 방으로 글·사진 보내기 */
+  /** 숨고 자동 안내(접수 저장·통화) — 숨고 연동 중(미소 작업 아님)일 때, 숨고에서 불러온 그 방에만 */
+  const soomgoAutoTarget = useCallback(
+    () => ({
+      enabled: soomgoBarOpen && !misoBarOpen,
+      expectedChatId: soomgoBarOpen && !misoBarOpen ? lastIntakeChatIdRef.current?.trim() || null : null,
+    }),
+    [soomgoBarOpen, misoBarOpen],
+  );
+
   const sendMisoWebSteps = useCallback(
     async (steps: MisoSendStep[]) => {
       const room = (await misoWeb.refresh())?.room ?? null;
@@ -3668,6 +3677,7 @@ export function CrmPage() {
             <div className="flex h-full min-h-0 flex-col overflow-y-auto">
               <CrmIntakePanel
                 soomgoBridgeStatus={soomgoStatus}
+                soomgoAutoTarget={soomgoAutoTarget}
                 mode={mode}
                 onModeChange={handleModeChange}
                 contactPhone={contactPhone}
@@ -4023,6 +4033,7 @@ export function CrmPage() {
                   busy={soomgoBusy}
                   bridgeStatus={soomgoStatus}
                   onDispatchNotice={showDispatchNotice}
+                  getExpectedChatId={() => (misoBarOpen ? null : lastIntakeChatIdRef.current)}
                   messageFieldCtx={{
                     customerName: intakeIdentity.customerName,
                     nickname: intakeIdentity.nickname,
