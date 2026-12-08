@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>숨고 고객 방 열기 · 텔레CRM</title>
+<style>
+  :root { --bg: #f4f7f6; --card: #fff; --fg: #18252a; --sub: #5b6b6f; --accent: #0f766e; --line: #dfe7e5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #101716; --card: #18211f; --fg: #eef5f3; --sub: #9fb1ad; --accent: #2dd4bf; --line: #26332f; } }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+    font: 15px/1.6 system-ui, -apple-system, 'Malgun Gothic', sans-serif; box-sizing: border-box;
+    padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .card { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px 20px; text-align: center; }
+  h1 { font-size: 17px; margin: 0 0 6px; }
+  p { margin: 0 0 16px; color: var(--sub); font-size: 14px; }
+  a.btn { display: block; padding: 12px; border-radius: 10px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 700; }
+  a.sub { display: inline-block; margin-top: 12px; color: var(--sub); font-size: 13px; }
+  b { color: var(--fg); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>숨고 고객 방 열기</h1>
+  <p id="msg">텔레CRM 앱 숨고 화면에서 <b id="brand"></b> 채팅방을 엽니다.</p>
+  <a class="btn" id="open" href="#">텔레CRM 앱에서 열기</a>
+  <a class="sub" id="web" href="#" rel="noopener">숨고 웹에서 열기</a>
+</div>
+<script>
+  /*
+   * 오토봇 텔레그램 숨고 알림 → 마케터 앱(텔레CRM) 숨고 화면의 그 채팅방.
+   *   /go/soomgo.html?room={숨고 채팅방 번호}&brand={브랜드 이름 또는 청소비서 브랜드 id}
+   * 앱은 brand 의 숨고 로그인으로 바꿔 끼운 뒤 방을 연다(cbtelecrm://soomgo/room/{번호}?brand={id}).
+   * 앱이 없거나 PC면 숨고 웹 채팅방으로 간다.
+   */
+  (function () {
+    // 브랜드 이름 → 청소비서 브랜드 id (앱은 id 로 브랜드를 고른다)
+    var BRANDS = {
+      '타나클린': '1ec0bfa3-6ecd-4a8e-a63b-e8abfc274b2e',
+      'tanaclean': '1ec0bfa3-6ecd-4a8e-a63b-e8abfc274b2e',
+      'sk클린텍': 'e7c49b29-f971-48ce-a89c-ff1c2e3fe87b',
+      'sk': 'e7c49b29-f971-48ce-a89c-ff1c2e3fe87b'
+    };
+    var NAMES = { '1ec0bfa3-6ecd-4a8e-a63b-e8abfc274b2e': '타나클린', 'e7c49b29-f971-48ce-a89c-ff1c2e3fe87b': 'SK클린텍' };
+    var q = new URLSearchParams(location.search);
+    var room = (q.get('room') || '').replace(/\D/g, '');
+    var rawBrand = (q.get('brand') || '').trim();
+    var brandId = /^[0-9a-f-]{36}$/i.test(rawBrand) ? rawBrand : (BRANDS[rawBrand.replace(/\s/g, '').toLowerCase()] || '');
+    var brandName = NAMES[brandId] || '';
+
+    var ok = room.length >= 4 && room.length <= 12;
+    var web = 'https://soomgo.com/pro/chats/' + room + '?from=chatroom';
+    document.getElementById('web').href = ok ? web : 'https://soomgo.com/pro/chats';
+    document.getElementById('brand').textContent = (brandName ? brandName + ' ' : '') + '고객';
+    if (!ok) {
+      document.getElementById('msg').textContent = '채팅방 번호가 없는 링크입니다.';
+      document.getElementById('open').style.display = 'none';
+      return;
+    }
+
+    var ua = navigator.userAgent;
+    var isAndroid = /Android/i.test(ua);
+    // 카카오톡·텔레그램 안 브라우저가 앱 열기를 막는 경우 — 카톡은 크롬으로 빠져나간다
+    if (/KAKAOTALK/i.test(ua)) {
+      location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
+      document.getElementById('msg').textContent = '크롬에서 다시 엽니다. 안 열리면 아래 버튼을 눌러 주세요.';
+    }
+    var path = 'soomgo/room/' + room + (brandId ? '?brand=' + encodeURIComponent(brandId) : '');
+    var link = isAndroid
+      ? 'intent://' + path + '#Intent;scheme=cbtelecrm;S.browser_fallback_url=' + encodeURIComponent(web) + ';end'
+      : 'cbtelecrm://' + path;
+    document.getElementById('open').href = link;
+    if (isAndroid && !/KAKAOTALK/i.test(ua)) {
+      location.href = link;
+    } else if (!isAndroid) {
+      // PC·아이폰은 앱이 없으므로 숨고 웹으로
+      document.getElementById('open').style.display = 'none';
+      document.getElementById('msg').textContent = '텔레CRM 앱은 안드로이드 휴대폰용입니다. 숨고 웹으로 엽니다.';
+      location.href = web;
+    }
+  })();
+</script>
+</body>
+</html>
