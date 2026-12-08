@@ -14,8 +14,31 @@ import {
 import { clearProfOptionsAmountReviewPending } from '../inquiries/inquiryProfOptionsAmount.service.js';
 import { canAdminOrMarketerViewInquiry } from '../inquiry-cleaning-photos/inquiryCleaningPhotos.access.js';
 import { getTenantIdFromAuth } from '../tenants/tenant.middleware.js';
+import { loadCustomerChangeNotice } from '../alimtalk/customerChangeNotice.service.js';
 
 const router = Router({ mergeParams: true });
+
+async function customerChangeNoticeFor(
+  user: AuthPayload,
+  inquiryId: string,
+  changeLogId: string | null,
+  line: string,
+) {
+  const tenantId = getTenantIdFromAuth(user);
+  if (!tenantId || !changeLogId) return null;
+  try {
+    return await loadCustomerChangeNotice({
+      user,
+      viewerTenantId: tenantId,
+      inquiryId,
+      changeLogId,
+      lines: [line],
+    });
+  } catch (e) {
+    console.error('[customer-change-notice]', e instanceof Error ? e.message : e);
+    return null;
+  }
+}
 
 async function assertCanEdit(inquiryId: string, user: AuthPayload): Promise<boolean> {
   if (user.role !== 'ADMIN' && user.role !== 'MARKETER') return false;
@@ -68,14 +91,20 @@ router.post('/', async (req, res) => {
     include: { createdBy: { select: { id: true, name: true } } },
   });
   void notifyExtraChargeChanged(inquiryId);
-  void recordExtraChargeChangeLog({
+  const tenantId = getTenantIdFromAuth(user);
+  const line = extraChargeAddLine(created.description, created.amount);
+  const changeLogId = await recordExtraChargeChangeLog({
     inquiryId,
     actorId: user.userId,
-    line: extraChargeAddLine(created.description, created.amount),
-  }).catch((e) => console.error('[extra-charge] changeLog add', e));
-  const tenantId = getTenantIdFromAuth(user);
+    line,
+    tenantId: tenantId ?? undefined,
+  }).catch((e) => {
+    console.error('[extra-charge] changeLog add', e);
+    return null;
+  });
   if (tenantId) void clearProfOptionsAmountReviewPending(tenantId, inquiryId);
-  res.status(201).json({ item: serializeExtraCharge(created) });
+  const customerChangeNotice = await customerChangeNoticeFor(user, inquiryId, changeLogId, line);
+  res.status(201).json({ item: serializeExtraCharge(created), customerChangeNotice });
 });
 
 /** 관리자·마케터: 항목 수정 */
@@ -110,14 +139,22 @@ router.patch('/:chargeId', async (req, res) => {
     include: { createdBy: { select: { id: true, name: true } } },
   });
   void notifyExtraChargeChanged(inquiryId);
+  let customerChangeNotice = null;
   if (existing.description !== updated.description || existing.amount !== updated.amount) {
-    void recordExtraChargeChangeLog({
+    const tenantId = getTenantIdFromAuth(user);
+    const line = extraChargeUpdateLine(existing, { description: updated.description, amount: updated.amount });
+    const changeLogId = await recordExtraChargeChangeLog({
       inquiryId,
       actorId: user.userId,
-      line: extraChargeUpdateLine(existing, { description: updated.description, amount: updated.amount }),
-    }).catch((e) => console.error('[extra-charge] changeLog update', e));
+      line,
+      tenantId: tenantId ?? undefined,
+    }).catch((e) => {
+      console.error('[extra-charge] changeLog update', e);
+      return null;
+    });
+    customerChangeNotice = await customerChangeNoticeFor(user, inquiryId, changeLogId, line);
   }
-  res.json({ item: serializeExtraCharge(updated) });
+  res.json({ item: serializeExtraCharge(updated), customerChangeNotice });
 });
 
 /** 관리자·마케터: 항목 삭제 */
@@ -138,12 +175,19 @@ router.delete('/:chargeId', async (req, res) => {
   }
   await prisma.inquiryExtraCharge.delete({ where: { id: chargeId } });
   void notifyExtraChargeChanged(inquiryId);
-  void recordExtraChargeChangeLog({
+  const tenantId = getTenantIdFromAuth(user);
+  const line = extraChargeDeleteLine(existing.description, existing.amount);
+  const changeLogId = await recordExtraChargeChangeLog({
     inquiryId,
     actorId: user.userId,
-    line: extraChargeDeleteLine(existing.description, existing.amount),
-  }).catch((e) => console.error('[extra-charge] changeLog delete', e));
-  res.json({ ok: true });
+    line,
+    tenantId: tenantId ?? undefined,
+  }).catch((e) => {
+    console.error('[extra-charge] changeLog delete', e);
+    return null;
+  });
+  const customerChangeNotice = await customerChangeNoticeFor(user, inquiryId, changeLogId, line);
+  res.json({ ok: true, customerChangeNotice });
 });
 
 export default router;

@@ -6164,11 +6164,14 @@ model AlimtalkSendLog {
   unconfirmedMailAt           DateTime? @map("unconfirmed_mail_at")
   /// 실제로 발송을 시도한 카카오 채널 아이디. 실패해도 다른 채널로 다시 보내지 않는다.
   sentChannelId               String?   @map("sent_channel_id") @db.VarChar(64)
+  /// 예약 변경 알림톡이 어느 변경 이력에서 나갔는지. 같은 이력은 한 번만 보낸다.
+  changeLogId                 String?   @map("change_log_id")
   createdAt                   DateTime @default(now()) @map("created_at")
 
   @@index([tenantId, createdAt(sort: Desc)])
   @@index([tenantId, templateCode, orderFormId])
   @@index([tenantId, templateCode, inquiryId])
+  @@index([changeLogId])
   @@map("alimtalk_send_logs")
 }
 

@@ -9,6 +9,10 @@ import { ShortTtlCache } from '../../lib/shortTtlCache.js';
 import { authMiddleware, type AuthPayload } from '../auth/auth.middleware.js';
 import { requireStaffPermission, staffHasPermission } from '../auth/marketerPermission.middleware.js';
 import { getTenantIdFromAuth } from '../tenants/tenant.middleware.js';
+import {
+  loadCustomerChangeNotice,
+  sendCustomerChangeAlimtalk,
+} from '../alimtalk/customerChangeNotice.service.js';
 import { isTeamPreviewAdminEmail } from '../auth/teamPreview.helpers.js';
 import {
   clampKstYmdRange,
@@ -1522,7 +1526,10 @@ router.patch('/:id', async (req, res) => {
     });
     res.json(
       unchanged
-        ? attachInternalCustomerToneForRole(attachDistanceFromJuanForInquiry(unchanged), user.role)
+        ? {
+            ...attachInternalCustomerToneForRole(attachDistanceFromJuanForInquiry(unchanged), user.role),
+            customerChangeNotice: null,
+          }
         : unchanged,
     );
     return;
@@ -1817,9 +1824,9 @@ router.patch('/:id', async (req, res) => {
     lines.push(customerNotesPlan.changeLine);
   }
 
+  let createdChangeLogId: string | null = null;
   try {
     let createdCsReport = false;
-    let createdChangeLogId: string | null = null;
     let createdChangeLogAlertKind: ReturnType<typeof scheduleAlertKindForLines> = null;
     await prisma.$transaction(async (tx) => {
       const updateData: Prisma.InquiryUpdateInput = { ...data };
@@ -2151,15 +2158,60 @@ router.patch('/:id', async (req, res) => {
   } catch (e) {
     console.error('[inquiry-patch] followup close / phone relink failed', e instanceof Error ? e.message : e);
   }
-  res.json(
-    await attachDbListingMetaToInquiry(
+  const inquiryJson = await attachDbListingMetaToInquiry(
+    tenantId,
+    await attachMarketplaceHandoffBuyerMetaToInquiry(
       tenantId,
-      await attachMarketplaceHandoffBuyerMetaToInquiry(
-        tenantId,
-        await attachTenantShareMetaToInquiry(tenantId, patched),
-      ),
+      await attachTenantShareMetaToInquiry(tenantId, patched),
     ),
   );
+  let customerChangeNotice = null;
+  if (createdChangeLogId) {
+    try {
+      customerChangeNotice = await loadCustomerChangeNotice({
+        user,
+        viewerTenantId: tenantId,
+        inquiryId: id,
+        changeLogId: createdChangeLogId,
+        lines,
+        schedule: { date: updated.preferredDate, timeSlot: updated.preferredTime },
+      });
+    } catch (e) {
+      console.error('[customer-change-notice]', e instanceof Error ? e.message : e);
+    }
+  }
+  res.json({ ...inquiryJson, customerChangeNotice });
+});
+
+router.post('/:id/customer-change-alimtalk', async (req, res) => {
+  const user = (req as unknown as { user: AuthPayload }).user;
+  const tenantId = getTenantIdFromAuth(user);
+  if (!tenantId) {
+    res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+    return;
+  }
+  const { id } = req.params as { id: string };
+  const changeLogId = String((req.body as { changeLogId?: unknown })?.changeLogId ?? '').trim();
+  if (!changeLogId) {
+    res.status(400).json({ error: '변경 이력을 지정해 주세요.' });
+    return;
+  }
+  try {
+    const result = await sendCustomerChangeAlimtalk({
+      user,
+      viewerTenantId: tenantId,
+      inquiryId: id,
+      changeLogId,
+    });
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, message: result.message });
+  } catch (e) {
+    console.error('[customer-change-alimtalk]', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '변경 알림톡을 보내지 못했습니다.' });
+  }
 });
 
 const CREATE_STATUSES = CREATE_INQUIRY_STATUSES;
