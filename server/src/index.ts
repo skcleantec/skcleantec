@@ -22,6 +22,7 @@ import {
 } from './modules/alimtalk/alimtalkBarobillResult.service.js';
 import { startAlimtalkBrandChannelSync } from './modules/alimtalk/alimtalkBrandChannel.sync.js';
 import { startBankDepositPhoneAlertWatch } from './modules/bank-deposit/bankDepositPhone.service.js';
+import { startNoticeAckReminder } from './modules/messages/messageNoticeAck.service.js';
 import { startOrderFollowupBookingSweep } from './modules/order-followups/orderFollowupBooking.service.js';
 import { startBankDepositOpenReminder } from './modules/bank-deposit/bankDepositTeam.service.js';
 import { startMessageAttachmentCleanup } from './modules/messages/messageAttachment.service.js';
@@ -133,6 +134,8 @@ async function bootstrap() {
   startBankDepositPhoneAlertWatch(prisma);
   startOrderFollowupBookingSweep(prisma);
   startMessageAttachmentCleanup();
+  /** 공지 「확인 요청」 — 1분마다 확인, 공지마다 10분에 한 번 다시 알림 */
+  startNoticeAckReminder();
   startAlimtalkBrandChannelSync();
 
   /** 완료 검수본 보관 만료 — INSPECTION_RETENTION_CRON_ENABLED=true 시 24h마다 1회 */

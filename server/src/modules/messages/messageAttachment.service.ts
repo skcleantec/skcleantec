@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { countAcks, shortLoginId } from './messageNoticeAck.logic.js';
 import { prisma } from '../../lib/prisma.js';
 import { destroyStoredObject } from '../../lib/objectStorage.js';
 import { storeMessageFile } from './messageAttachment.images.js';
@@ -201,13 +202,26 @@ const STAFF_ROLES = ['ADMIN', 'MARKETER'] as const;
 export async function noticeStats(
   tenantId: string,
   batchIds: string[],
-): Promise<Map<string, { readCount: number; totalCount: number; hasAttachments: boolean }>> {
-  const out = new Map<string, { readCount: number; totalCount: number; hasAttachments: boolean }>();
+): Promise<
+  Map<string, { readCount: number; totalCount: number; hasAttachments: boolean; ackRequired: boolean; ackCount: number; ackTotal: number }>
+> {
+  const out = new Map<
+    string,
+    { readCount: number; totalCount: number; hasAttachments: boolean; ackRequired: boolean; ackCount: number; ackTotal: number }
+  >();
   if (batchIds.length === 0) return out;
   const [messages, links] = await Promise.all([
     prisma.message.findMany({
       where: { tenantId, batchId: { in: batchIds } },
-      select: { batchId: true, receiverId: true, createdAt: true, readAt: true, attachmentsViewedAt: true },
+      select: {
+        batchId: true,
+        receiverId: true,
+        createdAt: true,
+        readAt: true,
+        attachmentsViewedAt: true,
+        ackRequired: true,
+        ackAt: true,
+      },
     }),
     prisma.messageAttachmentLink.findMany({
       where: { tenantId, batchId: { in: batchIds } },
@@ -227,7 +241,10 @@ export async function noticeStats(
       })),
       hasAttachments,
     );
-    out.set(batchId, { ...counted, hasAttachments });
+    const acks = countAcks(
+      rows.map((row) => ({ personId: row.receiverId, createdAt: row.createdAt, ackRequired: row.ackRequired, ackAt: row.ackAt })),
+    );
+    out.set(batchId, { ...counted, hasAttachments, ...acks });
   }
   return out;
 }
@@ -251,7 +268,19 @@ export async function prepareThread<T extends {
   viewerRole: string,
   viewerId: string,
   messages: T[],
-): Promise<{ messages: Array<T & { attachments: MessageAttachmentDto[]; isNotice: boolean; notice?: { batchId: string; readCount: number; totalCount: number } }>; deferIds: string[] }> {
+): Promise<{
+  messages: Array<
+    T & {
+      attachments: MessageAttachmentDto[];
+      isNotice: boolean;
+      senderLoginId?: string;
+      ackRequired: boolean;
+      ackAt: Date | null;
+      notice?: { batchId: string; readCount: number; totalCount: number; ackRequired: boolean; ackCount: number; ackTotal: number };
+    }
+  >;
+  deferIds: string[];
+}> {
   const files = await attachmentsByMessage(tenantId, messages);
   const noticeBatchIds = [
     ...new Set(
@@ -261,10 +290,16 @@ export async function prepareThread<T extends {
         .filter((id): id is string => Boolean(id)),
     ),
   ];
-  const stats =
-    viewerRole === 'ADMIN' || viewerRole === 'MARKETER' ? await noticeStats(tenantId, noticeBatchIds) : new Map();
+  const staffViewer = viewerRole === 'ADMIN' || viewerRole === 'MARKETER';
+  const stats = staffViewer ? await noticeStats(tenantId, noticeBatchIds) : new Map();
   const deferIds: string[] = [];
-  const decorated = messages.map((row) => {
+  const decorated = messages.map((rowIn) => {
+    // 보낸 사람 아이디(email)는 관리자·마케터 화면에만 — 같은 대화창을 여럿이 써서 누가 보냈는지 보이게
+    const senderIn = rowIn.sender as { role: string; email?: string | null };
+    const { email: senderEmail, ...senderRest } = senderIn;
+    const row = { ...rowIn, sender: senderRest as T['sender'] };
+    const senderLoginId = staffViewer ? shortLoginId(senderEmail) : null;
+    const ackIn = rowIn as unknown as { ackRequired?: boolean; ackAt?: Date | null };
     const attachments = files.get(row.id) ?? [];
     const isNotice = isBroadcastNotice({ batchId: row.batchId, senderRole: row.sender.role });
     if (
@@ -278,7 +313,21 @@ export async function prepareThread<T extends {
       ...row,
       attachments,
       isNotice,
-      ...(isNotice && stat && row.batchId ? { notice: { batchId: row.batchId, readCount: stat.readCount, totalCount: stat.totalCount } } : {}),
+      ...(senderLoginId ? { senderLoginId } : {}),
+      ackRequired: ackIn.ackRequired === true,
+      ackAt: ackIn.ackAt ?? null,
+      ...(isNotice && stat && row.batchId
+        ? {
+            notice: {
+              batchId: row.batchId,
+              readCount: stat.readCount,
+              totalCount: stat.totalCount,
+              ackRequired: stat.ackRequired,
+              ackCount: stat.ackCount,
+              ackTotal: stat.ackTotal,
+            },
+          }
+        : {}),
     };
   });
   return { messages: decorated, deferIds };
@@ -497,6 +546,10 @@ export async function noticeReaders(tenantId: string, batchId: string) {
         createdAt: true,
         readAt: true,
         attachmentsViewedAt: true,
+        ackRequired: true,
+        ackAt: true,
+        ackRemindCount: true,
+        ackStoppedAt: true,
         receiver: { select: { id: true, name: true, role: true } },
       },
     }),
@@ -526,12 +579,28 @@ export async function noticeReaders(tenantId: string, batchId: string) {
       userId: row.receiver.id,
       name: row.receiver.name,
       role: row.receiver.role,
+      ackRequired: row.ackRequired,
+      ackAt: row.ackAt,
+      ackRemindCount: row.ackRemindCount,
+      ackStoppedAt: row.ackStoppedAt,
     })),
   );
   const read = [];
   const unread = [];
   for (const row of people) {
-    const person = { userId: row.userId, name: row.name, role: row.role };
+    const person = {
+      userId: row.userId,
+      name: row.name,
+      role: row.role,
+      ...(row.ackRequired
+        ? {
+            ackRequired: true,
+            ackAt: row.ackAt ? row.ackAt.toISOString() : null,
+            ackRemindCount: row.ackRemindCount,
+            ackStopped: row.ackStoppedAt != null,
+          }
+        : {}),
+    };
     const at = noticeReadAt({ hasAttachments, readAt: row.readAt, attachmentsViewedAt: row.attachmentsViewedAt });
     if (at) read.push({ ...person, readAt: at });
     else unread.push(person);

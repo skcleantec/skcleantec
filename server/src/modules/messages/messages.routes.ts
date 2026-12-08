@@ -27,7 +27,8 @@ registerMessageAttachmentRoutes(router);
 
 type PartnerRow = { id: string; name: string; role: string; staffIdCardUrl: string | null };
 
-const messageSenderSelect = { id: true, name: true, staffIdCardUrl: true, role: true } as const;
+/** email 은 관리자 화면에만 아이디로 내보낸다(prepareThread 가 현장 화면에서는 뺀다) */
+const messageSenderSelect = { id: true, name: true, staffIdCardUrl: true, role: true, email: true } as const;
 
 type MessageSenderDto = { id: string; name: string; staffIdCardUrl: string | null };
 
@@ -365,6 +366,8 @@ router.get('/team-office', async (req, res) => {
       senderId: true,
       receiverId: true,
       batchId: true,
+      ackRequired: true,
+      ackAt: true,
       sender: { select: messageSenderSelect },
     },
   })) as unknown as TeamOfficeRow[];
@@ -509,6 +512,8 @@ router.post('/broadcast-to-leaders', async (req, res) => {
     toExternalPartners?: boolean;
     toCrew?: boolean;
     toMarketers?: boolean;
+    /** 「확인 요청」 — 팀장·외부업체가 「확인했습니다」를 누를 때까지 10분마다 다시 알림 */
+    ackRequired?: boolean;
   };
   const attachmentIds = readAttachmentIds(body);
   if (!attachmentIds) {
@@ -535,8 +540,18 @@ router.post('/broadcast-to-leaders', async (req, res) => {
   }
 
   const receiverIds: string[] = [];
-  if (toTeamLeaders) receiverIds.push(...(await getEmployedTeamLeaderIds(tenantId)));
-  if (toExternalPartners) receiverIds.push(...(await getEmployedExternalPartnerIds(tenantId)));
+  const fieldIds = new Set<string>();
+  if (toTeamLeaders) {
+    const ids = await getEmployedTeamLeaderIds(tenantId);
+    receiverIds.push(...ids);
+    ids.forEach((id) => fieldIds.add(id));
+  }
+  if (toExternalPartners) {
+    const ids = await getEmployedExternalPartnerIds(tenantId);
+    receiverIds.push(...ids);
+    ids.forEach((id) => fieldIds.add(id));
+  }
+  const ackRequired = body.ackRequired === true;
   if (toMarketers) receiverIds.push(...(await getEmployedMarketerIds(tenantId, userId)));
   const uniqueReceivers = [...new Set(receiverIds)];
 
@@ -565,6 +580,7 @@ router.post('/broadcast-to-leaders', async (req, res) => {
           receiverId,
           content: text,
           batchId,
+          ackRequired: ackRequired && fieldIds.has(receiverId),
         },
       });
     }
@@ -600,7 +616,7 @@ router.post('/broadcast-to-leaders', async (req, res) => {
     receiverIds: uniqueReceivers,
     messageId: sampleMsg?.id ?? '',
     preview: previewForMessage(text, attachments),
-    title: '현장 공지',
+    title: ackRequired ? '현장 공지 · 확인 요청' : '현장 공지',
   });
   if (crewGroupIds.length > 0) {
     notifyCrewGroupsInboxRefresh(crewGroupIds);
@@ -610,6 +626,7 @@ router.post('/broadcast-to-leaders', async (req, res) => {
     batchId,
     recipientCount: uniqueReceivers.length,
     crewNoticeCount: crewGroupIds.length,
+    ackRequiredCount: ackRequired ? uniqueReceivers.filter((id) => fieldIds.has(id)).length : 0,
     attachments,
   });
 });
@@ -685,6 +702,8 @@ router.get('/:userId', async (req, res) => {
         senderId: true,
         receiverId: true,
         batchId: true,
+        ackRequired: true,
+        ackAt: true,
         sender: { select: messageSenderSelect },
       },
     })) as unknown as MsgRow[];
@@ -715,6 +734,8 @@ router.get('/:userId', async (req, res) => {
         senderId: true,
         receiverId: true,
         batchId: true,
+        ackRequired: true,
+        ackAt: true,
         sender: { select: messageSenderSelect },
       },
     })) as unknown as MsgRow[];
