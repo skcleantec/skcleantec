@@ -435,7 +435,7 @@ export function CrmIntakePanel({
     void resolveByPhone(row.customerPhone);
   };
 
-  const handleSaved = (result: CrmIntakeSubmitResult, meta?: CrmIntakeSavedMeta) => {
+  const handleSaved = async (result: CrmIntakeSubmitResult, meta?: CrmIntakeSavedMeta) => {
     if (meta?.freshStart) {
       setLastInquiryId(null);
       autoFilledKeyRef.current = null;
@@ -443,26 +443,28 @@ export function CrmIntakePanel({
     } else if (result.kind === 'inquiry') {
       setLastInquiryId(result.inquiryId);
     }
+    const token = getToken();
+    const autoTarget = soomgoAutoTarget?.() ?? { enabled: false, expectedChatId: null };
+    // 자동 안내를 먼저 보낸다 — 저장 뒤 숨고 창이 채팅 목록으로 나가기 전에(나간 뒤면 방이 없어 못 보낸다)
+    let autoNotice: string | null = null;
+    if (token && autoTarget.enabled) {
+      const auto = await trySoomgoFollowupAutoMessage(
+        token,
+        result.intakeKind,
+        {
+          customerName: result.customerName,
+          nickname: result.nickname,
+          marketerName: userName ?? undefined,
+          operatingCompanyId,
+        },
+        soomgoBridgeStatus,
+        { ...autoTarget, names: [result.nickname, result.customerName] },
+      );
+      autoNotice = noticeForSoomgoFollowupAutoSend(auto);
+    }
     onSaved(meta);
     if (mode === 'existing') refresh();
-    const token = getToken();
-    if (!token) return;
-    const autoTarget = soomgoAutoTarget?.() ?? { enabled: false, expectedChatId: null };
-    void trySoomgoFollowupAutoMessage(
-      token,
-      result.intakeKind,
-      {
-        customerName: result.customerName,
-        nickname: result.nickname,
-        marketerName: userName ?? undefined,
-        operatingCompanyId,
-      },
-      soomgoBridgeStatus,
-      { ...autoTarget, names: [result.nickname, result.customerName] },
-    ).then((auto) => {
-      const notice = noticeForSoomgoFollowupAutoSend(auto);
-      if (notice) onDispatchNotice?.(notice);
-    });
+    if (autoNotice) onDispatchNotice?.(autoNotice);
   };
 
   const openOrderIssue = (inquiryId: string | null) => {
