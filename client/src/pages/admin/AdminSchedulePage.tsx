@@ -555,12 +555,14 @@ function ScheduleDayListItem({
             onClick={onPick}
             className="min-w-0 flex-1 text-left font-semibold text-slate-900 inline-flex items-center gap-1.5 flex-wrap"
           >
-            <span className="min-w-0 inline-flex flex-col items-start gap-0 leading-tight">
-              <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+            {/* 휴대폰 글자 크기를 키우면 옆 표시(원/투룸·베란다·브랜드)에 밀려 고객명이 사라지던 문제 — 이름은 줄지 않고 표시가 다음 줄로 */}
+            <span className="min-w-0 max-w-full shrink-0 inline-flex flex-col items-start gap-0 leading-tight">
+              <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1">
                 <CustomerNameWithInternalTone
                   name={primaryCustomerLabel}
                   tone={item.internalCustomerTone}
                   viewerRole={viewerRole}
+                  className="shrink-0 max-w-full"
                   nameClassName="truncate font-bold text-slate-900"
                 />
                 <PropertyTypeSticker
