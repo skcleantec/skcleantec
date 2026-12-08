@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 import type { SoomgoMessagePresetDto, SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { CrmSlideDrawer } from '../layout/CrmSlideDrawer';
+import { confirmDialog } from '../../ui/Toast';
+import { matchSoomgoChatRoom, resolveSoomgoSendStatus, withSoomgoRoomNickname } from '../../../utils/soomgoBridgeSendGuard';
 import { getToken } from '../../../stores/auth';
 import {
   isSoomgoBridgeSequenceSupported,
@@ -110,6 +112,7 @@ export function CrmSoomgoDrawer({
   onDispatchNotice,
   onOpenPresetSettings,
   messageFieldCtx,
+  getExpectedChatId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -119,6 +122,8 @@ export function CrmSoomgoDrawer({
   onOpenPresetSettings?: () => void;
   /** 단추 문구의 {고객명}·{닉네임}·{마케터명}·{평수}·{예상가} 를 지금 고객 값으로 바꿈 */
   messageFieldCtx?: TelecrmSoomgoMessageFieldCtx;
+  /** 접수란 고객을 숨고에서 불러온 채팅방 — 다른 고객 방에 이 고객 이름이 든 문구가 가지 않게 확인 */
+  getExpectedChatId?: () => string | null;
 }) {
   const token = getToken();
   const [message, setMessage] = useState('');
@@ -231,6 +236,21 @@ export function CrmSoomgoDrawer({
     setPresetBusyId(preset.id);
     setError(null);
     try {
+      // 접수란 고객과 숨고 창 방이 다르면 한 번 묻는다(문구 속 {고객명}이 다른 고객에게 가지 않게)
+      const names = [messageFieldCtx?.nickname, messageFieldCtx?.customerName].filter((v) => v?.trim());
+      const expectedChatId = getExpectedChatId?.() ?? null;
+      if (names.length > 0 || expectedChatId) {
+        const status = await withSoomgoRoomNickname(await resolveSoomgoSendStatus(bridgeStatus));
+        const match = matchSoomgoChatRoom(status, { chatId: expectedChatId, names });
+        if (match === 'different' || match === 'uncertain') {
+          const ok = await confirmDialog({
+            title: '숨고 창의 채팅방이 접수란 고객과 달라요',
+            body: `지금 열린 채팅방: ${status.nickname?.trim() || '확인 못 함'} · 접수란 고객: ${names[0] ?? '—'}. 그래도 이 방에 보낼까요?`,
+            confirmLabel: '그래도 보내기',
+          });
+          if (!ok) return;
+        }
+      }
       await sendSoomgoBridgeSequence(applyPlaceholdersToSoomgoSteps(preset.steps, messageFieldCtx ?? {}), bridgeStatus);
       emitCrmWorkAction({ kind: 'soomgo' });
       notify(`「${preset.label}」 프리셋을 전송했습니다.`);
