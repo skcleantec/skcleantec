@@ -24,7 +24,7 @@
   <h1>숨고 고객 방 열기</h1>
   <p id="msg">텔레CRM 앱 숨고 화면에서 <b id="brand"></b> 채팅방을 엽니다.</p>
   <a class="btn" id="open" href="#">텔레CRM 앱에서 열기</a>
-  <a class="sub" id="web" href="#" rel="noopener">숨고 웹에서 열기</a>
+  <a class="sub" id="web" href="#" rel="noopener">PC에서는 숨고 웹 열기</a>
 </div>
 <script>
   /*
@@ -46,14 +46,14 @@
     var room = (q.get('room') || '').replace(/\D/g, '');
     var rawBrand = (q.get('brand') || '').trim();
     var brandId = /^[0-9a-f-]{36}$/i.test(rawBrand) ? rawBrand : (BRANDS[rawBrand.replace(/\s/g, '').toLowerCase()] || '');
-    var brandName = NAMES[brandId] || '';
+    var brandName = NAMES[brandId] || rawBrand;
 
-    var ok = room.length >= 4 && room.length <= 12;
-    var web = 'https://soomgo.com/pro/chats/' + room + '?from=chatroom';
+    var ok = room.length >= 5 && room.length <= 12;
+    var web = 'https://soomgo.com/pro/chats/' + room;
     document.getElementById('web').href = ok ? web : 'https://soomgo.com/pro/chats';
     document.getElementById('brand').textContent = (brandName ? brandName + ' ' : '') + '고객';
     if (!ok) {
-      document.getElementById('msg').textContent = '채팅방 번호가 없는 링크입니다.';
+      document.getElementById('msg').textContent = '방 번호가 없는 링크입니다.';
       document.getElementById('open').style.display = 'none';
       return;
     }
@@ -65,9 +65,12 @@
       location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href);
       document.getElementById('msg').textContent = '크롬에서 다시 엽니다. 안 열리면 아래 버튼을 눌러 주세요.';
     }
-    var path = 'soomgo/room/' + room + (brandId ? '?brand=' + encodeURIComponent(brandId) : '');
+    // 앱은 브랜드 id·이름 둘 다 알아본다. 아는 이름이면 id 로 넘겨 예전 앱(이름 못 찾는 버전)도 열리게 한다.
+    var brandParam = brandId || rawBrand;
+    var path = 'soomgo/room/' + room + (brandParam ? '?brand=' + encodeURIComponent(brandParam) : '');
+    var store = encodeURIComponent('https://play.google.com/store/apps/details?id=com.cbiseo.marketer');
     var link = isAndroid
-      ? 'intent://' + path + '#Intent;scheme=cbtelecrm;S.browser_fallback_url=' + encodeURIComponent(web) + ';end'
+      ? 'intent://' + path + '#Intent;scheme=cbtelecrm;S.browser_fallback_url=' + store + ';end'
       : 'cbtelecrm://' + path;
     document.getElementById('open').href = link;
     if (isAndroid && !/KAKAOTALK/i.test(ua)) {

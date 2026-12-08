@@ -293,7 +293,7 @@ class SoomgoWebActivity : AppCompatActivity() {
                 if (isDestroyed) return@post
                 brands = list
                 val saved = prefs().getString(KEY_CURRENT, null)
-                val pick = list.firstOrNull { it.id == want } ?: list.firstOrNull { it.id == saved } ?: list.firstOrNull()
+                val pick = matchBrand(list, want) ?: list.firstOrNull { it.id == saved } ?: list.firstOrNull()
                 if (pick == null) {
                     renderBrandBar()
                     web.loadUrl(CHAT_LIST)
@@ -636,7 +636,7 @@ class SoomgoWebActivity : AppCompatActivity() {
         cameFromWork = true
         renderBackLabel()
         val want = intent.data?.getQueryParameter("brand") ?: intent.getStringExtra(EXTRA_BRAND)
-        val target = brands.firstOrNull { it.id == want }
+        val target = matchBrand(brands, want)
         pendingFind = if (room == null) find else null
         if (target != null && target.id != current?.id) {
             pendingRoom = room
@@ -704,6 +704,15 @@ class SoomgoWebActivity : AppCompatActivity() {
             val name = intent.getStringExtra(EXTRA_NAME)?.trim().orEmpty()
             if (nick.length < 2 && name.length < 2) return null
             return FindReq(nick, name, intent.getStringExtra(EXTRA_ADDR)?.trim().orEmpty())
+        }
+
+        /** 링크의 brand — 청소비서 브랜드 id 또는 이름(앞뒤 공백·띄어쓰기·대소문자 무시, 「SK클린텍」=「sk클린텍」) */
+        fun matchBrand(list: List<Brand>, want: String?): Brand? {
+            val w = want?.trim().orEmpty()
+            if (w.isEmpty()) return null
+            list.firstOrNull { it.id == w }?.let { return it }
+            val key = w.replace(Regex("\\s"), "").lowercase()
+            return list.firstOrNull { it.name.replace(Regex("\\s"), "").lowercase() == key }
         }
 
         fun roomUrl(chatId: String) = "https://soomgo.com/pro/chats/$chatId?from=chatroom"
