@@ -104,9 +104,15 @@ export const SOOMGO_AUTO_NOT_THIS_ROOM =
 export function soomgoAutoRoomBlocked(status: SoomgoBridgeStatus, target: SoomgoAutoSendTarget): boolean {
   const currentId = status.chatId?.trim();
   const expectedId = target.expectedChatId?.trim();
-  if (currentId && expectedId) return currentId !== expectedId;
-  // 방 번호로 못 가리면 닉네임이 글자 그대로 같을 때만(부분 일치로 다른 고객에게 가지 않게)
   const nick = normName(status.nickname);
-  if (!nick || nick.length < 2) return true;
-  return !target.names.map(normName).some((n) => n === nick);
+  const names = target.names.map(normName).filter(Boolean);
+  const sameName = nick.length >= 2 && names.some((n) => n === nick);
+  if (currentId && expectedId) {
+    if (currentId !== expectedId) return true;
+    // 같은 방이어도 접수란에 다른 고객을 새로 적었으면 보내지 않는다
+    if (nick.length >= 2 && names.length > 0 && !sameName) return true;
+    return false;
+  }
+  // 방 번호로 못 가리면 닉네임이 글자 그대로 같을 때만(부분 일치로 다른 고객에게 가지 않게)
+  return !sameName;
 }
