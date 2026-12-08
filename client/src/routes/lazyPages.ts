@@ -661,6 +661,9 @@ export const TelecrmCallActivityPage = lazyWithRetry(() =>
     default: m.TelecrmCallActivityPage,
   }))
 );
+export const MobileFollowupSavePage = lazyWithRetry(() =>
+  import('../pages/m/MobileFollowupSavePage').then((m) => ({ default: m.MobileFollowupSavePage })),
+);
 export const MobileOrderIssuePage = lazyWithRetry(() =>
   import('../pages/m/MobileOrderIssuePage').then((m) => ({ default: m.MobileOrderIssuePage })),
 );

@@ -195,6 +195,7 @@ import {
   TelecrmCallActivityPage,
   QuoteHelperPage,
   MobileOrderIssuePage,
+  MobileFollowupSavePage,
 } from './routes/lazyPages';
 import { CrmShortcutEntry } from './pages/admin/crm/CrmShortcutEntry';
 
@@ -215,6 +216,16 @@ function App() {
             <ProtectedRoute>
               <SuspensePage>
                 <MobileOrderIssuePage />
+              </SuspensePage>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/m/followup-save"
+          element={
+            <ProtectedRoute>
+              <SuspensePage>
+                <MobileFollowupSavePage />
               </SuspensePage>
             </ProtectedRoute>
           }
