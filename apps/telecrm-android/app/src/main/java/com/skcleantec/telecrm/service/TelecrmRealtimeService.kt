@@ -31,6 +31,7 @@ class TelecrmRealtimeService : Service() {
     private val webSocketClient = InboxWebSocketClient { json ->
         when (json.optString("type")) {
             "telecrm:dispatch" -> TelecrmDispatchRouter.route(this, TelecrmDispatchRouter.fromJson(json))
+            "telecrm:soomgo-read" -> TelecrmNotificationHelper.showSoomgoRead(this, json)
             else -> AppEventBus.handlePayload(json)
         }
     }

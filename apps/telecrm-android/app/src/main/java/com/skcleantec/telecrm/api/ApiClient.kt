@@ -142,6 +142,20 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /** 숨고 「견적 읽음」 3일치 { 방번호: {customer, region, date, read_at, handled, ...} } — 브랜드 이름별 */
+    fun soomgoReads(token: String, brandName: String): Result<JSONObject> = runCatching {
+        val request = Request.Builder()
+            .url("$baseUrl/api/crm/soomgo-reads?brand=" + java.net.URLEncoder.encode(brandName, "UTF-8"))
+            .addHeader("Authorization", "Bearer $token")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("못 받음 ${response.code}")
+            JSONObject(raw).optJSONObject("reads") ?: JSONObject()
+        }
+    }
+
     /** 미소 방에서 읽은 딱지 한 건을 올린다 (청소비서 서버 → 오토봇) */
     fun misoMarksPost(token: String, workBrand: String, item: JSONObject): Result<Unit> = runCatching {
         val body = JSONObject().put("items", JSONArray().put(item)).toString().toRequestBody(jsonMedia)

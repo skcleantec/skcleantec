@@ -67,6 +67,19 @@ class SoomgoWebActivity : AppCompatActivity() {
     private var loginTries = 0
     private var switching = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
+    /** 숨고 「👀 견적 읽음」 딱지 — 오토봇이 본 것을 청소비서 서버에서 30초마다 받아 온다 */
+    private var reads: JSONObject? = null
+    private var readsBrandId: String? = null
+    private var readsPulledAt = 0L
+    private var readsLoading = false
+    private var resumed = false
+    private val readsTick = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            pullReads()
+            main.postDelayed(this, READS_EVERY_MS)
+        }
+    }
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         fileCallback?.onReceiveValue(uris?.toTypedArray() ?: emptyArray())
@@ -360,6 +373,8 @@ class SoomgoWebActivity : AppCompatActivity() {
         if (isProUrl(url)) {
             loginTries = 0
             saveSession(b.id)
+            pushReads()
+            pullReads()
             if (pendingFind != null && !switching && !finding) {
                 val path = Uri.parse(url).path?.trimEnd('/') ?: ""
                 if (path == "/pro/chats") runFind() else web.loadUrl(CHAT_LIST)
@@ -575,6 +590,43 @@ class SoomgoWebActivity : AppCompatActivity() {
         main.postDelayed({ poll() }, 600)
     }
 
+    // ───────────── 「👀 견적 읽음」 딱지 ─────────────
+
+    private val readsScript: String by lazy {
+        try {
+            assets.open("soomgo/read-marks.js").bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun pullReads(force: Boolean = false) {
+        val b = current ?: return
+        if (switching || readsLoading) return
+        val now = System.currentTimeMillis()
+        if (!force && readsBrandId == b.id && now - readsPulledAt < READS_EVERY_MS - 1_000) return
+        val token = TokenStore.get(this).getToken() ?: return
+        readsLoading = true
+        readsPulledAt = now
+        val api = ApiClient.fromContext(this)
+        Thread {
+            val got = api.soomgoReads(token, b.name).getOrNull()
+            main.post {
+                readsLoading = false
+                if (isDestroyed || got == null || current?.id != b.id) return@post
+                reads = got
+                readsBrandId = b.id
+                pushReads()
+            }
+        }.start()
+    }
+
+    private fun pushReads() {
+        if (readsScript.isBlank() || !isProUrl(web.url)) return
+        val data = if (readsBrandId != null && readsBrandId == current?.id) reads ?: JSONObject() else JSONObject()
+        web.evaluateJavascript("$readsScript\nwindow.__cbSoomgoReadsApply($data);", null)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -596,8 +648,18 @@ class SoomgoWebActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        main.removeCallbacks(readsTick)
+        readsPulledAt = 0L
+        main.post(readsTick)
+    }
+
     override fun onPause() {
         super.onPause()
+        resumed = false
+        main.removeCallbacks(readsTick)
         current?.let { if (isProUrl(web.url)) saveSession(it.id) }
         CookieManager.getInstance().flush()
     }
@@ -617,6 +679,7 @@ class SoomgoWebActivity : AppCompatActivity() {
         private const val PREFS = "soomgo_web"
         private const val KEY_CURRENT = "current_brand"
         private const val KEY_SESSION = "session_"
+        private const val READS_EVERY_MS = 30_000L
         const val EXTRA_ROOM = "soomgo_room"
         const val EXTRA_BRAND = "soomgo_brand"
         const val EXTRA_NICK = "soomgo_nick"

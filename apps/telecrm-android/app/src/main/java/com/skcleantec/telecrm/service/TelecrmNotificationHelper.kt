@@ -24,6 +24,7 @@ object TelecrmNotificationHelper {
     const val CHANNEL_INCOMING_CALL = "telecrm_incoming_call"
     const val CHANNEL_SMS_DISPATCH = "telecrm_sms_dispatch"
     const val CHANNEL_MISSED_CALL = "telecrm_missed_call"
+    const val CHANNEL_SOOMGO_READ = "telecrm_soomgo_read"
 
     const val NOTIFICATION_ONGOING = 7001
     const val NOTIFICATION_CALL_BASE = 7100
@@ -31,6 +32,7 @@ object TelecrmNotificationHelper {
     const val NOTIFICATION_IN_CALL = 7160
     const val NOTIFICATION_OVERLAY_REMINDER = 7170
     const val NOTIFICATION_MISSED_BASE = 7400
+    const val NOTIFICATION_SOOMGO_READ_BASE = 7600
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -281,6 +283,50 @@ object TelecrmNotificationHelper {
             .setContentIntent(open)
             .build()
         NotificationManagerCompat.from(context).notify(NOTIFICATION_OVERLAY_REMINDER, notification)
+    }
+
+    /**
+     * 숨고 고객이 우리 견적을 읽음 (오토봇 → 청소비서 서버 → 이 앱 실시간 연결).
+     * 누르면 그 브랜드 숨고 로그인으로 바꿔 끼운 뒤 그 채팅방을 연다.
+     */
+    fun showSoomgoRead(context: Context, data: JSONObject) {
+        val room = data.optString("room").trim()
+        if (!Regex("^\\d{4,12}$").matches(room)) return
+        val title = data.optString("title").trim().ifBlank { "👀 숨고 고객이 견적을 읽었습니다" }
+        val body = data.optString("body").trim()
+        val brandId = data.optString("brandId").trim().takeIf { it.isNotBlank() }
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_SOOMGO_READ,
+                    "숨고 견적 읽음",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply { description = "숨고 고객이 견적을 읽으면 바로 알려 줍니다" },
+            )
+        }
+        val id = NOTIFICATION_SOOMGO_READ_BASE + room.hashCode().and(0x7FFF)
+        val intent = Intent(context, com.skcleantec.telecrm.soomgo.SoomgoWebActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_ROOM, room)
+            if (brandId != null) putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_BRAND, brandId)
+        }
+        val open = PendingIntent.getActivity(context, id, intent, pendingIntentFlags())
+        val notification = NotificationCompat.Builder(context, CHANNEL_SOOMGO_READ)
+            .setSmallIcon(R.drawable.ic_notification_phone)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {
+            // 알림 권한이 꺼져 있으면 조용히 넘어간다
+        }
     }
 
     fun showMissedCall(context: Context, phone: String, lookup: JSONObject?) {
