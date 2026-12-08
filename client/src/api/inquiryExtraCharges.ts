@@ -1,3 +1,4 @@
+import { relayCustomerChangeNotice } from './customerChangeNotice';
 import { API } from './apiPrefix';
 import { withTeamPreviewQuery } from '../utils/teamPreviewQuery';
 
@@ -131,6 +132,7 @@ export async function createAdminInquiryExtraCharge(
   );
   if (!res.ok) throw new Error(await parseError(res, '추가에 실패했습니다.'));
   const j = (await res.json()) as { item: InquiryExtraCharge };
+  relayCustomerChangeNotice(j);
   return j.item;
 }
 
@@ -151,6 +153,7 @@ export async function patchAdminInquiryExtraCharge(
   );
   if (!res.ok) throw new Error(await parseError(res, '수정에 실패했습니다.'));
   const j = (await res.json()) as { item: InquiryExtraCharge };
+  relayCustomerChangeNotice(j);
   return j.item;
 }
 
@@ -168,4 +171,5 @@ export async function deleteAdminInquiryExtraCharge(
     },
   );
   if (!res.ok) throw new Error(await parseError(res, '삭제에 실패했습니다.'));
+  relayCustomerChangeNotice(await res.json().catch(() => null));
 }
