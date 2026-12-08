@@ -67,17 +67,35 @@ textarea[name="message-input"],textarea.message-input{min-height:64px!important}
         s.textContent = `📷${p.imageCount}`;
         b.appendChild(s);
       }
-      b.addEventListener('click', (e) => {
+      b.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        if (p.text) putText(p.text);
+        if (b.disabled) return;
+        // 누르면 바로 채팅방으로 보낸다(글·사진). 확장이 응답하지 않으면 입력칸에만 넣는다
+        b.disabled = true;
+        const prev = b.style.opacity;
+        b.style.opacity = '0.5';
+        try {
+          const r = await chrome.runtime.sendMessage({ kind: 'phraseSend', id: p.id });
+          if (!r || !r.ok) {
+            if (r && r.needEdit && r.text) putText(r.text);
+            else if (p.text) putText(p.text);
+            if (r && r.error) b.title = r.error;
+          }
+        } catch {
+          if (p.text) putText(p.text);
+        } finally {
+          b.disabled = false;
+          b.style.opacity = prev;
+        }
       });
       bar.appendChild(b);
     }
     anchor.parentElement.insertBefore(bar, anchor);
   }
   function sig() {
-    return phrases.map((p) => p.id).join(',');
+    // 글을 고치면 단추도 새로 만든다(번호만 보면 고친 문구가 반영되지 않았다)
+    return JSON.stringify(phrases.map((p) => [p.id, p.label, p.text, p.imageCount || 0]));
   }
   async function load() {
     try {

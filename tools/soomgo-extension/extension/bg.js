@@ -1319,8 +1319,14 @@ async function handle(msg) {
         label: String(x.label || '').slice(0, 40),
         text: String(x.text || '').slice(0, 4000),
         imageCount: Number(x.imageCount) || 0,
+        // 누르면 바로 보내도록 글·사진 차례 전체(사진 주소 포함)
+        steps: (Array.isArray(x.steps) ? x.steps : []).slice(0, 20).map((st) =>
+          st && st.type === 'images'
+            ? { type: 'images', urls: (Array.isArray(st.urls) ? st.urls : []).map(String).slice(0, 10), mode: st.mode === 'single' ? 'single' : 'bundle' }
+            : { type: 'text', text: String((st && st.text) || '').slice(0, 4000) },
+        ),
       })).filter((x) => x.id && x.label);
-      await chrome.storage.local.set({ soomgoPhrases: items });
+      await chrome.storage.local.set({ soomgoPhrases: items, soomgoPhraseMarketer: String(a.marketerName || '').slice(0, 40) });
       return { ok: true, count: items.length };
     }
     case 'setWatchIds': {
@@ -1364,6 +1370,38 @@ async function handle(msg) {
 // 한 번에 하나씩 — 숨고 창을 두 요청이 동시에 만지지 않게
 let queue = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  // 숨고 창 「내 문구」 단추 — 누르면 지금 방에 바로 보낸다(글·사진)
+  if (msg && msg.kind === 'phraseSend') {
+    (async () => {
+      const mine = await sess('soomgoTabId');
+      if (!sender.tab || sender.tab.id !== mine) return { ok: false, error: '청소비서 숨고 창에서만 보낼 수 있어요.' };
+      const chatId = chatIdFromUrl(sender.tab.url);
+      if (!chatId) return { ok: false, error: '채팅방을 연 뒤 눌러 주세요.' };
+      const v = await chrome.storage.local.get(['soomgoPhrases']);
+      const item = (Array.isArray(v.soomgoPhrases) ? v.soomgoPhrases : []).find((x) => x.id === msg.id);
+      if (!item) return { ok: false, error: '문구를 찾지 못했어요. CRM 을 새로고침해 주세요.' };
+      const raw = Array.isArray(item.steps) && item.steps.length ? item.steps : item.text ? [{ type: 'text', text: item.text }] : [];
+      if (!raw.length) return { ok: false, error: '보낼 내용이 없어요.' };
+      // {고객명}·{닉네임} 은 지금 방 고객 이름으로, {마케터명} 은 CRM 이 넘긴 이름으로 바꾼다
+      const head = await runSafe(sender.tab.id, SG.getHeaderName);
+      const nick = typeof head === 'string' && head.trim() ? head.trim().replace(/\s*(고객님|고객|님)$/u, '') : '고객';
+      const marketer = String((await chrome.storage.local.get(['soomgoPhraseMarketer'])).soomgoPhraseMarketer || '') || '상담사';
+      const fill = (t) =>
+        String(t || '')
+          .replace(/\{([^{}\n]{1,30})\}/g, (_m, k) => `{${String(k).trim()}}`)
+          .replace(/\{고객명\}/g, nick)
+          .replace(/\{닉네임\}/g, nick)
+          .replace(/\{마케터명\}/g, marketer);
+      const steps = raw.map((st) => (st.type === 'text' ? { type: 'text', text: fill(st.text) } : st));
+      // {평수}·{예상가} 처럼 여기서 못 채우는 칸이 남으면 보내지 않고 입력칸에만 넣는다(고쳐서 보내게)
+      const left = steps.find((st) => st.type === 'text' && /\{[^{}\n]{1,10}\}/.test(st.text));
+      if (left) return { ok: false, needEdit: true, text: left.text, error: '채울 칸이 남아 입력칸에 넣었어요. 고친 뒤 보내 주세요.' };
+      const run = () => handle({ cmd: 'sendSteps', args: { steps, chatId } }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+      const p = (queue = queue.then(run, run));
+      return await p;
+    })().then(sendResponse, (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
+    return true;
+  }
   if (msg && msg.kind === 'whoami') {
     sess('soomgoTabId').then((id) => sendResponse({ tabId: sender.tab ? sender.tab.id : null, mine: Boolean(sender.tab && sender.tab.id === id) }));
     return true;

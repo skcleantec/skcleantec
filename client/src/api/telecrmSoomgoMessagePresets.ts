@@ -9,6 +9,16 @@ import type { SoomgoIntakeAutoTriggerKind } from '@shared/soomgoMessagePresets';
 
 const API = '/api/crm';
 
+/** 숨고 문구(프리셋)를 고치면 알린다 — 숨고 창 「내 문구」 줄을 바로 새로 */
+export const SOOMGO_PRESETS_CHANGED_EVENT = 'crm-soomgo-presets-changed';
+function notifyPresetsChanged(): void {
+  try {
+    window.dispatchEvent(new Event(SOOMGO_PRESETS_CHANGED_EVENT));
+  } catch {
+    /* 화면 밖에서 부르면 무시 */
+  }
+}
+
 function authHeaders(token: string): HeadersInit {
   return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 }
@@ -44,6 +54,7 @@ export async function createTelecrmSoomgoMessagePreset(
   });
   const data = (await res.json()) as SoomgoMessagePresetDto & { error?: string };
   if (!res.ok) throw new Error(data.error ?? '프리셋 추가 실패');
+  notifyPresetsChanged();
   return data;
 }
 
@@ -100,6 +111,7 @@ export async function updateTelecrmSoomgoMessagePreset(
   });
   const data = (await res.json()) as SoomgoMessagePresetDto & { error?: string };
   if (!res.ok) throw new Error(data.error ?? '프리셋 수정 실패');
+  notifyPresetsChanged();
   return data;
 }
 
@@ -111,6 +123,7 @@ export async function deleteTelecrmSoomgoMessagePreset(token: string, id: string
   });
   const data = (await res.json()) as { error?: string };
   if (!res.ok) throw new Error(data.error ?? '프리셋 삭제 실패');
+  notifyPresetsChanged();
 }
 
 export async function fetchTelecrmSoomgoAutoMessages(

@@ -8,7 +8,7 @@ import type {
 } from '@shared/soomgoBridge';
 import { getToken } from '../stores/auth';
 import { setSoomgoExtensionBrand, soomgoExtRequest } from '../api/soomgoExtension';
-import { fetchTelecrmSoomgoMessagePresets } from '../api/telecrmSoomgoMessagePresets';
+import { fetchTelecrmSoomgoMessagePresets, SOOMGO_PRESETS_CHANGED_EVENT } from '../api/telecrmSoomgoMessagePresets';
 import { fetchTelecrmSoomgoCredentials } from '../api/telecrmSoomgo';
 import type { SoomgoBusyAction } from '../api/soomgoBridge';
 import {
@@ -65,6 +65,7 @@ export function useCrmSoomgoBridge({
   refreshManifest,
   soomgoBarOpen = false,
   brandName = null,
+  marketerName = null,
   soomgoAlertDrawerOpen = false,
   inboxWatchChatIds = [],
   intakeRoomWatch = false,
@@ -85,6 +86,8 @@ export function useCrmSoomgoBridge({
   soomgoBarOpen?: boolean;
   /** 작업 브랜드 이름 — 크롬 확장 방식에서 브랜드별 숨고 로그인 안내에 쓴다 */
   brandName?: string | null;
+  /** 숨고 창 「내 문구」의 {마케터명} */
+  marketerName?: string | null;
   /** 알림함 드로어 열림 — 폴링 가속 */
   soomgoAlertDrawerOpen?: boolean;
   /** 대기(집중 감시) chatId — 브릿지 동기화 */
@@ -519,6 +522,25 @@ export function useCrmSoomgoBridge({
   }, [operatingCompanyId, brandName]);
   // 크롬 확장 방식 — 숨고 창 입력칸 위 「내 문구」 줄에 쓸 문구(숨고 프리셋)를 확장에 넘긴다
   const viaExtensionNow = Boolean(status?.viaExtension);
+  // 문구를 고치면(설정·숨고 메시지 편집) 바로, 그 밖에는 1분마다·CRM 창으로 돌아올 때 다시 넘긴다
+  const [phrasesVersion, setPhrasesVersion] = useState(0);
+  useEffect(() => {
+    if (!soomgoBarOpen || !viaExtensionNow) return;
+    const bump = () => setPhrasesVersion((n) => n + 1);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') bump();
+    };
+    window.addEventListener(SOOMGO_PRESETS_CHANGED_EVENT, bump);
+    window.addEventListener('focus', bump);
+    document.addEventListener('visibilitychange', onVis);
+    const t = window.setInterval(bump, 60_000);
+    return () => {
+      window.removeEventListener(SOOMGO_PRESETS_CHANGED_EVENT, bump);
+      window.removeEventListener('focus', bump);
+      document.removeEventListener('visibilitychange', onVis);
+      window.clearInterval(t);
+    };
+  }, [soomgoBarOpen, viaExtensionNow]);
   useEffect(() => {
     if (!soomgoBarOpen || !viaExtensionNow) return;
     const token = getToken();
@@ -537,8 +559,9 @@ export function useCrmSoomgoBridge({
               .map((st) => st.text)
               .join('\n\n'),
             imageCount: p.steps.reduce((n, st) => n + (st.type === 'images' ? st.urls.length : 0), 0),
+            steps: p.steps,
           }));
-        void soomgoExtRequest('setPhrases', { items }, 10000);
+        void soomgoExtRequest('setPhrases', { items, marketerName: marketerName ?? '' }, 10000);
       })
       .catch(() => {
         /* 문구 줄은 못 띄워도 일은 계속 */
@@ -546,7 +569,7 @@ export function useCrmSoomgoBridge({
     return () => {
       dead = true;
     };
-  }, [soomgoBarOpen, viaExtensionNow, operatingCompanyId]);
+  }, [soomgoBarOpen, viaExtensionNow, operatingCompanyId, phrasesVersion, marketerName]);
 
   const autoBrandRef = useRef(operatingCompanyId);
   useEffect(() => {

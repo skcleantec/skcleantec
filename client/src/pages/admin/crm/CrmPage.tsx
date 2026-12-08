@@ -1585,6 +1585,7 @@ export function CrmPage() {
     refreshManifest,
     soomgoBarOpen,
     brandName: workBrandActive?.displayName ?? null,
+    marketerName: crmMarketerName ?? null,
     soomgoAlertDrawerOpen,
     inboxWatchChatIds: soomgoInboxPinnedChatIds,
   });
