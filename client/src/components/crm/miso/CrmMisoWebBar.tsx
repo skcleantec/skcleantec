@@ -23,6 +23,7 @@ export function CrmMisoWebBar({
   openingId = null,
   onOpenAlert,
   onDismissAlerts,
+  autoSendLine = null,
 }: {
   onClose: () => void;
   version: string | null;
@@ -36,6 +37,8 @@ export function CrmMisoWebBar({
   openingId?: string | null;
   onOpenAlert?: (alert: MisoWebAlert) => void;
   onDismissAlerts?: (customerIds?: string[]) => void;
+  /** 새 방 자동 메시지 진행 안내 */
+  autoSendLine?: string | null;
 }) {
   const noWindow = status != null && !status.ok && (status.code === 'NO_MISO_WINDOW' || status.code === 'MISO_NOT_READY');
   const loggedOut = status?.ok === true && status.loggedIn === false;
@@ -99,6 +102,11 @@ export function CrmMisoWebBar({
           </button>
         </div>
       </div>
+      {autoSendLine ? (
+        <p className="border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-fluid-2xs font-semibold text-amber-900 sm:px-4" role="status">
+          {autoSendLine}
+        </p>
+      ) : null}
       {alerts.length > 0 ? (
         <MisoWebAlertStrip alerts={alerts} openingId={openingId} onOpen={onOpenAlert} onDismiss={onDismissAlerts} />
       ) : null}
