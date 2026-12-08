@@ -1,0 +1,30 @@
+---
+description: 앱·모바일 화면은 휴대폰 시스템 바(상태 바·내비게이션 바)를 최우선으로 설계 (필수)
+alwaysApply: true
+---
+
+# 시스템 바 최우선 (필수)
+
+표마왕님 지시(2026-12-08): **앱 및 모바일 디자인은 항상 시스템 바를 최우선으로 생각해서 디자인한다.**
+마케터 앱 「부재·보류 저장」 화면에서 하단 저장 단추가 안드로이드 내비게이션 바에 가려진 일이 있었다.
+
+## 설계 순서
+1. 화면을 그리기 전에 **위(상태 바·노치)와 아래(내비게이션 바·제스처 바)에 무엇이 겹칠지** 먼저 정한다.
+2. 누르는 단추·입력칸·저장 단추는 **시스템 바와 절대 겹치지 않게** 둔다. 겹칠 수 있으면 그 자리에 두지 않는다.
+3. 시안(UI 디자인 캔버스)에도 상태 바·내비게이션 바 자리를 비워 두고 그린다.
+
+## 웹 화면 (client/ — 모바일 웹·앱 안 WebView 화면 /m/*, 팀장·크루·고객 화면)
+- 하단 고정(`fixed bottom-0`) 단추 바는 되도록 쓰지 않는다. 쓰면 반드시
+  `padding-bottom: max(12px, env(safe-area-inset-bottom))` **그리고** 앱 WebView 에서 env 값이 0일 수 있음을 감안해 화면 아래 여백을 넉넉히(최소 64px 이상 더) 둔다.
+- 앱 안 WebView 로 여는 화면(/m/order-issue, /m/quote, /m/followup-save 등)은 **저장 단추를 폼 끝(흐름 안)에** 두고, 페이지 아래 여백 `pb-[max(88px,calc(env(safe-area-inset-bottom)+64px))]` 이상.
+- 상단 고정 바는 `top: env(safe-area-inset-top)` 만큼 내려 둔다.
+- 휴대폰 폭(360~390px) + **큰 글자 설정**에서도 단추가 시스템 바 위에 보이는지 확인한다.
+
+## 안드로이드 앱 (apps/telecrm-android 등)
+- edge-to-edge(`setDecorFitsSystemWindows(false)`)를 쓰면 **모든 화면**에서 위·아래 인셋을 적용한다.
+- **WebView 자체에 padding 을 주지 않는다** — 웹 화면이 무시한다. WebView 를 FrameLayout 등으로 감싸고 **감싼 칸에** `systemBars` 하단 인셋(키보드면 `ime`)을 padding 으로 준다 (`CrmWebActivity` 의 `webBox` 패턴).
+- 인셋 리스너는 받은 insets 를 그대로 return (play-console-quality.mdc 2.5 — `CONSUMED` 금지).
+- 하단 단추·탭 바가 있는 네이티브 화면도 `DetailKit.applySystemBars` 로 아래 여백을 준다.
+
+## 확인
+- 「확인한 것」 보고에 **시스템 바에 가리지 않는지**를 한 줄로 적는다 (실기기 미확인이면 「확인하지 못한 것」에).

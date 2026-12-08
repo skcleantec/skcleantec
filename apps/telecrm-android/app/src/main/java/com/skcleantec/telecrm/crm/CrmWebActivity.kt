@@ -61,9 +61,13 @@ class CrmWebActivity : AppCompatActivity() {
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         web = WebView(this)
-        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // 하단 시스템 바(내비게이션 바)만큼 WebView 바깥 칸에 여백을 준다.
+        // WebView 자체 padding 은 웹 화면이 무시해서, 웹 하단 고정 단추가 시스템 바에 가려졌다.
+        val webBox = android.widget.FrameLayout(this)
+        webBox.addView(web, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(webBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
-        DetailKit.applySystemBars(bar, web)
+        DetailKit.applySystemBars(bar, webBox)
         val onCopy: (String) -> Unit = { android.widget.Toast.makeText(this, "복사했어요", android.widget.Toast.LENGTH_SHORT).show() }
         val picker: (android.webkit.ValueCallback<Array<android.net.Uri>>, String) -> Boolean = { cb, accept ->
             fileCallback?.onReceiveValue(null)

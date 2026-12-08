@@ -352,7 +352,7 @@ export function MobileFollowupSavePage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[560px] flex-col gap-4 bg-white px-4 pb-28 pt-4">
+    <div className="mx-auto flex w-full max-w-[560px] flex-col gap-4 bg-white px-4 pt-4 pb-[max(88px,calc(env(safe-area-inset-bottom)+64px))]">
       {openFollowup ? (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-[13.5px] leading-relaxed text-blue-900">
           이미 부재·보류에 있는 고객이에요 ({ORDER_FOLLOWUP_STATUS_LABEL[openFollowup.status as OrderFollowupStatus] ?? openFollowup.status}
@@ -531,8 +531,9 @@ export function MobileFollowupSavePage() {
 
       {error ? <p className="rounded-xl bg-rose-50 px-3 py-2 text-[14px] font-bold text-rose-700">{error}</p> : null}
 
-      <div className="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
-        <div className="mx-auto flex max-w-[560px] gap-2">
+      {/* 하단 고정 단추는 휴대폰 시스템 바(내비게이션 바)에 가려질 수 있어 폼 끝에 두고, 아래 여백을 넉넉히 둔다 */}
+      <div className="border-t border-slate-200 pt-4">
+        <div className="flex gap-2">
           <button type="button" onClick={closeInApp} className="h-12 rounded-xl border border-slate-300 px-5 text-[15px] font-bold text-slate-700">
             취소
           </button>
