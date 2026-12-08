@@ -19,7 +19,9 @@ import androidx.recyclerview.widget.RecyclerView
 import com.skcleantec.telecrm.api.ApiClient
 import com.skcleantec.telecrm.auth.TokenStore
 import com.skcleantec.telecrm.databinding.FragmentIncomingBinding
+import com.skcleantec.telecrm.crm.CrmWebActivity
 import com.skcleantec.telecrm.incoming.IncomingCallDetailActivity
+import com.skcleantec.telecrm.ui.CustomerSheets
 import com.skcleantec.telecrm.telephony.CallLogReader
 import com.skcleantec.telecrm.telephony.IncomingCallRow
 import com.skcleantec.telecrm.ui.DetailKit
@@ -38,7 +40,7 @@ class IncomingFragment : Fragment() {
     private val binding get() = _binding!!
     private val tokenStore by lazy { TokenStore.get(requireContext()) }
     private val apiClient by lazy { ApiClient.fromContext(requireContext()) }
-    private val adapter = RowAdapter { row -> onRowClick(row) }
+    private val adapter = RowAdapter({ row -> onRowClick(row) }, { row -> onSaveClick(row) })
     private var rows = listOf<IncomingCallRow>()
     private val lookupByPhone = mutableMapOf<String, JSONObject>()
     private var filter = Filter.ALL
@@ -173,7 +175,14 @@ class IncomingFragment : Fragment() {
 
     private fun onRowClick(row: IncomingCallRow) {
         val digits = row.number.filter { it.isDigit() }
-        IncomingCallDetailActivity.open(requireContext(), digits, row.dateMs, row.durationSec, lookupByPhone[digits])
+        IncomingCallDetailActivity.open(requireContext(), digits, row.dateMs, row.durationSec, lookupByPhone[digits], row.isMissed)
+    }
+
+    /** 줄 오른쪽 「부재·보류」 — 바로 저장 창 */
+    private fun onSaveClick(row: IncomingCallRow) {
+        val digits = row.number.filter { it.isDigit() }
+        if (digits.length < 4) return
+        CrmWebActivity.openFollowupSave(requireContext(), digits, missed = row.isMissed, dateMs = row.dateMs, durationSec = row.durationSec)
     }
 
     override fun onDestroyView() {
@@ -183,7 +192,10 @@ class IncomingFragment : Fragment() {
 
     // ── 줄 ─────────────────────────────────────────
 
-    private class RowAdapter(val onClick: (IncomingCallRow) -> Unit) : RecyclerView.Adapter<RowAdapter.Holder>() {
+    private class RowAdapter(
+        val onClick: (IncomingCallRow) -> Unit,
+        val onSave: (IncomingCallRow) -> Unit,
+    ) : RecyclerView.Adapter<RowAdapter.Holder>() {
         private var items = listOf<Pair<IncomingCallRow, JSONObject?>>()
 
         fun submit(list: List<Pair<IncomingCallRow, JSONObject?>>) {
@@ -288,6 +300,21 @@ class IncomingFragment : Fragment() {
                     })
             }
             holder.box.addView(right)
+
+            // 아직 부재·보류도 진행 중 접수도 없는 번호 — 「부재·보류」 바로 저장
+            if (lookup != null && CustomerSheets.followupSaveState(lookup) == CustomerSheets.FollowupSaveState.NEW) {
+                holder.box.addView(
+                    DetailKit.text(c, "부재·보류", 12f, Color.parseColor("#C2410C"), bold = true).apply {
+                        gravity = Gravity.CENTER
+                        background = DetailKit.rounded(Color.parseColor("#FFF7ED"), 9, c, Color.parseColor("#EA580C"))
+                        setPadding(DetailKit.dp(c, 9), 0, DetailKit.dp(c, 9), 0)
+                        setOnClickListener { onSave(row) }
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, DetailKit.dp(c, 34)).apply {
+                        marginStart = DetailKit.dp(c, 8)
+                    },
+                )
+            }
         }
 
         /** 오늘이면 「14:20」, 아니면 「12.3 14:20」 */

@@ -76,7 +76,7 @@ class CrmWebActivity : AppCompatActivity() {
                 false
             }
         }
-        if (path != null) CrmWeb.attachPath(web, path, onCopy, picker) else CrmWeb.attach(web, tab, onCopy, picker)
+        if (path != null) CrmWeb.attachPath(web, path, onCopy, picker, onClose = { finish() }) else CrmWeb.attach(web, tab, onCopy, picker)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -118,6 +118,32 @@ class CrmWebActivity : AppCompatActivity() {
                 Intent(context, CrmWebActivity::class.java)
                     .putExtra(EXTRA_PATH, "/m/order-issue" + if (q.isNotEmpty()) "?$q" else "")
                     .putExtra(EXTRA_TITLE, "발주서 발급"),
+            )
+        }
+
+        /**
+         * 수신 고객 → 부재·보류 저장 (모바일 화면). 상태 7가지 중 예약금 대기·입금 완료는 서비스 접수도 함께 만든다(PC CRM과 같음).
+         */
+        fun openFollowupSave(
+            context: Context,
+            phone: String,
+            name: String? = null,
+            missed: Boolean = false,
+            dateMs: Long = 0L,
+            durationSec: Int = 0,
+        ) {
+            val q = listOf(
+                "phone" to phone.filter { it.isDigit() },
+                "name" to name,
+                "missed" to if (missed) "1" else null,
+                "at" to dateMs.takeIf { it > 0 }?.toString(),
+                "dur" to durationSec.takeIf { it > 0 }?.toString(),
+            ).filter { !it.second.isNullOrBlank() }
+                .joinToString("&") { (k, v) -> "$k=" + java.net.URLEncoder.encode(v, "UTF-8") }
+            context.startActivity(
+                Intent(context, CrmWebActivity::class.java)
+                    .putExtra(EXTRA_PATH, "/m/followup-save?$q")
+                    .putExtra(EXTRA_TITLE, "부재·보류 저장"),
             )
         }
 

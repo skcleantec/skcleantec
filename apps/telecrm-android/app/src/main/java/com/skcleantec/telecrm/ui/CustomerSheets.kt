@@ -34,6 +34,30 @@ import org.json.JSONObject
  */
 object CustomerSheets {
 
+    /** 수신 번호를 부재·보류에 저장할 수 있는지 — 새로 / 이미 있어 고치기 / 진행 중 접수가 있어 막음 */
+    enum class FollowupSaveState { NEW, EDIT, BLOCKED }
+
+    private val INQUIRY_DONE = setOf("CANCELLED", "COMPLETED")
+    private val FOLLOWUP_CLOSED = setOf("FULFILLED", "OTHER_COMPANY_HIRED")
+
+    fun followupSaveState(lookup: JSONObject?): FollowupSaveState {
+        val inqs = lookup?.optJSONArray("inquiries")
+        if (inqs != null) {
+            for (i in 0 until inqs.length()) {
+                val st = DetailKit.str(inqs.optJSONObject(i), "status")
+                if (st.isNotBlank() && st !in INQUIRY_DONE) return FollowupSaveState.BLOCKED
+            }
+        }
+        val fus = lookup?.optJSONArray("followups")
+        if (fus != null) {
+            for (i in 0 until fus.length()) {
+                val st = DetailKit.str(fus.optJSONObject(i), "status")
+                if (st !in FOLLOWUP_CLOSED) return FollowupSaveState.EDIT
+            }
+        }
+        return FollowupSaveState.NEW
+    }
+
     data class Target(val name: String, val phone: String, val inquiryId: String?)
 
     private fun header(c: Context, title: String, t: Target): View = LinearLayout(c).apply {

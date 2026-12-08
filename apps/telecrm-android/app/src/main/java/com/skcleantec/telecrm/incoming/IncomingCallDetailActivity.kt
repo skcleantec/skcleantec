@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import com.skcleantec.telecrm.api.ApiClient
 import com.skcleantec.telecrm.auth.TokenStore
 import com.skcleantec.telecrm.databinding.ActivityDetailShellBinding
+import com.skcleantec.telecrm.crm.CrmWebActivity
 import com.skcleantec.telecrm.inquiry.InquiryDetailActivity
 import com.skcleantec.telecrm.telephony.CallLogRow
 import com.skcleantec.telecrm.telephony.CallLogSync
@@ -143,8 +144,17 @@ class IncomingCallDetailActivity : AppCompatActivity() {
                 DetailKit.button(c, "견적·문구", accent = true) { CustomerSheets.openPhrases(c, target()) },
             ).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = DetailKit.dp(c, 10) },
         )
-        // 둘째 줄: 발주서 발급(아직 발주서 없을 때) · 미소 채팅방(미소 고객)
+        // 둘째 줄: 부재·보류 저장 · 발주서 발급(아직 발주서 없을 때) · 미소 채팅방(미소 고객)
         val second = mutableListOf<android.widget.TextView>()
+        if (lookup != null) {
+            val saveState = CustomerSheets.followupSaveState(lookup)
+            if (saveState != CustomerSheets.FollowupSaveState.BLOCKED) {
+                val label = if (saveState == CustomerSheets.FollowupSaveState.EDIT) "부재·보류 수정" else "부재·보류 저장"
+                second += DetailKit.button(c, label, primary = true, heightDp = 38) { openFollowupSave() }.apply {
+                    background = DetailKit.rounded(Color.parseColor("#EA580C"), 10, c)
+                }
+            }
+        }
         if (inq?.optJSONObject("orderForm") == null) {
             second += DetailKit.button(c, "발주서 발급", accent = true, heightDp = 38) {
                 if (inq != null) {
@@ -159,6 +169,28 @@ class IncomingCallDetailActivity : AppCompatActivity() {
         if (second.isNotEmpty()) inner.addView(DetailKit.buttonRow(c, *second.toTypedArray()))
         card.addView(inner)
         headerSlot.addView(card)
+    }
+
+    private fun openFollowupSave() {
+        reloadOnResume = true
+        CrmWebActivity.openFollowupSave(
+            this,
+            phone = phone,
+            name = displayName().takeIf { it != "미등록 번호" },
+            missed = intent.getBooleanExtra(EXTRA_MISSED, false),
+            dateMs = intent.getLongExtra(EXTRA_DATE_MS, 0L),
+            durationSec = intent.getIntExtra(EXTRA_DURATION_SEC, 0),
+        )
+    }
+
+    private var reloadOnResume = false
+
+    override fun onResume() {
+        super.onResume()
+        if (reloadOnResume) {
+            reloadOnResume = false
+            loadLookup()
+        }
     }
 
     private fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -386,6 +418,7 @@ class IncomingCallDetailActivity : AppCompatActivity() {
         const val EXTRA_DATE_MS = "date_ms"
         const val EXTRA_DURATION_SEC = "duration_sec"
         const val EXTRA_LOOKUP_JSON = "lookup_json"
+        const val EXTRA_MISSED = "missed"
 
         fun open(
             context: Context,
@@ -393,10 +426,12 @@ class IncomingCallDetailActivity : AppCompatActivity() {
             dateMs: Long = 0L,
             durationSec: Int = 0,
             lookup: JSONObject? = null,
+            missed: Boolean = false,
         ) {
             context.startActivity(
                 Intent(context, IncomingCallDetailActivity::class.java)
                     .putExtra(EXTRA_PHONE, phone)
+                    .putExtra(EXTRA_MISSED, missed)
                     .putExtra(EXTRA_DATE_MS, dateMs)
                     .putExtra(EXTRA_DURATION_SEC, durationSec)
                     .putExtra(EXTRA_LOOKUP_JSON, lookup?.toString()),

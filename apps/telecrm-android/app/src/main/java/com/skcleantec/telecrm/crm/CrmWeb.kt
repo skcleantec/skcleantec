@@ -26,8 +26,15 @@ import org.json.JSONObject
  */
 object CrmWeb {
 
-    private class Bridge(val context: Context, val onCopy: ((String) -> Unit)?) {
+    private class Bridge(val context: Context, val onCopy: ((String) -> Unit)?, val onClose: (() -> Unit)?) {
         private val main = Handler(Looper.getMainLooper())
+
+        /** 웹 「닫기」·「취소」 — 이 앱 화면을 닫는다 */
+        @JavascriptInterface
+        fun close() {
+            val cb = onClose ?: return
+            main.post { cb() }
+        }
 
         @JavascriptInterface
         fun copy(text: String?) {
@@ -77,6 +84,7 @@ object CrmWeb {
         onCopy: ((String) -> Unit)? = null,
         /** 웹의 「사진 넣기」 같은 파일 고르기 — (돌려줄 곳, 고를 종류) → 열었으면 true */
         pickFiles: ((android.webkit.ValueCallback<Array<Uri>>, String) -> Boolean)? = null,
+        onClose: (() -> Unit)? = null,
     ) {
         val context = web.context
         val base = baseUrl(context)
@@ -96,7 +104,7 @@ object CrmWeb {
                 return picker(filePathCallback, accept)
             }
         }
-        web.addJavascriptInterface(Bridge(context.applicationContext, onCopy), "CbiseoApp")
+        web.addJavascriptInterface(Bridge(context.applicationContext, onCopy, onClose), "CbiseoApp")
 
         var injected = token.isNullOrBlank()
         web.webViewClient = object : WebViewClient() {
