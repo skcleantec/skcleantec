@@ -26,6 +26,11 @@ export const ALIMTALK_TEMPLATE_HELP: Record<AlimtalkTemplateCode, AlimtalkTempla
     when: '수동 — 현장 인증결제 링크를 만든 뒤 고객 번호 확인·미리보기 후 발송',
     note: '카카오 승인·동기화 전이거나 서식이 꺼져 있으면 버튼이 비활성되고 공유·복사로 보낼 수 있습니다.',
   },
+  CBISEO_CUST_CHANGE: {
+    where: '서비스접수 저장, 관리 화면의 추가 청소 추가·수정·삭제 뒤 확인창',
+    when: '수동 — 「고객에게 변경 알림톡을 보낼까요?」에서 보내기를 눌렀을 때 1건',
+    note: '발주서를 제출한 고객이고, 일정·주소·금액·평수·추가 청소가 바뀌었을 때만 확인창이 뜹니다. 서식 심사가 끝나기 전에는 보내지 않습니다.',
+  },
 };
 
 export function formatAlimtalkTemplateHelpText(code: AlimtalkTemplateCode): string {
