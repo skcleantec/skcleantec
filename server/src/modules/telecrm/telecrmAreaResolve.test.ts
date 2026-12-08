@@ -14,10 +14,34 @@ const TYPE59: AreaLedgerGroup = { exclusiveSqm: 59, supplyPyeong: 25 };
 const TYPE84: AreaLedgerGroup = { exclusiveSqm: 84, supplyPyeong: 34 };
 
 describe('면적 해석', () => {
+  it('앞에 적은 평수는 뒤의 ㎡보다 먼저 쓴다', () => {
+    const result = resolveTelecrmArea({ raw: '24평 (전용 59㎡)', buildingType: '아파트' });
+    assert.equal(result.status, '확정');
+    assert.equal(result.pyeong, 24);
+  });
+
+  it('공급이라고 적은 84㎡는 공급 25평', () => {
+    const result = resolveTelecrmArea({ raw: '공급면적 84㎡', buildingType: '아파트' });
+    assert.equal(result.status, '확정');
+    assert.equal(result.pyeong, 25);
+  });
+
+  it('공급이라고 적은 25평은 공급 25평', () => {
+    const result = resolveTelecrmArea({ raw: '공급면적 25평', buildingType: '아파트' });
+    assert.equal(result.status, '확정');
+    assert.equal(result.pyeong, 25);
+  });
+
   it('아파트 전용 84㎡는 공급 34평', () => {
     const result = resolveTelecrmArea({ raw: '전용 84㎡', buildingType: '아파트' });
     assert.equal(result.status, '확정');
     assert.equal(result.pyeong, 34);
+  });
+
+  it('20평대는 숫자로 확정하지 않는다', () => {
+    const result = resolveTelecrmArea({ raw: '공급면적 20평대', buildingType: '아파트' });
+    assert.equal(result.status, '확인 필요');
+    assert.equal(result.pyeong, null);
   });
 
   it('아파트 33평은 공급 33평', () => {

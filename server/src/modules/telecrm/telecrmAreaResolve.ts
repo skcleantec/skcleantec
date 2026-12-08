@@ -167,13 +167,22 @@ export function parseAreaReading(raw: string): Reading | null {
   const text = raw.replace(/\s+/g, ' ').trim();
   if (!text) return null;
   const range = text.match(/(\d+(?:\.\d+)?)\s*평\s*대/);
-  if (range) {
+  const sqm = text.match(/(\d{1,4}(?:[.,]\d+)?)\s*(?:㎡|m²|m\^?2|제곱\s*미터|제곱m|평방\s*미터)/i);
+  const pyeong = text.match(/(\d{1,4}(?:\.\d+)?)\s*평(?!\s*대)/);
+  const hits = [
+    range?.index != null ? { kind: 'range' as const, index: range.index } : null,
+    sqm?.index != null ? { kind: 'sqm' as const, index: sqm.index } : null,
+    pyeong?.index != null ? { kind: 'pyeong' as const, index: pyeong.index } : null,
+  ]
+    .filter((hit): hit is { kind: 'range' | 'sqm' | 'pyeong'; index: number } => hit != null)
+    .sort((a, b) => a.index - b.index);
+  const first = hits[0];
+  if (first?.kind === 'range' && range) {
     const value = Number(range[1]);
     if (!Number.isFinite(value) || value <= 0) return null;
     return { value, unit: 'pyeong', mark: markNear(text, range.index ?? 0), bare: false, range: true, label: `${formatNum(value)}평대` };
   }
-  const sqm = text.match(/(\d{1,4}(?:[.,]\d+)?)\s*(?:㎡|m²|m\^?2|제곱\s*미터|제곱m|평방\s*미터)/i);
-  if (sqm) {
+  if (first?.kind === 'sqm' && sqm) {
     const value = Number(sqm[1].replace(',', '.'));
     if (Number.isFinite(value) && value > 0) {
       const mark = markNear(text, sqm.index ?? 0);
@@ -181,15 +190,14 @@ export function parseAreaReading(raw: string): Reading | null {
       return { value, unit: 'sqm', mark, bare: false, range: false, label: `${markLabel}${formatNum(value)}㎡` };
     }
   }
-  const pyeong = text.match(/(\d{1,4}(?:\.\d+)?)\s*평/);
   const plain = text.match(/(?:^|\s)(\d{1,4}(?:\.\d+)?)(?:\s|$)/);
-  const picked = pyeong ?? plain;
+  const picked = first?.kind === 'pyeong' ? pyeong : plain;
   if (!picked) return null;
   const value = Number(picked[1]);
   if (!Number.isFinite(value) || value <= 0 || value > 500) return null;
   const mark = markNear(text, picked.index ?? 0);
   const markLabel = mark ? `${mark} ` : '';
-  return { value, unit: 'pyeong', mark, bare: !pyeong, range: false, label: `${markLabel}${formatNum(value)}평` };
+  return { value, unit: 'pyeong', mark, bare: first?.kind !== 'pyeong', range: false, label: `${markLabel}${formatNum(value)}평` };
 }
 
 function looksLikeBareSqm(value: number): boolean {

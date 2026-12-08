@@ -108,8 +108,10 @@ import { isTelecrmNativeApp } from '../../../utils/telecrmNativeBridge';
 import { isRecentCrmOutboundCall, phonesMatchDigits } from '../../../utils/telecrmRecentOutbound';
 import { CrmDispatchNotice } from '../../../components/ui/CrmDispatchNotice';
 import {
+  buildSoomgoAreaResolveRaw,
   deriveSoomgoIntakeDefaults,
   formatSoomgoCountForCrm,
+  pickSoomgoAreaPair,
   resolveSoomgoAddress,
   resolveSoomgoPreferredDate,
   soomgoCustomerNameForIntake,
@@ -1411,26 +1413,12 @@ export function CrmPage() {
       setSafePhone(split.safePhone ?? '');
       setContactUnknown(intakeDefaults.contactUnknown);
       setCustomerName(name);
-      // 숨고 질문이 「공급면적(평수)」이면 고객 답을 공급으로 본다 — 답에 공급·전용을 직접 적었으면 그대로 둔다
-      const areaPair = (data.requestPairs ?? []).find((pair) => /공급면적|전용면적|평수|평형|면적/.test(pair.question));
+      // 면적 질문·답에 적힌 공급·전용·평·㎡만 평수로 바꾼다. 요청 메모의 다른 숫자는 넣지 않는다.
+      const areaPair = pickSoomgoAreaPair(data.requestPairs);
       const roomPair = (data.requestPairs ?? []).find((pair) => /방\s*개수/.test(pair.question ?? ''));
       setAreaRoomText((roomPair?.answer ?? '').trim());
       const areaAnswer = (areaPair?.answer || data.pyeong || '').trim();
-      // ㎡로 적은 답만 질문 표시를 따른다. 평으로 적은 답(25평 등)과 59·84처럼 전용 대표 크기는 기존 확인 규칙에 맡긴다
-      const areaSqm = areaAnswer.match(/(\d{1,4}(?:[.,]\d+)?)\s*(?:㎡|m2|m²|제곱미터|평방미터)/i);
-      const areaSqmTypical = areaSqm
-        ? [39, 49, 59, 74, 84, 101, 114, 135].includes(Math.round(parseFloat(areaSqm[1].replace(',', '.'))))
-        : false;
-      const areaMark = /공급|분양|전용|실평/.test(areaAnswer) || !areaSqm || areaSqmTypical
-        ? ''
-        : /공급|분양/.test(areaPair?.question ?? '')
-          ? '공급면적 '
-          : /전용|실평/.test(areaPair?.question ?? '')
-            ? '전용면적 '
-            : '';
-      const areaRaw = [areaAnswer ? `${areaMark}${areaAnswer}` : '', data.requestMemo || data.memo]
-        .filter(Boolean)
-        .join('\n');
+      const areaRaw = buildSoomgoAreaResolveRaw(areaPair?.question, areaAnswer);
       setAreaSource(
         areaAnswer
           ? { question: areaPair?.question?.trim() || '', answer: areaAnswer, buildingType: data.buildingType?.trim() || '' }

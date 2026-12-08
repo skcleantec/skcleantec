@@ -5,7 +5,9 @@ import type { SoomgoExtractedChat } from '@shared/soomgoBridge';
 import { BRIDGE_INQUIRY_LEAD_SOURCE_LABEL } from '@shared/inquiryLeadSourceDefaults';
 import {
   formatSoomgoCountForCrm,
+  buildSoomgoAreaResolveRaw,
   parseSoomgoPyeongForCrm,
+  pickSoomgoAreaPair,
   pickRicherSoomgoRequestMemo,
   resolveSoomgoAddress,
   resolveSoomgoPreferredDate,
@@ -77,7 +79,9 @@ export function mergeSoomgoIntoFollowupSnapshot(
   data: SoomgoExtractedChat,
 ): CrmFollowupApplySnapshot {
   const address = resolveSoomgoAddress(data);
-  const pyeong = parseSoomgoPyeongForCrm(data.pyeong, data.buildingType);
+  const areaPair = pickSoomgoAreaPair(data.requestPairs);
+  const areaRaw = buildSoomgoAreaResolveRaw(areaPair?.question, areaPair?.answer || data.pyeong);
+  const pyeong = parseSoomgoPyeongForCrm(areaRaw || data.pyeong, data.buildingType);
   const preferredYmd = resolveSoomgoPreferredDate(data);
   const soomgoMemo = (data.requestMemo || data.memo)?.trim() || '';
   return {

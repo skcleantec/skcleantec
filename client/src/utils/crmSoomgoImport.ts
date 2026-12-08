@@ -47,25 +47,35 @@ export function parseSoomgoAreaForCrm(
   if (!t) return { pyeong: '', sqm: null, note: null };
 
   const sqmMatch = t.match(SQM_UNIT);
-  if (sqmMatch && !/평/.test(t)) {
+  const pyeongWord = t.match(/(\d{1,4}(?:\.\d+)?)\s*평(?!\s*대)/);
+  const sqmIsFirst = Boolean(sqmMatch && (!pyeongWord || (sqmMatch.index ?? 0) < (pyeongWord.index ?? 0)));
+  if (sqmMatch && sqmIsFirst) {
     const sqm = parseFloat(sqmMatch[1].replace(/,/g, '.'));
     if (Number.isFinite(sqm) && sqm > 0) {
+      const before = t.slice(Math.max(0, (sqmMatch.index ?? 0) - 12), sqmMatch.index ?? 0);
+      const supply = /공급|분양/.test(before);
       const building = (buildingType ?? '').trim();
       const isApt = !building || /아파트/.test(building);
-      const pyeong = Math.max(1, Math.round(isApt ? (sqm * APT_EXCLUSIVE_TO_SUPPLY) / SQM_PER_PYEONG : sqm / SQM_PER_PYEONG));
+      const pyeong = Math.max(
+        1,
+        Math.round(supply || !isApt ? sqm / SQM_PER_PYEONG : (sqm * APT_EXCLUSIVE_TO_SUPPLY) / SQM_PER_PYEONG),
+      );
       return {
         pyeong: String(pyeong),
         sqm,
-        note: isApt
-          ? `고객이 ${sqm}㎡로 적어서 ${pyeong}평으로 바꿨어요 (아파트 전용면적 기준 — 다르면 평수를 고쳐 주세요)`
-          : `고객이 ${sqm}㎡로 적어서 ${pyeong}평으로 바꿨어요 (㎡ ÷ 3.3 — 다르면 평수를 고쳐 주세요)`,
+        note: supply
+          ? `고객이 공급 ${sqm}㎡로 적어서 ${pyeong}평으로 바꿨어요`
+          : isApt
+            ? `고객이 ${sqm}㎡로 적어서 ${pyeong}평으로 바꿨어요 (아파트 전용면적 기준 — 다르면 평수를 고쳐 주세요)`
+            : `고객이 ${sqm}㎡로 적어서 ${pyeong}평으로 바꿨어요 (㎡ ÷ 3.3 — 다르면 평수를 고쳐 주세요)`,
       };
     }
   }
 
   const plain = t.match(/^(\d{1,4}(?:\.\d+)?)$/);
-  const withUnit = t.match(/(\d{1,4}(?:\.\d+)?)\s*평(?:형|수)?/);
+  const withUnit = t.match(/(\d{1,4}(?:\.\d+)?)\s*평(?!\s*대)(?:형|수)?/);
   let value: string | null = plain?.[1] ?? withUnit?.[1] ?? null;
+  if (value == null && /평\s*대/.test(t)) return { pyeong: '', sqm: null, note: null };
   if (value == null) {
     const n = parseFloat(t.replace(/,/g, ''));
     if (Number.isFinite(n) && n > 0 && n <= 9999) value = String(n);
@@ -87,6 +97,54 @@ export function parseSoomgoPyeongForCrm(
   buildingType?: string | null,
 ): string {
   return parseSoomgoAreaForCrm(raw, buildingType).pyeong;
+}
+
+const AREA_SUPPLY_WORD = /공급|분양/;
+const AREA_EXCLUSIVE_WORD = /전용|실평/;
+
+function soomgoAreaQuestionScore(question: string): number {
+  if (/공급\s*면적|전용\s*면적|실평/.test(question)) return 4;
+  if (/평수|평형/.test(question)) return 3;
+  if (/평일/.test(question)) return 0;
+  if (/면적/.test(question)) return 2;
+  if (/평/.test(question)) return 2;
+  return 0;
+}
+
+/** 요청서 질문 중 면적 답을 고른다. 「공급면적」「평수」가 「면적」보다 앞선다. */
+export function pickSoomgoAreaPair<T extends { question?: string | null; answer?: string | null }>(
+  pairs: T[] | null | undefined,
+): T | null {
+  let best: T | null = null;
+  let bestScore = 0;
+  let bestIndex = Number.POSITIVE_INFINITY;
+  (pairs ?? []).forEach((pair, index) => {
+    const score = soomgoAreaQuestionScore(pair.question ?? '');
+    if (score > bestScore || (score === bestScore && score > 0 && index < bestIndex)) {
+      best = pair;
+      bestScore = score;
+      bestIndex = index;
+    }
+  });
+  return best;
+}
+
+/**
+ * 견적 평수로 넘길 글. 면적 질문·답만 쓴다.
+ * 질문에 공급·전용이 있고 답에 그 말이 없으면, 답 바로 앞에 그 말을 붙인다.
+ * 답에 이미 공급·전용이 있으면 고객이 적은 쪽을 그대로 둔다.
+ */
+export function buildSoomgoAreaResolveRaw(
+  question: string | null | undefined,
+  answer: string | null | undefined,
+): string {
+  const written = (answer ?? '').replace(/\s+/g, ' ').trim();
+  if (!written) return '';
+  if (AREA_SUPPLY_WORD.test(written) || AREA_EXCLUSIVE_WORD.test(written)) return written;
+  const asked = (question ?? '').replace(/\s+/g, ' ').trim();
+  if (AREA_EXCLUSIVE_WORD.test(asked) && !AREA_SUPPLY_WORD.test(asked)) return `전용면적 ${written}`;
+  if (AREA_SUPPLY_WORD.test(asked)) return `공급면적 ${written}`;
+  return written;
 }
 
 export function resolveSoomgoAddress(data: SoomgoExtractedChat): string {
