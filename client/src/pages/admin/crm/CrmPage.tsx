@@ -56,6 +56,7 @@ import { useCrmMisoBridge } from '../../../hooks/useCrmMisoBridge';
 import { useMisoWeb } from '../../../hooks/useMisoWeb';
 import { misoWebBackToList, misoWebExtract, misoWebOpenRoom, misoWebRequest, misoWebSendSteps, misoWebShow } from '../../../api/misoWeb';
 import { useMisoRoomLink } from '../../../hooks/useMisoRoomLink';
+import { useMisoWebNewRoomAutoSend } from '../../../components/crm/miso/useMisoWebNewRoomAutoSend';
 import { useMisoWebAlerts, type MisoWebAlert } from '../../../hooks/useMisoWebAlerts';
 import { applyMisoPlatformStatus, lookupMisoCustomers, type MisoCustomerRecord } from '../../../api/misoCustomers';
 import { captureMisoQuickSchedule } from '../../../utils/crmQuickScheduleCapture';
@@ -1976,6 +1977,29 @@ export function CrmPage() {
     },
     [autoExtractMisoRoom, intakeHasContent],
   );
+  // 미소 새 방 자동 메시지(크롬 확장) — 목록에 있고 접수란이 비었을 때만 새 문의 방에 설정 문구를 한 번 보낸다
+  const misoIntakeEmpty =
+    !contactPhone.trim() &&
+    !safePhone.trim() &&
+    !intakeIdentity.customerName.trim() &&
+    !intakeIdentity.nickname.trim() &&
+    !intakeIdentity.address.trim();
+  const misoWebAutoSend = useMisoWebNewRoomAutoSend({
+    enabled: misoWebMode,
+    operatingCompanyId: activeOperatingCompanyId,
+    alerts: misoWebAlerts.alerts,
+    idle:
+      misoWebMode &&
+      Boolean(misoWeb.status?.ok) &&
+      !misoWebRoom &&
+      misoWebBusy == null &&
+      !misoLeaveAsk &&
+      !misoScanOpen &&
+      misoIntakeEmpty,
+    pauseRef: misoScanningRef,
+    notify: showDispatchNotice,
+  });
+
   // CRM을 연 순간 이미 열려 있던 방은 한 번만 기억한다(그 뒤로는 미소 창이 알려 주는 방 바뀜만 따른다)
   const misoWebRoomSeededRef = useRef(false);
   useEffect(() => {
@@ -3320,6 +3344,13 @@ export function CrmPage() {
                       openingId={misoWebOpeningId}
                       onOpenAlert={(a) => void openMisoWebAlert(a)}
                       onDismissAlerts={misoWebAlerts.dismiss}
+                      autoSendLine={
+                        misoWebAutoSend.sendingTitle
+                          ? `새 고객 「${misoWebAutoSend.sendingTitle}」에게 자동 메시지를 보내는 중입니다. 미소 창을 건드리지 마세요.`
+                          : misoWebAutoSend.active && misoWebAutoSend.waiting > 0
+                            ? `새 방 자동 메시지 대기 ${misoWebAutoSend.waiting}명 — 미소 목록에 있고 접수란이 비면 보냅니다.`
+                            : null
+                      }
                     />
                     <CrmMisoScanDrawer
                       open={misoScanOpen}

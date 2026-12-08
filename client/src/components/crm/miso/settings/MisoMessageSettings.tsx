@@ -179,8 +179,8 @@ export function MisoMessageSettings({
             />
           </div>
           <p className="text-fluid-2xs text-slate-600">
-            새 고객이 요청을 올려 미소에 새 채팅방이 생기면, 상담원이 미소 목록에서 대기 중일 때 이 문구를 한 번 보냅니다.
-            상담원이 채팅방 안에 있으면 목록으로 나올 때까지 기다렸다가 보냅니다.
+            미소 목록에 새 고객의 견적 문의가 올라오면, PC CRM 에 미소 연동이 켜져 있고 상담원이 미소 목록에 있을 때(접수란이 빈 상태) 이 문구를 그 방에 한 번 보냅니다.
+            상담원이 채팅방 안에 있거나 접수란에 고객 내용이 있으면 끝날 때까지 기다렸다가 보냅니다. 여러 PC가 켜져 있어도 한 번만 갑니다.
           </p>
           <label className="flex flex-wrap items-center gap-2 text-fluid-xs text-slate-700">
             보낼 문구
