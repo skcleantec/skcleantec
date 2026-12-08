@@ -12,13 +12,17 @@ export async function recordExtraChargeChangeLog(params: {
   inquiryId: string;
   actorId: string | null;
   line: string;
-}): Promise<void> {
-  const inquiry = await prisma.inquiry.findUnique({
-    where: { id: params.inquiryId },
+  tenantId?: string;
+}): Promise<string | null> {
+  const inquiry = await prisma.inquiry.findFirst({
+    where: {
+      id: params.inquiryId,
+      ...(params.tenantId ? { tenantId: params.tenantId } : {}),
+    },
     select: { tenantId: true, customerName: true },
   });
-  if (!inquiry) return;
-  await prisma.inquiryChangeLog.create({
+  if (!inquiry) return null;
+  const created = await prisma.inquiryChangeLog.create({
     data: {
       inquiryId: params.inquiryId,
       customerName: inquiry.customerName,
@@ -32,6 +36,7 @@ export async function recordExtraChargeChangeLog(params: {
     inquiryId: params.inquiryId,
     lines: [params.line],
   });
+  return created.id;
 }
 
 export function extraChargeAddLine(description: string, amount: number): string {

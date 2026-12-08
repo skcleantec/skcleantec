@@ -1,4 +1,5 @@
 import { API } from './apiPrefix';
+import { relayCustomerChangeNotice } from './customerChangeNotice';
 import type { InquiryIntakeFormProfile, PublishedIntakeTemplateOption } from '@shared/inquiryFormProfile';
 
 export type InquiryIntakeFormProfilePayload = InquiryIntakeFormProfile & {
@@ -236,7 +237,10 @@ export async function updateInquiry(
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || '수정에 실패했습니다.');
   }
-  return res.json();
+  const json = await res.json();
+  // 고객에게 알릴 변경이면 「변경 알림톡 보낼까요?」 확인창 (CustomerChangeNoticeHost)
+  relayCustomerChangeNotice(json);
+  return json;
 }
 
 /** 고객 선택 전문 시공 옵션 — 표준가·청구가 미리보기 */

@@ -32,6 +32,7 @@ import {
   resolveSolapiTemplateId,
 } from './alimtalkWallet.service.js';
 import { sendAlimtalkViaBarobill } from './alimtalkBarobillSend.js';
+import { CUSTOMER_CHANGE_ALREADY_SENT, isCustomerChangeSendConflict } from './customerChangeNotice.dedupe.js';
 
 export type TriggerAlimtalkResult =
   | { ok: true; logId: string; messageId?: string; chargeStatus: string; publicUrl?: string }
@@ -68,6 +69,7 @@ export async function executeAlimtalkSend(params: {
   inquiryId?: string | null;
   customerFacingTenantId: string;
   customerFacingOperatingCompanyId: string | null;
+  changeLogId?: string | null;
 }): Promise<TriggerAlimtalkResult> {
   const { assertAlimtalkRecipientAllowed } = await import('./alimtalkStagingPhoneGuard.js');
   const stagingBlock = assertAlimtalkRecipientAllowed(params.toPhone);
@@ -94,18 +96,25 @@ export async function executeAlimtalkSend(params: {
     return { ok: false, error: describeSolapiConfigGap() ?? '솔라피 발송 설정이 완료되지 않았습니다.' };
   }
 
-  const pendingLog = await prisma.alimtalkSendLog.create({
-    data: {
-      tenantId: params.billingTenantId,
-      templateCode: params.templateCode,
-      orderFormId: params.orderFormId ?? null,
-      inquiryId: params.inquiryId ?? null,
-      toPhone: params.toPhone,
-      chargeStatus: 'PENDING',
-      customerFacingTenantId: params.customerFacingTenantId,
-      customerFacingOperatingCompanyId: params.customerFacingOperatingCompanyId,
-    },
-  });
+  let pendingLog: { id: string };
+  try {
+    pendingLog = await prisma.alimtalkSendLog.create({
+      data: {
+        tenantId: params.billingTenantId,
+        templateCode: params.templateCode,
+        orderFormId: params.orderFormId ?? null,
+        inquiryId: params.inquiryId ?? null,
+        toPhone: params.toPhone,
+        chargeStatus: 'PENDING',
+        customerFacingTenantId: params.customerFacingTenantId,
+        customerFacingOperatingCompanyId: params.customerFacingOperatingCompanyId,
+        changeLogId: params.changeLogId ?? null,
+      },
+    });
+  } catch (err) {
+    if (isCustomerChangeSendConflict(err)) return { ok: false, error: CUSTOMER_CHANGE_ALREADY_SENT };
+    throw err;
+  }
 
   const sent = await sendSolapiAlimtalk({
     to: params.toPhone,

@@ -60,6 +60,7 @@ export const ALIMTALK_FILLABLE_VARIABLES = [
   '#{주소}',
   '#{무위약마감일}',
   '#{동의일시}',
+  '#{변경내용}',
 ] as const;
 
 export type AlimtalkTemplateBuildContext = {
@@ -296,5 +297,36 @@ export async function buildAlimtalkVariables(
   if (code === 'CBISEO_CUST_PAY_LINK') {
     throw new Error('CBISEO_CUST_PAY_LINK는 buildPayLinkAlimtalkVariables를 사용하세요.');
   }
+  if (code === 'CBISEO_CUST_CHANGE') {
+    throw new Error('CBISEO_CUST_CHANGE는 buildCustomerChangeAlimtalkVariables를 사용하세요.');
+  }
   throw new Error(`템플릿 ${code} 변수 빌더는 아직 구현되지 않았습니다.`);
+}
+
+/** 예약 변경·취소 안내. #{변경내용}은 고객용으로 고른 변경 이력이다. */
+export async function buildCustomerChangeAlimtalkVariables(
+  params: AlimtalkTemplateBuildContext & { changeText: string },
+): Promise<Record<string, string>> {
+  const { order, tenant, inquiry } = params;
+  const operatingCompany = params.brandOperatingCompany ?? order.operatingCompany;
+  const operatingCompanyId = params.brandOperatingCompanyId ?? order.operatingCompanyId;
+  const { trust, brandDisplay, brandSlug } = await loadBrandBundle({
+    tenantId: tenant.id,
+    tenantSlug: tenant.slug,
+    operatingCompany,
+    operatingCompanyId,
+    displayNameFallback: inquiry?.customerName ?? order.customerName,
+    preferredTime: inquiry?.preferredTime ?? order.preferredTime,
+    preferredTimeDetail: inquiry?.preferredTimeDetail ?? order.preferredTimeDetail,
+  });
+  return {
+    '#{고객명}': inquiry?.customerName?.trim() || order.customerName?.trim() || '고객',
+    '#{브랜드명}': brandDisplay || trust?.companyName || '',
+    '#{변경내용}': params.changeText.trim(),
+    '#{업체명}': trust?.companyName ?? brandDisplay,
+    '#{문의전화}': trust?.phone?.trim() ?? '—',
+    '#{발주토큰}': order.token,
+    '#{업체코드}': preferredPublicLinkTenantSlug(tenant.slug),
+    '#{브랜드코드}': brandSlug,
+  };
 }

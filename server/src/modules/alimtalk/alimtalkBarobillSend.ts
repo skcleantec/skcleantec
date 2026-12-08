@@ -5,6 +5,7 @@ import type { AlimtalkTemplateCode } from '../../lib/alimtalkPolicy.js';
 import { notifyAlimtalkOpsOnceToday, safeOpsSentence } from './alimtalkBarobillOpsMail.js';
 import { prepareBarobillMessage } from './alimtalkBarobillMessage.js';
 import { chooseAlimtalkSendChannel, isBrandChannelTemplateCode } from './alimtalkBrandChannel.select.js';
+import { CUSTOMER_CHANGE_ALREADY_SENT, isCustomerChangeSendConflict } from './customerChangeNotice.dedupe.js';
 import type { TriggerAlimtalkResult } from './alimtalkSend.service.js';
 
 const BALANCE_ERROR_CODES = new Set([-26006, -26011]);
@@ -32,6 +33,7 @@ export async function sendAlimtalkViaBarobill(params: {
   inquiryId?: string | null;
   customerFacingTenantId: string;
   customerFacingOperatingCompanyId: string | null;
+  changeLogId?: string | null;
 }): Promise<TriggerAlimtalkResult> {
   const template = await prisma.alimtalkTemplate.findFirst({
     where: { code: params.templateCode },
@@ -55,6 +57,7 @@ export async function sendAlimtalkViaBarobill(params: {
     provider: 'barobill',
     customerFacingTenantId: params.customerFacingTenantId,
     customerFacingOperatingCompanyId: params.customerFacingOperatingCompanyId,
+    changeLogId: params.changeLogId ?? null,
   };
 
   const brandChoice = await resolveBrandSendChoice(
@@ -95,15 +98,26 @@ export async function sendAlimtalkViaBarobill(params: {
     brandChoice.route === 'brand' ? brandChoice.channelId : safePlatformChannelId();
   if (blocked || !prepared || !prepared.ok || !templateName) {
     const error = blocked ?? '알림톡 발송을 준비하지 못했습니다.';
-    await prisma.alimtalkSendLog.create({
-      data: { ...baseLog, chargeStatus: 'FAILED', errorMessage: error, sentChannelId },
-    });
+    try {
+      await prisma.alimtalkSendLog.create({
+        data: { ...baseLog, chargeStatus: 'FAILED', errorMessage: error, sentChannelId },
+      });
+    } catch (err) {
+      if (isCustomerChangeSendConflict(err)) return { ok: false, error: CUSTOMER_CHANGE_ALREADY_SENT };
+      throw err;
+    }
     return { ok: false, error };
   }
 
-  const pending = await prisma.alimtalkSendLog.create({
-    data: { ...baseLog, chargeStatus: 'PENDING', sentChannelId },
-  });
+  let pending: { id: string };
+  try {
+    pending = await prisma.alimtalkSendLog.create({
+      data: { ...baseLog, chargeStatus: 'PENDING', sentChannelId },
+    });
+  } catch (err) {
+    if (isCustomerChangeSendConflict(err)) return { ok: false, error: CUSTOMER_CHANGE_ALREADY_SENT };
+    throw err;
+  }
 
   try {
     const sendKey = await sendAT({

@@ -3,6 +3,7 @@ export const BRAND_CHANNEL_TEMPLATE_CODES = [
   'CBISEO_CUST_ORDER_DONE',
   'CBISEO_CUST_ORDER_LINK',
   'CBISEO_CUST_SCHEDULE_D2',
+  'CBISEO_CUST_CHANGE',
 ] as const;
 
 export type BrandChannelTemplateCode = (typeof BRAND_CHANNEL_TEMPLATE_CODES)[number];
