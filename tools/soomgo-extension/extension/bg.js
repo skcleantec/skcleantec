@@ -857,8 +857,30 @@ async function closePhoneConsult(tabId) {
   }
   return !(await isPhoneConsultOpen(tabId));
 }
+/** 전화상담을 요청한 방 — 숨고 창 채팅 목록에 「📞 전화요청」 표시용 (30일 보관) */
+async function markPhoneRequested(chatId) {
+  if (!chatId) return;
+  const v = await chrome.storage.local.get(['soomgoPhoneRequested']);
+  const m = v.soomgoPhoneRequested && typeof v.soomgoPhoneRequested === 'object' ? { ...v.soomgoPhoneRequested } : {};
+  m[String(chatId)] = Date.now();
+  const cut = Date.now() - 30 * 86400000;
+  for (const k of Object.keys(m)) if (!(m[k] > cut)) delete m[k];
+  await chrome.storage.local.set({ soomgoPhoneRequested: m });
+}
 /** 전화 아이콘 → 전화상담 요청하기 → 닫기 (고객에게 「전화상담 요청」이 간다) */
 async function requestPhoneConsultation(tabId) {
+  const r = await requestPhoneConsultationRaw(tabId);
+  if (r === 'requested') {
+    try {
+      const t = await chrome.tabs.get(tabId);
+      await markPhoneRequested(chatIdFromUrl(t.url));
+    } catch {
+      /* 표시는 못 남겨도 요청은 갔다 */
+    }
+  }
+  return r;
+}
+async function requestPhoneConsultationRaw(tabId) {
   try {
     await dismissOverlays(tabId, 1);
     if (!(await isPhoneConsultOpen(tabId))) {
@@ -1400,6 +1422,31 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const p = (queue = queue.then(run, run));
       return await p;
     })().then(sendResponse, (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
+    return true;
+  }
+  // 숨고 창 맨 위 「📞 전화요청」 단추 — 지금 방 고객에게 전화상담 요청을 보낸다
+  if (msg && msg.kind === 'phoneRequest') {
+    (async () => {
+      const mine = await sess('soomgoTabId');
+      if (!sender.tab || sender.tab.id !== mine) return { ok: false, error: '청소비서 숨고 창에서만 요청할 수 있어요.' };
+      if (!chatIdFromUrl(sender.tab.url)) return { ok: false, error: '채팅방을 연 뒤 눌러 주세요.' };
+      const tabId = sender.tab.id;
+      const run = () => requestPhoneConsultation(tabId).catch(() => 'failed');
+      const res = await (queue = queue.then(run, run));
+      if (res === 'requested') return { ok: true };
+      if (res === 'skipped') return { ok: false, error: '이 고객은 전화상담 요청을 보낼 수 없어요(이미 번호 공개 등)' };
+      return { ok: false, error: '전화상담 요청 창을 찾지 못했어요. 숨고 전화 아이콘에서 직접 눌러 주세요.' };
+    })().then(sendResponse, (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
+    return true;
+  }
+  // 숨고 전화 아이콘에서 직접 「전화상담 요청하기」를 눌렀을 때 — 표시만 남긴다
+  if (msg && msg.kind === 'phoneMark') {
+    (async () => {
+      const mine = await sess('soomgoTabId');
+      if (!sender.tab || sender.tab.id !== mine) return { ok: false };
+      await markPhoneRequested(chatIdFromUrl(sender.tab.url));
+      return { ok: true };
+    })().then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
   if (msg && msg.kind === 'whoami') {

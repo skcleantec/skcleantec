@@ -610,7 +610,7 @@ export function CrmIntakeForm({
   return (
     <>
     {hotSlotHost ? createPortal(hotSlot, hotSlotHost) : null}
-    <div className="space-y-3">
+    <div className="space-y-3" data-crm-intake-root>
       {soomgoHiredOther ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-amber-950">
           <span className="font-semibold text-amber-900">다른 고수 고용</span>

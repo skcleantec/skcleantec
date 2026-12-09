@@ -2042,6 +2042,26 @@ export function CrmPage() {
   const lastSoomgoAutoRef = useRef<{ id: string; at: number } | null>(null);
   const soomgoAfterSaveNextRef = useRef<string | null | undefined>(undefined);
   const [soomgoLeaveAsk, setSoomgoLeaveAsk] = useState<{ nextId: string | null } | null>(null);
+  /** 이미 청소비서에 저장된 고객을 불러왔거나 방금 저장한 숨고 방 — 손대지 않았으면 방을 나갈 때 「저장할까요?」를 묻지 않는다 */
+  const soomgoSavedCleanRef = useRef('');
+  useEffect(() => {
+    // 접수란에서 직접 고치면(입력·선택·단추) 「저장 안 된 내용」으로 본다
+    const dirty = (e: Event) => {
+      if (!e.isTrusted || !soomgoSavedCleanRef.current) return;
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest?.('[data-crm-intake-root]')) return;
+      if (e.type === 'click' && !t.closest('button, [role="button"], input[type="checkbox"], input[type="radio"]')) return;
+      soomgoSavedCleanRef.current = '';
+    };
+    document.addEventListener('input', dirty, true);
+    document.addEventListener('change', dirty, true);
+    document.addEventListener('click', dirty, true);
+    return () => {
+      document.removeEventListener('input', dirty, true);
+      document.removeEventListener('change', dirty, true);
+      document.removeEventListener('click', dirty, true);
+    };
+  }, []);
 
   const extractFromSoomgoWeb = useCallback(async () => {
     setSoomgoWebBusy(true);
@@ -2109,6 +2129,7 @@ export function CrmPage() {
               handleSoomgoImport(rest2 as unknown as SoomgoExtractedChat);
             }
           }
+          if (lastIntakeChatIdRef.current === chatId) soomgoSavedCleanRef.current = chatId;
           return;
         }
         work.noteLoad('soomgo');
@@ -2124,6 +2145,7 @@ export function CrmPage() {
         } else {
           setMisoSavedSearch({ key: Date.now(), text: nickname });
         }
+        soomgoSavedCleanRef.current = chatId;
         showDispatchNotice(savedNotice);
         return;
       }
@@ -2169,12 +2191,22 @@ export function CrmPage() {
       if (prev === (nextId ?? '')) return;
       const loaded = lastIntakeChatIdRef.current ?? '';
       if (intakeHasContent() && loaded !== (nextId ?? '')) {
+        // 이미 저장된 고객이고 고친 것이 없으면 묻지 않고 비운 뒤 다음 방으로(이전 입력 복구로는 되살릴 수 있음)
+        if (loaded && soomgoSavedCleanRef.current === loaded) {
+          soomgoSavedCleanRef.current = '';
+          clearIntakeForMiso('');
+          if (nextId) {
+            lastSoomgoAutoRef.current = null;
+            autoExtractSoomgoRoom(nextId);
+          }
+          return;
+        }
         setSoomgoLeaveAsk({ nextId });
         return;
       }
       if (nextId) autoExtractSoomgoRoom(nextId);
     },
-    [autoExtractSoomgoRoom, intakeHasContent],
+    [autoExtractSoomgoRoom, intakeHasContent, clearIntakeForMiso],
   );
 
   // 숨고 연동을 켠 순간 이미 열려 있던 방은 기억만 한다(그 뒤 방 바뀜만 따른다)
@@ -2527,6 +2559,8 @@ export function CrmPage() {
       if (misoWebMode && /^\d{5,10}$/.test(misoNo)) window.setTimeout(() => void refreshMisoBadges([misoNo], true), 800);
       setLookupRefreshKey((k) => k + 1);
       setStatsRefreshKey((k) => k + 1);
+      // 「저장 후 계속」으로 저장한 숨고 방 — 그대로 나가면 다시 묻지 않는다
+      soomgoSavedCleanRef.current = meta?.freshStart ? '' : lastIntakeChatIdRef.current ?? '';
       if (!meta?.freshStart) return;
       resetIntakeFormState(null);
       // 미소 「저장할까요? → 네」로 저장한 뒤 다음 방이 있으면 이어서 정보 갖고오기
