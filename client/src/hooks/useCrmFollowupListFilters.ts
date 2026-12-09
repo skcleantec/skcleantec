@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { OrderFollowupDatePreset } from '../api/orderFollowups';
 import type { OrderFollowupStatus } from '../constants/orderFollowupStatus';
@@ -102,19 +102,26 @@ export function useCrmFollowupListFilters() {
 
   const pagination = usePaginatedListQuery(listFilterKey);
 
+  /** 한 번 클릭에 두 가지를 바꾸면(예: 전체 + 골드DB 끄기) 주소 변경이 서로 덮어쓴다 — 같은 순간의 변경은 모아서 한 번에 쓴다 */
+  const pendingPatchRef = useRef<Partial<FollowupListFilterState> | null>(null);
   const patchFilters = useCallback(
     (patch: Partial<FollowupListFilterState>) => {
-      setSearchParams(
-        (prev) => {
-          // 한 번 클릭에 두 가지를 바꿀 때(전체 + 골드DB 끄기) 앞의 변경이 지워지지 않게 최신 주소에서 합친다
-          const merged = { ...parseCrmFollowupListFilters(prev), ...patch };
-          const next = new URLSearchParams(prev);
-          writeCrmFollowupListFilters(next, merged);
-          next.delete('page');
-          return next;
-        },
-        { replace: true },
-      );
+      const scheduled = pendingPatchRef.current !== null;
+      pendingPatchRef.current = { ...(pendingPatchRef.current ?? {}), ...patch };
+      if (scheduled) return;
+      queueMicrotask(() => {
+        const merged = pendingPatchRef.current ?? {};
+        pendingPatchRef.current = null;
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            writeCrmFollowupListFilters(next, { ...parseCrmFollowupListFilters(prev), ...merged });
+            next.delete('page');
+            return next;
+          },
+          { replace: true },
+        );
+      });
     },
     [setSearchParams],
   );
