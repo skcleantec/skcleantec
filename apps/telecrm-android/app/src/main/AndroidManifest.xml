@@ -106,6 +106,9 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".alerts.AlertSettingsActivity"
+            android:exported="false" />
+        <activity
             android:name=".soomgo.SoomgoWebActivity"
             android:exported="true"
             android:launchMode="singleTask"

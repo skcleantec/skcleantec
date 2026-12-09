@@ -157,13 +157,15 @@ class MainActivity : AppCompatActivity() {
             val popup = android.widget.PopupMenu(this, anchor)
             popup.menu.add(0, 1, 0, "업데이트 확인 (${AppVersion.displayLabel(this)})")
             popup.menu.add(0, 2, 1, "필수 설정")
-            popup.menu.add(0, 3, 2, "로그아웃")
+            popup.menu.add(0, 4, 2, "숨고·미소 알림 설정")
+            popup.menu.add(0, 3, 3, "로그아웃")
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> TelecrmUpdateCoordinator.checkManually(this, apiBaseUrl)
                     // 필수 설정 모아 보기 — 꺼진 설정을 여기서 바로 켬
                     2 -> startActivity(SetupRequiredActivity.manageIntent(this))
                     3 -> logout()
+                    4 -> startActivity(com.skcleantec.telecrm.alerts.AlertSettingsActivity.intent(this))
                 }
                 true
             }

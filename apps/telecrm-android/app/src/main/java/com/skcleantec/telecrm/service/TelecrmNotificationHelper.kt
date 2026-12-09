@@ -25,6 +25,7 @@ object TelecrmNotificationHelper {
     const val CHANNEL_SMS_DISPATCH = "telecrm_sms_dispatch"
     const val CHANNEL_MISSED_CALL = "telecrm_missed_call"
     const val CHANNEL_SOOMGO_READ = "telecrm_soomgo_read"
+    const val CHANNEL_MISO_ALERT = "telecrm_miso_alert"
 
     const val NOTIFICATION_ONGOING = 7001
     const val NOTIFICATION_CALL_BASE = 7100
@@ -33,6 +34,7 @@ object TelecrmNotificationHelper {
     const val NOTIFICATION_OVERLAY_REMINDER = 7170
     const val NOTIFICATION_MISSED_BASE = 7400
     const val NOTIFICATION_SOOMGO_READ_BASE = 7600
+    const val NOTIFICATION_MISO_ALERT_BASE = 7700
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -286,33 +288,53 @@ object TelecrmNotificationHelper {
     }
 
     /**
-     * 숨고 고객이 우리 견적을 읽음 (오토봇 → 청소비서 서버 → 이 앱 실시간 연결).
-     * 누르면 그 브랜드 숨고 로그인으로 바꿔 끼운 뒤 그 채팅방을 연다.
+     * 숨고·미소 알림 (오토봇 → 청소비서 서버 → 이 앱 실시간 연결).
+     *  - telecrm:alert {platform, kind, brand, brandId, room, title, body}
+     *  - telecrm:soomgo-read (예전 서버) = 숨고 견적 읽음
+     * 이 폰 알림 설정(숨고·미소 × 종류 × 브랜드)에서 끈 것은 띄우지 않는다.
+     * 누르면 숨고는 그 브랜드 숨고 로그인으로 그 방을, 미소는 그 고객 방(없으면 미소 채팅 목록)을 연다.
      */
-    fun showSoomgoRead(context: Context, data: JSONObject) {
-        val room = data.optString("room").trim()
-        if (!Regex("^\\d{4,12}$").matches(room)) return
-        val title = data.optString("title").trim().ifBlank { "👀 숨고 고객이 견적을 읽었습니다" }
-        val body = data.optString("body").trim()
+    fun showAutobotAlert(context: Context, data: JSONObject) {
+        val legacyRead = data.optString("type") == "telecrm:soomgo-read"
+        val platform = if (legacyRead) "soomgo" else data.optString("platform").trim()
+        val kind = if (legacyRead) "read" else data.optString("kind").trim()
+        if (platform != "soomgo" && platform != "miso") return
         val brandId = data.optString("brandId").trim().takeIf { it.isNotBlank() }
+        val brandName = data.optString("brand").trim()
+        if (!com.skcleantec.telecrm.alerts.AlertPrefs.isOn(
+                context, platform, kind, com.skcleantec.telecrm.alerts.AlertPrefs.brandKey(brandId, brandName),
+            )
+        ) return
+        val room = data.optString("room").trim().takeIf { Regex("^\\d{4,12}$").matches(it) }
+        val title = data.optString("title").trim().ifBlank { if (platform == "miso") "미소 알림" else "숨고 알림" }
+        val body = data.optString("body").trim()
+        val channel = if (platform == "miso") CHANNEL_MISO_ALERT else CHANNEL_SOOMGO_READ
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    CHANNEL_SOOMGO_READ,
-                    "숨고 견적 읽음",
+                    channel,
+                    if (platform == "miso") "미소 알림" else "숨고 알림",
                     NotificationManager.IMPORTANCE_HIGH,
-                ).apply { description = "숨고 고객이 견적을 읽으면 바로 알려 줍니다" },
+                ).apply { description = "견적요청·견적 읽음·고객 메시지 — 앱 「⋮ → 숨고·미소 알림 설정」에서 고릅니다" },
             )
         }
-        val id = NOTIFICATION_SOOMGO_READ_BASE + room.hashCode().and(0x7FFF)
-        val intent = Intent(context, com.skcleantec.telecrm.soomgo.SoomgoWebActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-            putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_ROOM, room)
-            if (brandId != null) putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_BRAND, brandId)
+        val id = (if (platform == "miso") NOTIFICATION_MISO_ALERT_BASE else NOTIFICATION_SOOMGO_READ_BASE) +
+            "$kind|${room ?: title}".hashCode().and(0x7FFF)
+        val intent = if (platform == "miso") {
+            Intent(context, com.skcleantec.telecrm.miso.MisoWebActivity::class.java).apply {
+                if (room != null) putExtra(com.skcleantec.telecrm.miso.MisoWebActivity.EXTRA_CUSTOMER_ID, room)
+            }
+        } else {
+            Intent(context, com.skcleantec.telecrm.soomgo.SoomgoWebActivity::class.java).apply {
+                if (room != null) putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_ROOM, room)
+                if (brandId != null) putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_BRAND, brandId)
+                else if (brandName.isNotBlank()) putExtra(com.skcleantec.telecrm.soomgo.SoomgoWebActivity.EXTRA_BRAND, brandName)
+            }
         }
+        intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
         val open = PendingIntent.getActivity(context, id, intent, pendingIntentFlags())
-        val notification = NotificationCompat.Builder(context, CHANNEL_SOOMGO_READ)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification_phone)
             .setContentTitle(title)
             .setContentText(body)
