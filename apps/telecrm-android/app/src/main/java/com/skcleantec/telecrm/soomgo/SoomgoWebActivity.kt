@@ -68,6 +68,11 @@ class SoomgoWebActivity : AppCompatActivity() {
     private var switching = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     /** 숨고 「👀 견적 읽음」 딱지 — 오토봇이 본 것을 청소비서 서버에서 30초마다 받아 온다 */
+    /** 로그인 화면을 거친 브랜드 — 다음 고수 화면에서 그때 로그인된 숨고 계정 번호를 이 브랜드 것으로 기억한다 */
+    private var loginFor: String? = null
+    /** 계정이 안 맞아 다시 로그인을 한 번 해 본 브랜드 (같은 화면에서 계속 되풀이하지 않게) */
+    private val reloginTried = HashSet<String>()
+    private var reloginRoom: String? = null
     private var reads: JSONObject? = null
     private var readsBrandId: String? = null
     private var readsPulledAt = 0L
@@ -318,6 +323,8 @@ class SoomgoWebActivity : AppCompatActivity() {
     private fun switchBrand(to: Brand) {
         switching = true
         loginTries = 0
+        loginFor = null
+        reloginRoom = null
         val from = current
         val cm = CookieManager.getInstance()
         // 1) 지금 브랜드 숨고 로그인을 보관 (로그인된 화면일 때만)
@@ -350,18 +357,28 @@ class SoomgoWebActivity : AppCompatActivity() {
 
     /** 숨고(soomgo.com) 쿠키만 만료시킨다. 같은 앱의 미소·청소비서 로그인 쿠키는 그대로 둔다 */
     private fun clearSoomgoCookies(cm: CookieManager) {
-        for (u in listOf("https://soomgo.com", "https://www.soomgo.com", "https://api.soomgo.com")) {
+        // 같은 이름이 경로(/pro 등)·도메인별로 따로 남아 있으면 예전 브랜드 로그인이 살아남는다 — 경로마다 지운다
+        val urls = listOf(
+            "https://soomgo.com", "https://www.soomgo.com", "https://api.soomgo.com",
+            "https://soomgo.com/pro", "https://soomgo.com/pro/chats",
+        )
+        val paths = listOf("/", "/pro", "/pro/chats")
+        for (u in urls) {
             val raw = cm.getCookie(u) ?: continue
             raw.split(";").map { it.trim().substringBefore("=").trim() }.filter { it.isNotBlank() }.distinct().forEach { n ->
-                cm.setCookie(u, "$n=; Max-Age=0; Path=/")
-                cm.setCookie(u, "$n=; Max-Age=0; Path=/; Domain=.soomgo.com")
-                cm.setCookie(u, "$n=; Max-Age=0; Path=/; Domain=soomgo.com")
+                for (p in paths) {
+                    cm.setCookie(u, "$n=; Max-Age=0; Path=$p")
+                    cm.setCookie(u, "$n=; Max-Age=0; Path=$p; Domain=.soomgo.com")
+                    cm.setCookie(u, "$n=; Max-Age=0; Path=$p; Domain=soomgo.com")
+                }
             }
         }
         cm.flush()
     }
 
     private fun saveSession(brandId: String) {
+        // 다른 브랜드 계정으로 로그인돼 있으면 이 브랜드 보관본에 넣지 않는다 (타나 칸에 SK 로그인이 들어가던 원인)
+        if (accountFits(brandId) != true) return
         val c = CookieManager.getInstance().getCookie(SOOMGO) ?: return
         if (c.isBlank()) return
         prefs().edit().putString(KEY_SESSION + brandId, c).apply()
@@ -372,6 +389,7 @@ class SoomgoWebActivity : AppCompatActivity() {
         val b = current ?: return
         if (isProUrl(url)) {
             loginTries = 0
+            if (!switching && !checkAccount(b)) return
             saveSession(b.id)
             pushReads()
             pullReads()
@@ -382,11 +400,89 @@ class SoomgoWebActivity : AppCompatActivity() {
             return
         }
         if (url.contains("/login") || url.contains("/sign")) {
+            loginFor = b.id
             autoLogin(b)
         } else if (url.trimEnd('/') == "https://soomgo.com" || url.startsWith("https://soomgo.com/?")) {
             // 로그인 뒤 숨고 첫 화면에 오면 채팅 목록으로
             if (CookieManager.getInstance().getCookie(SOOMGO)?.contains("authToken") == true) web.loadUrl(CHAT_LIST)
         }
+    }
+
+    // ───────────── 숨고 계정 확인 (브랜드마다 숨고 계정 번호를 기억) ─────────────
+
+    /** 지금 숨고에 로그인된 계정 번호 — 숨고 쿠키 ajs_user_id / current_usertype_{번호} */
+    private fun soomgoUserId(): String? {
+        val c = CookieManager.getInstance().getCookie(SOOMGO) ?: return null
+        Regex("(?:^|;\\s*)ajs_user_id=([^;]*)").find(c)?.groupValues?.get(1)?.let { raw ->
+            val d = try { java.net.URLDecoder.decode(raw, "UTF-8") } catch (_: Exception) { raw }
+            val digits = d.filter { it.isDigit() }
+            if (digits.length >= 4) return digits
+        }
+        return Regex("current_usertype_(\\d{4,})").find(c)?.groupValues?.get(1)
+    }
+
+    private fun boundUser(brandId: String): String? = prefs().getString(KEY_USER + brandId, null)
+
+    private fun brandWithUser(uid: String, exceptId: String): Brand? =
+        brands.firstOrNull { it.id != exceptId && boundUser(it.id) == uid }
+
+    /** 지금 숨고 로그인이 이 브랜드 계정인가 — true 맞음 / false 다른 브랜드 / null 아직 모름 */
+    private fun accountFits(brandId: String): Boolean? {
+        val uid = soomgoUserId() ?: return null
+        val bound = boundUser(brandId)
+        if (bound != null) return bound == uid
+        if (brandWithUser(uid, brandId) != null) return false
+        return null
+    }
+
+    /**
+     * 고수 화면에 왔을 때 계정 확인. 맞으면 true.
+     * - 방금 이 브랜드로 로그인했으면 그 계정 번호를 이 브랜드 것으로 기억한다.
+     * - 다른 브랜드 계정이거나 아직 확인 안 된 보관본이면, 숨고 로그인을 지우고 이 브랜드 계정으로 다시 로그인한다(한 번).
+     */
+    private fun checkAccount(b: Brand): Boolean {
+        val uid = soomgoUserId() ?: return true // 계정 번호를 못 읽으면 예전처럼 둔다
+        if (loginFor == b.id) {
+            loginFor = null
+            val other = brandWithUser(uid, b.id)
+            if (other == null) {
+                prefs().edit().putString(KEY_USER + b.id, uid).apply()
+                reloginTried.remove(b.id)
+                reloginRoom?.let { room ->
+                    reloginRoom = null
+                    if (Uri.parse(web.url ?: "").path?.trimEnd('/') != "/pro/chats/$room") {
+                        web.loadUrl(roomUrl(room))
+                        return false
+                    }
+                }
+                return true
+            }
+            Toast.makeText(this, "숨고가 아직 ${other.name} 계정으로 로그인돼 있어요. 숨고에서 로그아웃한 뒤 ${b.name} 계정으로 로그인해 주세요", Toast.LENGTH_LONG).show()
+            return false
+        }
+        if (accountFits(b.id) == true) return true
+        if (b.id in reloginTried) {
+            val other = brandWithUser(uid, b.id)
+            Toast.makeText(this, "숨고가 ${other?.name ?: "다른 브랜드"} 계정으로 로그인돼 있어요. ${b.name} 계정으로 다시 로그인해 주세요", Toast.LENGTH_LONG).show()
+            return false
+        }
+        relogin(b)
+        return false
+    }
+
+    /** 이 브랜드 숨고 보관본을 버리고 숨고 로그인을 지운 뒤 로그인 화면으로 — 자동 로그인이 이 브랜드 계정을 넣는다 */
+    private fun relogin(b: Brand) {
+        reloginTried.add(b.id)
+        val path = Uri.parse(web.url ?: "").path ?: ""
+        reloginRoom = Regex("^/pro/chats/(\\d{4,12})").find(path)?.groupValues?.get(1) ?: reloginRoom
+        prefs().edit().remove(KEY_SESSION + b.id).apply()
+        Toast.makeText(this, "${b.name} 숨고 계정으로 다시 로그인합니다…", Toast.LENGTH_SHORT).show()
+        clearSoomgoCookies(CookieManager.getInstance())
+        loginTries = 0
+        // loginFor 는 숨고가 실제로 로그인 화면을 보여 줄 때(=로그인이 지워졌을 때) 정한다
+        loginFor = null
+        web.evaluateJavascript("try{localStorage.clear();sessionStorage.clear()}catch(e){}", null)
+        main.post { web.loadUrl(LOGIN_URL) }
     }
 
     private fun autoLogin(b: Brand) {
@@ -680,6 +776,8 @@ class SoomgoWebActivity : AppCompatActivity() {
         private const val KEY_CURRENT = "current_brand"
         private const val KEY_SESSION = "session_"
         private const val READS_EVERY_MS = 30_000L
+        private const val KEY_USER = "soomgo_user_"
+        private const val LOGIN_URL = "https://soomgo.com/login"
         const val EXTRA_ROOM = "soomgo_room"
         const val EXTRA_BRAND = "soomgo_brand"
         const val EXTRA_NICK = "soomgo_nick"
