@@ -113,7 +113,7 @@ describe('면적 해석', () => {
   it('빌라 공급 20평은 비율이 없으면 확인 필요', () => {
     const result = resolveTelecrmArea({ raw: '공급 20평', buildingType: '빌라(연립)' });
     assert.equal(result.status, '확인 필요');
-    assert.equal(result.pyeong, null);
+    assert.equal(result.pyeong, 20); // 빈칸 대신 고객이 적은 값, 확인 필요 표시
   });
 
   it('아파트 84는 확인 필요, 후보 34평과 84평', () => {

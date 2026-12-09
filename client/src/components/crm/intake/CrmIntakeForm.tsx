@@ -610,7 +610,7 @@ export function CrmIntakeForm({
   return (
     <>
     {hotSlotHost ? createPortal(hotSlot, hotSlotHost) : null}
-    <div className="space-y-3">
+    <div className="space-y-3" data-crm-intake-root>
       {soomgoHiredOther ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-amber-950">
           <span className="font-semibold text-amber-900">다른 고수 고용</span>
@@ -924,6 +924,15 @@ export function CrmIntakeForm({
       ) : null}
 
       <div className="sticky -bottom-2.5 z-10 -mx-2.5 flex flex-nowrap gap-1.5 border-t border-slate-200 bg-white px-2.5 py-2">
+        {/* 「저장 후 계속」을 맨 왼쪽에 */}
+        <button
+          type="button"
+          disabled={saving || permissionsLoading || !canSave}
+          onClick={() => void submit({ keepForm: true })}
+          className="inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-emerald-200 bg-white px-3 text-fluid-xs font-medium text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
+        >
+          저장 후 계속
+        </button>
         <button
           type="button"
           data-crm-intake-save
@@ -944,14 +953,6 @@ export function CrmIntakeForm({
             {saving ? '저장 중…' : '부재+1'}
           </button>
         ) : null}
-        <button
-          type="button"
-          disabled={saving || permissionsLoading || !canSave}
-          onClick={() => void submit({ keepForm: true })}
-          className="inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-emerald-200 bg-white px-3 text-fluid-xs font-medium text-emerald-900 hover:bg-emerald-50 disabled:opacity-50"
-        >
-          저장 후 계속
-        </button>
         {onOpenOrderIssue ? (
           <button
             type="button"

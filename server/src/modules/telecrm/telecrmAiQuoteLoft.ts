@@ -15,6 +15,37 @@ export type TelecrmAiQuoteLoftJudgement = {
 
 const LOFT_NEGATIVE =
   /복층\s*아님|복층\s*아니|복층\s*없|복층\s*은\s*아니|복층\s*[xX×]|단층/;
+const ANSWER_NO = /^(아니|아뇨|아님|없|no\b|x$|×|해당\s*없|단층)/i;
+const ANSWER_YES = /^(네|예|맞|있|yes\b|o$|복층)/i;
+const QUESTION = /[?？]|나요|인가요|입니까|여부|있으신가요|선택/;
+
+/**
+ * 숨고 요청 메모는 「질문 줄 + 답 줄」 — 질문에 「복층」이 있어도 답이 「아니요」면 복층 아님.
+ * 화면 client/src/utils/crmLoftDetect.ts loftFromText 와 같은 규칙.
+ */
+export function loftFromText(text: string | null | undefined): { isLoft: boolean | null; matchedText?: string } {
+  const lines = String(text ?? '')
+    .split(/\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  let found: { isLoft: boolean | null; matchedText?: string } = { isLoft: null };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/단층/.test(line)) return { isLoft: false, matchedText: '단층' };
+    if (!/복층/.test(line)) continue;
+    const neg = line.match(LOFT_NEGATIVE);
+    if (neg) return { isLoft: false, matchedText: neg[0].replace(/\s+/g, ' ').trim() };
+    if (QUESTION.test(line)) {
+      const sameLine = line.split(/[?？:：]/).slice(1).join(' ').trim();
+      const answer = sameLine || lines[i + 1] || '';
+      if (ANSWER_NO.test(answer)) return { isLoft: false, matchedText: `복층 질문 → ${answer.slice(0, 10)}` };
+      if (ANSWER_YES.test(answer)) found = { isLoft: true, matchedText: '복층' };
+      continue;
+    }
+    found = { isLoft: true, matchedText: '복층' };
+  }
+  return found;
+}
 
 export function judgeTelecrmAiQuoteLoft(input: {
   oneRoomLoft?: boolean | null;
@@ -24,10 +55,9 @@ export function judgeTelecrmAiQuoteLoft(input: {
   if (input.oneRoomLoft === false) return { isLoft: false, source: 'check' };
   const text = String(input.text ?? '');
   if (!text.trim()) return { isLoft: false, source: 'none' };
-  const negative = text.match(LOFT_NEGATIVE);
-  if (negative) return { isLoft: false, source: 'memo', matchedText: negative[0].replace(/\s+/g, ' ').trim() };
-  const positive = text.match(/복층/);
-  if (positive) return { isLoft: true, source: 'memo', matchedText: '복층' };
+  const judged = loftFromText(text);
+  if (judged.isLoft === false) return { isLoft: false, source: 'memo', matchedText: judged.matchedText };
+  if (judged.isLoft === true) return { isLoft: true, source: 'memo', matchedText: judged.matchedText ?? '복층' };
   return { isLoft: false, source: 'none' };
 }
 

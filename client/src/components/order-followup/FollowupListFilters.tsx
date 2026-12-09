@@ -15,7 +15,9 @@ const STATUS_CHIPS = [
   { value: 'ON_HOLD' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
 ];
 
-function followupFilterSummary(filters: FollowupListFilterState): string {
+export type FollowupBrandOption = { id: string; name: string };
+
+function followupFilterSummary(filters: FollowupListFilterState, brandOptions: FollowupBrandOption[]): string {
   const parts: string[] = [];
   parts.push(filters.listDateBasis === 'preferredMoveIn' ? '희망일' : '등록일');
   if (filters.datePreset === 'today') parts.push('오늘');
@@ -23,6 +25,9 @@ function followupFilterSummary(filters: FollowupListFilterState): string {
   else if (filters.datePreset === 'month') parts.push(`월별 ${filters.dateMonthKey}`);
   else if (filters.datePreset === 'day') parts.push(`일별 ${filters.dateDayKey}`);
   if (filters.brandScope === 'work') parts.push('작업 브랜드');
+  else if (filters.brandScope && filters.brandScope !== 'all') {
+    parts.push(brandOptions.find((b) => b.id === filters.brandScope)?.name ?? '브랜드');
+  }
   if (filters.phoneLock) parts.push('CRM 연락처');
   if (filters.platform) parts.push(filters.platform === 'soomgo' ? '숨고' : '미소');
   if (filters.filterStatus) parts.push(ORDER_FOLLOWUP_STATUS_LABEL[filters.filterStatus]);
@@ -58,6 +63,7 @@ export function FollowupListFilters({
   brandScope,
   onBrandScopeChange,
   showBrandScope = false,
+  brandOptions = [],
   phoneLock,
   onPhoneLockChange,
   platform = '',
@@ -95,6 +101,8 @@ export function FollowupListFilters({
   brandScope: FollowupBrandScope;
   onBrandScopeChange: (v: FollowupBrandScope) => void;
   showBrandScope?: boolean;
+  /** 브랜드가 2개 이상이면 브랜드마다 버튼을 보여 준다 */
+  brandOptions?: FollowupBrandOption[];
   phoneLock: boolean;
   onPhoneLockChange: (v: boolean) => void;
   /** 유입 플랫폼 드롭다운 — 넘기면 보인다 */
@@ -109,7 +117,7 @@ export function FollowupListFilters({
   defaultCollapsed?: boolean;
 }) {
   const [expanded, setExpanded] = useState(!defaultCollapsed);
-  const summary = useMemo(() => followupFilterSummary(filters), [filters]);
+  const summary = useMemo(() => followupFilterSummary(filters, brandOptions), [filters, brandOptions]);
 
   const segBtn = (active: boolean) =>
     `rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all ${
@@ -187,7 +195,18 @@ export function FollowupListFilters({
             {datePreset === 'day' ? (
               <YmdSelect value={dateDayKey} onChange={onDateDayKeyChange} idPrefix="crm-fu-day" className="items-center" />
             ) : null}
-            {showBrandScope ? (
+            {showBrandScope && brandOptions.length >= 2 ? (
+              <div className="inline-flex shrink-0 flex-wrap rounded-lg border border-slate-200 overflow-hidden bg-white p-0.5">
+                <button type="button" onClick={() => onBrandScopeChange('all')} className={segBtn(brandScope === 'all')}>
+                  전체 브랜드
+                </button>
+                {brandOptions.map((b) => (
+                  <button key={b.id} type="button" onClick={() => onBrandScopeChange(b.id)} className={segBtn(brandScope === b.id)}>
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            ) : showBrandScope && brandOptions.length === 0 ? (
               <div className="inline-flex shrink-0 rounded-lg border border-slate-200 overflow-hidden bg-white p-0.5">
                 <button type="button" onClick={() => onBrandScopeChange('all')} className={segBtn(brandScope === 'all')}>
                   업체 전체

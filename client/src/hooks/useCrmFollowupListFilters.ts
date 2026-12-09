@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { OrderFollowupDatePreset } from '../api/orderFollowups';
 import type { OrderFollowupStatus } from '../constants/orderFollowupStatus';
@@ -24,7 +24,9 @@ function parseDatePreset(raw: string | null): OrderFollowupDatePreset {
 }
 
 function parseBrandScope(raw: string | null): FollowupBrandScope {
-  return raw === 'work' ? 'work' : 'all';
+  const v = raw?.trim() ?? '';
+  if (!v || v === 'all') return 'all';
+  return v;
 }
 
 function parsePlatform(raw: string | null): FollowupPlatform {
@@ -82,7 +84,7 @@ function writeCrmFollowupListFilters(next: URLSearchParams, filters: FollowupLis
   if (filters.filterHotOnly && filters.hotUserId) next.set('fuHotUser', filters.hotUserId);
   else next.delete('fuHotUser');
 
-  if (filters.brandScope === 'work') next.set('fuBrand', 'work');
+  if (filters.brandScope && filters.brandScope !== 'all') next.set('fuBrand', filters.brandScope);
   else next.delete('fuBrand');
 
   if (filters.phoneLock) next.set('fuPhoneLock', '1');
@@ -100,20 +102,28 @@ export function useCrmFollowupListFilters() {
 
   const pagination = usePaginatedListQuery(listFilterKey);
 
+  /** 한 번 클릭에 두 가지를 바꾸면(예: 전체 + 골드DB 끄기) 주소 변경이 서로 덮어쓴다 — 같은 순간의 변경은 모아서 한 번에 쓴다 */
+  const pendingPatchRef = useRef<Partial<FollowupListFilterState> | null>(null);
   const patchFilters = useCallback(
     (patch: Partial<FollowupListFilterState>) => {
-      const merged = { ...filters, ...patch };
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          writeCrmFollowupListFilters(next, merged);
-          next.delete('page');
-          return next;
-        },
-        { replace: true },
-      );
+      const scheduled = pendingPatchRef.current !== null;
+      pendingPatchRef.current = { ...(pendingPatchRef.current ?? {}), ...patch };
+      if (scheduled) return;
+      queueMicrotask(() => {
+        const merged = pendingPatchRef.current ?? {};
+        pendingPatchRef.current = null;
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            writeCrmFollowupListFilters(next, { ...parseCrmFollowupListFilters(prev), ...merged });
+            next.delete('page');
+            return next;
+          },
+          { replace: true },
+        );
+      });
     },
-    [filters, setSearchParams],
+    [setSearchParams],
   );
 
   return {
