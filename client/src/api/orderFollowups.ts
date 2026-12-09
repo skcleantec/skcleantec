@@ -80,7 +80,7 @@ export interface OrderFollowupItem {
   booking?: OrderFollowupBooking | null;
 }
 
-export type OrderFollowupBookingReason = 'phone' | 'linked' | 'name' | 'address' | 'building' | 'structure' | 'date';
+export type OrderFollowupBookingReason = 'phone' | 'linked' | 'name' | 'address' | 'region' | 'building' | 'structure' | 'date';
 
 export interface OrderFollowupBooking {
   /** past: 예전에 이용이 끝난 고객(막지 않고 알려만 준다) */

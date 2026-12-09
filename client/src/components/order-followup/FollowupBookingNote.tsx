@@ -5,6 +5,7 @@ const REASON_LABEL: Record<string, string> = {
   linked: '접수 연결',
   name: '이름',
   address: '주소',
+  region: '지역',
   building: '건물 유형',
   structure: '평수·구조',
   date: '희망일',
