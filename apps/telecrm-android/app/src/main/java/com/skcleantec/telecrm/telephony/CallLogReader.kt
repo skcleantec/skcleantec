@@ -70,10 +70,21 @@ object CallLogReader {
             .map { IncomingCallRow(it.id, it.number, it.dateMs, it.durationSec, it.type) }
     }
 
-    /** 수신 탭 — 휴대폰에서 걸고 받은 모든 통화(받은·건·부재·거절) */
+    /**
+     * 수신 탭 — 이 폰에서 직접 걸고 받은 통화만(받은·건·부재·거절).
+     * 다른 기기에서 받은 통화(연결된 태블릿·PC 등, ANSWERED_EXTERNALLY)와 음성사서함은 뺀다.
+     * 서버에 모인 다른 마케터 통화는 섞지 않는다.
+     */
     fun readRecentCalls(context: Context, limit: Int = 60): List<IncomingCallRow> {
-        return readRecent(context, limit)
-            .filter { it.type != CallLog.Calls.VOICEMAIL_TYPE }
+        return readRecent(context, limit + 20)
+            .filter {
+                it.type == CallLog.Calls.INCOMING_TYPE ||
+                    it.type == CallLog.Calls.OUTGOING_TYPE ||
+                    it.type == CallLog.Calls.MISSED_TYPE ||
+                    it.type == CallLog.Calls.REJECTED_TYPE ||
+                    it.type == CallLog.Calls.BLOCKED_TYPE
+            }
+            .take(limit)
             .map { IncomingCallRow(it.id, it.number, it.dateMs, it.durationSec, it.type) }
     }
 
