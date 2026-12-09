@@ -92,6 +92,7 @@ export async function saveTelecrmPolicyForPlatform(
     includedSeats?: number;
     additionalSeats?: number;
     allowedUserIds?: string[];
+    allowAllUsers?: boolean;
     platforms?: TelecrmPlatformId[];
   },
 ): Promise<TelecrmPolicyForPlatform> {
@@ -102,6 +103,7 @@ export async function saveTelecrmPolicyForPlatform(
     includedSeats: input.includedSeats ?? current.includedSeats,
     additionalSeats: input.additionalSeats ?? current.additionalSeats,
     allowedUserIds: input.allowedUserIds ?? current.allowedUserIds,
+    ...((input.allowAllUsers ?? current.allowAllUsers) ? { allowAllUsers: true } : {}),
     platforms: input.platforms ?? current.platforms,
     aiSummaryEnabled: current.aiSummaryEnabled,
     aiMonthlyLimit: current.aiMonthlyLimit,
@@ -165,7 +167,16 @@ export async function resolveTelecrmAccessForUser(
   userId: string | null | undefined,
 ): Promise<TelecrmUserCapabilities> {
   const [licensed, meta] = await Promise.all([isTelecrmLicensed(tenantId), getTelecrmPolicyMeta(tenantId)]);
-  return resolveTelecrmUserAccess(licensed, meta, userId);
+  let eligibleStaff = false;
+  if (licensed && meta.allowAllUsers === true && userId && !meta.allowedUserIds.includes(userId)) {
+    // 항상 허용 — 이 업체의 활성 마케터·관리자만 (팀장·외부 업체 계정은 아님)
+    const user = await prisma.user.findFirst({
+      where: { id: userId, tenantId, isActive: true, role: { in: ['ADMIN', 'MARKETER'] } },
+      select: { id: true },
+    });
+    eligibleStaff = Boolean(user);
+  }
+  return resolveTelecrmUserAccess(licensed, meta, userId, eligibleStaff);
 }
 
 /** feature override 재설정 시 mod_telecrm meta 보존 */

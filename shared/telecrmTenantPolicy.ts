@@ -16,6 +16,8 @@ export type TelecrmTenantPolicyMeta = {
   additionalSeats: number;
   /** CRM 사용 허용 마케터·관리자 user.id — 1명 이상, maxSeats 이하 */
   allowedUserIds: string[];
+  /** 항상 허용 — 켜면 좌석·허용 목록과 상관없이 이 업체의 활성 마케터·관리자 모두 CRM 사용 */
+  allowAllUsers?: boolean;
   /** 연동 플랫폼 (숨고·미소) */
   platforms: TelecrmPlatformId[];
   /** AI 대화 정리 사용 (기본 true) */

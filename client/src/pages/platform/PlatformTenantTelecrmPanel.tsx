@@ -26,6 +26,8 @@ export function PlatformTenantTelecrmPanel({ tenantId, disabled, onSaved }: Prop
   const [additionalSeats, setAdditionalSeats] = useState(0);
   const [platforms, setPlatforms] = useState<TelecrmPlatformId[]>([]);
   const [allowedUserIds, setAllowedUserIds] = useState<string[]>([]);
+  /** 항상 허용 — 좌석·목록과 상관없이 이 업체의 활성 마케터·관리자 모두 */
+  const [allowAllUsers, setAllowAllUsers] = useState(false);
   const [eligibleUsers, setEligibleUsers] = useState<PlatformCrmEligibleUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,6 +53,7 @@ export function PlatformTenantTelecrmPanel({ tenantId, disabled, onSaved }: Prop
       setAdditionalSeats(policy.meta.additionalSeats);
       setPlatforms([...policy.meta.platforms]);
       setAllowedUserIds([...policy.meta.allowedUserIds]);
+      setAllowAllUsers(policy.meta.allowAllUsers === true);
       setEligibleUsers(users);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'CRM 설정 조회 실패');
@@ -86,11 +89,13 @@ export function PlatformTenantTelecrmPanel({ tenantId, disabled, onSaved }: Prop
         includedSeats: TELECRM_DEFAULT_INCLUDED_SEATS,
         additionalSeats,
         allowedUserIds,
+        allowAllUsers,
         platforms,
       };
       await patchPlatformTenantTelecrmPolicy(token, tenantId, {
         licensed,
         ...meta,
+        allowAllUsers,
       });
       setMessage('CRM 설정을 저장했습니다.');
       onSaved?.();
@@ -149,6 +154,19 @@ export function PlatformTenantTelecrmPanel({ tenantId, disabled, onSaved }: Prop
       </section>
 
       <section className={CARD_SECTION}>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-gray-900">항상 허용</p>
+            <p className="mt-0.5 text-xs text-gray-500">
+              켜면 아래 좌석·허용 목록과 상관없이 이 업체의 활성 마케터·관리자 모두 CRM을 씁니다. 새로 만든 마케터도 바로 들어갑니다.
+            </p>
+          </div>
+          <PlatformToggle
+            checked={allowAllUsers}
+            disabled={disabled || saving || !licensed}
+            onChange={() => setAllowAllUsers((v) => !v)}
+          />
+        </div>
         <h2 className="text-base font-semibold text-gray-900">좌석 · 허용 계정</h2>
         <p className="mt-0.5 mb-3 text-xs text-gray-500">
           기본 {TELECRM_DEFAULT_INCLUDED_SEATS}명 포함. 추가 좌석은 별도 과금. 허용 계정은 1명 이상·최대{' '}
@@ -205,7 +223,13 @@ export function PlatformTenantTelecrmPanel({ tenantId, disabled, onSaved }: Prop
             </tbody>
           </table>
         </div>
-        {licensed && allowedUserIds.length < 1 ? (
+        {eligibleUsers.length === 0 ? (
+          <p className="mt-2 text-xs text-gray-500">고를 수 있는 활성 마케터·관리자가 없습니다.</p>
+        ) : null}
+        <p className="mt-2 text-[11px] text-gray-400">
+          목록에는 이 업체의 「활성」 마케터·관리자만 나옵니다. 새 계정이 안 보이면 업체 화면에서 역할이 마케터인지, 사용 중(퇴사·중지 아님)인지 확인해 주세요.
+        </p>
+        {licensed && !allowAllUsers && allowedUserIds.length < 1 ? (
           <p className="mt-2 text-xs text-amber-700">CRM 사용 시 허용 계정을 1명 이상 선택해야 합니다.</p>
         ) : null}
       </section>
