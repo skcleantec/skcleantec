@@ -423,6 +423,12 @@ class MisoWebActivity : AppCompatActivity() {
         fun onResult(reqId: String?, json: String?) {
             if (reqId == "open") main.post { onOpenResult(json) }
             if (reqId?.startsWith("extract:") == true) main.post { onExtractResult(reqId.removePrefix("extract:"), json) }
+            // 견적보내기 창이 시킨 일(정보 갖고오기·보내기)의 결과
+            if (reqId != null && (reqId.startsWith("qx:") || reqId.startsWith("qs:"))) main.post {
+                quoteCallbacks.remove(reqId)?.invoke(
+                    try { JSONObject(json ?: "null") } catch (e: Exception) { null },
+                )
+            }
         }
     }
 
@@ -430,6 +436,7 @@ class MisoWebActivity : AppCompatActivity() {
     private lateinit var callButton: TextView
     private lateinit var smsButton: TextView
     private lateinit var roomLabel: TextView
+    private lateinit var quoteButton: TextView
 
     private fun buildTopBar(): View {
         val bar = LinearLayout(this).apply {
@@ -484,8 +491,27 @@ class MisoWebActivity : AppCompatActivity() {
             contentDescription = "이 고객에게 문자 보내기"
             setOnClickListener { smsCurrent() }
         }
+        // 견적보내기 — PC CRM 「견적보내기」와 같음: 이 방 정보 갖고오기 → AI 견적 → 고객에게 보내고 기록
+        quoteButton = TextView(this).apply {
+            text = "견적"
+            setTextColor(Color.parseColor("#0F172A"))
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#FDE68A"))
+            }
+            visibility = View.GONE
+            contentDescription = "이 고객에게 견적 보내기"
+            setOnClickListener { openQuoteSheet() }
+        }
         bar.addView(back)
         bar.addView(roomLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(quoteButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(6)
+        })
         bar.addView(smsButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(6)
         })
@@ -519,6 +545,7 @@ class MisoWebActivity : AppCompatActivity() {
                 currentRoomName = room?.optString("title")?.replace(Regex("\\s*고객님\\s*$"), "")?.trim()
                 roomLabel.text = if (id == null) listLabel() else "미소 · ${currentRoomName ?: ""} ($id)"
                 updateCallButton()
+                quoteButton.visibility = if (id != null) View.VISIBLE else View.GONE
                 if (id != null) {
                     lookupCrm(listOf(id), force = true)
                     // 미소 방의 「전화번호」 칸도 읽는다 (CRM 「정보 갖고오기」와 같은 읽기, 미소에 아무것도 보내지 않음)
@@ -547,6 +574,112 @@ class MisoWebActivity : AppCompatActivity() {
         if (r.optBoolean("ok") && phone.length >= 8) {
             misoPhones[id] = phone
             if (currentRoomId == id) updateCallButton()
+        }
+    }
+
+    // ── 견적보내기 (채팅방 안) ─────────────────────────
+    private val quoteCallbacks = HashMap<String, (JSONObject?) -> Unit>()
+    private var quoteSeq = 0
+
+    /** 미소 화면 스크립트(miso-agent)에 일을 시킨다 — 결과는 Bridge.onResult 로 온다 */
+    private fun misoCmd(prefix: String, cmd: String, args: JSONObject?, done: (JSONObject?) -> Unit) {
+        val id = "$prefix${++quoteSeq}"
+        quoteCallbacks[id] = done
+        web.evaluateJavascript(
+            "window.__cbAppCmd ? window.__cbAppCmd(${JSONObject.quote(id)}, ${JSONObject.quote(cmd)}, ${args ?: "null"}) : false",
+        ) { r ->
+            if (r == "false" || r == "null") quoteCallbacks.remove(id)?.invoke(JSONObject().put("ok", false).put("error", "미소 화면이 아직 준비되지 않았어요"))
+        }
+    }
+
+    private fun openQuoteSheet() {
+        val id = currentRoomId
+        if (id == null) {
+            Toast.makeText(this, "고객 채팅방을 연 뒤 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        com.skcleantec.telecrm.ui.MobileQuoteSheet(this, "miso", null, object : com.skcleantec.telecrm.ui.MobileQuoteSheet.Host {
+            override fun currentChatId(): String? = currentRoomId
+
+            override fun extract(done: (JSONObject?) -> Unit) {
+                misoCmd("qx:", "extract", null) { r ->
+                    if (r == null || !r.optBoolean("ok")) {
+                        done(r)
+                        return@misoCmd
+                    }
+                    // 미소 주문 상세 → 견적창이 읽는 모양으로
+                    val od = r.optJSONObject("orderDetail")
+                    val layout = od?.optString("roomLayout").orEmpty()
+                    val room = Regex("방\\s*(\\d)").find(layout)?.groupValues?.get(1) ?: Regex("^(\\d)").find(layout.trim())?.groupValues?.get(1)
+                    val bath = Regex("(?:화장실|욕실|화)\\s*(\\d)").find(layout)?.groupValues?.get(1)
+                    val out = JSONObject()
+                        .put("ok", true)
+                        .put("chatId", r.optString("chatId"))
+                        .put("nickname", r.optString("customerName"))
+                        .put("phone", r.optString("phone"))
+                        .put("pyeong", od?.optString("areaPyung").orEmpty())
+                        .put("roomCount", room ?: "")
+                        .put("bathroomCount", bath ?: "")
+                        .put("buildingType", od?.optString("residenceType").orEmpty())
+                        .put("memoText", listOf(r.optString("requestSummary"), layout, od?.optString("serviceTypeDetail").orEmpty(), r.optString("memo"))
+                            .filter { it.isNotBlank() && it != "null" }.joinToString("\n"))
+                    r.optString("phone").filter { it.isDigit() }.takeIf { it.length >= 8 }?.let { misoPhones[id] = it }
+                    done(out)
+                }
+            }
+
+            override fun sendSteps(chatId: String, steps: org.json.JSONArray, done: (ok: Boolean, error: String?) -> Unit) {
+                sendMisoQuoteStep(chatId, steps, 0, 0, done)
+            }
+        }).show()
+    }
+
+    /** 글·사진을 차례로 (사진은 한 장씩) — 하나라도 실패하면 멈춘다 */
+    private fun sendMisoQuoteStep(chatId: String, steps: org.json.JSONArray, i: Int, k: Int, done: (Boolean, String?) -> Unit) {
+        if (isDestroyed) return
+        if (i >= steps.length()) {
+            done(true, null)
+            return
+        }
+        val st = steps.optJSONObject(i)
+        val fail = { r: JSONObject? -> done(false, r?.optString("error")?.takeIf { it.isNotBlank() } ?: "보내지 못했어요") }
+        when (st?.optString("type")) {
+            "text" -> {
+                val text = st.optString("text")
+                if (text.isBlank()) {
+                    sendMisoQuoteStep(chatId, steps, i + 1, 0, done)
+                    return
+                }
+                misoCmd("qs:", "sendStep", JSONObject().put("customerId", chatId).put("step", JSONObject().put("type", "text").put("text", text))) { r ->
+                    if (r?.optBoolean("ok") == true) main.postDelayed({ sendMisoQuoteStep(chatId, steps, i + 1, 0, done) }, 400) else fail(r)
+                }
+            }
+            "images" -> {
+                val urls = st.optJSONArray("urls") ?: org.json.JSONArray()
+                if (k >= urls.length()) {
+                    sendMisoQuoteStep(chatId, steps, i + 1, 0, done)
+                    return
+                }
+                io.execute {
+                    val r = api.downloadBytes(urls.optString(k))
+                    main.post {
+                        val pair = r.getOrNull()
+                        if (pair == null) {
+                            done(false, r.exceptionOrNull()?.message ?: "사진을 받지 못했어요")
+                            return@post
+                        }
+                        val step = JSONObject()
+                            .put("type", "image")
+                            .put("base64", android.util.Base64.encodeToString(pair.first, android.util.Base64.NO_WRAP))
+                            .put("mime", pair.second)
+                            .put("name", "photo_${System.currentTimeMillis()}.${pair.second.substringAfter('/').replace("jpeg", "jpg")}")
+                        misoCmd("qs:", "sendStep", JSONObject().put("customerId", chatId).put("step", step)) { res ->
+                            if (res?.optBoolean("ok") == true) main.postDelayed({ sendMisoQuoteStep(chatId, steps, i, k + 1, done) }, 400) else fail(res)
+                        }
+                    }
+                }
+            }
+            else -> sendMisoQuoteStep(chatId, steps, i + 1, 0, done)
         }
     }
 

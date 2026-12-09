@@ -494,6 +494,44 @@ class ApiClient(private val baseUrl: String) {
         return authorizedGetRaw(path, token).map { raw -> JSONObject(raw) }
     }
 
+    /** JSON 을 POST 하고 JSON 을 받는다 */
+    private fun authorizedPostJson(path: String, token: String, body: JSONObject): Result<JSONObject> = runCatching {
+        val request = Request.Builder()
+            .url("$baseUrl$path")
+            .addHeader("Authorization", "Bearer $token")
+            .post(body.toString().toRequestBody(jsonMedia))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val err = runCatching { JSONObject(raw).optString("error") }.getOrNull()
+                throw IllegalStateException(err?.takeIf { it.isNotBlank() } ?: "API 오류 (${response.code})")
+            }
+            if (raw.isBlank()) JSONObject() else JSONObject(raw)
+        }
+    }
+
+    /** 채팅방 견적보내기 — 평수(와 구조) → AI 견적 금액 + 「견적보내기」 서식을 채운 글 */
+    fun mobileQuotePrepare(token: String, body: JSONObject): Result<JSONObject> =
+        authorizedPostJson("/api/crm/mobile-quote/prepare", token, body)
+
+    /** 채팅방 견적보내기 — 보낸 뒤 PC 처럼 보낸 견적 기록 */
+    fun mobileQuoteSent(token: String, body: JSONObject): Result<JSONObject> =
+        authorizedPostJson("/api/crm/mobile-quote/sent", token, body)
+
+    /** 견적 서식 사진 받기 (보낼 때 채팅방에 첨부) */
+    fun downloadBytes(url: String): Result<Pair<ByteArray, String>> = runCatching {
+        require(url.startsWith("https://")) { "사진 주소가 올바르지 않아요" }
+        val request = Request.Builder().url(url).get().build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("사진을 받지 못했어요 (${response.code})")
+            val bytes = response.body?.bytes() ?: ByteArray(0)
+            if (bytes.isEmpty() || bytes.size > 15 * 1024 * 1024) throw IllegalStateException("사진 크기가 올바르지 않아요")
+            val type = response.header("Content-Type")?.substringBefore(';')?.trim()?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            bytes to type
+        }
+    }
+
     private fun authorizedGetRaw(path: String, token: String): Result<String> {
         return runCatching {
             val request = Request.Builder()

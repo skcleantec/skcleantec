@@ -336,8 +336,15 @@ export async function recordTelecrmConsultationQuoteSent(
   phoneRaw: string,
   payload: TelecrmConsultationQuotePayload,
   structure?: TelecrmSentQuoteStructure | null,
+  link?: {
+    /** 전화번호를 모르는 채팅 고객(숨고·미소) — 「sg:채팅방번호」·「miso:고객번호」 같은 열쇠로 남긴다 */
+    chatKey?: string | null;
+    followupId?: string | null;
+    inquiryId?: string | null;
+  } | null,
 ): Promise<TelecrmConsultationQuoteDto> {
-  const phone = normalizeTelecrmQuotePhone(phoneRaw);
+  let phone = normalizeTelecrmQuotePhone(phoneRaw);
+  if (phone.length < 4 && link?.chatKey && /^(sg|miso):\d{3,20}$/.test(link.chatKey)) phone = link.chatKey.slice(0, 32);
   if (phone.length < 4) throw new Error('전화번호(4자 이상)가 필요합니다.');
   if (!telecrmQuotePayloadHasContent(payload)) throw new Error('저장할 견적 내용이 없습니다.');
 
@@ -352,6 +359,8 @@ export async function recordTelecrmConsultationQuoteSent(
         phone,
         status: 'SENT',
         payload: jsonPayload,
+        followupId: link?.followupId || null,
+        inquiryId: link?.inquiryId || null,
         createdById: userId,
         updatedById: userId,
       },

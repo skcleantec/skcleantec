@@ -14,6 +14,7 @@ import {
 import { telecrmCustomerLookupRouter } from './telecrmCustomerLookup.routes.js';
 import { telecrmOrderOptionsRouter } from './telecrmOrderOptions.routes.js';
 import { telecrmMobileRouter } from './telecrmMobile.routes.js';
+import { telecrmMobileQuoteRouter } from './telecrmMobileQuote.routes.js';
 import { telecrmAppPresenceRouter } from './telecrmAppPresence.routes.js';
 import { telecrmSoomgoConnectModeRouter } from './telecrmSoomgoConnectMode.routes.js';
 import { telecrmSmsTemplatesRouter } from './telecrmSmsTemplates.routes.js';
@@ -47,6 +48,7 @@ router.use('/order-options', telecrmOrderOptionsRouter);
 router.use('/sms-templates', telecrmSmsTemplatesRouter);
 router.use('/call-notes', telecrmCallNotesRouter);
 router.use('/consultation-quotes', telecrmConsultationQuotesRouter);
+router.use('/mobile-quote', telecrmMobileQuoteRouter);
 router.use('/soomgo-reads', telecrmSoomgoReadsRouter);
 router.use('/soomgo', requireTelecrmPlatform('soomgo'), telecrmSoomgoRouter);
 router.use('/soomgo-message-presets', telecrmSoomgoMessagePresetsRouter);

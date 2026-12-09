@@ -210,6 +210,13 @@ class SoomgoWebActivity : AppCompatActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         row.addView(brandTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // 견적보내기 — PC CRM 「견적보내기」와 같음: 이 방 정보 갖고오기 → AI 견적 → 고객에게 보내고 기록
+        row.addView(DetailKit.text(this, "견적보내기", 12f, Color.parseColor("#0F172A"), bold = true).apply {
+            background = DetailKit.rounded(Color.parseColor("#FDE68A"), 14, this@SoomgoWebActivity)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            contentDescription = "이 고객에게 견적 보내기"
+            setOnClickListener { openQuoteSheet() }
+        })
         row.addView(DetailKit.text(this, "새로고침", 12f, Color.WHITE, bold = true).apply {
             setPadding(dp(10), dp(6), dp(6), dp(6))
             setOnClickListener { web.reload() }
@@ -636,6 +643,118 @@ class SoomgoWebActivity : AppCompatActivity() {
             } else {
                 CustomerSheets.copy(this, text, "채팅방 입력칸을 못 찾아 복사했어요")
             }
+        }
+    }
+
+    // ───────────── 견적보내기 (채팅방 안) ─────────────
+
+    private val quoteScript: String by lazy {
+        try {
+            assets.open("soomgo/quote.js").bufferedReader().use { it.readText() }
+        } catch (e: Exception) {
+            ""
+        }
+    }
+    private val quoteIo = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var quoteJobSeq = 0
+
+    private fun chatIdNow(): String? = Regex("/pro/chats/(\\d+)").find(web.url ?: "")?.groupValues?.get(1)
+
+    /** 화면 안 스크립트에 일을 시키고 결과(JSON)를 기다린다 */
+    private fun runQuoteJob(cmd: String, args: JSONObject, timeoutMs: Long, done: (JSONObject?) -> Unit) {
+        if (quoteScript.isBlank()) {
+            done(JSONObject().put("ok", false).put("error", "견적보내기 기능을 불러오지 못했어요"))
+            return
+        }
+        val id = "q${++quoteJobSeq}"
+        web.evaluateJavascript("$quoteScript
+;window.__cbSgRun(${JSONObject.quote(id)}, ${JSONObject.quote(cmd)}, $args);", null)
+        val started = System.currentTimeMillis()
+        fun poll() {
+            if (isDestroyed) return
+            web.evaluateJavascript("(function(){return window.__cbSgTake ? window.__cbSgTake(${JSONObject.quote(id)}) : '';})()") { raw ->
+                val txt = try {
+                    if (raw == null || raw == "null") "" else org.json.JSONArray("[$raw]").optString(0)
+                } catch (e: Exception) {
+                    ""
+                }
+                if (txt.isBlank()) {
+                    if (System.currentTimeMillis() - started < timeoutMs) main.postDelayed({ poll() }, 300)
+                    else done(JSONObject().put("ok", false).put("error", "숨고 화면이 대답하지 않아요"))
+                    return@evaluateJavascript
+                }
+                done(try { JSONObject(txt) } catch (e: Exception) { null })
+            }
+        }
+        main.postDelayed({ poll() }, 400)
+    }
+
+    private fun openQuoteSheet() {
+        if (chatIdNow() == null) {
+            Toast.makeText(this, "고객 채팅방을 연 뒤 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        com.skcleantec.telecrm.ui.MobileQuoteSheet(this, "soomgo", current?.id, object : com.skcleantec.telecrm.ui.MobileQuoteSheet.Host {
+            override fun currentChatId(): String? = chatIdNow()
+
+            override fun extract(done: (JSONObject?) -> Unit) = runQuoteJob("extract", JSONObject(), 45_000, done)
+
+            override fun sendSteps(chatId: String, steps: org.json.JSONArray, done: (ok: Boolean, error: String?) -> Unit) {
+                sendQuoteStep(chatId, steps, 0, done)
+            }
+        }).show()
+    }
+
+    /** 글·사진을 차례로 — 하나라도 실패하면 멈춘다 */
+    private fun sendQuoteStep(chatId: String, steps: org.json.JSONArray, i: Int, done: (Boolean, String?) -> Unit) {
+        if (isDestroyed) return
+        if (i >= steps.length()) {
+            done(true, null)
+            return
+        }
+        val st = steps.optJSONObject(i)
+        val next: (JSONObject?) -> Unit = { r ->
+            if (r?.optBoolean("ok") == true) main.postDelayed({ sendQuoteStep(chatId, steps, i + 1, done) }, 500)
+            else done(false, r?.optString("error")?.takeIf { it.isNotBlank() } ?: "보내지 못했어요")
+        }
+        when (st?.optString("type")) {
+            "text" -> {
+                val text = st.optString("text")
+                if (text.isBlank()) sendQuoteStep(chatId, steps, i + 1, done)
+                else runQuoteJob("sendText", JSONObject().put("text", text).put("chatId", chatId), 20_000, next)
+            }
+            "images" -> {
+                val urls = st.optJSONArray("urls") ?: org.json.JSONArray()
+                if (urls.length() == 0) {
+                    sendQuoteStep(chatId, steps, i + 1, done)
+                    return
+                }
+                val api = ApiClient.fromContext(this)
+                quoteIo.execute {
+                    val files = org.json.JSONArray()
+                    var err: String? = null
+                    for (k in 0 until urls.length()) {
+                        val r = api.downloadBytes(urls.optString(k))
+                        val pair = r.getOrNull()
+                        if (pair == null) {
+                            err = r.exceptionOrNull()?.message ?: "사진을 받지 못했어요"
+                            break
+                        }
+                        val ext = pair.second.substringAfter('/').replace("jpeg", "jpg")
+                        files.put(
+                            JSONObject()
+                                .put("b64", android.util.Base64.encodeToString(pair.first, android.util.Base64.NO_WRAP))
+                                .put("type", pair.second)
+                                .put("name", "photo_${System.currentTimeMillis()}_$k.$ext"),
+                        )
+                    }
+                    main.post {
+                        if (err != null) done(false, err)
+                        else runQuoteJob("sendImages", JSONObject().put("files", files).put("chatId", chatId), 60_000, next)
+                    }
+                }
+            }
+            else -> sendQuoteStep(chatId, steps, i + 1, done)
         }
     }
 
