@@ -3,6 +3,7 @@ package com.skcleantec.telecrm.ui
 import android.content.Context
 import android.view.View
 import android.widget.LinearLayout
+import com.skcleantec.telecrm.telephony.TelecrmCallHelper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -198,21 +199,87 @@ object TelecrmLookupDetailRenderer {
                 ).joinToString(" · ") to listOf(DetailKit.str(row, "content"), DetailKit.str(row, "memo")).filter { it.isNotBlank() }.joinToString("\n")
             }
         }
-        lookup.optJSONObject("latestQuote")?.let { q ->
-            val linked = DetailKit.str(q, "inquiryId")
-            if (linked.isBlank() || linked == inquiryId) {
-                val payload = q.optJSONObject("payload")
-                val total = payload?.optInt("grandTotalWon", 0) ?: 0
-                val copy = DetailKit.str(payload, "copyText")
-                if (total > 0 || copy.isNotBlank()) {
-                    out += section(c, "상담 견적", listOf(
-                        DetailKit.Kv("합계", if (total > 0) DetailKit.won(total) else "", strong = true, wide = true),
-                        DetailKit.Kv("견적 글", copy, wide = true),
-                    ))
-                }
+        val quotePhone = DetailKit.str(inq, "customerPhone").ifBlank { DetailKit.str(lookup.optJSONObject("customer"), "phone") }
+        sentQuotesCard(c, lookup, quotePhone)?.let { out += it }
+        return out
+    }
+
+    /** 보낸 견적 글 — 문자에 그대로 넣을 글(PC 「견적보내기」와 같은 글) */
+    fun quoteSmsText(q: JSONObject): String {
+        val payload = q.optJSONObject("payload") ?: return ""
+        val copy = DetailKit.str(payload, "copyText").trim()
+        if (copy.isNotBlank()) return copy
+        val rows = mutableListOf<String>()
+        val py = DetailKit.str(payload, "pyeong").trim()
+        val base = if (payload.isNull("baseEstimateWon")) 0 else payload.optInt("baseEstimateWon", 0)
+        if (py.isNotBlank() && base > 0) rows += "${py}평 기본견적 ${DetailKit.won(base)}"
+        val lines = payload.optJSONArray("lines")
+        if (lines != null) {
+            for (i in 0 until lines.length()) {
+                val l = lines.optJSONObject(i) ?: continue
+                val label = DetailKit.str(l, "sublabel").ifBlank { DetailKit.str(l, "label") }
+                val amt = if (l.isNull("amountWon")) null else l.optInt("amountWon")
+                rows += "+ $label ${amt?.let { DetailKit.won(it) } ?: DetailKit.str(l, "priceHint").ifBlank { "—" }}"
             }
         }
-        return out
+        val total = if (payload.isNull("grandTotalWon")) 0 else payload.optInt("grandTotalWon", 0)
+        if (total > 0) rows += "합계 ${DetailKit.won(total)}"
+        return rows.joinToString("\n")
+    }
+
+    /**
+     * 「보낸 견적」 카드 — PC CRM 에서 보낸 견적 이력(최근 순). 줄마다 「문자로 보내기」를 누르면
+     * 문자 앱이 그 견적 글이 들어간 채로 열린다(보내기는 상담사가 문자 앱에서 직접).
+     */
+    fun sentQuotesCard(c: Context, lookup: JSONObject?, phone: String): View? {
+        if (lookup == null) return null
+        val list = mutableListOf<JSONObject>()
+        val sent = lookup.optJSONArray("sentQuotes")
+        if (sent != null) for (i in 0 until sent.length()) sent.optJSONObject(i)?.let { list += it }
+        if (list.isEmpty()) lookup.optJSONObject("latestQuote")?.let { list += it }
+        val quotes = list.filter { quoteSmsText(it).isNotBlank() }
+        if (quotes.isEmpty()) return null
+        val card = DetailKit.card(c)
+        card.addView(DetailKit.cardHeader(c, "보낸 견적", note = "PC CRM · ${quotes.size}건"))
+        quotes.take(10).forEach { q ->
+            val text = quoteSmsText(q)
+            val payload = q.optJSONObject("payload")
+            val total = if (payload == null || payload.isNull("grandTotalWon")) 0 else payload.optInt("grandTotalWon", 0)
+            card.addView(DetailKit.divider(c))
+            card.addView(LinearLayout(c).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 7), DetailKit.dp(c, 12), DetailKit.dp(c, 8))
+                val head = listOf(
+                    DetailKit.dateTime(DetailKit.str(q, "createdAt")),
+                    DetailKit.str(q, "createdByName"),
+                    if (total > 0) DetailKit.won(total) else "",
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                addView(DetailKit.text(c, head, 11f, DetailKit.MUTED))
+                addView(DetailKit.text(c, text, 12f, DetailKit.INK).apply {
+                    setPadding(0, DetailKit.dp(c, 3), 0, 0)
+                    setLineSpacing(0f, 1.15f)
+                    setTextIsSelectable(true)
+                })
+                addView(
+                    DetailKit.buttonRow(
+                        c,
+                        DetailKit.button(c, "문자로 보내기", accent = true, heightDp = 36) {
+                            if (phone.filter { ch -> ch.isDigit() }.length < 8) {
+                                android.widget.Toast.makeText(c, "보낼 전화번호가 없어요.", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                TelecrmCallHelper.openSms(c, phone, text)
+                            }
+                        },
+                        DetailKit.button(c, "글 복사", heightDp = 36) {
+                            val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("견적", text))
+                            android.widget.Toast.makeText(c, "견적 글을 복사했어요.", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    ),
+                )
+            })
+        }
+        return card
     }
 
     private fun section(c: Context, title: String, rows: List<DetailKit.Kv>, labelWidthDp: Int = 54): View {

@@ -45,6 +45,7 @@ class IncomingCallDetailActivity : AppCompatActivity() {
     private val headerSlot by lazy { slot() }
     private val inquirySlot by lazy { slot() }
     private val memoSlot by lazy { slot() }
+    private val quotesSlot by lazy { slot() }
     private val callsSlot by lazy { slot() }
     private val changesSlot by lazy { slot() }
 
@@ -63,7 +64,7 @@ class IncomingCallDetailActivity : AppCompatActivity() {
             return
         }
         lookup = intent.getStringExtra(EXTRA_LOOKUP_JSON)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        listOf(headerSlot, inquirySlot, memoSlot, callsSlot, changesSlot).forEach { binding.content.addView(it) }
+        listOf(headerSlot, inquirySlot, quotesSlot, memoSlot, callsSlot, changesSlot).forEach { binding.content.addView(it) }
 
         bindAll()
         loadLookup()
@@ -91,7 +92,14 @@ class IncomingCallDetailActivity : AppCompatActivity() {
     private fun bindAll() {
         bindHeader()
         bindInquiry()
+        bindQuotes()
         bindMemo()
+    }
+
+    /** PC CRM 에서 보낸 견적 — 그대로 문자로 다시 보낼 수 있게 */
+    private fun bindQuotes() {
+        quotesSlot.removeAllViews()
+        TelecrmLookupDetailRenderer.sentQuotesCard(this, lookup, phone)?.let { quotesSlot.addView(it) }
     }
 
     // ── 맨 위: 이름·유입경로·상태·번호 + 버튼 4개 ──────────
@@ -399,7 +407,13 @@ class IncomingCallDetailActivity : AppCompatActivity() {
                     if (dateMs > 0) {
                         CallLogSync.syncKnownRow(
                             this@IncomingCallDetailActivity,
-                            CallLogRow(0, phone, dateMs, intent.getIntExtra(EXTRA_DURATION_SEC, 0), android.provider.CallLog.Calls.INCOMING_TYPE),
+                            CallLogRow(
+                                0,
+                                phone,
+                                dateMs,
+                                intent.getIntExtra(EXTRA_DURATION_SEC, 0),
+                                if (intent.getBooleanExtra(EXTRA_OUTGOING, false)) android.provider.CallLog.Calls.OUTGOING_TYPE else android.provider.CallLog.Calls.INCOMING_TYPE,
+                            ),
                             inquiryId(),
                             DetailKit.str(json, "match"),
                         )
@@ -419,6 +433,7 @@ class IncomingCallDetailActivity : AppCompatActivity() {
         const val EXTRA_DURATION_SEC = "duration_sec"
         const val EXTRA_LOOKUP_JSON = "lookup_json"
         const val EXTRA_MISSED = "missed"
+        const val EXTRA_OUTGOING = "outgoing"
 
         fun open(
             context: Context,
@@ -427,11 +442,13 @@ class IncomingCallDetailActivity : AppCompatActivity() {
             durationSec: Int = 0,
             lookup: JSONObject? = null,
             missed: Boolean = false,
+            outgoing: Boolean = false,
         ) {
             context.startActivity(
                 Intent(context, IncomingCallDetailActivity::class.java)
                     .putExtra(EXTRA_PHONE, phone)
                     .putExtra(EXTRA_MISSED, missed)
+                    .putExtra(EXTRA_OUTGOING, outgoing)
                     .putExtra(EXTRA_DATE_MS, dateMs)
                     .putExtra(EXTRA_DURATION_SEC, durationSec)
                     .putExtra(EXTRA_LOOKUP_JSON, lookup?.toString()),

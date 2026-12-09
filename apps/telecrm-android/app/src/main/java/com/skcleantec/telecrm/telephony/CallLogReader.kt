@@ -18,7 +18,12 @@ data class IncomingCallRow(
 ) {
     val isMissed: Boolean
         get() = type == android.provider.CallLog.Calls.MISSED_TYPE ||
-            type == android.provider.CallLog.Calls.REJECTED_TYPE
+            type == android.provider.CallLog.Calls.REJECTED_TYPE ||
+            type == android.provider.CallLog.Calls.BLOCKED_TYPE
+
+    /** 내가 건 전화 */
+    val isOutgoing: Boolean
+        get() = type == android.provider.CallLog.Calls.OUTGOING_TYPE
 }
 
 data class CallLogRow(
@@ -62,6 +67,13 @@ object CallLogReader {
                     it.type == CallLog.Calls.MISSED_TYPE ||
                     it.type == CallLog.Calls.REJECTED_TYPE
             }
+            .map { IncomingCallRow(it.id, it.number, it.dateMs, it.durationSec, it.type) }
+    }
+
+    /** 수신 탭 — 휴대폰에서 걸고 받은 모든 통화(받은·건·부재·거절) */
+    fun readRecentCalls(context: Context, limit: Int = 60): List<IncomingCallRow> {
+        return readRecent(context, limit)
+            .filter { it.type != CallLog.Calls.VOICEMAIL_TYPE }
             .map { IncomingCallRow(it.id, it.number, it.dateMs, it.durationSec, it.type) }
     }
 

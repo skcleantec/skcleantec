@@ -45,7 +45,7 @@ class IncomingFragment : Fragment() {
     private val lookupByPhone = mutableMapOf<String, JSONObject>()
     private var filter = Filter.ALL
 
-    private enum class Filter(val label: String) { ALL("전체"), MISSED("부재"), UNREGISTERED("미등록") }
+    private enum class Filter(val label: String) { ALL("전체"), RECEIVED("받은"), OUTGOING("건"), MISSED("부재"), UNREGISTERED("미등록") }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -74,6 +74,31 @@ class IncomingFragment : Fragment() {
             permissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
         }
         ensurePermission()
+    }
+
+    /** 통화가 끝나 통화 기록이 바뀌면 화면을 다시 읽는다(앱을 켜 둔 채 걸고 받아도 바로 보이게) */
+    private val callLogObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (_binding != null && hasCallLogPermission()) {
+                binding.root.removeCallbacks(reloadRunnable)
+                binding.root.postDelayed(reloadRunnable, 1200)
+            }
+        }
+    }
+    private val reloadRunnable = Runnable { if (_binding != null) loadCallLog() }
+
+    override fun onStart() {
+        super.onStart()
+        if (hasCallLogPermission()) {
+            runCatching {
+                requireContext().contentResolver.registerContentObserver(android.provider.CallLog.Calls.CONTENT_URI, true, callLogObserver)
+            }
+        }
+    }
+
+    override fun onStop() {
+        runCatching { requireContext().contentResolver.unregisterContentObserver(callLogObserver) }
+        super.onStop()
     }
 
     override fun onResume() {
@@ -106,7 +131,7 @@ class IncomingFragment : Fragment() {
     private fun loadCallLog() {
         lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                CallLogReader.readRecentIncoming(requireContext(), limit = 40)
+                CallLogReader.readRecentCalls(requireContext(), limit = 80)
             }
             if (_binding == null) return@launch
             rows = loaded
@@ -127,6 +152,8 @@ class IncomingFragment : Fragment() {
         val c = requireContext()
         val counts = mapOf(
             Filter.ALL to rows.size,
+            Filter.RECEIVED to rows.count { !it.isOutgoing && !it.isMissed },
+            Filter.OUTGOING to rows.count { it.isOutgoing },
             Filter.MISSED to rows.count { it.isMissed },
             Filter.UNREGISTERED to rows.count { !isRegistered(it) },
         )
@@ -149,6 +176,8 @@ class IncomingFragment : Fragment() {
         }
         val shown = when (filter) {
             Filter.ALL -> rows
+            Filter.RECEIVED -> rows.filter { !it.isOutgoing && !it.isMissed }
+            Filter.OUTGOING -> rows.filter { it.isOutgoing }
             Filter.MISSED -> rows.filter { it.isMissed }
             Filter.UNREGISTERED -> rows.filter { !isRegistered(it) }
         }
@@ -175,7 +204,7 @@ class IncomingFragment : Fragment() {
 
     private fun onRowClick(row: IncomingCallRow) {
         val digits = row.number.filter { it.isDigit() }
-        IncomingCallDetailActivity.open(requireContext(), digits, row.dateMs, row.durationSec, lookupByPhone[digits], row.isMissed)
+        IncomingCallDetailActivity.open(requireContext(), digits, row.dateMs, row.durationSec, lookupByPhone[digits], row.isMissed, outgoing = row.isOutgoing)
     }
 
     /** 줄 오른쪽 「부재·보류」 — 바로 저장 창 */
@@ -235,12 +264,16 @@ class IncomingFragment : Fragment() {
                 .ifBlank { DetailKit.str(lookup?.optJSONObject("customer"), "name") }
             val registered = lookup == null || name.isNotBlank() || inq != null || fu != null
 
-            // 왼쪽 동그라미: 부재 「!」 / 받은 전화 「↙」
+            // 왼쪽 동그라미: 부재 「!」 / 받은 전화 「↙」 / 건 전화 「↗」
+            val (icon, fg, bg) = when {
+                row.isMissed -> Triple("!", Color.parseColor("#B91C1C"), Color.parseColor("#FEE2E2"))
+                row.isOutgoing -> Triple("↗", Color.parseColor("#047857"), Color.parseColor("#D1FAE5"))
+                else -> Triple("↙", Color.parseColor("#1D4ED8"), Color.parseColor("#DBEAFE"))
+            }
             holder.box.addView(
-                DetailKit.text(c, if (row.isMissed) "!" else "↙", 12f,
-                    if (row.isMissed) Color.parseColor("#B91C1C") else Color.parseColor("#1D4ED8"), bold = true).apply {
+                DetailKit.text(c, icon, 12f, fg, bold = true).apply {
                     gravity = Gravity.CENTER
-                    background = DetailKit.rounded(if (row.isMissed) Color.parseColor("#FEE2E2") else Color.parseColor("#DBEAFE"), 999, c)
+                    background = DetailKit.rounded(bg, 999, c)
                 },
                 LinearLayout.LayoutParams(DetailKit.dp(c, 30), DetailKit.dp(c, 30)),
             )
@@ -266,7 +299,11 @@ class IncomingFragment : Fragment() {
                 src?.isMiso == true && !src.misoNo.isNullOrBlank() -> "고객번호 ${src.misoNo}"
                 inq != null -> listOf(shortArea(DetailKit.str(inq, "address")), TelecrmLookupDetailRenderer.pyeong(inq), TelecrmLookupDetailRenderer.cleaningKind(inq).removeSuffix("청소"))
                     .filter { it.isNotBlank() }.joinToString(" ")
-                else -> if (row.isMissed) "" else DetailKit.duration(row.durationSec).let { if (it.isBlank()) "" else "수신 $it" }
+                else -> when {
+                    row.isMissed -> ""
+                    row.isOutgoing -> DetailKit.duration(row.durationSec).let { if (it.isBlank()) "발신 · 연결 안 됨" else "발신 $it" }
+                    else -> DetailKit.duration(row.durationSec).let { if (it.isBlank()) "" else "수신 $it" }
+                }
             }
             val meta = listOf(if (name.isNotBlank() || lookup == null) DetailKit.phone(digits) else DetailKit.phone(digits), detail)
                 .filter { it.isNotBlank() }.distinct().joinToString(" · ")
