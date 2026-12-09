@@ -85,7 +85,9 @@ export async function createCardPaymentIntent(input: {
   const created = open
     ? await prisma.cardPayment.update({
         where: { id: open.id },
-        data: paymentData,
+        // 다른 사람(팀장·다른 마케터)이 열어 둔 결제 건이면 지금 여는 사람이 넘겨받는다.
+        // 넘겨받지 않으면 링크 만들기·수기결재가 「결제 건을 찾을 수 없습니다」로 막힌다(만든 사람만 찾음).
+        data: { ...paymentData, createdById: input.userId },
         include: PAYMENT_INCLUDE,
       })
     : await prisma.cardPayment.create({

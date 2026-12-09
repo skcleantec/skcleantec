@@ -1,3 +1,4 @@
+import { isAllowedPreferredTimeValue } from '@shared/orderFormTimeSlotLabels';
 import { useEffect } from 'react';
 import { applyOneRoomToSpecialNotes } from '../../../../utils/orderFormOneRoom';
 import {
@@ -171,9 +172,19 @@ export function TimeStep({
   timeSlotLabels,
   goNext,
 }: CustomerStepBodyProps) {
+  // 마케터가 정해 둔 시간대라도 이 발주서 보기에 없는 값이면 잠그지 않는다 — 잠그면 고를 수도 다음으로 갈 수도 없어 막힌다
+  const presetTime = form.preferredTime?.trim() || order?.preferredTime?.trim() || '';
+  const presetAllowed =
+    Boolean(presetTime) &&
+    isAllowedPreferredTimeValue(
+      presetTime,
+      order?.template?.systemFields?.find((f) => f.systemField === 'preferredTime')?.options,
+      order?.formConfig?.timeSlotLabels ?? order?.formConfig?.timeSlotLabelsJson,
+    );
   const timeLocked =
-    lockKey('preferredTime') ||
-    Boolean(order?.preferredTime?.trim() && isOrderTimeSlotValue(order.preferredTime.trim()));
+    presetAllowed &&
+    (lockKey('preferredTime') ||
+      Boolean(order?.preferredTime?.trim() && isOrderTimeSlotValue(order.preferredTime.trim())));
   const selectedSlot = resolvePreferredTimeSlotForDetail(form.preferredTime, timeSlotLabels);
   return (
     <WizardQuestion title={step.title} hint={step.hint}>
