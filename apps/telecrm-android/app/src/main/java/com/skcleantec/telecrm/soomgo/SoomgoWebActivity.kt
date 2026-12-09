@@ -667,8 +667,7 @@ class SoomgoWebActivity : AppCompatActivity() {
             return
         }
         val id = "q${++quoteJobSeq}"
-        web.evaluateJavascript("$quoteScript
-;window.__cbSgRun(${JSONObject.quote(id)}, ${JSONObject.quote(cmd)}, $args);", null)
+        web.evaluateJavascript("$quoteScript\n;window.__cbSgRun(${JSONObject.quote(id)}, ${JSONObject.quote(cmd)}, $args);", null)
         val started = System.currentTimeMillis()
         fun poll() {
             if (isDestroyed) return
