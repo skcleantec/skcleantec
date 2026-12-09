@@ -80,7 +80,7 @@ export interface OrderFollowupItem {
   booking?: OrderFollowupBooking | null;
 }
 
-export type OrderFollowupBookingReason = 'phone' | 'linked' | 'name' | 'address' | 'building' | 'structure' | 'date';
+export type OrderFollowupBookingReason = 'phone' | 'linked' | 'name' | 'address' | 'region' | 'building' | 'structure' | 'date';
 
 export interface OrderFollowupBooking {
   /** past: 예전에 이용이 끝난 고객(막지 않고 알려만 준다) */
@@ -227,6 +227,34 @@ export async function findSimilarOrderFollowups(
   },
 ): Promise<{ items: OrderFollowupCandidate[] }> {
   const res = await fetch(`${API}/order-followups/similar`, {
+    method: 'POST',
+    headers: headers(token),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+/** 부재·보류 저장 전 — 이미 서비스 접수에 있는 고객인지 (저장하지 않음) */
+export async function checkOrderFollowupBooking(
+  token: string,
+  body: {
+    customerName?: string;
+    nickname?: string | null;
+    customerPhone?: string;
+    customerPhone2?: string | null;
+    address?: string | null;
+    memo?: string | null;
+    areaPyeong?: number | null;
+    roomCount?: number | null;
+    bathroomCount?: number | null;
+    isOneRoom?: boolean | null;
+    preferredMoveInCleaningDate?: string | null;
+    leadSource?: string | null;
+    operatingCompanyId?: string;
+  },
+): Promise<{ booking: OrderFollowupBooking | null }> {
+  const res = await fetch(`${API}/order-followups/booking-check`, {
     method: 'POST',
     headers: headers(token),
     body: JSON.stringify(body),
