@@ -24,6 +24,7 @@ export function FollowupListTable({
   hotToken,
   hotEditable = true,
   onHotChanged,
+  brandNameById,
 }: {
   items: OrderFollowupItem[];
   selectedId?: string | null;
@@ -32,6 +33,8 @@ export function FollowupListTable({
   hotToken?: string | null;
   hotEditable?: boolean;
   onHotChanged?: () => void;
+  /** 브랜드가 2개 이상일 때만 넘긴다 — 줄마다 브랜드 이름표 */
+  brandNameById?: Record<string, string>;
 }) {
   const [hotAnchor, setHotAnchor] = useState<{ id: string; rect: DOMRect } | null>(null);
   const hotRow = hotAnchor ? items.find((row) => row.id === hotAnchor.id) ?? null : null;
@@ -111,8 +114,13 @@ export function FollowupListTable({
                   />
                   <OtherBrandsNote otherBrands={row.otherBrands} className="mt-0.5" />
                 </td>
-                <td className="py-2 px-1.5 text-slate-700 truncate" title={followupLeadSourceLabel(row)}>
-                  {followupLeadSourceLabel(row)}
+                <td className="py-2 px-1.5 text-slate-700" title={followupLeadSourceLabel(row)}>
+                  <span className="block truncate">{followupLeadSourceLabel(row)}</span>
+                  {brandNameById && row.operatingCompanyId && brandNameById[row.operatingCompanyId] ? (
+                    <span className="mt-0.5 inline-block max-w-full truncate rounded border border-indigo-200 bg-indigo-50 px-1 text-[10px] font-semibold text-indigo-700">
+                      {brandNameById[row.operatingCompanyId]}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="py-2 px-1.5">
                   <FollowupStatusBadgeWithMemo row={row} onOpenMemo={onOpenMemo} />

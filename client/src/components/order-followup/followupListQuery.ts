@@ -3,7 +3,8 @@ import { listOrderFollowups } from '../../api/orderFollowups';
 import type { OrderFollowupStatus } from '../../constants/orderFollowupStatus';
 
 export type FollowupListDateBasis = 'createdAt' | 'preferredMoveIn';
-export type FollowupBrandScope = 'all' | 'work';
+/** 'all' 업체 전체 · 'work' 지금 작업 브랜드 · 그 밖의 값은 특정 브랜드 id */
+export type FollowupBrandScope = 'all' | 'work' | (string & {});
 /** 유입 플랫폼 — '' 전체 */
 export type FollowupPlatform = '' | 'soomgo' | 'miso';
 
@@ -52,8 +53,10 @@ export function buildFollowupListQuery(opts: FollowupListQueryOpts): ListOrderFo
   };
   if (filters.platform) query.platform = filters.platform;
 
-  if (filters.brandScope === 'work' && operatingCompanyId?.trim()) {
-    query.operatingCompanyId = operatingCompanyId.trim();
+  if (filters.brandScope === 'work') {
+    if (operatingCompanyId?.trim()) query.operatingCompanyId = operatingCompanyId.trim();
+  } else if (filters.brandScope && filters.brandScope !== 'all') {
+    query.operatingCompanyId = filters.brandScope;
   }
 
   if (usePhone) {

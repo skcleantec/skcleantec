@@ -227,7 +227,8 @@ var SGP = (function () {
       var pm;
       if (q.indexOf('서비스') >= 0 && q.indexOf('추가') < 0 && (q.indexOf('원하') >= 0 || q.indexOf('종류') >= 0)) r.serviceType = a;
       else if (q.indexOf('건물') >= 0 || q.indexOf('주거') >= 0) r.buildingType = a;
-      else if (q.indexOf('방 개수') >= 0 || (/방$/.test(q) && q.indexOf('화') < 0)) r.roomCount = a;
+      // 「방 개수를 선택해주세요」·새 양식 「방은 몇 개인가요?」 (화장실·베란다 질문은 아님)
+      else if ((q.indexOf('방 개수') >= 0 || /방은|방이\s*몇|방\s*수/.test(q) || (/방$/.test(q) && q.indexOf('화') < 0)) && !/화장실|베란다/.test(q)) r.roomCount = a;
       else if (q.indexOf('화장실') >= 0) r.bathroomCount = a;
       else if (q.indexOf('베란다') >= 0) r.verandaCount = a;
       else if (q.indexOf('공간') >= 0 && (q.indexOf('항목') >= 0 || q.indexOf('카테고리') >= 0)) r.spaceItems = a;

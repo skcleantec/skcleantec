@@ -9,6 +9,7 @@ import {
   type OrderFollowupItem,
 } from '../../../api/orderFollowups';
 import { getUsers } from '../../../api/users';
+import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
 import {
   ORDER_FOLLOWUP_STATUS_OPTIONS,
   type OrderFollowupStatus,
@@ -108,6 +109,32 @@ export function FollowupInlinePanel({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [memoView, setMemoView] = useState<OrderFollowupItem | null>(null);
+
+  /** 브랜드 이름표·브랜드별 필터용 */
+  const [brandOptions, setBrandOptions] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    void fetchMyOperatingCompanies(token)
+      .then((res) => {
+        if (!alive) return;
+        setBrandOptions(
+          res.items
+            .filter((b) => b.isActive !== false)
+            .map((b) => ({ id: b.operatingCompanyId, name: (b.displayName || b.name || '').trim() || '브랜드' })),
+        );
+      })
+      .catch(() => {
+        if (alive) setBrandOptions([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+  const brandNameById = useMemo(() => {
+    if (brandOptions.length < 2) return undefined;
+    return Object.fromEntries(brandOptions.map((b) => [b.id, b.name]));
+  }, [brandOptions]);
 
   const crmPhoneDigits = useMemo(() => crmPhone.replace(/\D/g, ''), [crmPhone]);
   const crmPhoneAvailable = crmPhoneDigits.length >= 4;
@@ -379,9 +406,14 @@ export function FollowupInlinePanel({
         hotUserId={isAdmin ? filters.hotUserId : ''}
         onHotUserIdChange={isAdmin ? (v) => patchFilters({ hotUserId: v }) : undefined}
         hotUserOptions={isAdmin && filters.filterHotOnly ? hotUsers : []}
-        brandScope={filters.brandScope}
+        brandScope={
+          filters.brandScope === 'work' && brandOptions.length >= 2 && operatingCompanyId
+            ? operatingCompanyId
+            : filters.brandScope
+        }
         onBrandScopeChange={(v) => patchFilters({ brandScope: v })}
         showBrandScope
+        brandOptions={brandOptions}
         phoneLock={filters.phoneLock}
         onPhoneLockChange={(v) => patchFilters({ phoneLock: v })}
         platform={filters.platform ?? ''}
@@ -409,6 +441,7 @@ export function FollowupInlinePanel({
               selectedId={selectedFollowupId}
               onSelect={selectRow}
               onOpenMemo={setMemoView}
+              brandNameById={brandNameById}
               hotToken={token}
               hotEditable={!viewingOtherHot}
               onHotChanged={() => {

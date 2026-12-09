@@ -24,7 +24,9 @@ function parseDatePreset(raw: string | null): OrderFollowupDatePreset {
 }
 
 function parseBrandScope(raw: string | null): FollowupBrandScope {
-  return raw === 'work' ? 'work' : 'all';
+  const v = raw?.trim() ?? '';
+  if (!v || v === 'all') return 'all';
+  return v;
 }
 
 function parsePlatform(raw: string | null): FollowupPlatform {
@@ -82,7 +84,7 @@ function writeCrmFollowupListFilters(next: URLSearchParams, filters: FollowupLis
   if (filters.filterHotOnly && filters.hotUserId) next.set('fuHotUser', filters.hotUserId);
   else next.delete('fuHotUser');
 
-  if (filters.brandScope === 'work') next.set('fuBrand', 'work');
+  if (filters.brandScope && filters.brandScope !== 'all') next.set('fuBrand', filters.brandScope);
   else next.delete('fuBrand');
 
   if (filters.phoneLock) next.set('fuPhoneLock', '1');
@@ -102,9 +104,10 @@ export function useCrmFollowupListFilters() {
 
   const patchFilters = useCallback(
     (patch: Partial<FollowupListFilterState>) => {
-      const merged = { ...filters, ...patch };
       setSearchParams(
         (prev) => {
+          // 한 번 클릭에 두 가지를 바꿀 때(전체 + 골드DB 끄기) 앞의 변경이 지워지지 않게 최신 주소에서 합친다
+          const merged = { ...parseCrmFollowupListFilters(prev), ...patch };
           const next = new URLSearchParams(prev);
           writeCrmFollowupListFilters(next, merged);
           next.delete('page');
@@ -113,7 +116,7 @@ export function useCrmFollowupListFilters() {
         { replace: true },
       );
     },
-    [filters, setSearchParams],
+    [setSearchParams],
   );
 
   return {

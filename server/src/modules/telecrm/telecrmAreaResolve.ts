@@ -603,6 +603,16 @@ export function resolveTelecrmArea(input: AreaResolveInput): TelecrmAreaResolveR
     }
   }
 
+  // 고객이 아파트 「공급 N평」을 직접 적었으면 고객 값 그대로 — 건축물대장으로 1평씩 바꾸지 않는다(대장 값은 이유에만)
+  if (apartment && reading.mark === '공급' && reading.unit === 'pyeong' && !reinterpret) {
+    const pyeong = roundPyeong(reading.value);
+    const ledgerHint = (input.ledger ?? [])
+      .map((row) => row.supplyPyeong)
+      .filter((v): v is number => v != null && Math.abs(v - pyeong) >= 1 && Math.abs(v - pyeong) <= 3);
+    const note = ledgerHint.length ? ` · 건축물대장 ${formatNum(ledgerHint[0]!)}평과 다르니 필요하면 고쳐 주세요` : '';
+    return emit(pyeong, '확정', [], `고객: ${reading.label} → ${place} 공급 ${formatNum(pyeong)}평 (고객이 적은 값${note})`, '기본 규칙', reading);
+  }
+
   const groups = input.ledger ?? [];
   if (groups.length) {
     const matched = matchLedger(reading, groups);
@@ -702,7 +712,9 @@ export function resolveTelecrmArea(input: AreaResolveInput): TelecrmAreaResolveR
   if (reading.mark === '공급' && !apartment) {
     const ratio = ratioOf(buildingType, rules);
     if (ratio == null) {
-      return emit(null, '확인 필요', [], `고객: ${reading.label}. ${place}는 전용 비율이 없어 확인해 주세요.`, '기본 규칙', reading);
+      // 빈칸 대신 고객이 적은 숫자를 넣고 확인만 부탁한다
+      const literal = reading.unit === 'sqm' ? roundPyeong(reading.value / SQM_PER_PYEONG) : roundPyeong(reading.value);
+      return emit(literal, '확인 필요', [], `고객: ${reading.label}. ${place}는 전용 비율이 없어 고객이 적은 ${formatNum(literal)}평을 넣었어요. 확인해 주세요.`, '기본 규칙', reading);
     }
     const exclusive = exclusiveFromSupply(reading.unit === 'sqm' ? reading.value / SQM_PER_PYEONG : reading.value, ratio);
     const learned = rules.some((rule) => rule.kind === 'ratio' && buildingMatches(rule.buildingType, buildingType, false));

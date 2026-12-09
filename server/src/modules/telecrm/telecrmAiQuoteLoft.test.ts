@@ -72,3 +72,19 @@ describe('보낸 견적의 기본 금액', () => {
     assert.equal(won, 150000);
   });
 });
+
+describe('숨고 질문·답 메모의 복층', () => {
+  it('질문에 복층이 있어도 답이 아니요면 복층 아님', () => {
+    const row = judgeTelecrmAiQuoteLoft({ oneRoomLoft: null, text: '복층 구조인가요?\n아니요\n\n방 개수\n2개' });
+    assert.equal(row.isLoft, false);
+  });
+  it('답이 네면 복층', () => {
+    assert.equal(judgeTelecrmAiQuoteLoft({ oneRoomLoft: null, text: '복층 여부\n네, 복층입니다' }).isLoft, true);
+  });
+  it('구조 답이 복층이면 복층', () => {
+    assert.equal(judgeTelecrmAiQuoteLoft({ oneRoomLoft: null, text: '어떤 구조인가요?\n복층 원룸' }).isLoft, true);
+  });
+  it('같은 줄 답 · 아니요', () => {
+    assert.equal(judgeTelecrmAiQuoteLoft({ oneRoomLoft: null, text: '복층 여부: 아니요' }).isLoft, false);
+  });
+});

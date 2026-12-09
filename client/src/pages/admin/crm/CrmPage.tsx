@@ -773,7 +773,8 @@ export function CrmPage() {
         .then((res) => {
           if (areaLockedRef.current) return;
           setAreaResult(res);
-          if (res.status === '확정' && res.pyeong != null) setPyeong(String(res.pyeong));
+          // 「확인 필요」여도 고객이 적은 값이 있으면 넣고, 아래 안내로 확인만 부탁한다
+          if (res.pyeong != null) setPyeong(String(res.pyeong));
           else setPyeong('');
         })
         .catch(() => undefined);
@@ -1415,7 +1416,11 @@ export function CrmPage() {
       setCustomerName(name);
       // 면적 질문·답에 적힌 공급·전용·평·㎡만 평수로 바꾼다. 요청 메모의 다른 숫자는 넣지 않는다.
       const areaPair = pickSoomgoAreaPair(data.requestPairs);
-      const roomPair = (data.requestPairs ?? []).find((pair) => /방\s*개수/.test(pair.question ?? ''));
+      // 「방 개수를 선택해주세요」·「방은 몇 개인가요?」 둘 다 (화장실·베란다 질문은 빼고)
+      const roomPair = (data.requestPairs ?? []).find((pair) => {
+        const q = pair.question ?? '';
+        return /방\s*개수|방은|방이\s*몇|방\s*수/.test(q) && !/화장실|베란다/.test(q);
+      });
       setAreaRoomText((roomPair?.answer ?? '').trim());
       const areaAnswer = (areaPair?.answer || data.pyeong || '').trim();
       const areaRaw = buildSoomgoAreaResolveRaw(areaPair?.question, areaAnswer);
