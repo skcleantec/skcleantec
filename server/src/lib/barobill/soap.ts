@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import soap, { type Client } from 'soap';
-import { readBarobillCertKey, resolveBarobillEnv, type BarobillEnvName } from './env.js';
+import { readBarobillCertKeyFor, resolveBarobillEnvFor, type BarobillEnvName } from './env.js';
 import { maskCorpNum, redactSecrets } from './mask.js';
 import { notifyBarobillNotLinked } from './notLinkedNotify.js';
 import { publicBarobillMessage } from './policy.js';
@@ -23,7 +23,7 @@ const WSDL_FILE: Record<BarobillServiceName, string> = {
 
 const clients = new Map<string, Promise<Client>>();
 
-export function barobillWsdlUrl(service: BarobillServiceName, env: BarobillEnvName = resolveBarobillEnv()): string {
+export function barobillWsdlUrl(service: BarobillServiceName, env: BarobillEnvName = resolveBarobillEnvFor(service)): string {
   const host = env === 'prod' ? 'https://ws.baroservice.com' : 'https://testws.baroservice.com';
   return `${host}/${WSDL_FILE[service]}?wsdl`;
 }
@@ -87,7 +87,7 @@ async function errorDetail(service: BarobillServiceName, code: number, secrets: 
     const fn = (client as unknown as Record<string, (args: Record<string, unknown>, options?: { timeout?: number }) => Promise<[unknown]>>)
       .GetErrStringAsync;
     if (!fn) return publicBarobillMessage(code);
-    const [raw] = await fn.call(client, { CERTKEY: readBarobillCertKey(), ErrCode: code }, { timeout: CALL_TIMEOUT_MS });
+    const [raw] = await fn.call(client, { CERTKEY: readBarobillCertKeyFor(service), ErrCode: code }, { timeout: CALL_TIMEOUT_MS });
     const text = unwrap('GetErrString', raw);
     const detail = redactSecrets(typeof text === 'string' ? text : '', secrets).slice(0, 300);
     return detail || publicBarobillMessage(code);
@@ -111,9 +111,9 @@ export async function callBarobill(
   if (!fn) {
     throw new Error(`바로빌 메서드를 찾을 수 없습니다. (${method})`);
   }
-  const payload = { ...args, CERTKEY: readBarobillCertKey() };
+  const payload = { ...args, CERTKEY: readBarobillCertKeyFor(service) };
   const corp = options?.corpNum ? maskCorpNum(options.corpNum) : '-';
-  console.info(`[barobill] ${resolveBarobillEnv()} ${service}.${method} corp=${corp}`);
+  console.info(`[barobill] ${resolveBarobillEnvFor(service)} ${service}.${method} corp=${corp}`);
 
   let raw: unknown;
   try {

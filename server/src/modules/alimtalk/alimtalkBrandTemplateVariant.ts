@@ -45,6 +45,11 @@ const BRAND_TEMPLATE_COPY_META: Record<string, { emphasizeType: string; category
     category: '예약 > 예약상태',
     platformExtra: PLATFORM_EXTRA,
   },
+  CBISEO_CUST_CHANGE: {
+    emphasizeType: '강조 없음',
+    category: '예약 > 예약상태',
+    platformExtra: '',
+  },
 };
 
 export function brandTemplateCopyMeta(code: string): { emphasizeType: string; category: string; platformExtra: string } {

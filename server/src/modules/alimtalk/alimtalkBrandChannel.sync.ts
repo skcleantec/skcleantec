@@ -127,6 +127,8 @@ export async function syncAlimtalkBrandChannels(): Promise<BrandChannelSyncSumma
         data: { providerChannelId: hit.ChannelId },
       });
     }
+    // 나중에 생긴 서식(예: 예약 변경 안내)도 이미 연결된 채널에 칸을 만든다 — 이미 있으면 그대로
+    await ensureReadyTemplates(local.id);
     const changes = await refreshTemplates(local.id, local.tenantId, hit.ChannelId, now);
     if (changes.approved.length > 0 || changes.rejected.length > 0) {
       const fresh = await prisma.alimtalkBrandTemplate.findMany({
