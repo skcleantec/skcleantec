@@ -80,7 +80,8 @@ export function parseSoomgoAreaForCrm(
     const n = parseFloat(t.replace(/,/g, ''));
     if (Number.isFinite(n) && n > 0 && n <= 9999) value = String(n);
   }
-  if (value == null) return { pyeong: t, sqm: null, note: null };
+  // 숫자가 없는 글(「거실만」 등)은 평수 칸에 넣지 않는다
+  if (value == null) return { pyeong: '', sqm: null, note: null };
   const n = parseFloat(value);
   // 단위 없이 59·84 처럼 아파트 대표 ㎡ 숫자를 적은 경우 — 바꾸지는 않고 확인만 부탁
   const looksLikeSqm = !withUnit && [39, 49, 59, 74, 84, 101, 114, 135].includes(Math.round(n));
@@ -105,9 +106,10 @@ const AREA_EXCLUSIVE_WORD = /전용|실평/;
 function soomgoAreaQuestionScore(question: string): number {
   if (/공급\s*면적|전용\s*면적|실평/.test(question)) return 4;
   if (/평수|평형/.test(question)) return 3;
-  if (/평일/.test(question)) return 0;
-  if (/면적/.test(question)) return 2;
-  if (/평/.test(question)) return 2;
+  const withoutWeekday = question.replace(/평일/g, '');
+  if (/희망/.test(withoutWeekday) && !/면적/.test(withoutWeekday)) return 0;
+  if (/면적|크기|넓이|몇\s*평/.test(withoutWeekday)) return 2;
+  if (/평/.test(withoutWeekday)) return 2;
   return 0;
 }
 
@@ -119,6 +121,8 @@ export function pickSoomgoAreaPair<T extends { question?: string | null; answer?
   let bestScore = 0;
   let bestIndex = Number.POSITIVE_INFINITY;
   (pairs ?? []).forEach((pair, index) => {
+    // 숫자가 없는 답(「거실만」)은 면적 답으로 고르지 않는다
+    if (!/\d/.test(pair.answer ?? '')) return;
     const score = soomgoAreaQuestionScore(pair.question ?? '');
     if (score > bestScore || (score === bestScore && score > 0 && index < bestIndex)) {
       best = pair;

@@ -26,4 +26,13 @@ describe('숨고 면적 문구', () => {
     assert.equal(parseSoomgoPyeongForCrm('24평 (전용 59㎡)', '아파트'), '24');
     assert.equal(parseSoomgoPyeongForCrm('공급면적 20평대', '아파트'), '');
   });
+
+  it('평일 질문·숫자 없는 답은 면적으로 고르지 않고, 집 크기·몇 평 질문은 고른다', () => {
+    assert.equal(pickSoomgoAreaPair([{ question: '평일에 가능한가요', answer: '네 2일 가능' }]), null);
+    assert.equal(pickSoomgoAreaPair([{ question: '청소할 면적', answer: '거실만' }]), null);
+    assert.equal(pickSoomgoAreaPair([{ question: '집 크기는 어떻게 되나요?', answer: '34평' }])?.answer, '34평');
+    assert.equal(pickSoomgoAreaPair([{ question: '몇 평인가요?', answer: '25' }])?.answer, '25');
+    assert.equal(parseSoomgoPyeongForCrm('거실만', '아파트'), '');
+    assert.equal(parseSoomgoPyeongForCrm('24.5평', '아파트'), '24.5');
+  });
 });
