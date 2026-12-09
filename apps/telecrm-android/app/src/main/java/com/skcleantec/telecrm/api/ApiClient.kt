@@ -282,8 +282,9 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
-    fun listFollowups(token: String, platform: String?, status: String?, offset: Int, limit: Int = 30, query: String = ""): Result<JSONObject> {
+    fun listFollowups(token: String, platform: String?, status: String?, offset: Int, limit: Int = 30, query: String = "", operatingCompanyId: String? = null): Result<JSONObject> {
         val q = mutableListOf("limit=$limit", "offset=$offset")
+        if (!operatingCompanyId.isNullOrBlank()) q += "operatingCompanyId=" + java.net.URLEncoder.encode(operatingCompanyId, "UTF-8")
         if (!platform.isNullOrBlank()) q += "platform=$platform"
         if (!status.isNullOrBlank()) q += "status=$status"
         val text = query.trim()

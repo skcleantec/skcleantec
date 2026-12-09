@@ -31,7 +31,7 @@ class AlertSettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityDetailShellBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        binding.titleText.text = "숨고·미소 알림 설정"
+        binding.titleText.text = "작업 범위·알림 설정"
         binding.backButton.setOnClickListener { finish() }
         binding.bottomBar.visibility = View.GONE
         // 아래 막대가 없으므로 스크롤 본문이 시스템 바 위에서 끝나게
@@ -80,8 +80,68 @@ class AlertSettingsActivity : AppCompatActivity() {
             content.addView(DetailKit.text(c, "브랜드를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요.", 13f, Color.parseColor("#B42318")))
             return
         }
-        addPlatform("숨고", "soomgo", brands)
-        if (MisoWebActivity.isAvailable(c)) addPlatform("미소", "miso", brands)
+        addScopeCard(brands)
+        val scopeBrands = if (WorkScope.brandId(c).isEmpty()) brands else brands.filter { it.id == WorkScope.brandId(c) }.ifEmpty { brands }
+        if (WorkScope.allowsPlatform(c, "soomgo")) addPlatform("숨고", "soomgo", scopeBrands)
+        if (MisoWebActivity.isAvailable(c) && WorkScope.allowsPlatform(c, "miso")) addPlatform("미소", "miso", scopeBrands)
+    }
+
+    /**
+     * 작업 범위 — 이 폰에서 할 브랜드·플랫폼. 고르면 업무 탭 부재·보류 목록·숨고/미소 알림·채팅 열기가 그 범위만 보인다.
+     */
+    private fun addScopeCard(brands: List<Brand>) {
+        val c: Context = this
+        val card = DetailKit.card(c)
+        card.addView(DetailKit.cardHeader(c, "작업 범위", note = "지금: ${WorkScope.label(c)}"))
+        card.addView(DetailKit.divider(c))
+        val body = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 8), DetailKit.dp(c, 12), DetailKit.dp(c, 10))
+        }
+        body.addView(DetailKit.text(c, "이 폰에서 어떤 일만 할지 고르세요. 업무 탭 부재·보류 목록, 숨고·미소 알림, 채팅 열기가 고른 범위만 나옵니다. 휴대폰 통화(수신 탭)는 모두 보입니다.", 11.5f, Color.parseColor("#6B7280")))
+        if (brands.size >= 2) {
+            body.addView(DetailKit.text(c, "브랜드", 12f, Color.parseColor("#121828"), bold = true).apply { setPadding(0, DetailKit.dp(c, 10), 0, DetailKit.dp(c, 4)) })
+            val opts = listOf("" to "전체 브랜드") + brands.map { it.id to it.name }
+            body.addView(choiceRow(opts, WorkScope.brandId(c)) { id ->
+                WorkScope.setBrand(c, id, brands.firstOrNull { it.id == id }?.name.orEmpty())
+                render(brands, false)
+            })
+        }
+        if (MisoWebActivity.isAvailable(c)) {
+            body.addView(DetailKit.text(c, "플랫폼", 12f, Color.parseColor("#121828"), bold = true).apply { setPadding(0, DetailKit.dp(c, 10), 0, DetailKit.dp(c, 4)) })
+            body.addView(choiceRow(listOf("" to "숨고+미소", "soomgo" to "숨고만", "miso" to "미소만"), WorkScope.platform(c)) { p ->
+                WorkScope.setPlatform(c, p)
+                render(brands, false)
+            })
+        }
+        card.addView(body)
+        binding.content.addView(card, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { topMargin = DetailKit.dp(c, 10) })
+    }
+
+    /** 하나만 고르는 칩 줄 */
+    private fun choiceRow(options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit): View {
+        val c: Context = this
+        val wrap = android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        options.forEachIndexed { i, (key, label) ->
+            val on = key == current
+            row.addView(
+                DetailKit.text(c, label, 13f, if (on) Color.WHITE else Color.parseColor("#121828"), bold = on).apply {
+                    gravity = Gravity.CENTER
+                    minHeight = DetailKit.dp(c, 36)
+                    background = if (on) DetailKit.rounded(DetailKit.NAVY, 999, c) else DetailKit.rounded(Color.WHITE, 999, c, DetailKit.BORDER)
+                    setPadding(DetailKit.dp(c, 14), 0, DetailKit.dp(c, 14), 0)
+                    setOnClickListener { if (!on) onPick(key) }
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (i > 0) marginStart = DetailKit.dp(c, 6)
+                },
+            )
+        }
+        wrap.addView(row)
+        return wrap
     }
 
     private fun addPlatform(title: String, platform: String, brands: List<Brand>) {

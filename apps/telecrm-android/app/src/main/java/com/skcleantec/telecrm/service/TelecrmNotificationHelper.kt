@@ -301,6 +301,10 @@ object TelecrmNotificationHelper {
         if (platform != "soomgo" && platform != "miso") return
         val brandId = data.optString("brandId").trim().takeIf { it.isNotBlank() }
         val brandName = data.optString("brand").trim()
+        // 작업 범위(브랜드·플랫폼)를 정해 두었으면 그 밖의 알림은 띄우지 않는다
+        if (!com.skcleantec.telecrm.alerts.WorkScope.allowsPlatform(context, platform) ||
+            !com.skcleantec.telecrm.alerts.WorkScope.allowsBrand(context, brandId, brandName)
+        ) return
         if (!com.skcleantec.telecrm.alerts.AlertPrefs.isOn(
                 context, platform, kind, com.skcleantec.telecrm.alerts.AlertPrefs.brandKey(brandId, brandName),
             )

@@ -231,8 +231,30 @@ object TelecrmLookupDetailRenderer {
      * 「보낸 견적」 카드 — PC CRM 에서 보낸 견적 이력(최근 순). 줄마다 「문자로 보내기」를 누르면
      * 문자 앱이 그 견적 글이 들어간 채로 열린다(보내기는 상담사가 문자 앱에서 직접).
      */
+    /** 0504·0505 등 안심번호 — 문자를 보낼 수 없는 번호 */
+    fun isSafeNumber(phone: String?): Boolean = phone.orEmpty().filter { it.isDigit() }.startsWith("050")
+
+    /** 문자 보낼 일반 휴대폰 번호(010 등) — 화면 번호가 안심번호면 같은 고객의 다른 번호에서 찾는다 */
+    fun smsPhoneFor(lookup: JSONObject?, phone: String): String? {
+        val cands = mutableListOf(phone)
+        if (lookup != null) {
+            cands += DetailKit.str(lookup.optJSONObject("customer"), "phone")
+            for (key in listOf("inquiries", "followups")) {
+                val arr = lookup.optJSONArray(key) ?: continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    cands += DetailKit.str(o, "customerPhone")
+                    cands += DetailKit.str(o, "customerPhone2")
+                }
+            }
+        }
+        return cands.map { it.filter { ch -> ch.isDigit() } }
+            .firstOrNull { it.startsWith("01") && it.length in 10..11 }
+    }
+
     fun sentQuotesCard(c: Context, lookup: JSONObject?, phone: String): View? {
         if (lookup == null) return null
+        val smsTo = smsPhoneFor(lookup, phone)
         val list = mutableListOf<JSONObject>()
         val sent = lookup.optJSONArray("sentQuotes")
         if (sent != null) for (i in 0 until sent.length()) sent.optJSONObject(i)?.let { list += it }
@@ -241,6 +263,18 @@ object TelecrmLookupDetailRenderer {
         if (quotes.isEmpty()) return null
         val card = DetailKit.card(c)
         card.addView(DetailKit.cardHeader(c, "보낸 견적", note = "PC CRM · ${quotes.size}건"))
+        if (smsTo != null && smsTo != phone.filter { it.isDigit() }) {
+            card.addView(DetailKit.divider(c))
+            card.addView(DetailKit.text(c, "문자는 이 고객의 일반 번호 ${DetailKit.phone(smsTo)}로 보내요.", 11f, DetailKit.MUTED).apply {
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 6), DetailKit.dp(c, 12), DetailKit.dp(c, 6))
+            })
+        }
+        if (smsTo == null) {
+            card.addView(DetailKit.divider(c))
+            card.addView(DetailKit.text(c, "이 고객은 일반 휴대폰 번호가 없어 문자로 보낼 수 없어요(0504 안심번호는 문자가 안 됩니다). 글 복사는 돼요.", 11f, DetailKit.MUTED).apply {
+                setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 6), DetailKit.dp(c, 12), DetailKit.dp(c, 6))
+            })
+        }
         quotes.take(10).forEach { q ->
             val text = quoteSmsText(q)
             val payload = q.optJSONObject("payload")
@@ -249,10 +283,12 @@ object TelecrmLookupDetailRenderer {
             card.addView(LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(DetailKit.dp(c, 12), DetailKit.dp(c, 7), DetailKit.dp(c, 12), DetailKit.dp(c, 8))
+                val qPhone = DetailKit.str(q, "phone")
                 val head = listOf(
                     DetailKit.dateTime(DetailKit.str(q, "createdAt")),
                     DetailKit.str(q, "createdByName"),
                     if (total > 0) DetailKit.won(total) else "",
+                    if (isSafeNumber(qPhone)) "안심번호 ${DetailKit.phone(qPhone.filter { it.isDigit() })}로 보냄" else "",
                 ).filter { it.isNotBlank() }.joinToString(" · ")
                 addView(DetailKit.text(c, head, 11f, DetailKit.MUTED))
                 addView(DetailKit.text(c, text, 12f, DetailKit.INK).apply {
@@ -260,23 +296,23 @@ object TelecrmLookupDetailRenderer {
                     setLineSpacing(0f, 1.15f)
                     setTextIsSelectable(true)
                 })
-                addView(
-                    DetailKit.buttonRow(
-                        c,
+                val copyBtn = DetailKit.button(c, "글 복사", heightDp = 36) {
+                    val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("견적", text))
+                    android.widget.Toast.makeText(c, "견적 글을 복사했어요.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                // 문자 단추는 일반 휴대폰 번호(010 등)가 있을 때만 — 0504 안심번호로는 문자를 못 보낸다
+                val buttons = if (smsTo != null) {
+                    arrayOf(
                         DetailKit.button(c, "문자로 보내기", accent = true, heightDp = 36) {
-                            if (phone.filter { ch -> ch.isDigit() }.length < 8) {
-                                android.widget.Toast.makeText(c, "보낼 전화번호가 없어요.", android.widget.Toast.LENGTH_SHORT).show()
-                            } else {
-                                TelecrmCallHelper.openSms(c, phone, text)
-                            }
+                            TelecrmCallHelper.openSms(c, smsTo, text)
                         },
-                        DetailKit.button(c, "글 복사", heightDp = 36) {
-                            val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("견적", text))
-                            android.widget.Toast.makeText(c, "견적 글을 복사했어요.", android.widget.Toast.LENGTH_SHORT).show()
-                        },
-                    ),
-                )
+                        copyBtn,
+                    )
+                } else {
+                    arrayOf(copyBtn)
+                }
+                addView(DetailKit.buttonRow(c, *buttons))
             })
         }
         return card

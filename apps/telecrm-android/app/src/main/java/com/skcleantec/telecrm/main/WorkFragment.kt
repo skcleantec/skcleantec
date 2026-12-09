@@ -47,6 +47,8 @@ class WorkFragment : Fragment() {
     private val listCard by lazy { DetailKit.card(requireContext()) }
 
     private var platform: String? = null // soomgo / miso
+    /** 작업 범위(숨고만·미소만) 때문에 고정한 플랫폼인지 */
+    private var platformForced = false
     private var status: String? = null
     /** 고객 찾기 — 이름·아이디(닉네임)·전화번호 중 하나 */
     private var query: String = ""
@@ -100,6 +102,17 @@ class WorkFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         AppEventBus.addInboxRefreshListener(refreshListener)
+        // 작업 범위가 숨고만·미소만이면 그 플랫폼으로 고정
+        val scopePlatform = com.skcleantec.telecrm.alerts.WorkScope.platform(requireContext()).ifBlank { null }
+        if (scopePlatform != null) {
+            platform = scopePlatform
+            platformForced = true
+        } else if (platformForced) {
+            // 범위를 풀었으면 고정했던 플랫폼도 푼다
+            platform = null
+            platformForced = false
+        }
+        if (_binding != null) renderFilters()
         loadAll()
     }
 
@@ -272,7 +285,14 @@ class WorkFragment : Fragment() {
                 },
             )
         }
-        platforms.forEach { (key, label) ->
+        val scopeLabel = com.skcleantec.telecrm.alerts.WorkScope.label(c)
+        if (scopeLabel != "전체") {
+            chip("범위: $scopeLabel", true) {
+                startActivity(com.skcleantec.telecrm.alerts.AlertSettingsActivity.intent(c))
+            }
+        }
+        val scopePlatform = com.skcleantec.telecrm.alerts.WorkScope.platform(c).ifBlank { null }
+        platforms.filter { scopePlatform == null }.forEach { (key, label) ->
             chip(label, platform == key) {
                 platform = key
                 renderFilters()
@@ -307,7 +327,14 @@ class WorkFragment : Fragment() {
             val q = query
             val res = withContext(Dispatchers.IO) {
                 com.skcleantec.telecrm.ui.BrandKit.ensure(apiClient, token)
-                apiClient.listFollowups(token, platform, status, offset, query = q)
+                apiClient.listFollowups(
+                    token,
+                    platform,
+                    status,
+                    offset,
+                    query = q,
+                    operatingCompanyId = com.skcleantec.telecrm.alerts.WorkScope.brandId(requireContext()).ifBlank { null },
+                )
             }
             if (q != query) {
                 loadingList = false

@@ -294,11 +294,18 @@ class SoomgoWebActivity : AppCompatActivity() {
                     if (id.isNotBlank()) list += Brand(id, name.ifBlank { "브랜드" })
                 }
             }
+            // 작업 범위에서 브랜드를 골라 두었으면 그 브랜드만 — 다른 브랜드 방 링크(알림·텔레그램)로 열 때는 전체를 둔다
+            val scopeId = com.skcleantec.telecrm.alerts.WorkScope.brandId(this)
+            val scoped = if (scopeId.isNotBlank() && (want.isNullOrBlank() || matchBrand(list, want)?.id == scopeId)) {
+                list.filter { it.id == scopeId }.ifEmpty { list }
+            } else {
+                list
+            }
             main.post {
                 if (isDestroyed) return@post
-                brands = list
+                brands = scoped
                 val saved = prefs().getString(KEY_CURRENT, null)
-                val pick = matchBrand(list, want) ?: list.firstOrNull { it.id == saved } ?: list.firstOrNull()
+                val pick = matchBrand(scoped, want) ?: scoped.firstOrNull { it.id == saved } ?: scoped.firstOrNull()
                 if (pick == null) {
                     renderBrandBar()
                     web.loadUrl(CHAT_LIST)

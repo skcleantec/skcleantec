@@ -288,6 +288,33 @@ export async function listSentTelecrmConsultationQuotes(
   return rows.map(serializeQuoteRow);
 }
 
+/**
+ * 한 고객의 보낸 견적 — 일반 번호·0504 안심번호(같은 고객의 두 번호)와 그 고객의 부재·보류·접수에 묶인 것까지 모은다.
+ * 안심번호로 보낸 견적도 일반 번호로 찾을 때 함께 보이게.
+ */
+export async function listSentTelecrmConsultationQuotesForCustomer(
+  tenantId: string,
+  operatingCompanyId: string,
+  input: { phones: string[]; followupIds?: string[]; inquiryIds?: string[] },
+  limit = 10,
+): Promise<TelecrmConsultationQuoteDto[]> {
+  const phones = [...new Set(input.phones.map((p) => normalizeTelecrmQuotePhone(p)).filter((p) => p.length >= 4))];
+  const followupIds = [...new Set((input.followupIds ?? []).filter(Boolean))];
+  const inquiryIds = [...new Set((input.inquiryIds ?? []).filter(Boolean))];
+  const or: Prisma.TelecrmConsultationQuoteWhereInput[] = [];
+  if (phones.length) or.push({ phone: { in: phones } });
+  if (followupIds.length) or.push({ followupId: { in: followupIds } });
+  if (inquiryIds.length) or.push({ inquiryId: { in: inquiryIds } });
+  if (or.length === 0) return [];
+  const rows = await prisma.telecrmConsultationQuote.findMany({
+    where: { tenantId, operatingCompanyId, status: 'SENT', OR: or },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(30, Math.max(1, limit)),
+    select: quoteSelect,
+  });
+  return rows.map(serializeQuoteRow);
+}
+
 export async function getLatestTelecrmConsultationQuoteSummary(
   tenantId: string,
   operatingCompanyId: string,

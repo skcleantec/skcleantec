@@ -157,7 +157,7 @@ class MainActivity : AppCompatActivity() {
             val popup = android.widget.PopupMenu(this, anchor)
             popup.menu.add(0, 1, 0, "업데이트 확인 (${AppVersion.displayLabel(this)})")
             popup.menu.add(0, 2, 1, "필수 설정")
-            popup.menu.add(0, 4, 2, "숨고·미소 알림 설정")
+            popup.menu.add(0, 4, 2, "작업 범위·알림 설정 (${com.skcleantec.telecrm.alerts.WorkScope.label(this)})")
             popup.menu.add(0, 3, 3, "로그아웃")
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
@@ -180,7 +180,12 @@ class MainActivity : AppCompatActivity() {
         // 「채팅」 탭: 숨고(모든 업체) · 미소(SK클린텍만). 누르면 채팅 화면을 열고 탭 선택은 그대로 둔다
         binding.bottomNav.setOnItemSelectedListener { item ->
             if (item.itemId == R.id.nav_miso) {
-                if (!com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(this)) {
+                val scopePlatform = com.skcleantec.telecrm.alerts.WorkScope.platform(this)
+                if (scopePlatform == "soomgo") {
+                    com.skcleantec.telecrm.soomgo.SoomgoWebActivity.open(this)
+                } else if (scopePlatform == "miso" && com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(this)) {
+                    com.skcleantec.telecrm.miso.MisoWebActivity.open(this)
+                } else if (!com.skcleantec.telecrm.miso.MisoWebActivity.isAvailable(this)) {
                     com.skcleantec.telecrm.soomgo.SoomgoWebActivity.open(this)
                 } else {
                     val anchor = binding.bottomNav.findViewById<android.view.View>(R.id.nav_miso) ?: binding.bottomNav
