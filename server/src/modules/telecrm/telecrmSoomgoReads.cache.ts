@@ -75,13 +75,16 @@ let running = false;
 
 type Sender = (tenantId: string, data: object) => boolean;
 let sender: Sender = broadcastJsonToTelecrmAppsInTenant;
+export function soomgoReadSender(): Sender {
+  return sender;
+}
 
 /** 테스트에서 실제 앱 알림 대신 기록만 하게 바꾼다. */
 export function setSoomgoReadSender(next: Sender | null): void {
   sender = next ?? broadcastJsonToTelecrmAppsInTenant;
 }
 
-async function skTenantBrands(): Promise<{ tenantId: string; brandIdByKey: Map<string, string> } | null> {
+export async function skTenantBrands(): Promise<{ tenantId: string; brandIdByKey: Map<string, string> } | null> {
   const tenant = await prisma.tenant.findFirst({ where: { slug: 'sk' }, select: { id: true } });
   if (!tenant) return null;
   const rows = await prisma.operatingCompany.findMany({
