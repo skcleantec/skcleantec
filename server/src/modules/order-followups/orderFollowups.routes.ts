@@ -817,6 +817,72 @@ router.post('/similar', async (req, res) => {
   res.json({ items });
 });
 
+/**
+ * 부재·보류에 저장하기 전 — 이 고객이 이미 서비스 접수(발주서 작성·예약 등)에 있는지.
+ * 부재·보류 자동 정리와 같은 맞추기 규칙(전화·이름·주소·건물·구조·희망일)을 쓴다. 저장은 하지 않는다.
+ */
+router.post('/booking-check', async (req, res) => {
+  const user = (req as unknown as { user: AuthPayload }).user;
+  const tenantId = getTenantIdFromAuth(user);
+  if (!tenantId) {
+    res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  let operatingCompanyId: string;
+  try {
+    const isStaffAdmin = await userHasStaffAdminAccess(user);
+    const brandInput = readCrmWorkBrandInput({}, body);
+    operatingCompanyId = await resolveCrmWorkOperatingCompanyId({
+      tenantId,
+      userId: user.userId,
+      userRole: user.role as UserRole,
+      isStaffAdmin,
+      ...brandInput,
+    });
+  } catch (e) {
+    const mapped = mapOperatingCompanyResolveError(e);
+    if (mapped) {
+      res.status(mapped.status).json({ error: mapped.message });
+      return;
+    }
+    throw e;
+  }
+  const text = (key: string, max = 200): string | null => {
+    const v = body[key];
+    return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null;
+  };
+  const count = (key: string): number | null => {
+    const v = body[key];
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
+    return Number.isFinite(n) && n >= 0 && n <= 9999 ? n : null;
+  };
+  const input = followupMatchInput({
+    inquiryId: null,
+    operatingCompanyId,
+    customerName: text('customerName', 100),
+    nickname: text('nickname', 100),
+    customerPhone: text('customerPhone', 40),
+    customerPhone2: text('customerPhone2', 40),
+    address: text('address', 300),
+    memo: text('memo', 2000),
+    areaPyeong: count('areaPyeong'),
+    roomCount: count('roomCount'),
+    bathroomCount: count('bathroomCount'),
+    isOneRoom: typeof body.isOneRoom === 'boolean' ? body.isOneRoom : null,
+    preferredMoveInCleaningDate: text('preferredMoveInCleaningDate', 10),
+    status: 'ABSENT',
+    createdAt: new Date(),
+    leadSource: text('leadSource', 60),
+  });
+  if (!input.customerName && !input.nickname && !input.customerPhone && !input.customerPhone2) {
+    res.json({ booking: null });
+    return;
+  }
+  const found = await bookingsForFollowups(prisma, tenantId, [input]);
+  res.json({ booking: found.get(0) ?? null });
+});
+
 router.get('/duplicates', async (req, res) => {
   const user = (req as unknown as { user: AuthPayload }).user;
   const tenantId = getTenantIdFromAuth(user);

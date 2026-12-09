@@ -235,6 +235,34 @@ export async function findSimilarOrderFollowups(
   return res.json();
 }
 
+/** 부재·보류 저장 전 — 이미 서비스 접수에 있는 고객인지 (저장하지 않음) */
+export async function checkOrderFollowupBooking(
+  token: string,
+  body: {
+    customerName?: string;
+    nickname?: string | null;
+    customerPhone?: string;
+    customerPhone2?: string | null;
+    address?: string | null;
+    memo?: string | null;
+    areaPyeong?: number | null;
+    roomCount?: number | null;
+    bathroomCount?: number | null;
+    isOneRoom?: boolean | null;
+    preferredMoveInCleaningDate?: string | null;
+    leadSource?: string | null;
+    operatingCompanyId?: string;
+  },
+): Promise<{ booking: OrderFollowupBooking | null }> {
+  const res = await fetch(`${API}/order-followups/booking-check`, {
+    method: 'POST',
+    headers: headers(token),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export async function fetchOrderFollowup(
   token: string,
   id: string,

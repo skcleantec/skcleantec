@@ -15,12 +15,17 @@ import {
   type CrmIntakeSubmitResult,
 } from './crmIntakeSubmit';
 import {
+  checkOrderFollowupBooking,
   findSimilarOrderFollowups,
   saveOrderFollowupHotMark,
+  type OrderFollowupBooking,
   type OrderFollowupCandidate,
   type OrderFollowupHotMark,
 } from '../../../api/orderFollowups';
 import { CrmSimilarFollowupDialog } from './CrmSimilarFollowupDialog';
+import { CrmBookedCustomerDialog } from './CrmBookedCustomerDialog';
+import { parseCrmIntakePyeong } from './crmIntakeValidation';
+import { parseCrmRoomCountOrNull } from '../../../utils/crmSoomgoImport';
 import { emitCrmWorkSaved } from '../../../hooks/useCrmWorkTracker';
 import { resolveCrmStoredPhones } from '../../../utils/crmContactPhone';
 import { FollowupHotIntakeSlot } from '../followup/FollowupHotIntakeSlot';
@@ -200,7 +205,13 @@ export function CrmIntakeForm({
   const [targetDetached, setTargetDetached] = useState(false);
   const [similarAsk, setSimilarAsk] = useState<{
     candidates: OrderFollowupCandidate[];
-    opts: { keepForm: boolean; incrementDefer?: boolean };
+    opts: { keepForm: boolean; incrementDefer?: boolean; bookingChecked?: boolean };
+  } | null>(null);
+  /** 부재·보류로 저장하려는데 이미 서비스 접수에 있는 고객 — 그래도 저장할지 묻는다 */
+  const [bookedAsk, setBookedAsk] = useState<{
+    booking: OrderFollowupBooking;
+    opts: { keepForm: boolean; incrementDefer?: boolean; bookingChecked?: boolean };
+    pickedTargetId?: string | null;
   } | null>(null);
 
   const canSave = canSubmitKind(kind);
@@ -379,7 +390,7 @@ export function CrmIntakeForm({
   };
 
   const submit = async (
-    opts: { keepForm: boolean; incrementDefer?: boolean },
+    opts: { keepForm: boolean; incrementDefer?: boolean; bookingChecked?: boolean },
     /** undefined = 알아서 정함, null = 새 고객으로, 문자열 = 그 줄에 저장 */
     pickedTargetId?: string | null,
   ) => {
@@ -402,6 +413,35 @@ export function CrmIntakeForm({
     setSaving(true);
     setErr(null);
     try {
+      // 부재·보류로 저장하기 전 — 이미 서비스 접수(발주서 작성·예약 등)에 있는 고객이면 저장할지 먼저 묻는다
+      if (isFollowupKind && !opts.bookingChecked) {
+        try {
+          const stored = resolveCrmStoredPhones(contactPhone, safePhone);
+          const check = await checkOrderFollowupBooking(token, {
+            customerName: customerName.trim(),
+            nickname: nickname.trim() || null,
+            customerPhone: stored.customerPhone,
+            customerPhone2: stored.customerPhone2,
+            address: address.trim() || null,
+            memo: requestMemo.trim() || null,
+            areaPyeong: parseCrmIntakePyeong(pyeong),
+            roomCount: parseCrmRoomCountOrNull(roomCount),
+            bathroomCount: parseCrmRoomCountOrNull(bathroomCount),
+            isOneRoom: isOneRoom === true,
+            preferredMoveInCleaningDate: preferredMoveInCleanYmd.trim() || null,
+            leadSource: leadSource.trim() || null,
+            operatingCompanyId,
+          });
+          const b = check.booking;
+          if (b && (b.level === 'booked' || b.level === 'otherBrand' || b.level === 'suspect')) {
+            setBookedAsk({ booking: b, opts, pickedTargetId });
+            return;
+          }
+        } catch {
+          /* 확인을 못 해도 저장은 그대로 한다 */
+        }
+        opts = { ...opts, bookingChecked: true };
+      }
       // 이어 저장할 줄이 없으면, 번호는 안 겹쳐도 이름이 같은 부재·보류가 있는지 먼저 묻는다
       if (pickedTargetId === undefined && !targetFollowupId && isFollowupKind) {
         try {
@@ -481,6 +521,7 @@ export function CrmIntakeForm({
         setTargetDetached(false);
       }
       setSimilarAsk(null);
+      setBookedAsk(null);
       if (result.alreadySaved) {
         await confirmAlreadySavedIntake({ result, contactPhone, safePhone });
       } else {
@@ -922,6 +963,19 @@ export function CrmIntakeForm({
         ) : null}
       </div>
     </div>
+    {bookedAsk ? (
+      <CrmBookedCustomerDialog
+        booking={bookedAsk.booking}
+        customerLabel={nickname.trim() || customerName.trim() || '이 고객'}
+        busy={saving}
+        onSaveAnyway={() => {
+          const ask = bookedAsk;
+          setBookedAsk(null);
+          void submit({ ...ask.opts, bookingChecked: true }, ask.pickedTargetId);
+        }}
+        onClose={() => setBookedAsk(null)}
+      />
+    ) : null}
     {similarAsk ? (
       <CrmSimilarFollowupDialog
         candidates={similarAsk.candidates}
