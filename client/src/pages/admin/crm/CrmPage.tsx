@@ -350,6 +350,41 @@ export function CrmPage() {
   const [initialFormDraft, setInitialFormDraft] = useState<Partial<CrmIntakeFormSnapshot> | null>(null);
   const [draftRestoredPhone, setDraftRestoredPhone] = useState<string | null>(null);
   const [hasUnsavedDraft, setHasUnsavedDraft] = useState(false);
+  /**
+   * 「저장된 그대로」 판단 — 저장된 고객을 불러왔거나 「저장 후 계속」으로 저장한 뒤의 접수란 모양(기준)과
+   * 지금 접수란이 같으면 고친 것이 없는 것으로 보고 창 나가기·방 나가기 때 저장하라고 묻지 않는다.
+   * 불러온 직후 몇 초는 저절로 채워지는 값(평수 확인·숨고 보충 등)을 기준에 흡수하고, 사람이 접수란을 만지면 흡수를 멈춘다.
+   */
+  const lastDraftSigRef = useRef<string | null>(null);
+  const cleanSigRef = useRef<string | null>(null);
+  const cleanAbsorbUntilRef = useRef(0);
+  const markIntakeClean = useCallback(() => {
+    cleanSigRef.current = lastDraftSigRef.current;
+    cleanAbsorbUntilRef.current = Date.now() + 10_000;
+    setHasUnsavedDraft(false);
+  }, []);
+  const intakeIsCleanSaved = useCallback(
+    () => cleanSigRef.current != null && cleanSigRef.current === lastDraftSigRef.current,
+    [],
+  );
+  useEffect(() => {
+    // 접수란에서 직접 고치면(입력·선택·단추) 흡수를 멈춘다 — 그 뒤 달라지면 「저장 안 된 내용」
+    const touched = (e: Event) => {
+      if (!e.isTrusted) return;
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest?.('[data-crm-intake-root]')) return;
+      if (e.type === 'click' && !t.closest('button, [role="button"], input[type="checkbox"], input[type="radio"]')) return;
+      cleanAbsorbUntilRef.current = 0;
+    };
+    document.addEventListener('input', touched, true);
+    document.addEventListener('change', touched, true);
+    document.addEventListener('click', touched, true);
+    return () => {
+      document.removeEventListener('input', touched, true);
+      document.removeEventListener('change', touched, true);
+      document.removeEventListener('click', touched, true);
+    };
+  }, []);
   const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
   const [quickPopupBlocked, setQuickPopupBlocked] = useState(false);
   const [dispatchNoticeAction, setDispatchNoticeAction] = useState<{
@@ -425,6 +460,14 @@ export function CrmPage() {
   /** CRM이 숨고 창을 옮긴 직후 12초. 다른 방으로 연 것만 접수란 비우기에서 뺀다. */
   const soomgoSelfNavRef = useRef<{ until: number; kind: SoomgoSelfNavKind } | null>(null);
   const misoSelfNavRef = useRef<MisoSelfNav | null>(null);
+  /** CRM 이 숨고·미소 창을 직접 옮기는 중(부재·보류·작업 기록에서 불러와 방 찾기) — 그 사이 방 바뀜은 「나가기」로 보지 않는다 */
+  const soomgoWebSelfOpenUntilRef = useRef(0);
+  /** 아래에서 만들어지는 방 열기 함수 — 작업 기록 되살리기(위쪽)에서 부른다 */
+  const openMisoRoomRef = useRef<((id: string) => void) | null>(null);
+  const openSoomgoChatForNicknameRef = useRef<
+    ((d: Pick<CrmFollowupApplySnapshot, 'nickname' | 'customerName' | 'address'>) => Promise<{ chatId?: string | number | null } | null>) | null
+  >(null);
+  const misoWebSelfOpenUntilRef = useRef(0);
   const [soomgoLeaveNotice, setSoomgoLeaveNotice] = useState<string | null>(null);
 
   const resetQuotePricingState = useCallback(() => {
@@ -557,12 +600,18 @@ export function CrmPage() {
         operatingCompanyId: activeOperatingCompanyId ?? null,
         savedAt: Date.now(),
       };
+      const { savedAt: _savedAt, ...sigSource } = draft;
+      void _savedAt;
+      const sig = JSON.stringify(sigSource);
+      lastDraftSigRef.current = sig;
+      if (cleanSigRef.current != null && Date.now() < cleanAbsorbUntilRef.current) cleanSigRef.current = sig;
       if (crmIntakeDraftHasContent(draft)) {
         saveCrmIntakeDraft(draft);
-        setHasUnsavedDraft(true);
+        setHasUnsavedDraft(cleanSigRef.current !== sig);
         work.observe(draft);
       } else {
         clearCrmIntakeDraft();
+        cleanSigRef.current = null;
         setHasUnsavedDraft(false);
       }
     },
@@ -1331,6 +1380,26 @@ export function CrmPage() {
         work.leave('switch');
         work.noteLoad(original?.item.source ?? 'manual', { resumed: true });
         applyIntakeDraft({ ...draft, savedAt: Date.now() }, '작업 기록에서 적던 내용을 되살렸어요.');
+        // 그 고객 채팅방으로도 옮긴다 — 미소 고객(닉네임 = 미소 고객번호)은 미소 방, 숨고 고객은 숨고 방
+        {
+          const src = original?.item.source ?? '';
+          const nick = (draft.nickname ?? '').trim();
+          const lead = draft.leadSource ?? '';
+          const misoNo = nick.replace(/\D/g, '');
+          const isMiso = /^\d{5,10}$/.test(misoNo) && nick === misoNo && (src === 'miso' || lead.includes('미소') || !lead.includes('숨고'));
+          if (isMiso && misoPlatformEnabled && !isMobileApp) {
+            lastIntakeChatIdRef.current = misoNo;
+            lastMisoAutoRef.current = { id: misoNo, at: Date.now() };
+            misoWebSelfOpenUntilRef.current = Date.now() + 30_000;
+            openMisoRoomRef.current?.(misoNo);
+          } else if (!isMiso && soomgoBarOpen && resolveSoomgoChatSearchLabel(draft).length >= 2) {
+            lastSoomgoAutoRef.current = null;
+            void openSoomgoChatForNicknameRef.current?.(draft).then((opened) => {
+              // 되살린 내용이 있으니 방에 들어가도 숨고 정보로 덮어쓰지 않게(같은 방은 20초 안에 다시 안 함)
+              if (opened?.chatId) lastSoomgoAutoRef.current = { id: String(opened.chatId), at: Date.now() };
+            });
+          }
+        }
         work.dismissNotice();
         work.refreshUnsavedCount();
         setWorkHistoryRefreshKey((k) => k + 1);
@@ -1341,7 +1410,7 @@ export function CrmPage() {
         setWorkResumingId(null);
       }
     },
-    [applyIntakeDraft, showDispatchNotice, work, workResumingId],
+    [applyIntakeDraft, showDispatchNotice, work, workResumingId, misoPlatformEnabled, isMobileApp, soomgoBarOpen],
   );
 
   const handleSoomgoImport = useCallback(
@@ -1610,12 +1679,15 @@ export function CrmPage() {
   const openChatByNickname = useCallback(
     async (...args: Parameters<typeof openChatByNicknameRaw>) => {
       markSoomgoSelfNav('open-room');
+      soomgoWebSelfOpenUntilRef.current = Date.now() + 95_000;
       try {
         const opened = await openChatByNicknameRaw(...args);
         const openedChatId = opened?.chatId != null ? String(opened.chatId).trim() : '';
         if (openedChatId) lastIntakeChatIdRef.current = openedChatId;
         return opened;
       } finally {
+        // 방이 열린 소식(숨고 창 → CRM)이 조금 늦게 올 수 있어 잠깐 더 기다린다
+        soomgoWebSelfOpenUntilRef.current = Date.now() + 3_000;
         markSoomgoSelfNav('open-room');
       }
     },
@@ -1814,6 +1886,7 @@ export function CrmPage() {
     },
     [openChatByNickname, soomgoBarOpen],
   );
+  openSoomgoChatForNicknameRef.current = openSoomgoChatForNickname;
 
   /** 미소 고객번호(닉네임)로 청소비서에 저장된 기록 찾기 */
   const findSavedMisoCustomer = useCallback(
@@ -1893,6 +1966,7 @@ export function CrmPage() {
             data.phone && !(saved.followup?.customerPhone || saved.inquiry?.customerPhone)
               ? ` · 미소에 전화번호가 새로 보입니다 (${data.phone})`
               : '';
+          markIntakeClean();
           showDispatchNotice(`청소비서에 저장된 고객입니다 (${saved.statusLabel})${noticeText}${phoneNote}`);
           return data;
         }
@@ -1960,16 +2034,30 @@ export function CrmPage() {
       misoWebRoomIdRef.current = nextId ?? '';
       if (misoScanningRef.current) return;
       if (prev === (nextId ?? '')) return;
+      if (Date.now() < misoWebSelfOpenUntilRef.current) {
+        // CRM 이 불러온 고객의 미소 방으로 옮기는 중 — 지나가는 방 바뀜은 묻지 않는다
+        if (nextId && nextId === (lastIntakeChatIdRef.current ?? '')) misoWebSelfOpenUntilRef.current = 0;
+        return;
+      }
       // 접수란에 「지금 들어간 방이 아닌」 고객 내용이 남아 있으면 먼저 저장 여부를 묻는다.
       // (목록으로 나왔을 때 = 다음 방 없음, 다른 방으로 바로 들어갔을 때 = 다음 방 있음)
       const loadedNo = lastIntakeChatIdRef.current ?? '';
       if (intakeHasContent() && loadedNo !== (nextId ?? '')) {
+        if (intakeIsCleanSaved()) {
+          // 저장된 그대로면 묻지 않고 비운 뒤 다음 방으로
+          clearIntakeForMiso('');
+          if (nextId) {
+            lastMisoAutoRef.current = null;
+            autoExtractMisoRoom(nextId);
+          }
+          return;
+        }
         setMisoLeaveAsk({ nextId }); // 묻는 중에 방이 또 바뀌면 마지막 방을 기준으로
         return;
       }
       if (nextId) autoExtractMisoRoom(nextId);
     },
-    [autoExtractMisoRoom, intakeHasContent],
+    [autoExtractMisoRoom, intakeHasContent, intakeIsCleanSaved, clearIntakeForMiso],
   );
   // 미소 새 방 자동 메시지(크롬 확장) — 목록에 있고 접수란이 비었을 때만 새 문의 방에 설정 문구를 한 번 보낸다
   const misoIntakeEmpty =
@@ -2042,26 +2130,6 @@ export function CrmPage() {
   const lastSoomgoAutoRef = useRef<{ id: string; at: number } | null>(null);
   const soomgoAfterSaveNextRef = useRef<string | null | undefined>(undefined);
   const [soomgoLeaveAsk, setSoomgoLeaveAsk] = useState<{ nextId: string | null } | null>(null);
-  /** 이미 청소비서에 저장된 고객을 불러왔거나 방금 저장한 숨고 방 — 손대지 않았으면 방을 나갈 때 「저장할까요?」를 묻지 않는다 */
-  const soomgoSavedCleanRef = useRef('');
-  useEffect(() => {
-    // 접수란에서 직접 고치면(입력·선택·단추) 「저장 안 된 내용」으로 본다
-    const dirty = (e: Event) => {
-      if (!e.isTrusted || !soomgoSavedCleanRef.current) return;
-      const t = e.target as HTMLElement | null;
-      if (!t?.closest?.('[data-crm-intake-root]')) return;
-      if (e.type === 'click' && !t.closest('button, [role="button"], input[type="checkbox"], input[type="radio"]')) return;
-      soomgoSavedCleanRef.current = '';
-    };
-    document.addEventListener('input', dirty, true);
-    document.addEventListener('change', dirty, true);
-    document.addEventListener('click', dirty, true);
-    return () => {
-      document.removeEventListener('input', dirty, true);
-      document.removeEventListener('change', dirty, true);
-      document.removeEventListener('click', dirty, true);
-    };
-  }, []);
 
   const extractFromSoomgoWeb = useCallback(async () => {
     setSoomgoWebBusy(true);
@@ -2129,7 +2197,6 @@ export function CrmPage() {
               handleSoomgoImport(rest2 as unknown as SoomgoExtractedChat);
             }
           }
-          if (lastIntakeChatIdRef.current === chatId) soomgoSavedCleanRef.current = chatId;
           return;
         }
         work.noteLoad('soomgo');
@@ -2145,7 +2212,7 @@ export function CrmPage() {
         } else {
           setMisoSavedSearch({ key: Date.now(), text: nickname });
         }
-        soomgoSavedCleanRef.current = chatId;
+        markIntakeClean();
         showDispatchNotice(savedNotice);
         return;
       }
@@ -2189,11 +2256,15 @@ export function CrmPage() {
       const prev = soomgoWebRoomRef.current;
       soomgoWebRoomRef.current = nextId ?? '';
       if (prev === (nextId ?? '')) return;
+      if (Date.now() < soomgoWebSelfOpenUntilRef.current) {
+        // CRM 이 불러온 고객 방으로 옮기는 중 — 목록을 거쳐 가도 묻지 않고, 도착한 방을 이 고객 방으로 기억한다
+        if (nextId) lastIntakeChatIdRef.current = nextId;
+        return;
+      }
       const loaded = lastIntakeChatIdRef.current ?? '';
       if (intakeHasContent() && loaded !== (nextId ?? '')) {
         // 이미 저장된 고객이고 고친 것이 없으면 묻지 않고 비운 뒤 다음 방으로(이전 입력 복구로는 되살릴 수 있음)
-        if (loaded && soomgoSavedCleanRef.current === loaded) {
-          soomgoSavedCleanRef.current = '';
+        if (intakeIsCleanSaved()) {
           clearIntakeForMiso('');
           if (nextId) {
             lastSoomgoAutoRef.current = null;
@@ -2206,7 +2277,7 @@ export function CrmPage() {
       }
       if (nextId) autoExtractSoomgoRoom(nextId);
     },
-    [autoExtractSoomgoRoom, intakeHasContent, clearIntakeForMiso],
+    [autoExtractSoomgoRoom, intakeHasContent, clearIntakeForMiso, intakeIsCleanSaved],
   );
 
   // 숨고 연동을 켠 순간 이미 열려 있던 방은 기억만 한다(그 뒤 방 바뀜만 따른다)
@@ -2307,6 +2378,7 @@ export function CrmPage() {
     notify: showDispatchNotice,
   });
   const openMisoRoom = misoRoomLink.openRoom;
+  openMisoRoomRef.current = openMisoRoom;
 
   /** 알림의 「바로 열기」 — 미소 창에서 그 고객 방을 연다. 정보 갖고오기는 상담사가 누른다. */
   const openMisoWebAlert = useCallback(
@@ -2559,8 +2631,9 @@ export function CrmPage() {
       if (misoWebMode && /^\d{5,10}$/.test(misoNo)) window.setTimeout(() => void refreshMisoBadges([misoNo], true), 800);
       setLookupRefreshKey((k) => k + 1);
       setStatsRefreshKey((k) => k + 1);
-      // 「저장 후 계속」으로 저장한 숨고 방 — 그대로 나가면 다시 묻지 않는다
-      soomgoSavedCleanRef.current = meta?.freshStart ? '' : lastIntakeChatIdRef.current ?? '';
+      // 「저장 후 계속」으로 저장했으면 지금 모양이 저장된 그대로 — 그대로 나가면 다시 묻지 않는다
+      if (meta?.freshStart) cleanSigRef.current = null;
+      else markIntakeClean();
       if (!meta?.freshStart) return;
       resetIntakeFormState(null);
       // 미소 「저장할까요? → 네」로 저장한 뒤 다음 방이 있으면 이어서 정보 갖고오기
@@ -2595,7 +2668,7 @@ export function CrmPage() {
         }
       }
     },
-    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList, misoWebMode, refreshMisoBadges, autoExtractMisoRoom, soomgoWebMode, autoExtractSoomgoRoom],
+    [isPopup, resetIntakeFormState, returnToChatList, soomgoBarOpen, soomgoStatus, misoBarOpen, misoRoom, returnMisoToChatList, misoWebMode, refreshMisoBadges, autoExtractMisoRoom, soomgoWebMode, autoExtractSoomgoRoom, markIntakeClean],
   );
 
   const pyeongNum = parseFloat(pyeong.replace(/,/g, ''));
@@ -2838,6 +2911,8 @@ export function CrmPage() {
     ) => {
       work.noteLoad('followup');
       resetQuotePricingState();
+      // 저장된 부재·보류를 불러온 것 — 손대기 전까지는 저장된 그대로
+      markIntakeClean();
       setMode('existing');
       setContactPhone(snapshot.contactPhone);
       setSafePhone(snapshot.safePhone);
@@ -2900,7 +2975,7 @@ export function CrmPage() {
       showDispatchNotice(opts?.notice ?? '부재·보류 정보를 CRM 접수란으로 가져왔습니다.');
       if (opts?.closeDrawer !== false) closePanel();
     },
-    [closePanel, followupImportKey, resetQuotePricingState, showDispatchNotice],
+    [closePanel, followupImportKey, resetQuotePricingState, showDispatchNotice, markIntakeClean],
   );
 
   const autoFillFollowupExtrasFromSoomgo = useCallback(
@@ -2985,6 +3060,7 @@ export function CrmPage() {
         // 방이 바뀌어도 「저장할까요?」를 묻지 않고, 가져온 내용을 미소 정보로 덮어쓰지 않게
         lastIntakeChatIdRef.current = misoNo;
         lastMisoAutoRef.current = { id: misoNo, at: Date.now() };
+        misoWebSelfOpenUntilRef.current = Date.now() + 30_000;
         openMisoRoom(misoNo);
         return;
       }
