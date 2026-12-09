@@ -290,6 +290,7 @@ export type PlatformTelecrmPolicyResponse = {
     includedSeats: number;
     additionalSeats: number;
     allowedUserIds: string[];
+    allowAllUsers?: boolean;
     platforms: ('soomgo' | 'miso')[];
   };
 };
@@ -319,6 +320,7 @@ export async function patchPlatformTenantTelecrmPolicy(
     includedSeats?: number;
     additionalSeats?: number;
     allowedUserIds?: string[];
+    allowAllUsers?: boolean;
     platforms?: ('soomgo' | 'miso')[];
   },
 ) {

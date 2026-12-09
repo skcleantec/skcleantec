@@ -16,6 +16,8 @@ export type TelecrmTenantPolicyMeta = {
   includedSeats: number;
   additionalSeats: number;
   allowedUserIds: string[];
+  /** 항상 허용 — 켜면 좌석·허용 목록과 상관없이 이 업체의 활성 마케터·관리자 모두 CRM 사용 */
+  allowAllUsers?: boolean;
   platforms: TelecrmPlatformId[];
   aiSummaryEnabled?: boolean;
   aiMonthlyLimit?: number;
@@ -113,7 +115,17 @@ export function parseTelecrmPolicyMeta(raw: unknown): TelecrmTenantPolicyMeta {
       ? Math.floor(o.aiMonthlyLimit)
       : undefined;
   const soomgoConnectMode = parseSoomgoConnectMode(o.soomgoConnectMode);
-  return { includedSeats, additionalSeats, allowedUserIds, platforms, aiSummaryEnabled, aiMonthlyLimit, soomgoConnectMode };
+  const allowAllUsers = o.allowAllUsers === true;
+  return {
+    includedSeats,
+    additionalSeats,
+    allowedUserIds,
+    ...(allowAllUsers ? { allowAllUsers: true } : {}),
+    platforms,
+    aiSummaryEnabled,
+    aiMonthlyLimit,
+    soomgoConnectMode,
+  };
 }
 
 export type TelecrmPolicyValidationResult =
@@ -146,12 +158,14 @@ export function validateTelecrmPolicyMeta(
   }
 
   const max = telecrmMaxSeats(merged);
-  if (opts?.licensed !== false) {
+  if (merged.allowAllUsers !== true) delete merged.allowAllUsers;
+  // 항상 허용이면 좌석·허용 목록 검사를 하지 않는다
+  if (opts?.licensed !== false && !merged.allowAllUsers) {
     if (merged.allowedUserIds.length < 1) {
       return { ok: false, error: 'CRM 사용 허용 계정을 1명 이상 선택해 주세요.' };
     }
   }
-  if (merged.allowedUserIds.length > max) {
+  if (!merged.allowAllUsers && merged.allowedUserIds.length > max) {
     return { ok: false, error: `허용 계정은 최대 ${max}명까지 선택할 수 있습니다.` };
   }
 
@@ -172,6 +186,8 @@ export function resolveTelecrmUserAccess(
   licensed: boolean,
   meta: TelecrmTenantPolicyMeta,
   userId: string | null | undefined,
+  /** 항상 허용일 때 — 이 업체의 활성 마케터·관리자인지 (호출하는 쪽이 확인) */
+  isEligibleStaff = false,
 ): TelecrmUserCapabilities {
   const seats = {
     included: meta.includedSeats,
@@ -192,7 +208,9 @@ export function resolveTelecrmUserAccess(
   }
 
   const allowed =
-    typeof userId === 'string' && userId.length > 0 && meta.allowedUserIds.includes(userId);
+    typeof userId === 'string' &&
+    userId.length > 0 &&
+    (meta.allowedUserIds.includes(userId) || (meta.allowAllUsers === true && isEligibleStaff));
 
   return {
     licensed: true,

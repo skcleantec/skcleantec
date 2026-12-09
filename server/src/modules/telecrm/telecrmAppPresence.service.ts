@@ -72,7 +72,7 @@ export async function readOwnTelecrmAppStatus(
 
 async function loadNoticeCandidate(tenantId: string, userId: string): Promise<NoticeCandidate | null> {
   const meta = await getTelecrmPolicyMeta(tenantId);
-  if (!meta.allowedUserIds.includes(userId)) return null;
+  if (meta.allowAllUsers !== true && !meta.allowedUserIds.includes(userId)) return null;
   const row = await prisma.user.findFirst({
     where: {
       id: userId,
@@ -100,11 +100,12 @@ async function loadNoticeCandidate(tenantId: string, userId: string): Promise<No
 export async function listTelecrmAppNoticeUsers(tenantId: string): Promise<TelecrmAppNoticeUserDto[]> {
   const meta = await getTelecrmPolicyMeta(tenantId);
   const allowedIds = meta.allowedUserIds.filter((id) => id.trim().length > 0);
-  if (allowedIds.length === 0) return [];
+  const allowAll = meta.allowAllUsers === true;
+  if (!allowAll && allowedIds.length === 0) return [];
   const rows = await prisma.user.findMany({
     where: {
       tenantId,
-      id: { in: allowedIds },
+      ...(allowAll ? {} : { id: { in: allowedIds } }),
       isActive: true,
       role: { in: ['ADMIN', 'MARKETER'] },
       platformSupportAccessId: null,

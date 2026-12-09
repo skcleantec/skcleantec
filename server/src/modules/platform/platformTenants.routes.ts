@@ -375,6 +375,7 @@ router.patch('/:id/telecrm-policy', platformSuperAdminOnly, async (req, res) => 
       includedSeats?: number;
       additionalSeats?: number;
       allowedUserIds?: string[];
+      allowAllUsers?: boolean;
       platforms?: ('soomgo' | 'miso')[];
     };
     if (typeof body.licensed !== 'boolean') {
@@ -386,6 +387,7 @@ router.patch('/:id/telecrm-policy', platformSuperAdminOnly, async (req, res) => 
       includedSeats: body.includedSeats,
       additionalSeats: body.additionalSeats,
       allowedUserIds: body.allowedUserIds,
+      ...(typeof body.allowAllUsers === 'boolean' ? { allowAllUsers: body.allowAllUsers } : {}),
       platforms: body.platforms,
     });
     res.json(policy);
