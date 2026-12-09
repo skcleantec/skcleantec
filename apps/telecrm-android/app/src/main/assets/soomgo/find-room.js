@@ -18,8 +18,25 @@ var SGP = (function () {
 
   var DATE_RE = /(\d{4}-\d{2}-\d{2})/;
   var DATE_Q = /희망일|원하는\s*날짜|청소\s*날짜|이사\s*날짜|입주\s*날짜|날짜|언제|일정|희망\s*하|원하시는\s*날|원하는\s*날/;
-  var PYEONG_ANSWER = /(\d{1,4})\s*평/;
+  // 소수점 평수(24.5평)를 「5」로 자르지 않게 숫자 전체를 잡는다
+  var PYEONG_ANSWER = /(\d{1,4}(?:\.\d+)?)\s*평/;
   var PYEONG_BARE = /^(\d{1,4}(?:\.\d+)?)$/;
+  var AREA_IN_TEXT = /\d\s*(?:평|㎡|m²|m2|제곱|평방|헤베)/i;
+
+  /** 면적을 묻는 질문인가 — 「평일」 질문은 아니다. CRM(crmSoomgoImport.ts soomgoAreaQuestionScore)과 같은 말을 본다. */
+  function isAreaQuestion(q) {
+    var t = s(q).replace(/평일/g, '');
+    if (!t || /^\d/.test(t)) return false; // 「27평」 같은 답은 질문이 아니다
+    if (/희망/.test(t) && !/평수|평형|면적/.test(t)) return false;
+    return /평수|평형|면적|실평|몇\s*평|평\s*\(|크기|넓이|평을|평인|평이/.test(t) || /평$/.test(t);
+  }
+
+  /** 면적 답 — 고객이 적은 글 그대로 둔다(공급·전용·㎡·평대는 CRM 이 판단). 숫자가 없으면 버린다. */
+  function areaAnswer(a) {
+    var t = s(a).replace(/\s+/g, ' ');
+    if (!t || !/\d/.test(t)) return null;
+    return t.slice(0, 60);
+  }
   var COUNT_ANSWER = /(\d{1,2})/;
 
   function s(v) { return v == null ? '' : String(v).trim(); }
@@ -217,13 +234,9 @@ var SGP = (function () {
       else if (q.indexOf('베란다') >= 0) r.verandaCount = a;
       else if (q.indexOf('공간') >= 0 && (q.indexOf('항목') >= 0 || q.indexOf('카테고리') >= 0)) r.spaceItems = a;
       else if (q.indexOf('추가') >= 0 && q.indexOf('서비스') >= 0) r.extraServices = a;
-      else if (q.indexOf('평수') >= 0 || q.indexOf('공급면적') >= 0 || q.indexOf('평형') >= 0 || (q.indexOf('평') >= 0 && q.indexOf('희망') < 0)) {
-        pm = a.match(PYEONG_ANSWER);
-        if (pm) r.pyeong = pm[1];
-        else {
-          var bare = a.match(PYEONG_BARE);
-          r.pyeong = bare ? bare[1] : a.replace(/평/g, '').replace(/형/g, '').trim();
-        }
+      else if (isAreaQuestion(q)) {
+        // 면적 질문은 처음 것만 — 뒤의 다른 질문이 덮지 않게
+        if (!r.pyeong) r.pyeong = areaAnswer(a);
       } else if (q.indexOf('희망일') >= 0 || q.indexOf('날짜') >= 0 || q.indexOf('원하는 날짜') >= 0) {
         var dm = (q + ' ' + a).trim().match(DATE_RE);
         r.preferredDate = dm ? dm[1] : a || null;
@@ -236,7 +249,7 @@ var SGP = (function () {
       else if (!q) {
         if (/입주|이사/.test(a) && !r.serviceType) r.serviceType = a;
         else if (/아파트|빌라|주택|오피스/.test(a) && !r.buildingType) r.buildingType = a;
-        else if (PYEONG_ANSWER.test(a) && !r.pyeong) r.pyeong = a.match(PYEONG_ANSWER)[1];
+        else if (PYEONG_ANSWER.test(a) && !r.pyeong) r.pyeong = areaAnswer(a);
       }
     });
     var pd = dateFromPairs(pairs);
@@ -259,14 +272,8 @@ var SGP = (function () {
             if (dm2) r.preferredDate = dm2[1];
           }
         }
-        if (!r.pyeong) {
-          if ((q2 = s(pairs[i].question)) && (q2.indexOf('평수') >= 0 || q2.indexOf('공급면적') >= 0 || q2.indexOf('평형') >= 0) && PYEONG_BARE.test(a2)) {
-            r.pyeong = a2;
-            continue;
-          }
-          var pm2 = a2.match(PYEONG_ANSWER);
-          if (pm2) r.pyeong = pm2[1];
-        }
+        // 면적 질문이 없으면, 질문 없이 「24평」처럼 적힌 답만 본다 (다른 질문 답의 숫자는 쓰지 않는다)
+        if (!r.pyeong && !s(pairs[i].question) && PYEONG_ANSWER.test(a2)) r.pyeong = areaAnswer(a2);
       }
     }
     return r;
@@ -280,7 +287,9 @@ var SGP = (function () {
     if (s(raw.customerName)) p.customerName = s(raw.customerName);
     if (s(raw.region) && !p.region && isPlausibleRegion(s(raw.region))) p.region = s(raw.region);
     if (s(raw.preferredDate) && !p.preferredDate) p.preferredDate = s(raw.preferredDate);
-    if (raw.pyeong && !p.pyeong) p.pyeong = String(raw.pyeong);
+    // 화면 글 전체에서 처음 나온 「N평」(raw.pyeong)은 다른 질문·안내 문구 숫자일 수 있어 쓰지 않는다.
+    // 질문·답을 못 읽었을 때만 화면 글에서 면적 질문 바로 다음 줄을 본다.
+    if (!p.pyeong && !pairs.length) p.pyeong = areaFromRawText(raw.rawText);
     p.requestPairs = pairs;
     p.requestRawText = String(raw.rawText || '').slice(0, 4000);
     if (!p.preferredDate) {
@@ -289,6 +298,17 @@ var SGP = (function () {
     }
     if (isGarbage(p) && !(hasMeaningful(p) || p.customerName || p.pyeong)) return null;
     return p;
+  }
+
+  function areaFromRawText(text) {
+    var lines = String(text || '').split('\n').map(s).filter(Boolean);
+    for (var i = 0; i < lines.length - 1; i++) {
+      if (!isAreaQuestion(lines[i])) continue;
+      var next = lines[i + 1];
+      if (isBoilerplate(next) || isAreaQuestion(next)) continue;
+      if (AREA_IN_TEXT.test(next) || PYEONG_BARE.test(next)) return areaAnswer(next);
+    }
+    return null;
   }
 
   // ── 채팅방 글에서 전화·평수·주소 ──
@@ -308,7 +328,7 @@ var SGP = (function () {
       phone = digitsPhone(m[0]);
       if (phone.replace(/\D/g, '').length >= 10) break;
     }
-    var pm = joined.match(/(\d{1,4})\s*평/);
+    // 채팅 글의 「N평」은 우리 견적 안내·다른 방 미리보기 숫자가 섞여 평수로 쓰지 않는다 (요청서 면적 답만 쓴다)
     var address = null;
     var ADDR = /[가-힣]{2,}(?:시|군|구|동|로|길|아파트|APT|apt|빌라|타운)/;
     for (var i = 0; i < (texts || []).length; i++) {
@@ -319,7 +339,7 @@ var SGP = (function () {
         break;
       }
     }
-    return { phone: phone, pyeong: pm ? pm[1] : null, address: address, memo: null };
+    return { phone: phone, pyeong: null, address: address, memo: null };
   }
   function needsPhoneConsult(texts) {
     var j = (texts || []).filter(Boolean).join('\n');
@@ -402,7 +422,7 @@ var SGP = (function () {
     mergePayload: mergePayload, buildMemo: buildMemo, dateFromTexts: dateFromTexts, dateFromPairs: dateFromPairs,
     parseCount: parseCount, shapeRequestRaw: shapeRequestRaw, fieldsFromTexts: fieldsFromTexts,
     needsPhoneConsult: needsPhoneConsult, safePhoneFromText: safePhoneFromText, formatSafePhone: formatSafePhone,
-    queryAliases: queryAliases, pickByAddress: pickByAddress,
+    queryAliases: queryAliases, pickByAddress: pickByAddress, isAreaQuestion: isAreaQuestion,
   };
 })();
 if (typeof module !== 'undefined') module.exports = SGP;
