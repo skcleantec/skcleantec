@@ -9,6 +9,7 @@ import {
 import {
   getLatestTelecrmConsultationQuoteSummary,
   listSentTelecrmConsultationQuotes,
+  listSentTelecrmConsultationQuotesForCustomer,
   type TelecrmConsultationQuoteDto,
 } from './telecrmConsultationQuote.service.js';
 
@@ -271,23 +272,45 @@ async function resolveTelecrmCustomerByPhone(
     }),
     listSentTelecrmConsultationQuotes(tenantId, operatingCompanyId, phoneDigits, 10),
   ]);
-  const latestQuote = sentQuotes[0] ?? null;
 
-  const inquiries = inquiryRows
-    .filter(
-      (row) =>
-        phonesMatch(row.customerPhone, phoneDigits) ||
-        (row.customerPhone2 != null && phonesMatch(row.customerPhone2, phoneDigits)),
-    )
+  const matchedInquiryRows = inquiryRows.filter(
+    (row) =>
+      phonesMatch(row.customerPhone, phoneDigits) ||
+      (row.customerPhone2 != null && phonesMatch(row.customerPhone2, phoneDigits)),
+  );
+  const matchedFollowupRows = followupRows.filter(
+    (row) =>
+      phonesMatch(row.customerPhone, phoneDigits) ||
+      (row.customerPhone2 != null && phonesMatch(row.customerPhone2, phoneDigits)),
+  );
+  // 같은 고객의 다른 번호(일반 번호 ↔ 0504 안심번호)로 보낸 견적도 함께 — 이 번호로만 찾으면 빠진다
+  const customerPhones = new Set<string>([phoneDigits]);
+  for (const row of [...matchedInquiryRows.slice(0, 20), ...matchedFollowupRows.slice(0, 15)]) {
+    for (const p of [row.customerPhone, row.customerPhone2]) {
+      const d = normalizeKrPhoneDigits(p ?? '');
+      if (d.length >= 8) customerPhones.add(d);
+    }
+  }
+  const allSentQuotes =
+    customerPhones.size > 1 || matchedFollowupRows.length > 0 || matchedInquiryRows.length > 0
+      ? await listSentTelecrmConsultationQuotesForCustomer(
+          tenantId,
+          operatingCompanyId,
+          {
+            phones: [...customerPhones],
+            followupIds: matchedFollowupRows.slice(0, 15).map((row) => row.id),
+            inquiryIds: matchedInquiryRows.slice(0, 20).map((row) => row.id),
+          },
+          10,
+        ).catch(() => sentQuotes)
+      : sentQuotes;
+  const latestQuote = allSentQuotes[0] ?? null;
+
+  const inquiries = matchedInquiryRows
     .slice(0, 20)
     .map(serializeTelecrmInquiryBrief);
 
-  const followups = followupRows
-    .filter(
-      (row) =>
-        phonesMatch(row.customerPhone, phoneDigits) ||
-        (row.customerPhone2 != null && phonesMatch(row.customerPhone2, phoneDigits)),
-    )
+  const followups = matchedFollowupRows
     .slice(0, 15)
     .map((row) => ({
       id: row.id,
@@ -380,7 +403,7 @@ async function resolveTelecrmCustomerByPhone(
     followups,
     csReports,
     latestQuote,
-    sentQuotes,
+    sentQuotes: allSentQuotes,
   };
 }
 
