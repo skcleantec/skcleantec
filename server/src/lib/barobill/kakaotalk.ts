@@ -60,7 +60,7 @@ const KAKAO_ENV_NAMES = [
 
 export function missingBarobillKakaoEnv(): string[] {
   const missing: string[] = [];
-  if (!process.env.BAROBILL_CERTKEY?.trim()) missing.push('BAROBILL_CERTKEY');
+  if (!process.env.BAROBILL_CERTKEY?.trim() && !process.env.BAROBILL_KAKAO_CERTKEY?.trim()) missing.push('BAROBILL_CERTKEY');
   for (const name of KAKAO_ENV_NAMES) {
     if (!process.env[name]?.trim()) missing.push(name);
   }

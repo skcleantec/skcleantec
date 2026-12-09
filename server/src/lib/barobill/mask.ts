@@ -21,7 +21,8 @@ export function normalizeCorpNum(raw: string | null | undefined): string | null 
 export function redactSecrets(text: string, extra: readonly string[] = []): string {
   let out = text;
   const key = (process.env.BAROBILL_CERTKEY ?? '').trim();
-  const secrets = [key, ...extra].filter((s) => s.length >= 4);
+  const kakaoKey = (process.env.BAROBILL_KAKAO_CERTKEY ?? '').trim();
+  const secrets = [key, kakaoKey, ...extra].filter((s) => s.length >= 4);
   for (const secret of secrets) {
     if (out.includes(secret)) out = out.split(secret).join('[hidden]');
   }
