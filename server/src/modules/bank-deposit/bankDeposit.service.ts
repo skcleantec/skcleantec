@@ -1038,7 +1038,7 @@ export async function depositsForInquiry(db: Db, tenantId: string, inquiryId: st
   return { items: linked, cancelled };
 }
 
-const OPEN_FOLLOWUP = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'RESERVED'] as const;
+const OPEN_FOLLOWUP = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'RESERVED', 'CHAT'] as const;
 
 export async function searchDepositTargets(db: Db, tenantId: string, id: string, q: string) {
   const deposit = await db.bankDeposit.findFirst({

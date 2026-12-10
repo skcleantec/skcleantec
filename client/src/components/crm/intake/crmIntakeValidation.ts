@@ -3,7 +3,7 @@ import type { MarketerPermissionId } from '@shared/marketerPermissions';
 import { resolveCrmOutboundPhone } from '../../../utils/crmContactPhone';
 
 export function crmIntakeRequiredPermission(kind: CrmIntakeKind): MarketerPermissionId {
-  if (kind === 'requested' || kind === 'absent' || kind === 'hold') return 'followup.edit';
+  if (kind === 'requested' || kind === 'chat' || kind === 'absent' || kind === 'hold') return 'followup.edit';
   return 'inquiry.create';
 }
 
@@ -38,11 +38,12 @@ export function validateCrmIntakeForm(
 ): string | null {
   const hasPhone =
     values.contactPhone.trim().length > 0 || values.safePhone.trim().length > 0;
-  if (!values.contactUnknown && !hasPhone) {
+  // 「채팅」은 전화번호 없이 채팅으로만 상담 중인 고객 — 번호 없이 저장한다
+  if (!values.contactUnknown && !hasPhone && values.kind !== 'chat') {
     return '연락처 또는 안심번호를 입력해 주세요.';
   }
-  if (values.contactUnknown && !values.nickname.trim() && !values.customerName.trim()) {
-    return '전화번호 없음일 때는 닉네임 또는 고객명을 입력해 주세요.';
+  if ((values.contactUnknown || !hasPhone) && !values.nickname.trim() && !values.customerName.trim()) {
+    return '전화번호가 없을 때는 닉네임 또는 고객명을 입력해 주세요.';
   }
   if (values.kind === 'received' && !values.address.trim()) {
     return '예약완료는 주소가 필요합니다.';

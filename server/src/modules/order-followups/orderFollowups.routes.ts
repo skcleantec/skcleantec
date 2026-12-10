@@ -405,7 +405,7 @@ router.get('/', async (req, res) => {
   }
   /** 부재·보류 화면은 항상 부재/보류 상태만 조회한다. (대시보드 drill-down은 opsDrill로 예외) */
   const absHoldOnly: import('@prisma/client').Prisma.OrderFollowupWhereInput = {
-    status: { in: ['REQUESTED', 'ABSENT', 'ON_HOLD'] },
+    status: { in: ['REQUESTED', 'ABSENT', 'ON_HOLD', 'CHAT'] },
   };
   if (opsDrill && statusFilter) {
     where.status = statusFilter;

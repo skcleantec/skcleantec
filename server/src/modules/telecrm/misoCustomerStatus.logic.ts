@@ -3,7 +3,7 @@ export const MISO_CUSTOMER_ID_RE = /^\d{5,10}$/;
 export const MISO_CUSTOMER_LOOKUP_LIMIT = 50;
 
 /** 미소 「다른 업체 고용」 안내로 바꿀 수 있는, 아직 끝나지 않은 부재·보류 */
-export const MISO_OPEN_FOLLOWUP_STATUSES = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING'] as const;
+export const MISO_OPEN_FOLLOWUP_STATUSES = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'CHAT'] as const;
 
 /** 자동으로 바꾸지 않고 마케터에게 알릴 끝난·예약 상태 */
 export const MISO_CONFLICT_FOLLOWUP_STATUSES = ['RESERVED', 'FULFILLED'] as const;

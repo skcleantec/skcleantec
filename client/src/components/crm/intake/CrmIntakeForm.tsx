@@ -85,6 +85,7 @@ const KIND_OPTIONS: { value: CrmIntakeKind; label: string; hint: string }[] = [
   { value: 'absent', label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT, hint: '부재현황' },
   { value: 'hold', label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD, hint: '부재현황' },
   { value: 'requested', label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED, hint: '부재현황' },
+  { value: 'chat', label: `💬 ${ORDER_FOLLOWUP_STATUS_LABEL.CHAT}`, hint: '전화번호 없이 채팅으로 상담 중 — 번호가 없으면 자동으로 골라져요' },
   { value: 'deposit', label: ORDER_FOLLOWUP_STATUS_LABEL.DEPOSIT_PENDING, hint: '접수·부재 연동' },
   { value: 'reserved', label: ORDER_FOLLOWUP_STATUS_LABEL.RESERVED, hint: '접수·부재 연동' },
   { value: 'received', label: INQUIRY_STATUS_LABELS.RECEIVED, hint: '예약완료 접수' },
@@ -326,6 +327,23 @@ export function CrmIntakeForm({
   useEffect(() => {
     if (kind === 'received') setShowMore(true);
   }, [kind]);
+
+  // 전화번호가 없으면 처리 구분을 「채팅」으로 자동 선택 — 번호가 들어오면 자동으로 고른 것만 「부재」로 되돌린다
+  const autoChatRef = useRef(false);
+  const hasAnyPhone = [contactPhone, safePhone].some((p) => p.replace(/\D/g, '').length >= 4);
+  useEffect(() => {
+    setKind((prev) => {
+      if (!hasAnyPhone && prev === 'absent') {
+        autoChatRef.current = true;
+        return 'chat';
+      }
+      if (hasAnyPhone && prev === 'chat' && autoChatRef.current) {
+        autoChatRef.current = false;
+        return 'absent';
+      }
+      return prev;
+    });
+  }, [hasAnyPhone, formResetKey, lookupImportKey, soomgoImportFlashKey, initialFormDraft]);
 
   useEffect(() => {
     if (oneRoomLoft != null) return;
@@ -627,7 +645,10 @@ export function CrmIntakeForm({
               key={opt.value}
               type="button"
               title={opt.hint}
-              onClick={() => setKind(opt.value)}
+              onClick={() => {
+                autoChatRef.current = false;
+                setKind(opt.value);
+              }}
               disabled={saving}
               className={`inline-flex h-7 items-center rounded-lg border px-2 text-fluid-2xs font-semibold whitespace-nowrap transition-colors ${
                 kind === opt.value

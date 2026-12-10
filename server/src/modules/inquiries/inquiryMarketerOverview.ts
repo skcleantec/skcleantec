@@ -245,7 +245,7 @@ async function countFollowupsByMarketerToday(
       tenantId,
       createdAt: { gte: todayGte, lte: todayLte },
       createdById: { in: marketerIds },
-      status: { in: ['ABSENT', 'ON_HOLD', 'REQUESTED'] },
+      status: { in: ['ABSENT', 'ON_HOLD', 'REQUESTED', 'CHAT'] },
     },
     _count: { _all: true },
   });
@@ -264,7 +264,7 @@ async function countFollowupsByMarketerToday(
     const n = row._count._all;
     if (row.status === 'ABSENT') absent.set(uid, (absent.get(uid) ?? 0) + n);
     else if (row.status === 'ON_HOLD') hold.set(uid, (hold.get(uid) ?? 0) + n);
-    else if (row.status === 'REQUESTED') requested.set(uid, (requested.get(uid) ?? 0) + n);
+    else if (row.status === 'REQUESTED' || row.status === 'CHAT') requested.set(uid, (requested.get(uid) ?? 0) + n);
   }
   return { absent, hold, requested };
 }

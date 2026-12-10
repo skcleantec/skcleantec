@@ -454,7 +454,7 @@ export async function listTelecrmContactTimeline(
 
   for (const row of matchedFollowupRows) {
     const statusLabel = FOLLOWUP_STATUS_LABEL[row.status] ?? row.status;
-    const openStatus = row.status === 'ABSENT' || row.status === 'ON_HOLD' || row.status === 'REQUESTED';
+    const openStatus = row.status === 'ABSENT' || row.status === 'ON_HOLD' || row.status === 'REQUESTED' || row.status === 'CHAT';
     items.push({
       id: `followup:${row.id}`,
       kind: 'followup',

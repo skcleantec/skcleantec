@@ -4600,6 +4600,8 @@ enum OrderFollowupStatus {
   ON_HOLD
   RESERVED
   FULFILLED
+  /// 채팅 — 전화번호 없이 숨고·미소 채팅으로만 상담 중인 고객
+  CHAT
   /// 미소 안내 — 다른 업체를 고용함. 부재·보류 진행 목록에서는 처리 완료와 같이 빠진다.
   OTHER_COMPANY_HIRED
 }

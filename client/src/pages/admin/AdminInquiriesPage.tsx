@@ -69,6 +69,7 @@ import {
 import { InquiryDbMarketplaceBadge } from '../../components/admin/InquiryDbMarketplaceBadge';
 import type { OrderFormListSnapshot } from '@shared/orderFormListSnapshot';
 import { listOperatingCompanies, type OperatingCompanyItem } from '../../api/operatingCompanies';
+import { assignDistinctBrandColors } from '../../utils/operatingCompanyBadgeColors';
 import { listInquiryLeadSources } from '../../api/inquiryLeadSources';
 import { PreferredDateCalendarModal } from '../../components/admin/PreferredDateCalendarModal';
 import {
@@ -1202,6 +1203,20 @@ export function AdminInquiriesPage() {
     Array<{ id: string; label: string }>
   >([]);
   const [operatingCompanies, setOperatingCompanies] = useState<OperatingCompanyItem[]>([]);
+  /** 접수 목록 브랜드 배지 — 브랜드마다 서로 다른 진한 색 */
+  const brandVividMap = useMemo(
+    () =>
+      assignDistinctBrandColors(
+        [...operatingCompanies]
+          .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.sortOrder - b.sortOrder)
+          .map((c) => ({ id: c.id, badgeColorKey: c.config?.branding?.badgeColorKey ?? null })),
+      ),
+    [operatingCompanies],
+  );
+  const brandVividColor = useCallback(
+    (company: { id?: string | null } | null | undefined) => (company?.id ? brandVividMap.get(company.id) ?? null : null),
+    [brandVividMap],
+  );
   const [deleteTarget, setDeleteTarget] = useState<InquiryItem | null>(null);
   /** 미제출 행 — 고객 메시지·링크·새 창(접수 목록 통합 모달) */
   const [orderCustomerPreview, setOrderCustomerPreview] = useState<null | {
@@ -3548,7 +3563,7 @@ export function AdminInquiriesPage() {
                                 {item.inquiryNumber}
                               </span>
                             ) : null}
-                            <OperatingCompanyBadge company={item.operatingCompany} />
+                            <OperatingCompanyBadge company={item.operatingCompany} vividColorKey={brandVividColor(item.operatingCompany)} />
                       {item.tenantShare ? (
                         <TenantInquiryShareBadge share={item.tenantShare} compact />
                       ) : null}
@@ -4048,7 +4063,7 @@ export function AdminInquiriesPage() {
                       ) : null}
                       {item.operatingCompany ? (
                         <span className="mt-0.5 block">
-                          <OperatingCompanyBadge company={item.operatingCompany} />
+                          <OperatingCompanyBadge company={item.operatingCompany} vividColorKey={brandVividColor(item.operatingCompany)} />
                         </span>
                       ) : null}
                       {item.tenantShare ? (

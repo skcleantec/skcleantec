@@ -556,6 +556,10 @@ export async function createOrderForm(
     areaBasis?: string;
     /** 대기 접수 건 id — 연결 시 고객 제출로 동일 건이 접수로 전환 */
     pendingInquiryId?: string;
+    /** CRM 에서 불러온 부재·보류 건 — 발급하면 접수에 묶고 부재·보류 목록에서 내린다 */
+    followupId?: string;
+    /** CRM 팀장 전달 메모 — 접수 「마케터 메모」에 덧붙인다 */
+    teamLeaderMemo?: string;
     /** 대기 접수 연결 시 내부 고객 등급 — GOOD|NORMAL|BAD|SEVERE|ELDERLY */
     internalCustomerTone?: string;
     /** 사용할 발주서 양식(템플릿) id — 미지정 시 테넌트 기본 양식 */

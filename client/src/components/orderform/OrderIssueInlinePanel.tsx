@@ -51,6 +51,10 @@ export type CrmOrderIssueSeed = {
   crmQuoteBreakdown?: string;
   /** CRM 접수란의 유입경로 — 발주서 유입경로 초기값 */
   leadSource?: string;
+  /** CRM 에서 불러온 부재·보류 건 id — 발급하면 그 건을 부재·보류 목록에서 내린다 */
+  followupId?: string;
+  /** CRM 팀장 전달 메모 — 발급한 접수의 「마케터 메모」로 들어간다 */
+  teamLeaderMemo?: string;
 };
 
 export function OrderIssueInlinePanel({

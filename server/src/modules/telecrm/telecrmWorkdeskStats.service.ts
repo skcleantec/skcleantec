@@ -51,7 +51,7 @@ export async function getTelecrmWorkdeskStats(
       where: {
         tenantId,
         createdById: userId,
-        status: { in: ['ABSENT', 'ON_HOLD'] },
+        status: { in: ['ABSENT', 'ON_HOLD', 'CHAT'] },
         createdAt: { gte: range.gte, lte: range.lte },
       },
     }),

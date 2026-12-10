@@ -6,7 +6,9 @@ export type OrderFollowupStatus =
   | 'ON_HOLD'
   | 'RESERVED'
   | 'FULFILLED'
-  | 'OTHER_COMPANY_HIRED';
+  | 'OTHER_COMPANY_HIRED'
+  /** 전화번호 없이 숨고·미소 채팅으로만 상담 중 */
+  | 'CHAT';
 
 export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = {
   REQUESTED: '요청',
@@ -16,10 +18,12 @@ export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = 
   RESERVED: '입금 완료',
   FULFILLED: '처리 완료',
   OTHER_COMPANY_HIRED: '다른업체고용',
+  CHAT: '채팅',
 };
 
 export const ORDER_FOLLOWUP_STATUS_OPTIONS: { value: OrderFollowupStatus; label: string }[] = [
   { value: 'REQUESTED', label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED },
+  { value: 'CHAT', label: ORDER_FOLLOWUP_STATUS_LABEL.CHAT },
   { value: 'ABSENT', label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT },
   { value: 'DEPOSIT_PENDING', label: ORDER_FOLLOWUP_STATUS_LABEL.DEPOSIT_PENDING },
   { value: 'ON_HOLD', label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },

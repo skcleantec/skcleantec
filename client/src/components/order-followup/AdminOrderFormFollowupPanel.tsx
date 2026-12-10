@@ -289,6 +289,8 @@ function statusToneClass(status: OrderFollowupStatus): string {
       ? 'bg-blue-50 text-blue-900 border border-blue-200'
       : status === 'REQUESTED'
         ? 'bg-sky-50 text-sky-950 border border-sky-200'
+        : status === 'CHAT'
+          ? 'bg-violet-50 text-violet-900 border border-violet-300'
         : status === 'ON_HOLD'
           ? 'bg-amber-50 text-amber-950 border border-amber-200'
           : status === 'DEPOSIT_PENDING'
@@ -638,7 +640,8 @@ export function AdminOrderFormFollowupPanel({
       filterStatus !== '' &&
       filterStatus !== 'REQUESTED' &&
       filterStatus !== 'ABSENT' &&
-      filterStatus !== 'ON_HOLD'
+      filterStatus !== 'ON_HOLD' &&
+      filterStatus !== 'CHAT'
     ) {
       setFilterStatus('');
     }
@@ -820,6 +823,7 @@ export function AdminOrderFormFollowupPanel({
         { value: 'REQUESTED' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED },
         { value: 'ABSENT' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT },
         { value: 'ON_HOLD' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
+        { value: 'CHAT' as const, label: `💬 ${ORDER_FOLLOWUP_STATUS_LABEL.CHAT}` },
       ] as const,
     []
   );
@@ -830,6 +834,7 @@ export function AdminOrderFormFollowupPanel({
       (
         [
           'REQUESTED',
+          'CHAT',
           'ABSENT',
           'ON_HOLD',
           'DEPOSIT_PENDING',
