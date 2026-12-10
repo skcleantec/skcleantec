@@ -25,6 +25,30 @@ export type PaysisWindowRequest = {
   closeUrl: string;
 };
 
+/**
+ * 페이시스 구매자 이름 — 숫자·「/」가 섞인 이름(예: 「이슬기/미소 10시시작」)은 페이시스가 「데이터 검증에 실패하였습니다」로 막는다.
+ * 접수 고객명에 붙은 메모(「/미소」「10시시작」)를 떼고 한글·영문·공백만 남긴다. 비면 「고객」.
+ */
+export function paysisBuyerName(raw: string | null | undefined): string {
+  // 「/」「|」「,」 뒤와 첫 숫자부터는 메모(「/미소」「10시시작」)로 보고 뗀다
+  const head = (String(raw ?? '').split(/[\/|,]/)[0] ?? '').split(/[0-9]/)[0] ?? '';
+  const clean = head
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^가-힣A-Za-z ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (clean || '고객').slice(0, 20);
+}
+
+/** 페이시스 상품명 — 특수문자를 빼고 한글·영문·숫자·공백만 */
+export function paysisProductName(raw: string | null | undefined): string {
+  const clean = String(raw ?? '')
+    .replace(/[^가-힣A-Za-z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (clean || '청소서비스').slice(0, 40);
+}
+
 export async function requestPaysisPaymentWindow(
   input: PaysisWindowRequest,
 ): Promise<{ ok: true; redirectUrl: string } | { ok: false; message: string }> {
@@ -42,9 +66,9 @@ export async function requestPaysisPaymentWindow(
         mid: input.mid,
         type: input.type,
         amount: input.amount,
-        productName: input.productName.slice(0, 50),
+        productName: paysisProductName(input.productName),
         userId: input.userId.slice(0, 30),
-        userName: input.userName.slice(0, 50),
+        userName: paysisBuyerName(input.userName),
         orderNo: input.orderNo,
         hashValue,
         returnUrl: input.returnUrl,
