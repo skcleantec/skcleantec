@@ -2842,7 +2842,8 @@ export function CrmPage() {
     autoAppliedQuoteIdRef.current = pendingQuote.id;
     applyPendingQuote();
     const total = pendingQuote.payload.grandTotalWon;
-    toast.success(total ? `이 고객에게 잡아 둔 견적 ${total.toLocaleString('ko-KR')}원을 불러왔어요` : '이 고객에게 잡아 둔 견적을 불러왔어요');
+    const what = pendingQuote.status === 'SENT' ? '마지막으로 보낸 견적' : '잡아 둔 견적';
+    toast.success(total ? `이 고객에게 ${what} ${total.toLocaleString('ko-KR')}원을 불러왔어요` : `이 고객에게 ${what}을 불러왔어요`);
   }, [pendingQuote, quoteLines.length, baseEstimateOverrideWon, applyPendingQuote]);
 
   const leaderMemoKey = useMemo(() => {
