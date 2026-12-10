@@ -12,6 +12,7 @@ import {
 import { createPlatformTaxInvoiceAdapter } from '../../components/taxinvoice/taxInvoiceIssueAdapter';
 import { TaxInvoiceIssueWorkspace } from '../../components/taxinvoice/TaxInvoiceIssueWorkspace';
 import { ReceiptIssueSettingsModal } from '../../components/receipts/ReceiptIssueSettingsModal';
+import { ReceiptWalletStubProvider } from '../../components/wallet/ReceiptWalletProvider';
 import { ReceiptRowMenu } from '../../components/receipts/ReceiptRowMenu';
 import { BTN_PRIMARY, CARD_SECTION } from '../../utils/platformUi';
 import { ListPaginationBar } from '../../components/ui/ListPaginationBar';
@@ -175,6 +176,8 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
         <ReceiptIssueSettingsModal kind="taxinvoice" mode="platform" open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         {showForm ? (
           <div className="mt-4 border-t border-gray-100 pt-2">
+            {/* 플랫폼 명의 발행은 업체 지갑이 없다 — 빈 지갑으로 감싸야 발행 창이 열린다 */}
+            <ReceiptWalletStubProvider>
             <TaxInvoiceIssueWorkspace
               embedded
               adapter={platformAdapter}
@@ -194,6 +197,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
                 }).catch(() => undefined);
               }}
             />
+            </ReceiptWalletStubProvider>
           </div>
         ) : null}
       </section>
