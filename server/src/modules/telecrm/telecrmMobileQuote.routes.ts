@@ -6,7 +6,7 @@ import { prisma } from '../../lib/prisma.js';
 import { requireCrmWorkOperatingCompanyId, requireTelecrmTenant } from './telecrm.helpers.js';
 import { parseTelecrmConsultationQuotePayload } from './telecrmConsultationQuote.service.js';
 import { parseMobileQuotePyeong } from './telecrmMobileQuote.logic.js';
-import { prepareMobileQuote, recordMobileQuoteSent } from './telecrmMobileQuote.service.js';
+import { findLastSentQuoteForChat, prepareMobileQuote, recordMobileQuoteSent } from './telecrmMobileQuote.service.js';
 
 const router = Router();
 router.use(authMiddleware, staffMarketerRoleOnly);
@@ -28,8 +28,25 @@ router.post('/prepare', requireStaffPermission('crm.view', 'crm.settings'), asyn
   }
   const user = (req as unknown as { user: AuthPayload }).user;
   const me = await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null);
+  // 이 고객에게 마지막으로 보낸 견적 — 평수가 같으면 그 금액으로 맞춘다(PC 처럼 한 번 준 견적은 고정). useLast=false 면 AI 견적
+  const lastPlatform = b.platform === 'miso' ? 'miso' : b.platform === 'soomgo' ? 'soomgo' : null;
+  const lastChatId = String(b.chatId ?? '').replace(/\D/g, '');
+  const lastSent =
+    lastPlatform && lastChatId.length >= 3
+      ? await findLastSentQuoteForChat(tenantId, operatingCompanyId, {
+          platform: lastPlatform,
+          chatId: lastChatId,
+          nickname: str(b.nickname, 64),
+          phone: str(b.phone, 32),
+        }).catch(() => null)
+      : null;
+  const manualWon = num(b.amountWon);
+  const samePyeong = lastSent?.pyeong == null || parseMobileQuotePyeong(lastSent.pyeong) === pyeong;
+  const useLast = !manualWon && b.useLast !== false && lastSent?.totalWon && samePyeong ? lastSent.totalWon : null;
   try {
     const result = await prepareMobileQuote(tenantId, operatingCompanyId, {
+      amountWon: manualWon && manualWon > 0 ? manualWon : useLast,
+      amountSource: manualWon && manualWon > 0 ? 'manual' : useLast ? 'last' : null,
       pyeong,
       propertyType: str(b.propertyType, 64),
       isOneRoom: b.isOneRoom === true,
@@ -42,7 +59,7 @@ router.post('/prepare', requireStaffPermission('crm.view', 'crm.settings'), asyn
       nickname: str(b.nickname, 64),
       marketerName: me?.name ?? null,
     });
-    res.json({ ...result, pyeong, operatingCompanyId });
+    res.json({ ...result, pyeong, operatingCompanyId, lastSent });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '견적을 계산하지 못했어요.' });
   }

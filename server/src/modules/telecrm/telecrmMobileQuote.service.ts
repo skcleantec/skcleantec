@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 /**
  * 마케터 앱 숨고·미소 채팅방 「견적보내기」
  *  - prepare: 평수(와 구조) → AI 견적 금액 → 브랜드 「견적보내기」 서식에 채운 글
@@ -33,12 +34,18 @@ export type MobileQuotePrepareInput = {
   customerName?: string | null;
   nickname?: string | null;
   marketerName?: string | null;
+  /** 이 금액으로 보낸다(지난번 보낸 금액·직접 넣은 금액). 없으면 AI 견적 */
+  amountWon?: number | null;
+  /** amountWon 이 어디서 왔는지 — last: 지난번 보낸 금액 / manual: 직접 */
+  amountSource?: 'last' | 'manual' | null;
 };
 
 export type MobileQuotePrepareResult = {
   totalWon: number;
   /** ai: AI 견적 / basic: 평당 단가(설정)로 계산 */
-  source: 'ai' | 'basic';
+  source: 'ai' | 'basic' | 'last' | 'manual';
+  /** 금액을 지난번·직접 금액으로 맞췄을 때 참고로 보여 줄 AI(또는 평당) 금액 */
+  aiWon: number | null;
   parts: { label: string; amountWon: number }[];
   steps: SoomgoMessageStep[];
   /** 「견적보내기」 서식이 없거나 꺼져 있으면 false — 앱은 견적 글만 보낸다 */
@@ -65,7 +72,7 @@ export async function prepareMobileQuote(
   }).catch(() => null);
 
   let totalWon = ai?.amountWon ?? 0;
-  let source: 'ai' | 'basic' = 'ai';
+  let source: MobileQuotePrepareResult['source'] = 'ai';
   let parts = (ai?.parts ?? []).map((p) => ({ label: p.label, amountWon: p.amountWon }));
   if (!(totalWon > 0)) {
     // 배운 예약이 없으면 PC 와 같이 평당 단가 × 평수(최소 금액)
@@ -73,6 +80,13 @@ export async function prepareMobileQuote(
     totalWon = computeEstimateTotalFromPyeong(input.pyeong, config.pricePerPyeong, config.minimumTotalAmount);
     source = 'basic';
     parts = totalWon > 0 ? [{ label: `${input.pyeong}평 기본(평당 ${config.pricePerPyeong.toLocaleString('ko-KR')}원)`, amountWon: totalWon }] : [];
+  }
+  const aiWon = totalWon > 0 ? totalWon : null;
+  const fixed = input.amountWon != null && Number.isFinite(input.amountWon) ? Math.round(input.amountWon) : 0;
+  if (fixed > 0) {
+    totalWon = fixed;
+    source = input.amountSource === 'last' ? 'last' : 'manual';
+    parts = [{ label: source === 'last' ? '지난번 보낸 금액' : '직접 넣은 금액', amountWon: fixed }];
   }
   if (!(totalWon > 0)) throw new Error('견적 금액을 계산하지 못했어요. 평수를 확인해 주세요.');
 
@@ -91,7 +105,7 @@ export async function prepareMobileQuote(
   const steps: SoomgoMessageStep[] = presetReady
     ? fillMobileQuoteSteps(preset!.steps as SoomgoMessageStep[], ctx)
     : [{ type: 'text', text: payload.copyText }];
-  return { totalWon, source, parts, steps, presetReady, paybackWon, payload };
+  return { totalWon, source, aiWon: fixed > 0 ? aiWon : null, parts, steps, presetReady, paybackWon, payload };
 }
 
 export type MobileQuoteSentInput = {
@@ -167,4 +181,40 @@ export async function recordMobileQuoteSent(
       inquiryId: inquiry?.id ?? followup?.inquiryId ?? null,
     },
   );
+}
+
+
+/** 이 채팅 고객에게 마지막으로 보낸 견적 — 앱 견적보내기 창 위에 보여 실수로 다른 금액을 보내지 않게 */
+export async function findLastSentQuoteForChat(
+  tenantId: string,
+  operatingCompanyId: string,
+  input: { platform: 'soomgo' | 'miso'; chatId: string; nickname?: string | null; phone?: string | null },
+): Promise<{ totalWon: number | null; pyeong: string | null; at: string; byName: string | null } | null> {
+  const { followup, inquiry } = await findChatCustomer(tenantId, operatingCompanyId, input.platform, input.chatId, input.nickname ?? '');
+  const keys = new Set<string>();
+  const chatKey = mobileQuoteChatKey(input.platform, input.chatId);
+  if (chatKey) keys.add(chatKey);
+  for (const p of [input.phone, followup?.customerPhone, followup?.customerPhone2, inquiry?.customerPhone, inquiry?.customerPhone2]) {
+    const d = normalizeKrPhoneDigits(p ?? '');
+    if (d.length >= 8) keys.add(d);
+  }
+  const or: Prisma.TelecrmConsultationQuoteWhereInput[] = [];
+  if (keys.size) or.push({ phone: { in: [...keys] } });
+  if (followup?.id) or.push({ followupId: followup.id });
+  if (inquiry?.id) or.push({ inquiryId: inquiry.id });
+  if (!or.length) return null;
+  const row = await prisma.telecrmConsultationQuote.findFirst({
+    where: { tenantId, operatingCompanyId, status: 'SENT', OR: or },
+    orderBy: { updatedAt: 'desc' },
+    select: { payload: true, updatedAt: true, createdBy: { select: { name: true } } },
+  });
+  if (!row) return null;
+  const pl = (row.payload ?? {}) as { grandTotalWon?: unknown; pyeong?: unknown };
+  const total = typeof pl.grandTotalWon === 'number' && Number.isFinite(pl.grandTotalWon) ? Math.round(pl.grandTotalWon) : null;
+  return {
+    totalWon: total,
+    pyeong: typeof pl.pyeong === 'string' && pl.pyeong.trim() ? pl.pyeong.trim() : null,
+    at: row.updatedAt.toISOString(),
+    byName: row.createdBy?.name ?? null,
+  };
 }

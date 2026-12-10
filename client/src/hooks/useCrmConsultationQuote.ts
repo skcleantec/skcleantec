@@ -80,6 +80,8 @@ export function useCrmConsultationQuote({
           if (!sent && alt?.latestSent) sent = alt.latestSent;
         }
         setLatestSentQuote(sent);
+        // 잡아 둔 견적이 없으면 마지막으로 보낸 견적을 불러와 고정한다(마케터가 다른 금액을 실수로 안내하지 않게)
+        if (!candidate && sent) candidate = sent;
         setPendingQuote(candidate && !hasLocalContent ? candidate : null);
       } catch {
         setPendingQuote(null);

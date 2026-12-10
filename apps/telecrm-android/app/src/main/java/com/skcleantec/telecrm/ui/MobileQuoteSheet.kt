@@ -49,6 +49,8 @@ class MobileQuoteSheet(
     private lateinit var pyeongIn: EditText
     private lateinit var roomIn: EditText
     private lateinit var bathIn: EditText
+    /** 보낼 금액(선택) — 비우면 지난번 보낸 금액(같은 평수) 또는 AI 견적 */
+    private lateinit var amountIn: EditText
     private lateinit var result: LinearLayout
     private lateinit var sendBtn: TextView
     private lateinit var calcBtn: TextView
@@ -90,8 +92,10 @@ class MobileQuoteSheet(
         inputs.addView(labeled("방", roomIn), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = DetailKit.dp(c, 6) })
         inputs.addView(labeled("화장실", bathIn), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = DetailKit.dp(c, 6) })
         box.addView(inputs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = DetailKit.dp(c, 10) })
+        amountIn = field("비우면 지난 견적·AI 견적", InputType.TYPE_CLASS_NUMBER)
+        box.addView(labeled("보낼 금액(원) — 직접 정할 때만", amountIn), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = DetailKit.dp(c, 8) })
 
-        calcBtn = DetailKit.button(c, "견적 계산", heightDp = 38) { runPrepare() }
+        calcBtn = DetailKit.button(c, "견적 계산·미리보기", heightDp = 38) { runPrepare() }
         box.addView(DetailKit.buttonRow(c, calcBtn))
         result = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         box.addView(result)
@@ -160,7 +164,7 @@ class MobileQuoteSheet(
         }
     }
 
-    private fun runPrepare() {
+    private fun runPrepare(useLast: Boolean = true) {
         if (busy) return
         val py = pyeongIn.text.toString().trim()
         if (py.isBlank()) {
@@ -179,6 +183,12 @@ class MobileQuoteSheet(
         bathIn.text.toString().toIntOrNull()?.let { body.put("bathroomCount", it) }
         buildingType?.let { body.put("propertyType", it) }
         brandId?.takeIf { it.isNotBlank() }?.let { body.put("operatingCompanyId", it) }
+        // 지난번 보낸 견적을 찾고(같은 평수면 그 금액으로 고정), 직접 넣은 금액이 있으면 그 금액
+        body.put("platform", platform)
+        chatId?.let { body.put("chatId", it) }
+        phone?.let { body.put("phone", it) }
+        amountIn.text.toString().filter { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }?.let { body.put("amountWon", it) }
+        body.put("useLast", useLast)
         val t = token ?: return
         io.execute {
             val res = api.mobileQuotePrepare(t, body)
@@ -187,7 +197,7 @@ class MobileQuoteSheet(
                 res.onSuccess { j ->
                     prepared = j
                     renderPrepared(j)
-                    setBusy(false, "보낼 글을 확인하고 「고객에게 보내기」를 누르세요.")
+                    setBusy(false, "아래 미리보기를 확인하고 「고객에게 보내기」를 누르세요.")
                 }.onFailure {
                     setBusy(false, it.message ?: "견적을 계산하지 못했어요")
                 }
@@ -199,10 +209,38 @@ class MobileQuoteSheet(
         val c = activity
         result.removeAllViews()
         val total = j.optInt("totalWon", 0)
+        // 지난번 보낸 견적 — 마케터가 다른 금액을 실수로 보내지 않게 맨 위에
+        val last = j.optJSONObject("lastSent")
+        val lastWon = last?.optInt("totalWon", 0)?.takeIf { it > 0 }
+        if (last != null) {
+            val whenTxt = TelecrmDateFormat.dateTime(last.optString("at"))
+            val by = last.optString("byName").takeIf { it.isNotBlank() && it != "null" }
+            result.addView(DetailKit.text(
+                c,
+                listOfNotNull("지난번 보낸 견적", whenTxt.takeIf { it.isNotBlank() }, by, lastWon?.let { DetailKit.won(it) }).joinToString(" · "),
+                12f, Color.parseColor("#1E3A8A"), bold = true,
+            ).apply {
+                background = DetailKit.rounded(Color.parseColor("#DBEAFE"), 8, c)
+                setPadding(DetailKit.dp(c, 10), DetailKit.dp(c, 6), DetailKit.dp(c, 10), DetailKit.dp(c, 6))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = DetailKit.dp(c, 10) })
+        }
         result.addView(DetailKit.text(c, DetailKit.won(total), 22f, DetailKit.INK, bold = true).apply {
             setPadding(0, DetailKit.dp(c, 10), 0, 0)
         })
-        val src = if (j.optString("source") == "ai") "AI 견적" else "평당 단가 견적(배운 예약 없음)"
+        if (lastWon != null && lastWon != total) {
+            result.addView(DetailKit.text(c, "⚠ 지난번 보낸 금액(${DetailKit.won(lastWon)})과 달라요. 맞는지 꼭 확인해 주세요.", 12f, Color.parseColor("#B91C1C"), bold = true))
+        }
+        val aiWon = j.optInt("aiWon", 0)
+        if (j.optString("source") == "last") {
+            result.addView(DetailKit.text(c, "지난번 보낸 금액으로 맞췄어요" + (if (aiWon > 0) " (AI 견적은 ${DetailKit.won(aiWon)})" else ""), 11f, DetailKit.MUTED))
+            result.addView(DetailKit.buttonRow(c, DetailKit.button(c, "AI 견적으로 다시 계산", heightDp = 32) { runPrepare(useLast = false) }))
+        }
+        val src = when (j.optString("source")) {
+            "ai" -> "AI 견적"
+            "last" -> "지난번 보낸 금액"
+            "manual" -> "직접 넣은 금액" + (if (aiWon > 0) " (AI 견적 ${DetailKit.won(aiWon)})" else "")
+            else -> "평당 단가 견적(배운 예약 없음)"
+        }
         val payback = j.optInt("paybackWon", 0)
         result.addView(DetailKit.text(c, listOf(src, if (payback > 0) "페이백 ${DetailKit.won(payback)}" else "").filter { it.isNotBlank() }.joinToString(" · "), 11f, DetailKit.MUTED))
         val parts = j.optJSONArray("parts")
@@ -232,17 +270,36 @@ class MobileQuoteSheet(
                 }
             }
         }
+        result.addView(DetailKit.text(c, "미리보기 — 고객에게 이렇게 보내져요", 11f, DetailKit.MUTED, bold = true).apply {
+            setPadding(0, DetailKit.dp(c, 10), 0, 0)
+        })
         result.addView(DetailKit.text(c, preview.toString(), 13f, DetailKit.INK).apply {
             background = DetailKit.rounded(Color.parseColor("#F1F5F9"), 10, c)
             setPadding(DetailKit.dp(c, 10), DetailKit.dp(c, 8), DetailKit.dp(c, 10), DetailKit.dp(c, 8))
             setLineSpacing(0f, 1.15f)
             setTextIsSelectable(true)
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = DetailKit.dp(c, 8)
+            topMargin = DetailKit.dp(c, 4)
         })
     }
 
+    /** 보내기 전 한 번 더 — 금액과 미리보기를 보여 주고 확인 */
     private fun runSend() {
+        val j = prepared ?: return
+        if (busy) return
+        val total = j.optInt("totalWon", 0)
+        val lastWon = j.optJSONObject("lastSent")?.optInt("totalWon", 0)?.takeIf { it > 0 }
+        val first = (j.optJSONArray("steps")?.optJSONObject(0)?.optString("text")).orEmpty().take(400)
+        val warn = if (lastWon != null && lastWon != total) "\n\n⚠ 지난번 보낸 금액 ${DetailKit.won(lastWon)}과 달라요." else ""
+        AlertDialog.Builder(activity)
+            .setTitle("${DetailKit.won(total)}으로 보낼까요?")
+            .setMessage(first + warn)
+            .setPositiveButton("보내기") { _, _ -> doSend() }
+            .setNegativeButton("다시 볼게요", null)
+            .show()
+    }
+
+    private fun doSend() {
         val j = prepared ?: return
         val id = chatId ?: return
         if (busy) return
