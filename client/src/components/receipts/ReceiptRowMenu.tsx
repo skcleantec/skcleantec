@@ -17,6 +17,7 @@ export function ReceiptRowMenu({
   onCancel,
   onLinkInquiry,
   onModify,
+  onReissue,
   compact = false,
   mailUrlResolver,
 }: {
@@ -30,6 +31,8 @@ export function ReceiptRowMenu({
   onCancel: () => void;
   onLinkInquiry?: () => void;
   onModify?: () => void;
+  /** 취소된 건 — 같은 내용으로 새로 발행 */
+  onReissue?: () => void;
   /** 표 작업 칸: ⋯ 28px */
   compact?: boolean;
   /** 제공 시 tenant 기본 mail-url 대신 이 resolver 사용 */
@@ -49,6 +52,12 @@ export function ReceiptRowMenu({
               <button type="button" className={ITEM} disabled={cancelling} onClick={() => { close(); onCancel(); }}>
                 {cancelling ? '취소 중…' : '발급 취소'}
               </button>
+            </>
+          ) : null}
+          {onReissue ? (
+            <>
+              <div className="my-1 border-t border-slate-200" />
+              <button type="button" className={ITEM} onClick={() => { close(); onReissue(); }}>이 내용으로 다시 발행</button>
             </>
           ) : null}
           {onModify ? (
