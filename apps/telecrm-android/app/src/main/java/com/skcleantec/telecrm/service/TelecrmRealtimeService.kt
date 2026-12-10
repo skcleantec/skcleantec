@@ -29,10 +29,15 @@ class TelecrmRealtimeService : Service() {
     private val tokenStore by lazy { TokenStore.get(this) }
     private val apiClient by lazy { ApiClient.fromContext(this) }
     private val webSocketClient = InboxWebSocketClient { json ->
-        when (json.optString("type")) {
-            "telecrm:dispatch" -> TelecrmDispatchRouter.route(this, TelecrmDispatchRouter.fromJson(json))
-            "telecrm:soomgo-read", "telecrm:alert" -> TelecrmNotificationHelper.showAutobotAlert(this, json)
-            else -> AppEventBus.handlePayload(json)
+        // 알림 한 건이 잘못돼도 앱이 죽어 PC 통화 연결까지 끊기지 않게 — 통화는 따로 먼저 처리한다
+        try {
+            when (json.optString("type")) {
+                "telecrm:dispatch" -> TelecrmDispatchRouter.route(this, TelecrmDispatchRouter.fromJson(json))
+                "telecrm:soomgo-read", "telecrm:alert" -> TelecrmNotificationHelper.showAutobotAlert(this, json)
+                else -> AppEventBus.handlePayload(json)
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("TelecrmRealtime", "message failed: ${json.optString("type")}", e)
         }
     }
     private var pollJob: Job? = null

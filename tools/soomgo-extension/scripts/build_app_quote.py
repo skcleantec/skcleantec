@@ -224,6 +224,7 @@ window.__cbSgRun = function (id, cmd, args) {
   var p = cmd === 'extract' ? extractRoom()
     : cmd === 'sendText' ? sendText(args.text, args.chatId)
     : cmd === 'sendImages' ? sendImages(args.files, args.chatId)
+    : cmd === 'header' ? Promise.resolve({ ok: true, chatId: chatIdNow(), name: (function () { try { var h = SG.getHeaderName(); return typeof h === 'string' ? h.trim() : ''; } catch (e) { return ''; } })() })
     : Promise.resolve({ ok: false, error: '모르는 요청' });
   p.then(function (r) { window.__cbSgJobs[id] = r || { ok: false }; },
     function (e) { window.__cbSgJobs[id] = { ok: false, error: String((e && e.message) || e) }; });

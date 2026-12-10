@@ -12,7 +12,7 @@ import androidx.core.net.toUri
 /** 갤럭시·Android 14+ — full-screen 알림·배터리 최적화 안내 */
 object TelecrmDeviceHints {
     fun canUseFullScreenIntent(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
         val nm = context.getSystemService(android.app.NotificationManager::class.java) ?: return false
         return nm.canUseFullScreenIntent()
     }

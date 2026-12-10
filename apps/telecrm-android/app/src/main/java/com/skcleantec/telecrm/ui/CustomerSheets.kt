@@ -535,10 +535,11 @@ object CustomerSheets {
             items.forEachIndexed { i, p ->
                 val chip = phraseChip(c, i + 1, p.label)
                 chip.setOnClickListener {
-                    copy(c, p.text, "「${p.label}」 복사했어요")
+                    val filled = TelecrmPhrasePlaceholders.fill(c, p.text, nickname = t.name, customerName = t.name)
+                    copy(c, filled.text, "「${p.label}」 복사했어요" + TelecrmPhrasePlaceholders.leftoverNote(filled.leftover))
                     chips.forEachIndexed { j, v -> styleChip(c, v, j == i) }
-                    showPicked(if (p.imageCount > 0) "${p.text}\n(사진 ${p.imageCount}장은 PC·모바일 CRM에서 보내 주세요)" else p.text)
-                    picked = p.text
+                    showPicked(if (p.imageCount > 0) "${filled.text}\n(사진 ${p.imageCount}장은 PC·모바일 CRM에서 보내 주세요)" else filled.text)
+                    picked = filled.text
                     activity.lifecycleScope.launch(Dispatchers.IO) { api.markMessagePresetUsed(token, p.id) }
                 }
                 chips += chip

@@ -239,6 +239,8 @@ class MisoWebActivity : AppCompatActivity() {
 
     /** 미소 채팅방 메시지 칸에 글을 넣는다(이미 쓴 글이 있으면 다음 줄에). 보내지는 않는다 */
     private fun putIntoMessageBox(p: com.skcleantec.telecrm.ui.CustomerSheets.Preset, api: com.skcleantec.telecrm.api.ApiClient, token: String) {
+        val filled = com.skcleantec.telecrm.ui.TelecrmPhrasePlaceholders.fill(this, p.text, nickname = currentRoomName)
+        val note = com.skcleantec.telecrm.ui.TelecrmPhrasePlaceholders.leftoverNote(filled.leftover)
         val js = """
 (function(t){
   var list=[].slice.call(document.querySelectorAll('textarea, input[type=text], input:not([type]), [contenteditable=true]'))
@@ -257,15 +259,15 @@ class MisoWebActivity : AppCompatActivity() {
   el.dispatchEvent(new Event('change',{bubbles:true}));
   try{ el.setSelectionRange(el.value.length, el.value.length); }catch(e){}
   return 'ok';
-})(${JSONObject.quote(p.text)})
+})(${JSONObject.quote(filled.text)})
 """.trimIndent()
         web.evaluateJavascript(js) { r ->
             if (r?.contains("ok") == true) {
                 val tip = if (p.imageCount > 0) " · 사진 ${p.imageCount}장은 📎로 첨부해 주세요" else ""
-                android.widget.Toast.makeText(this, "「${p.label}」 넣었어요$tip", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(this, "「${p.label}」 넣었어요$tip$note", if (note.isBlank()) android.widget.Toast.LENGTH_SHORT else android.widget.Toast.LENGTH_LONG).show()
                 Thread { api.markMessagePresetUsed(token, p.id) }.start()
             } else {
-                com.skcleantec.telecrm.ui.CustomerSheets.copy(this, p.text, "메시지 칸을 못 찾아 복사했어요 — 칸을 길게 눌러 붙여 넣어 주세요")
+                com.skcleantec.telecrm.ui.CustomerSheets.copy(this, filled.text, "메시지 칸을 못 찾아 복사했어요 — 칸을 길게 눌러 붙여 넣어 주세요")
             }
         }
     }
@@ -863,7 +865,7 @@ class MisoWebActivity : AppCompatActivity() {
                 status == "OTHER_COMPANY_HIRED" -> "hired"
                 kind == "inquiry" || status == "RESERVED" -> "contract"
                 status == "FULFILLED" -> "done"
-                status == "ABSENT" || status == "ON_HOLD" -> "warn"
+                status == "ABSENT" || status == "ON_HOLD" || status == "CHAT" -> "warn"
                 else -> "crm"
             }
             val label = r.optString("statusLabel").let { if (kind == "inquiry") "예약 · $it" else it }.take(12)

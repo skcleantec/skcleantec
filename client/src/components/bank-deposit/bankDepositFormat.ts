@@ -44,6 +44,7 @@ const TARGET_STATUS_LABEL: Record<string, string> = {
   RESERVED: '예약완료',
   FULFILLED: '접수됨',
   OTHER_COMPANY_HIRED: '다른업체고용',
+  CHAT: '채팅',
 };
 
 export function targetStatusLabel(target: 'inquiry' | 'followup', status: string | null | undefined): string {

@@ -615,7 +615,7 @@ class SoomgoWebActivity : AppCompatActivity() {
                 }
                 items.forEachIndexed { i, p ->
                     val chip = CustomerSheets.phraseChip(this, i + 1, p.label)
-                    chip.setOnClickListener { putIntoMessageBox(p.text, p.label, p.imageCount) }
+                    chip.setOnClickListener { fillThenPut(p.text, p.label, p.imageCount) }
                     phraseStrip.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)).apply {
                         if (i > 0) marginStart = dp(6)
                     })
@@ -624,7 +624,20 @@ class SoomgoWebActivity : AppCompatActivity() {
         }.start()
     }
 
-    private fun putIntoMessageBox(text: String, label: String, imageCount: Int) {
+    /** 치환코드({닉네임}·{마케터명} …)가 있으면 이 방 고객 이름을 읽어 채운 뒤 넣는다 */
+    private fun fillThenPut(text: String, label: String, imageCount: Int) {
+        if (!text.contains('{')) {
+            putIntoMessageBox(text, label, imageCount)
+            return
+        }
+        runQuoteJob("header", JSONObject(), 4000) { r ->
+            val name = r?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+            val filled = com.skcleantec.telecrm.ui.TelecrmPhrasePlaceholders.fill(this, text, nickname = name)
+            putIntoMessageBox(filled.text, label, imageCount, com.skcleantec.telecrm.ui.TelecrmPhrasePlaceholders.leftoverNote(filled.leftover))
+        }
+    }
+
+    private fun putIntoMessageBox(text: String, label: String, imageCount: Int, extraNote: String = "") {
         val js = """
 (function(t){
   var el=document.querySelector('textarea[name="message-input"], textarea.message-input')||document.querySelector('textarea');
@@ -639,7 +652,7 @@ class SoomgoWebActivity : AppCompatActivity() {
         web.evaluateJavascript(js) { r ->
             if (r?.contains("ok") == true) {
                 val tip = if (imageCount > 0) " · 사진 ${imageCount}장은 직접 첨부해 주세요" else ""
-                Toast.makeText(this, "「$label」 넣었어요$tip", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "「$label」 넣었어요$tip$extraNote", if (extraNote.isBlank()) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
             } else {
                 CustomerSheets.copy(this, text, "채팅방 입력칸을 못 찾아 복사했어요")
             }

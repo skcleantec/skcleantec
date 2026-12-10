@@ -34,6 +34,7 @@ const STATUS_GROUPS: StatusGroup[] = [
       { value: 'ABSENT' },
       { value: 'DEPOSIT_PENDING', note: '접수(입금대기)도 함께' },
       { value: 'ON_HOLD' },
+      { value: 'CHAT', note: '채팅으로 상담 중' },
     ],
   },
   { title: '서비스 접수로', tone: 'blue', items: [{ value: 'RESERVED', note: '서비스 접수 생성' }] },
@@ -42,6 +43,7 @@ const STATUS_GROUPS: StatusGroup[] = [
 
 const KIND_BY_STATUS: Partial<Record<OrderFollowupStatus, CrmIntakeKind>> = {
   REQUESTED: 'requested',
+  CHAT: 'chat',
   ABSENT: 'absent',
   ON_HOLD: 'hold',
   DEPOSIT_PENDING: 'deposit',

@@ -127,6 +127,7 @@ const FOLLOWUP_STATUS_LABEL: Record<string, string> = {
   RESERVED: '입금 완료',
   FULFILLED: '처리 완료',
   OTHER_COMPANY_HIRED: '다른업체고용',
+  CHAT: '채팅',
 };
 
 function callStatusTitle(status: string, direction: string): string {

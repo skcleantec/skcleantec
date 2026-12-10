@@ -161,7 +161,8 @@ object TelecrmNotificationHelper {
             .setContentIntent(contentPending)
             .setFullScreenIntent(fullScreenPending, true)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // 「전체 화면 알림」 허용 여부는 안드로이드 14부터 따로 있다(12·13에서 부르면 앱이 죽는다)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (nm?.canUseFullScreenIntent() != true) {
                 builder.setFullScreenIntent(null, false)
@@ -207,7 +208,8 @@ object TelecrmNotificationHelper {
             .setContentIntent(contentPending)
             .setFullScreenIntent(fullScreenPending, true)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // 「전체 화면 알림」 허용 여부는 안드로이드 14부터 따로 있다(12·13에서 부르면 앱이 죽는다)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = context.getSystemService(NotificationManager::class.java)
             if (nm?.canUseFullScreenIntent() != true) {
                 builder.setFullScreenIntent(null, false)
