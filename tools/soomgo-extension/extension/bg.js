@@ -257,11 +257,14 @@ async function status(opts) {
   const loggedIn = isProSession(url);
   let account = loggedIn ? (await runSafe(t.id, readAccountInPage)) || null : null;
   if (loggedIn && cur?.key) {
-    if (account && (await accountFitsBrand(cur.key, account))) await rememberAccount(cur.key, account);
+    const okId = await userIdFits(cur.key, await soomgoUserId());
+    if (account && okId !== false && (await accountFitsBrand(cur.key, account))) await rememberAccount(cur.key, account);
     else account = ((await chrome.storage.local.get('brandAccounts')).brandAccounts || {})[cur.key] || null; // 채팅방 화면엔 계정 그림이 없다
   }
   // 이 브랜드가 아닌 다른 브랜드 계정으로 로그인돼 있으면 「로그인 안 됨」으로 보고 일을 막는다(엉뚱한 계정으로 보내지 않게)
-  const wrongAccount = Boolean(loggedIn && account && cur?.key && !(await accountFitsBrand(cur.key, account)));
+  const idFit = loggedIn && cur?.key ? await userIdFits(cur.key, await soomgoUserId()) : null;
+  const wrongAccount =
+    idFit === false || Boolean(idFit === null && loggedIn && account && cur?.key && !(await accountFitsBrand(cur.key, account)));
   // CRM 이 상태를 너무 자주 물어도(예전 CRM 화면 오류: 1초에 수백 번) 숨고 화면 감시는 1.5초에 한 번만 돈다 — 숨고 화면이 흔들리지 않게
   let watch;
   if (opts && opts.light) watch = {};
@@ -293,6 +296,43 @@ async function currentBrand() {
   return v.currentBrand || null;
 }
 /** 이 계정 이름이 다른 브랜드 것으로 기억돼 있으면 false (로그아웃 전 예전 계정을 새 브랜드로 잘못 기억하지 않게) */
+// ── 숨고 계정 번호(쿠키 ajs_user_id / current_usertype_번호)로 브랜드 계정을 가린다 ──
+// 화면 맨 위 이름(그림 alt)은 채팅 화면에 없어서, 타나 로그인이 SK 것으로 잘못 보관되는 일이 있었다. 번호는 늘 읽힌다.
+async function soomgoUserId() {
+  const list = await chrome.cookies.getAll({ domain: 'soomgo.com' }).catch(() => []);
+  const ajs = list.find((c) => c.name === 'ajs_user_id');
+  if (ajs) {
+    let d = ajs.value || '';
+    try { d = decodeURIComponent(d); } catch { /* 그대로 */ }
+    const digits = d.replace(/\D/g, '');
+    if (digits.length >= 4) return digits;
+  }
+  for (const c of list) {
+    const m = /^current_usertype_(\d{4,})$/.exec(c.name);
+    if (m) return m[1];
+  }
+  return null;
+}
+async function brandUserIds() {
+  const v = await chrome.storage.local.get('brandUserIds');
+  return v.brandUserIds && typeof v.brandUserIds === 'object' ? v.brandUserIds : {};
+}
+async function rememberUserId(key, uid) {
+  if (!key || !uid) return;
+  const ids = await brandUserIds();
+  if (ids[key] === uid) return;
+  ids[key] = uid;
+  await chrome.storage.local.set({ brandUserIds: ids });
+}
+/** 계정 번호로 본 이 브랜드 계정 여부 — true 맞음 / false 다른 브랜드 계정 / null 모름(번호를 못 읽음·처음) */
+async function userIdFits(key, uid) {
+  if (!uid) return null;
+  const ids = await brandUserIds();
+  if (ids[key]) return ids[key] === uid;
+  if (Object.keys(ids).some((k) => k !== key && ids[k] === uid)) return false;
+  return null;
+}
+
 async function accountFitsBrand(key, account) {
   const v = await chrome.storage.local.get(['brandAccounts', 'pendingLoginKey']);
   const map = v.brandAccounts || {};
@@ -568,7 +608,16 @@ async function logoutSoomgo(tabId) {
 /** 지금 숨고 창이 이 브랜드로 로그인돼 있게 만든다 (보관본 → 자동 로그인 → 로그인 화면) */
 async function ensureBrandLogin(tab, key, login, prevAccount) {
   let st = await status({ light: true });
-  const fits = async () => st.loggedIn && (!st.account || (await accountFitsBrand(key, st.account))) && !(prevAccount && st.account === prevAccount);
+  const hasCreds = Boolean(login && login.mode === 'email' && login.email && login.password);
+  const fits = async () => {
+    if (!st.loggedIn) return false;
+    const byId = await userIdFits(key, await soomgoUserId());
+    if (byId === false) return false; // 다른 브랜드 계정 번호
+    if (byId === true) return true;
+    // 이 브랜드 계정 번호를 아직 모른다 — 자동 로그인 정보가 있으면 한 번 새로 로그인해 확실히 한다
+    if (hasCreds) return false;
+    return (!st.account || (await accountFitsBrand(key, st.account))) && !(prevAccount && st.account === prevAccount);
+  };
   if (await fits()) {
     if (st.page !== 'chat_list' && st.page !== 'chat_room') await navigate(tab.id, CHAT_LIST_URL, 900);
     return { st: await status(), via: 'session' };
@@ -578,6 +627,8 @@ async function ensureBrandLogin(tab, key, login, prevAccount) {
     const r = await autoLogin(tab.id, login);
     st = await status({ light: true });
     if (r.ok && st.loggedIn) {
+      // 이 브랜드 숨고 계정(설정의 이메일)으로 막 로그인했다 — 이 번호가 이 브랜드 계정
+      await rememberUserId(key, await soomgoUserId());
       await saveSessionFor(key, await chrome.tabs.get(tab.id));
       if (st.account) await rememberAccount(key, st.account);
       await chrome.storage.local.set({ pendingLoginKey: null });
@@ -604,7 +655,8 @@ async function useBrand(args) {
   const v0 = await chrome.storage.local.get(['brandAccounts']);
   const accounts = v0.brandAccounts || {};
   // 처음 쓰는 PC — 지금 크롬의 숨고 로그인을 이 브랜드 것으로 받아들인다(지우지 않는다)
-  if (!cur?.key && isProSession(tab.url)) {
+  const hasCreds = Boolean(login && login.mode === 'email' && login.email && login.password);
+  if (!cur?.key && isProSession(tab.url) && !hasCreds) {
     await chrome.storage.local.set({ currentBrand: { key, name } });
     await saveSessionFor(key, tab);
     return { ...(await status()), switched: false, adopted: true };
@@ -614,8 +666,10 @@ async function useBrand(args) {
   if (switching) {
     // 1) 지금 브랜드 로그인 보관 (그 브랜드 계정일 때만)
     if (cur?.key && isProSession(tab.url)) {
+      // 계정 번호가 그 브랜드 것으로 확인될 때만 보관(다른 브랜드 로그인을 잘못 보관하지 않게)
+      const byId = await userIdFits(cur.key, await soomgoUserId());
       const acc = await runSafe(tab.id, readAccountInPage);
-      if (!acc || (await accountFitsBrand(cur.key, acc))) await saveSessionFor(cur.key, tab);
+      if (byId === true || (byId === null && (!acc || (await accountFitsBrand(cur.key, acc))))) await saveSessionFor(cur.key, tab);
     }
     await chrome.storage.local.set({ currentBrand: { key, name }, pendingLoginKey: null });
     // 2) 바꿀 브랜드 보관본이 있으면 먼저 넣어 본다
@@ -1293,7 +1347,7 @@ async function handle(msg) {
       return { ok: true, ...(await chrome.storage.session.get(['lastUseBrand', 'lastFill', 'lastLoginError'])) };
     case 'resetBrands':
       // 보관한 브랜드 로그인을 모두 지운다(지금 숨고 로그인은 그대로) — 다음에 처음처럼 지금 로그인을 받아들인다
-      await chrome.storage.local.remove(['brandSessions', 'brandAccounts', 'currentBrand', 'pendingLoginKey']);
+      await chrome.storage.local.remove(['brandSessions', 'brandAccounts', 'brandUserIds', 'currentBrand', 'pendingLoginKey']);
       return { ok: true };
     case 'forgetBrand': {
       // 잘못 보관된 브랜드 로그인 지우기 (다음에 그 브랜드로 바꾸면 다시 로그인)
@@ -1552,7 +1606,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     if (v.pendingLoginKey && v.currentBrand?.key === v.pendingLoginKey) {
       await sleep(1500);
       const account = await runSafe(tabId, readAccountInPage);
+      const uid = await soomgoUserId();
+      if ((await userIdFits(v.pendingLoginKey, uid)) === false) return; // 아직 다른 브랜드 계정
       if (account && !(await accountFitsBrand(v.pendingLoginKey, account))) return; // 아직 다른 브랜드 계정
+      await rememberUserId(v.pendingLoginKey, uid);
       await saveSessionFor(v.pendingLoginKey, tab);
       await rememberAccount(v.pendingLoginKey, account);
       await chrome.storage.local.set({ pendingLoginKey: null });

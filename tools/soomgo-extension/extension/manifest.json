@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "청소비서 숨고 연동",
-  "version": "0.3.10",
+  "version": "0.3.11",
   "description": "청소비서 CRM 전용: 숨고 고수 웹을 CRM 옆에 띄우고, 브랜드별 숨고 로그인 전환·고객 정보 갖고오기·채팅방 열기·보내기를 할 수 있게 합니다.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk7BiKUX6htaVvkB2H7apTL2kzp8OmPbOXg2qxj0q7bqMBVW8X51duIOWM/kPhyQ6dIRPdZTe8GFne005JOYG9Ho4zddvCXQ1USU0ozmNYmffFVjKbo26C1YC3jFA2cVW8bNjBoNWyAhhRnDIOFAicieqMHWra+aW8zJlFHjTO21pr2Cr8Q8sv2eddvG273a6d44jY/2Q7f4w34hlq62Df0e3lCV9flAmTbMstX4HocfKffaIESlaN5c60hBlNYG0QBpM42nyFRSJRxogv2p+GOePLPLjRjtHsSQUX7JCalCvwu5+tGeUtnamzgvRW/cf+I6qTRb27og8gdbfM5jWGQIDAQAB",
   "background": {
