@@ -60,11 +60,63 @@ function clampBounds(b) {
   return r;
 }
 
-/** 숨고 창을 새로 띄우거나 옮기면 윈도우가 다른 크롬 창을 앞으로 올릴 때가 있다 — CRM 창을 다시 앞으로 */
+
+// ── CRM 창과 숨고 창을 한 쌍으로 ─────────────────────
+// 다른 프로그램 창을 쓰다가 CRM(또는 숨고) 창으로 돌아오면 짝 창도 바로 뒤에 같이 올린다 — 한쪽만 다른 창 뒤에 숨지 않게.
+const PAIR_CRM_KEY = 'crmPairWindowId';
+let pairBusyUntil = 0;
+let lastFocusedWin = chrome.windows.WINDOW_ID_NONE;
+async function rememberCrmWindow(id) {
+  if (typeof id !== 'number') return;
+  const v = await chrome.storage.session.get(PAIR_CRM_KEY);
+  if (v[PAIR_CRM_KEY] !== id) await chrome.storage.session.set({ [PAIR_CRM_KEY]: id });
+}
+async function pairWindowIds() {
+  const v = await chrome.storage.session.get(PAIR_CRM_KEY);
+  const crm = typeof v[PAIR_CRM_KEY] === 'number' ? v[PAIR_CRM_KEY] : null;
+  const other = await soomgoWindowIdNow();
+  if (crm == null || other == null || crm === other) return null;
+  // CRM 창 앞 탭이 아직 텔레CRM 일 때만
+  const [active] = await chrome.tabs.query({ windowId: crm, active: true }).catch(() => []);
+  if (!active || !/\/admin\/crm/.test(active.url || '')) return null;
+  return { crm, other };
+}
+/** back 창을 먼저 올리고 front 창을 맨 앞으로 — 둘 다 다른 프로그램 창 위에 */
+async function raisePair(front, back) {
+  pairBusyUntil = Date.now() + 1000;
+  try {
+    const bw = await chrome.windows.get(back);
+    if (bw.state === 'minimized') return; // 상담사가 일부러 내린 창은 건드리지 않는다
+    await chrome.windows.update(back, { focused: true });
+    await new Promise((r) => setTimeout(r, 70));
+    await chrome.windows.update(front, { focused: true });
+  } catch {
+    /* 닫힌 창 */
+  }
+}
+chrome.windows.onFocusChanged.addListener(async (winId) => {
+  const prev = lastFocusedWin;
+  lastFocusedWin = winId;
+  if (winId === chrome.windows.WINDOW_ID_NONE || Date.now() < pairBusyUntil) return;
+  const pair = await pairWindowIds().catch(() => null);
+  if (!pair) return;
+  if (winId === pair.crm && prev !== pair.other) await raisePair(pair.crm, pair.other);
+  else if (winId === pair.other && prev !== pair.crm) await raisePair(pair.other, pair.crm);
+});
+
+async function soomgoWindowIdNow() {
+  const t = await findSoomgoTab().catch(() => null);
+  return t && t.windowId != null ? t.windowId : null;
+}
+
+/** 숨고 창을 새로 띄우거나 옮긴 뒤 — 숨고 창을 다른 프로그램 창 위로 올리고 CRM 창을 맨 앞으로(둘 다 보이게) */
 async function refocusCrm(windowId) {
   if (windowId == null) return;
+  await rememberCrmWindow(windowId);
   await sleep(150);
-  await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+  const sg = await soomgoWindowIdNow();
+  if (sg != null && sg !== windowId) await raisePair(windowId, sg);
+  else await chrome.windows.update(windowId, { focused: true }).catch(() => {});
 }
 
 async function placeWindow(args) {
@@ -1455,7 +1507,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (!msg || msg.kind !== 'req') return;
   // 숨고 창을 띄운 뒤 CRM 창을 다시 앞으로 — 다른 크롬 창이 앞에 뜨지 않게
-  if (sender && sender.tab && sender.tab.windowId != null) msg.fromWindowId = sender.tab.windowId;
+  if (sender && sender.tab && sender.tab.windowId != null) {
+    msg.fromWindowId = sender.tab.windowId;
+    if (/\/admin\/crm/.test(sender.tab.url || '')) rememberCrmWindow(sender.tab.windowId).catch(() => {});
+  }
   const busyFree = msg.cmd === 'ping' || msg.cmd === 'status';
   const job = async () => {
     try {
