@@ -12,7 +12,7 @@ import {
 import { kstTodayYmd } from '../utils/dateFormat';
 import { usePaginatedListQuery } from './usePaginatedListQuery';
 
-const VALID_STATUS = new Set<OrderFollowupStatus>(['REQUESTED', 'ABSENT', 'ON_HOLD', 'CHAT']);
+const VALID_STATUS = new Set<OrderFollowupStatus>(['REQUESTED', 'ABSENT', 'ON_HOLD', 'CHAT', 'CONSULT_DONE']);
 
 function parseDateBasis(raw: string | null): FollowupListDateBasis {
   return raw === 'preferredMoveIn' ? 'preferredMoveIn' : 'createdAt';

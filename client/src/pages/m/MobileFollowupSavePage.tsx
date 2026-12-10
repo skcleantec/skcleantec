@@ -34,14 +34,16 @@ const STATUS_GROUPS: StatusGroup[] = [
       { value: 'ABSENT' },
       { value: 'DEPOSIT_PENDING', note: '접수(입금대기)도 함께' },
       { value: 'ON_HOLD' },
+      { value: 'CHAT', note: '채팅으로 상담 중' },
     ],
   },
   { title: '서비스 접수로', tone: 'blue', items: [{ value: 'RESERVED', note: '서비스 접수 생성' }] },
-  { title: '마감', tone: 'slate', items: [{ value: 'FULFILLED' }, { value: 'OTHER_COMPANY_HIRED' }] },
+  { title: '마감', tone: 'slate', items: [{ value: 'CONSULT_DONE', note: '더 상담 안 함' }, { value: 'FULFILLED' }, { value: 'OTHER_COMPANY_HIRED' }] },
 ];
 
 const KIND_BY_STATUS: Partial<Record<OrderFollowupStatus, CrmIntakeKind>> = {
   REQUESTED: 'requested',
+  CHAT: 'chat',
   ABSENT: 'absent',
   ON_HOLD: 'hold',
   DEPOSIT_PENDING: 'deposit',
@@ -50,7 +52,7 @@ const KIND_BY_STATUS: Partial<Record<OrderFollowupStatus, CrmIntakeKind>> = {
 
 /** 이 상태의 접수가 있으면 부재·보류에 넣지 않는다(취소·완료만 다시 저장 가능) */
 const INQUIRY_DONE = new Set(['CANCELLED', 'COMPLETED']);
-const FOLLOWUP_CLOSED = new Set(['FULFILLED', 'OTHER_COMPANY_HIRED']);
+const FOLLOWUP_CLOSED = new Set(['FULFILLED', 'OTHER_COMPANY_HIRED', 'CONSULT_DONE']);
 
 const INQUIRY_STATUS_KO: Record<string, string> = {
   PENDING: '대기',

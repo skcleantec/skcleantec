@@ -50,6 +50,8 @@ const STATUS_SHORT: Record<string, string> = {
   RESERVED: '입금 완료',
   FULFILLED: '처리 완료',
   OTHER_COMPANY_HIRED: '다른업체고용',
+  CHAT: '채팅',
+  CONSULT_DONE: '상담완료',
 };
 
 export function contactPhoneDigits(raw: string | null | undefined): string {

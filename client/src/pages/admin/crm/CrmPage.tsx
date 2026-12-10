@@ -1192,6 +1192,8 @@ export function CrmPage() {
 
   /** 위쪽 「새 숨고 채팅」 알림 줄 — 고객이 직접 쓴 채팅이 들어오면 「채팅방으로 이동」 */
   const [soomgoNewChat, setSoomgoNewChat] = useState<{ chatId: string; name: string; preview: string; count: number } | null>(null);
+  /** 숨고 방에 직접 들어가 본 것 — 그 방의 「새 채팅」 알림(위쪽 줄·알림 목록)을 지운다. 아래에서 채운다 */
+  const soomgoRoomVisitedRef = useRef<(chatId: string) => void>(() => {});
   const handleSoomgoChatAlerts = useCallback(
     (alerts: SoomgoChatAlert[]) => {
       if (alerts.length === 0) return;
@@ -1734,6 +1736,7 @@ export function CrmPage() {
     refreshStatus: refreshSoomgoStatus,
     onRoomSeen: (chatId) => {
       rememberIntakeChat('soomgo', chatId);
+      soomgoRoomVisitedRef.current(chatId);
     },
     onLeave: (decision, draft) => {
       resetIntakeFormState(null);
@@ -2267,6 +2270,7 @@ export function CrmPage() {
       const prev = soomgoWebRoomRef.current;
       soomgoWebRoomRef.current = nextId ?? '';
       if (prev === (nextId ?? '')) return;
+      if (nextId) soomgoRoomVisitedRef.current(nextId);
       if (Date.now() < soomgoWebSelfOpenUntilRef.current) {
         // CRM 이 불러온 고객 방으로 옮기는 중 — 목록을 거쳐 가도 묻지 않고, 도착한 방을 이 고객 방으로 기억한다
         if (nextId) rememberIntakeChat('soomgo', nextId);
@@ -2577,6 +2581,13 @@ export function CrmPage() {
     },
     [authUserId, handleRefreshSoomgoInbox, soomgoInboxDismissals, workBrandSlug],
   );
+
+  soomgoRoomVisitedRef.current = (chatId: string) => {
+    const id = String(chatId).trim();
+    if (!id) return;
+    setSoomgoNewChat((cur) => (cur && cur.chatId === id ? null : cur));
+    if (soomgoInboxItems.some((row) => row.chatId === id)) handleDismissSoomgoInbox([id], { refresh: false });
+  };
 
   const handleToggleSoomgoInboxPin = useCallback(
     (chatId: string) => {

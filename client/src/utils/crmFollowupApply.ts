@@ -108,6 +108,8 @@ export function intakeKindFromFollowupStatus(status: OrderFollowupStatus | strin
       return 'requested';
     case 'CHAT':
       return 'chat';
+    case 'CONSULT_DONE':
+      return 'consultDone';
     case 'DEPOSIT_PENDING':
       return 'deposit';
     case 'RESERVED':

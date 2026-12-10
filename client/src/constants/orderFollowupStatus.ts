@@ -8,7 +8,9 @@ export type OrderFollowupStatus =
   | 'FULFILLED'
   | 'OTHER_COMPANY_HIRED'
   /** 전화번호 없이 숨고·미소 채팅으로만 상담 중 */
-  | 'CHAT';
+  | 'CHAT'
+  /** 더 상담하지 않아도 되는 고객 — 다시 저장하지 않고 전화 대상에서 빠진다 */
+  | 'CONSULT_DONE';
 
 export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = {
   REQUESTED: '요청',
@@ -19,6 +21,7 @@ export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = 
   FULFILLED: '처리 완료',
   OTHER_COMPANY_HIRED: '다른업체고용',
   CHAT: '채팅',
+  CONSULT_DONE: '상담완료',
 };
 
 export const ORDER_FOLLOWUP_STATUS_OPTIONS: { value: OrderFollowupStatus; label: string }[] = [
@@ -30,4 +33,5 @@ export const ORDER_FOLLOWUP_STATUS_OPTIONS: { value: OrderFollowupStatus; label:
   { value: 'RESERVED', label: ORDER_FOLLOWUP_STATUS_LABEL.RESERVED },
   { value: 'FULFILLED', label: ORDER_FOLLOWUP_STATUS_LABEL.FULFILLED },
   { value: 'OTHER_COMPANY_HIRED', label: ORDER_FOLLOWUP_STATUS_LABEL.OTHER_COMPANY_HIRED },
+  { value: 'CONSULT_DONE', label: ORDER_FOLLOWUP_STATUS_LABEL.CONSULT_DONE },
 ];

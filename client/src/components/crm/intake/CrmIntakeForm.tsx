@@ -86,6 +86,7 @@ const KIND_OPTIONS: { value: CrmIntakeKind; label: string; hint: string }[] = [
   { value: 'hold', label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD, hint: '부재현황' },
   { value: 'requested', label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED, hint: '부재현황' },
   { value: 'chat', label: `💬 ${ORDER_FOLLOWUP_STATUS_LABEL.CHAT}`, hint: '전화번호 없이 채팅으로 상담 중 — 번호가 없으면 자동으로 골라져요' },
+  { value: 'consultDone', label: `✓ ${ORDER_FOLLOWUP_STATUS_LABEL.CONSULT_DONE}`, hint: '더 상담하지 않아도 되는 고객 — 다시 저장되지 않고 전화 목록에서 빠져요' },
   { value: 'deposit', label: ORDER_FOLLOWUP_STATUS_LABEL.DEPOSIT_PENDING, hint: '접수·부재 연동' },
   { value: 'reserved', label: ORDER_FOLLOWUP_STATUS_LABEL.RESERVED, hint: '접수·부재 연동' },
   { value: 'received', label: INQUIRY_STATUS_LABELS.RECEIVED, hint: '예약완료 접수' },

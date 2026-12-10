@@ -3,7 +3,7 @@ import type { MarketerPermissionId } from '@shared/marketerPermissions';
 import { resolveCrmOutboundPhone } from '../../../utils/crmContactPhone';
 
 export function crmIntakeRequiredPermission(kind: CrmIntakeKind): MarketerPermissionId {
-  if (kind === 'requested' || kind === 'chat' || kind === 'absent' || kind === 'hold') return 'followup.edit';
+  if (kind === 'requested' || kind === 'chat' || kind === 'consultDone' || kind === 'absent' || kind === 'hold') return 'followup.edit';
   return 'inquiry.create';
 }
 
