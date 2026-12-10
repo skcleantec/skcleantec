@@ -1,3 +1,4 @@
+import type { TaxInvoiceReissueSource } from './taxInvoices';
 import { API } from './apiPrefix';
 import { getPlatformToken } from '../stores/platformAuth';
 
@@ -233,7 +234,18 @@ export type IssuePlatformTaxInvoiceBody = {
   vatAmountKrw: number;
   itemName: string;
   memo?: string;
+  /** 1 영수 · 2 청구 */
+  purposeType?: 1 | 2;
+  /** 화면의 품목 줄 그대로(여러 줄) */
+  lines?: Array<{ name: string; month?: string; day?: string; spec?: string; qty?: string; unitPrice?: string; supply: number; tax: number; remark?: string }>;
 };
+
+/** 수정 발급 — 이 계산서 내용을 발행 창에 다시 채우기 */
+export async function fetchPlatformTaxInvoiceSource(id: string): Promise<TaxInvoiceReissueSource> {
+  const res = await fetch(`${API}/platform/receipts/tax-invoices/${encodeURIComponent(id)}/source`, { headers: platformHeaders() });
+  if (!res.ok) throw new Error(await parseError(res, '다시 발행할 내용을 불러오지 못했습니다.'));
+  return res.json() as Promise<TaxInvoiceReissueSource>;
+}
 
 export async function issuePlatformTaxInvoice(body: IssuePlatformTaxInvoiceBody): Promise<PlatformTaxInvoiceRow> {
   const res = await fetch(`${API}/platform/receipts/tax-invoices`, {

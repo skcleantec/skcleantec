@@ -28,6 +28,7 @@ import {
   emptyParty,
   formatBizInput,
   kstToday,
+  lineFromTotal,
   lineSupply,
   lineTax,
   shownUnitPrice,
@@ -133,6 +134,8 @@ export function TaxInvoiceIssueWorkspace({ embedded = false, pageLayout = false,
   const [buyer, setBuyer] = useState<TaxParty>(emptyParty());
   const [lines, setLines] = useState<TaxFormLine[]>(() => [emptyLine(dates[0] ?? kstToday())]);
   const [remark, setRemark] = useState('');
+  /** 부가세 포함 합계로 넣기 — 넣는 대로 첫 품목의 공급가액·세액으로 나눈다 */
+  const [totalInput, setTotalInput] = useState('');
   const [cash, setCash] = useState('');
   const [chkBill, setChkBill] = useState('');
   const [note, setNote] = useState('');
@@ -495,6 +498,35 @@ export function TaxInvoiceIssueWorkspace({ embedded = false, pageLayout = false,
     }
   }
 
+  function applyTotalInput(raw: string) {
+    const digits = raw.replace(/[^\d]/g, '').slice(0, 12);
+    setTotalInput(digits ? Number(digits).toLocaleString('ko-KR') : '');
+    const n = Number(digits);
+    if (!(n > 0)) return;
+    setLines((prev) => (prev.length ? [lineFromTotal(prev[0], n, activeKind), ...prev.slice(1)] : [lineFromTotal(emptyLine(writeDate), n, activeKind)]));
+  }
+  const totalQuickFill = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-200">
+      <label className="flex items-center gap-2 text-fluid-xs text-slate-700">
+        <span className="shrink-0 font-medium">부가세 포함 합계로 넣기</span>
+        <input
+          inputMode="numeric"
+          className="num h-9 w-36 rounded-lg bg-slate-50 px-2 text-right text-sm ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-slate-400"
+          placeholder="예: 134,876"
+          value={totalInput}
+          onChange={(event) => applyTotalInput(event.target.value)}
+          aria-label="부가세 포함 합계"
+        />
+        <span>원</span>
+      </label>
+      <span className="text-fluid-2xs text-slate-500">
+        {activeKind === 'taxable'
+          ? `넣으면 공급가액·세액(합계÷11, 원 미만 버림)으로 나눠${lines.length > 1 ? ' 첫 품목에' : ''} 들어가요.`
+          : `영세·면세는 세액 없이 공급가액으로${lines.length > 1 ? ' 첫 품목에' : ''} 들어가요.`}
+      </span>
+    </div>
+  );
+
   const dateMin = dates[dates.length - 1] ?? writeDate;
   const dateMax = dates[0] ?? writeDate;
   const linkedBrands = brands.filter((item) => item.linked);
@@ -796,6 +828,7 @@ export function TaxInvoiceIssueWorkspace({ embedded = false, pageLayout = false,
           </ul>
         ) : null}
         <ReceiptOverAmountFields overWon={over} reason={extraReason} onReason={setExtraReason} />
+        {totalQuickFill}
         <TaxInvoicePaper {...form} />
         <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-4 rounded-xl bg-white py-2.5 pl-5 pr-3 shadow-[0_-1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.12)]">
           <span className={`rounded-lg px-2 py-0.5 text-fluid-2xs font-semibold ${TAX_KIND_TONE[activeKind]}`}>
@@ -868,6 +901,7 @@ export function TaxInvoiceIssueWorkspace({ embedded = false, pageLayout = false,
           <div className="rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-200">
             {buyerPickerRow}
           </div>
+          {totalQuickFill}
           <TaxInvoiceMobileCards {...form} />
           <button type="button" className="w-full rounded-xl bg-white py-3 text-fluid-xs font-medium text-slate-700 ring-1 ring-slate-200" onClick={() => setPaperOpen((open) => !open)}>
             {paperOpen ? '실제 양식 접기' : '실제 양식으로 보기'}

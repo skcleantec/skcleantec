@@ -120,6 +120,14 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
     }
   }
 
+  /** 수정 발급: 이 계산서 내용을 발행 창에 채우고, 새로 발행하면 원래 것은 자동으로 발급 취소 */
+  const reissueFrom = params.get('from') || '';
+  function openModify(id: string) {
+    patchParams({ from: id });
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   async function handleCancel(id: string) {
     if (!window.confirm('세금계산서를 취소하시겠습니까?')) return;
     setCancellingId(id);
@@ -167,7 +175,10 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
               className={BTN_PRIMARY}
               disabled={!certValid}
               title={!certValid ? '공동인증서를 먼저 등록해 주세요' : undefined}
-              onClick={() => setShowForm((v) => !v)}
+              onClick={() => {
+                if (showForm) patchParams({ from: null });
+                setShowForm((v) => !v);
+              }}
             >
               {showForm ? '닫기' : '+ 발행하기'}
             </button>
@@ -177,12 +188,30 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
         {showForm ? (
           <div className="mt-4 border-t border-gray-100 pt-2">
             {/* 플랫폼 명의 발행은 업체 지갑이 없다 — 빈 지갑으로 감싸야 발행 창이 열린다 */}
+            {reissueFrom ? (
+              <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                수정 발급 중이에요. 내용을 고쳐 발행하면 원래 세금계산서는 자동으로 발급 취소됩니다(국세청 전송 전에만 가능).
+              </p>
+            ) : null}
             <ReceiptWalletStubProvider>
             <TaxInvoiceIssueWorkspace
+              key={reissueFrom || 'new'}
               embedded
               adapter={platformAdapter}
               onDone={(id) => {
                 setShowForm(false);
+                if (reissueFrom) {
+                  const orig = reissueFrom;
+                  patchParams({ from: null });
+                  setCancelErr(null);
+                  void cancelPlatformTaxInvoice(orig)
+                    .then(() => loadList())
+                    .catch((e: unknown) =>
+                      setCancelErr(
+                        `새 계산서는 발행했지만 원래 계산서를 취소하지 못했어요 — ${e instanceof Error ? e.message : '다시 시도해 주세요'}. 목록에서 원래 건을 「발급 취소」해 주세요.`,
+                      ),
+                    );
+                }
                 loadList();
                 fetchPlatformTaxInvoiceMonthStats({
                   from: range.from,
@@ -239,6 +268,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
                     canCancel={row.status === 'ISSUED'}
                     cancelling={cancellingId === row.id}
                     onCancel={() => void handleCancel(row.id)}
+                    onModify={row.status === 'ISSUED' ? () => openModify(row.id) : undefined}
                     mailUrlResolver={(mode) => fetchPlatformReceiptMailUrl('taxinvoice', row.id, mode)}
                   />
                 ) : null}
@@ -285,6 +315,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
                       canCancel={row.status === 'ISSUED'}
                       cancelling={cancellingId === row.id}
                       onCancel={() => void handleCancel(row.id)}
+                      onModify={row.status === 'ISSUED' ? () => openModify(row.id) : undefined}
                       compact
                       mailUrlResolver={(mode) => fetchPlatformReceiptMailUrl('taxinvoice', row.id, mode)}
                     />

@@ -14,6 +14,7 @@ import {
   updatePlatformTaxInvoiceBuyer,
   removePlatformTaxInvoiceBuyer,
   fetchPlatformTenantsForBuyer,
+  fetchPlatformTaxInvoiceSource,
   type PlatformBuyerTenant,
 } from '../../api/platformReceipts';
 import {
@@ -107,7 +108,17 @@ export function createPlatformTaxInvoiceAdapter(): TaxInvoiceIssuerAdapter {
     issue: async (payload) => {
       const buyer = (payload.buyer ?? {}) as Record<string, string>;
       const lines = Array.isArray(payload.lines)
-        ? (payload.lines as Array<{ name?: string; supply?: number | string; tax?: number | string }>)
+        ? (payload.lines as Array<{
+            name?: string;
+            month?: string;
+            day?: string;
+            spec?: string;
+            qty?: string;
+            unitPrice?: string;
+            supply?: number | string;
+            tax?: number | string;
+            remark?: string;
+          }>)
         : [];
       const supply = lines.reduce((s, line) => s + Math.trunc(Number(line.supply) || 0), 0);
       const tax = lines.reduce((s, line) => s + Math.trunc(Number(line.tax) || 0), 0);
@@ -129,10 +140,23 @@ export function createPlatformTaxInvoiceAdapter(): TaxInvoiceIssuerAdapter {
         supplyAmountKrw: supply,
         vatAmountKrw: tax,
         itemName,
+        purposeType: payload.purposeType === 2 ? 2 : 1,
+        lines: lines.map((line) => ({
+          name: line.name?.trim() || itemName,
+          month: line.month,
+          day: line.day,
+          spec: line.spec,
+          qty: line.qty,
+          unitPrice: line.unitPrice,
+          supply: Math.trunc(Number(line.supply) || 0),
+          tax: Math.trunc(Number(line.tax) || 0),
+          remark: line.remark,
+        })),
         memo: typeof payload.remark === 'string' ? payload.remark : undefined,
         tenantId: typeof payload.buyerTenantId === 'string' ? payload.buyerTenantId : undefined,
       });
       return { id: row.id };
     },
+    loadSource: fetchPlatformTaxInvoiceSource,
   };
 }
