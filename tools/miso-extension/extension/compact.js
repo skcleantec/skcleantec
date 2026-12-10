@@ -14,6 +14,7 @@
     '<button type="button" class="cb-back cb-only-open">← 목록</button>' +
     '<span class="cb-title">미소</span>' +
     '<button type="button" class="cb-info-btn cb-only-open" title="주문 상세 정보 보기">정보</button>' +
+    '<button type="button" class="cb-done-btn cb-only-open" title="더 상담하지 않아도 되는 고객 — 청소비서 부재·보류에서 상담완료로 바꾸고 전화 목록에서 뺍니다">✓ 상담완료</button>' +
     '<span class="cb-ext cb-only-list"><span class="cb-ext-name">청소비서 미소 연동</span> <b class="cb-ext-ver"></b></span>' +
     '<button type="button" class="cb-link cb-only-list" title="오토봇과 같은 고객 딱지를 쓰는지 보여 줍니다"></button>' +
     '<button type="button" class="cb-ext-reload cb-only-list" title="확장 프로그램을 새 버전으로 다시 읽습니다">새로고침</button>';
@@ -120,6 +121,50 @@
   });
   bar.querySelector('.cb-info-btn').addEventListener('click', () => root.classList.toggle('cb-info'));
 
+  // 「✓ 상담완료」 — 이 방 고객을 청소비서 부재·보류에서 상담완료로(저장은 로그인된 CRM 창이 한다)
+  const doneBtn = bar.querySelector('.cb-done-btn');
+  const roomId = () => {
+    const m = roomTitle().match(/(\d{5,10})/);
+    return m ? m[1] : '';
+  };
+  const roomName = () => roomTitle().replace(/\(?\d{5,10}\)?/, '').replace(/\s*고객님?\s*$/, '').trim();
+  // 방 제목에 붙은 청소비서 딱지(data-cb-b)가 「✓ 상담완료」면 이미 정리한 고객
+  const isDone = (id) =>
+    [...document.querySelectorAll('[data-cb-b]')].some(
+      (el) => /상담완료/.test(el.getAttribute('data-cb-b') || '') && (el.textContent || '').includes(id),
+    );
+  let doneBusy = false;
+  function renderDone() {
+    if (doneBusy) return;
+    const id = roomId();
+    const on = Boolean(id && isDone(id));
+    doneBtn.classList.toggle('cb-done-on', on);
+    doneBtn.textContent = on ? '✓ 상담완료됨' : '✓ 상담완료';
+  }
+  doneBtn.addEventListener('click', () => {
+    const id = roomId();
+    if (!id || doneBusy) return;
+    const undo = isDone(id);
+    doneBusy = true;
+    doneBtn.textContent = undo ? '되돌리는 중…' : '저장 중…';
+    try {
+      chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'consultDone', customerId: id, name: roomName(), undo } }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch (e) {
+      /* 확장이 바뀜 */
+    }
+    // CRM 이 저장하고 딱지를 다시 붙이면 단추도 바뀐다 — 6초 안에 안 바뀌면 CRM 창 확인 안내
+    setTimeout(() => {
+      doneBusy = false;
+      renderDone();
+      if (isDone(id) === undo) {
+        doneBtn.textContent = 'CRM 창을 확인해 주세요';
+        setTimeout(renderDone, 4000);
+      }
+    }, 6000);
+  });
+
   document.addEventListener(
     'click',
     (e) => {
@@ -151,6 +196,7 @@
       root.classList.remove('cb-open', 'cb-info');
     }
     refresh();
+    renderDone();
   }, 700);
   refresh();
 })();

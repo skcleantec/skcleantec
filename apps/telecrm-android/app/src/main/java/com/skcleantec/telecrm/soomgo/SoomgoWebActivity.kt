@@ -82,6 +82,7 @@ class SoomgoWebActivity : AppCompatActivity() {
         override fun run() {
             if (!resumed) return
             pullReads()
+            pullDone()
             main.postDelayed(this, READS_EVERY_MS)
         }
     }
@@ -217,6 +218,13 @@ class SoomgoWebActivity : AppCompatActivity() {
             contentDescription = "이 고객에게 견적 보내기"
             setOnClickListener { openQuoteSheet() }
         })
+        // 상담완료 — 더 상담하지 않아도 되는 고객: 부재·보류에서 상담완료로(전화 목록에서 빠짐), 목록에 「✓ 상담완료」
+        row.addView(DetailKit.text(this, "✓ 상담완료", 12f, Color.parseColor("#334155"), bold = true).apply {
+            background = DetailKit.rounded(Color.WHITE, 14, this@SoomgoWebActivity)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            contentDescription = "이 고객 상담완료"
+            setOnClickListener { onConsultDoneClick() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
         row.addView(DetailKit.text(this, "새로고침", 12f, Color.WHITE, bold = true).apply {
             setPadding(dp(10), dp(6), dp(6), dp(6))
             setOnClickListener { web.reload() }
@@ -407,6 +415,7 @@ class SoomgoWebActivity : AppCompatActivity() {
             saveSession(b.id)
             pushReads()
             pullReads()
+            pullDone()
             if (pendingFind != null && !switching && !finding) {
                 val path = Uri.parse(url).path?.trimEnd('/') ?: ""
                 if (path == "/pro/chats") runFind() else web.loadUrl(CHAT_LIST)
@@ -822,6 +831,125 @@ class SoomgoWebActivity : AppCompatActivity() {
             }
         }
         main.postDelayed({ poll() }, 600)
+    }
+
+    // ───────────── 「✓ 상담완료」 (맨 위 단추 · 목록 딱지) ─────────────
+
+    private val doneScript: String by lazy {
+        try {
+            assets.open("soomgo/done-marks.js").bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            ""
+        }
+    }
+    /** 서버에서 상담완료로 확인된 방 + 이 폰에서 방금 누른 방 */
+    private val doneIds = mutableSetOf<String>()
+    private var donePulling = false
+
+    private fun applyDone() {
+        if (doneScript.isBlank() || !isProUrl(web.url)) return
+        val arr = org.json.JSONArray()
+        doneIds.forEach { arr.put(it) }
+        web.evaluateJavascript("$doneScript\nwindow.__cbSoomgoDoneApply($arr);", null)
+    }
+
+    /** 보이는 목록 줄의 닉네임으로 청소비서 상태를 묻고, 상담완료인 방에 딱지를 붙인다 */
+    private fun pullDone() {
+        val b = current ?: return
+        if (doneScript.isBlank() || donePulling || switching || !isProUrl(web.url)) return
+        val token = TokenStore.get(this).getToken() ?: return
+        donePulling = true
+        web.evaluateJavascript("$doneScript\n(window.__cbSoomgoListRows ? window.__cbSoomgoListRows() : '[]');") { raw ->
+            val rows = try {
+                val txt = if (raw == null || raw == "null") "[]" else org.json.JSONArray("[$raw]").optString(0, "[]")
+                org.json.JSONArray(txt)
+            } catch (_: Exception) {
+                org.json.JSONArray()
+            }
+            if (rows.length() == 0) {
+                donePulling = false
+                applyDone()
+                return@evaluateJavascript
+            }
+            val api = ApiClient.fromContext(this)
+            Thread {
+                val got = api.soomgoCustomersLookup(token, rows, b.id).getOrNull()
+                main.post {
+                    donePulling = false
+                    if (isDestroyed || got == null || current?.id != b.id) return@post
+                    val list = got.optJSONArray("customers") ?: org.json.JSONArray()
+                    val seen = mutableSetOf<String>()
+                    val done = mutableSetOf<String>()
+                    for (i in 0 until list.length()) {
+                        val c = list.optJSONObject(i) ?: continue
+                        val id = c.optString("chatId")
+                        seen += id
+                        if (c.optString("status") == "CONSULT_DONE") done += id
+                    }
+                    // 이번에 물어본 줄은 서버 답으로 바꾸고, 안 보이는 줄은 그대로 둔다
+                    for (i in 0 until rows.length()) {
+                        val id = rows.optJSONObject(i)?.optString("chatId") ?: continue
+                        if (id !in done) doneIds.remove(id)
+                    }
+                    doneIds += done
+                    applyDone()
+                }
+            }.start()
+        }
+    }
+
+    private fun onConsultDoneClick() {
+        val chatId = chatIdNow()
+        if (chatId == null) {
+            Toast.makeText(this, "고객 채팅방을 연 뒤 눌러 주세요", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val undo = chatId in doneIds
+        if (undo) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("상담완료 되돌리기")
+                .setMessage("이 고객을 다시 부재·보류 목록에 올릴까요?")
+                .setPositiveButton("되돌리기") { _, _ -> runConsultDone(chatId, true) }
+                .setNegativeButton("취소", null)
+                .show()
+        } else {
+            runConsultDone(chatId, false)
+        }
+    }
+
+    private fun runConsultDone(chatId: String, undo: Boolean) {
+        val b = current
+        val token = TokenStore.get(this).getToken()
+        if (b == null || token == null) return
+        Toast.makeText(this, if (undo) "되돌리는 중…" else "상담완료로 저장하는 중…", Toast.LENGTH_SHORT).show()
+        runQuoteJob("header", JSONObject(), 4000) { r ->
+            val nick = r?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+                ?.replace(Regex("\\s*(고객님|고객|님)$"), "")?.trim()
+            if (nick.isNullOrBlank() || nick.length < 2) {
+                Toast.makeText(this, "고객 닉네임을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요", Toast.LENGTH_LONG).show()
+                return@runQuoteJob
+            }
+            val body = JSONObject().put("platform", "soomgo").put("chatId", chatId).put("nickname", nick)
+                .put("customerName", nick).put("undo", undo)
+            val api = ApiClient.fromContext(this)
+            Thread {
+                val res = api.chatConsultDone(token, body, b.id)
+                main.post {
+                    if (isDestroyed) return@post
+                    res.onSuccess { j ->
+                        if (j.optBoolean("done")) doneIds += chatId else doneIds -= chatId
+                        applyDone()
+                        Toast.makeText(
+                            this,
+                            if (undo) "$nick — 상담완료를 되돌렸어요" else "$nick — 상담완료로 정리했어요. 부재·보류 목록에서 빠져요",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }.onFailure { e ->
+                        Toast.makeText(this, e.message ?: "상담완료로 바꾸지 못했어요", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
+        }
     }
 
     // ───────────── 「👀 견적 읽음」 딱지 ─────────────

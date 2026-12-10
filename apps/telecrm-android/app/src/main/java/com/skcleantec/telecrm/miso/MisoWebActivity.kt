@@ -439,6 +439,7 @@ class MisoWebActivity : AppCompatActivity() {
     private lateinit var smsButton: TextView
     private lateinit var roomLabel: TextView
     private lateinit var quoteButton: TextView
+    private lateinit var doneButton: TextView
 
     private fun buildTopBar(): View {
         val bar = LinearLayout(this).apply {
@@ -509,8 +510,27 @@ class MisoWebActivity : AppCompatActivity() {
             contentDescription = "이 고객에게 견적 보내기"
             setOnClickListener { openQuoteSheet() }
         }
+        // 상담완료 — 더 상담하지 않아도 되는 고객: 부재·보류에서 상담완료로(전화 목록에서 빠짐), 목록에 「✓ 상담완료」
+        doneButton = TextView(this).apply {
+            text = "✓ 완료"
+            setTextColor(Color.parseColor("#334155"))
+            textSize = 13f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.WHITE)
+            }
+            visibility = View.GONE
+            contentDescription = "이 고객 상담완료"
+            setOnClickListener { onConsultDoneClick() }
+        }
         bar.addView(back)
         bar.addView(roomLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        bar.addView(doneButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = dp(6)
+        })
         bar.addView(quoteButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(6)
         })
@@ -548,6 +568,8 @@ class MisoWebActivity : AppCompatActivity() {
                 roomLabel.text = if (id == null) listLabel() else "미소 · ${currentRoomName ?: ""} ($id)"
                 updateCallButton()
                 quoteButton.visibility = if (id != null) View.VISIBLE else View.GONE
+                doneButton.visibility = if (id != null) View.VISIBLE else View.GONE
+                renderDoneButton()
                 if (id != null) {
                     lookupCrm(listOf(id), force = true)
                     // 미소 방의 「전화번호」 칸도 읽는다 (CRM 「정보 갖고오기」와 같은 읽기, 미소에 아무것도 보내지 않음)
@@ -686,6 +708,59 @@ class MisoWebActivity : AppCompatActivity() {
     }
 
     private fun phoneFor(id: String?): String? = id?.let { crmPhones[it] ?: misoPhones[it] }
+
+    // ── 「✓ 완료」(상담완료) ──
+    private val crmStatus = HashMap<String, String>()
+
+    private fun renderDoneButton() {
+        if (!::doneButton.isInitialized) return
+        val on = crmStatus[currentRoomId] == "CONSULT_DONE"
+        doneButton.text = if (on) "✓ 완료됨" else "✓ 완료"
+        (doneButton.background as? GradientDrawable)?.setColor(Color.parseColor(if (on) "#CBD5E1" else "#FFFFFF"))
+    }
+
+    private fun onConsultDoneClick() {
+        val id = currentRoomId ?: return
+        val undo = crmStatus[id] == "CONSULT_DONE"
+        if (undo) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("상담완료 되돌리기")
+                .setMessage("이 고객을 다시 부재·보류 목록에 올릴까요?")
+                .setPositiveButton("되돌리기") { _, _ -> runConsultDone(id, true) }
+                .setNegativeButton("취소", null)
+                .show()
+        } else {
+            runConsultDone(id, false)
+        }
+    }
+
+    private fun runConsultDone(id: String, undo: Boolean) {
+        val token = tokenStore.getToken() ?: return
+        val name = currentRoomName
+        android.widget.Toast.makeText(this, if (undo) "되돌리는 중…" else "상담완료로 저장하는 중…", android.widget.Toast.LENGTH_SHORT).show()
+        io.execute {
+            val body = JSONObject().put("platform", "miso").put("chatId", id).put("undo", undo)
+            if (!name.isNullOrBlank()) body.put("customerName", name)
+            // 미소는 SK클린텍만 — 브랜드를 비우면 서버가 이 마케터의 기본 브랜드로 정한다(목록 딱지 조회와 같음)
+            val res = api.chatConsultDone(token, body, null)
+            main.post {
+                if (isDestroyed) return@post
+                res.onSuccess { j ->
+                    if (j.optBoolean("done")) crmStatus[id] = "CONSULT_DONE" else crmStatus.remove(id)
+                    renderDoneButton()
+                    lookupCrm(listOf(id), force = true)
+                    val who = name?.takeIf { it.isNotBlank() } ?: "미소 $id"
+                    android.widget.Toast.makeText(
+                        this,
+                        if (undo) "$who — 상담완료를 되돌렸어요" else "$who — 상담완료로 정리했어요. 부재·보류 목록에서 빠져요",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }.onFailure { e ->
+                    android.widget.Toast.makeText(this, e.message ?: "상담완료로 바꾸지 못했어요", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     private fun updateCallButton() {
         val v = if (phoneFor(currentRoomId) != null) View.VISIBLE else View.GONE
@@ -868,11 +943,15 @@ class MisoWebActivity : AppCompatActivity() {
                 status == "ABSENT" || status == "ON_HOLD" || status == "CHAT" -> "warn"
                 else -> "crm"
             }
-            val label = r.optString("statusLabel").let { if (kind == "inquiry") "예약 · $it" else it }.take(12)
+            val label = r.optString("statusLabel").let {
+                if (kind == "inquiry") "예약 · $it" else if (status == "CONSULT_DONE") "✓ 상담완료" else it
+            }.take(12)
+            if (kind != "inquiry") crmStatus[id] = status
             val phone = r.optString("customerPhone").filter { it.isDigit() }
             if (phone.length >= 8) crmPhones[id] = phone
             badges[id] = JSONObject().put("label", label).put("tone", tone).put("phone", phone.length >= 8)
         }
+        renderDoneButton()
         val all = JSONObject()
         badges.forEach { (k, v) -> all.put(k, v) }
         web.evaluateJavascript(

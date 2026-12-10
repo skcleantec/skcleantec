@@ -25,6 +25,7 @@ html.cb-compact #cb-bar {
 #cb-bar .cb-only-open { display: none; }
 html.cb-open #cb-bar .cb-only-open { display: inline-flex; align-items: center; }
 html.cb-info #cb-bar .cb-info-btn { background: #0f172a; color: #fff; border-color: #0f172a; }
+#cb-bar .cb-done-btn.cb-done-on { background: #334155; color: #fff; border-color: #334155; }
 
 /* 내 채팅: 목록 또는 채팅 하나만 */
 html.cb-compact.cb-chat main > div > div > label { display: none !important; }

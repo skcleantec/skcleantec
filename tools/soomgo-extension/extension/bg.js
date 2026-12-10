@@ -1486,6 +1486,19 @@ async function handle(msg) {
       if (t) await runSafe(t.id, function () { window.__soomgoBridgePendingCall = null; return true; });
       return { ok: true };
     }
+    case 'consultDoneMark': {
+      // CRM 이 상담완료 저장을 마친 뒤 알려 준다 — 숨고 창 맨 위 단추·채팅 목록 「✓ 상담완료」 표시
+      const id = String(a.chatId || '').replace(/\D/g, '');
+      if (!id) return { ok: false };
+      const v = await chrome.storage.local.get(['soomgoConsultDone']);
+      const m = v.soomgoConsultDone && typeof v.soomgoConsultDone === 'object' ? { ...v.soomgoConsultDone } : {};
+      if (a.done) m[id] = Date.now();
+      else delete m[id];
+      const cut = Date.now() - 180 * 86400000;
+      for (const k of Object.keys(m)) if (!(m[k] > cut)) delete m[k];
+      await chrome.storage.local.set({ soomgoConsultDone: m });
+      return { ok: true };
+    }
     case 'putText':
       return putText(a);
     case 'sendText':
@@ -1542,6 +1555,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (res === 'requested') return { ok: true };
       if (res === 'skipped') return { ok: false, error: '이 고객은 전화상담 요청을 보낼 수 없어요(이미 번호 공개 등)' };
       return { ok: false, error: '전화상담 요청 창을 찾지 못했어요. 숨고 전화 아이콘에서 직접 눌러 주세요.' };
+    })().then(sendResponse, (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
+    return true;
+  }
+  // 숨고 창 맨 위 「✓ 상담완료」 — 이 방 고객을 청소비서 부재·보류에서 상담완료로(저장은 로그인된 CRM 창이 한다)
+  if (msg && msg.kind === 'consultDone') {
+    (async () => {
+      const mine = await sess('soomgoTabId');
+      if (!sender.tab || sender.tab.id !== mine) return { ok: false, error: '청소비서 숨고 창에서만 쓸 수 있어요.' };
+      const chatId = chatIdFromUrl(sender.tab.url);
+      if (!chatId) return { ok: false, error: '채팅방을 연 뒤 눌러 주세요.' };
+      const head = await runSafe(sender.tab.id, SG.getHeaderName);
+      const nickname = typeof head === 'string' ? head.trim().replace(/\s*(고객님|고객|님)$/u, '') : '';
+      if (nickname.length < 2) return { ok: false, error: '고객 닉네임을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.' };
+      const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
+      if (!crmTabs.length) return { ok: false, error: '청소비서 CRM 창이 열려 있어야 저장돼요.' };
+      const event = { type: 'consultDone', chatId, nickname, undo: msg.undo === true };
+      for (const t of crmTabs) chrome.tabs.sendMessage(t.id, { kind: 'event', event }).catch(() => {});
+      return { ok: true, nickname };
     })().then(sendResponse, (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
     return true;
   }

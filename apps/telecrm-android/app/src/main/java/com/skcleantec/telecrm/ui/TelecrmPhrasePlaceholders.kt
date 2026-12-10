@@ -20,7 +20,7 @@ object TelecrmPhrasePlaceholders {
         pyeong: String? = null,
         estimate: String? = null,
     ): Filled {
-        val nick = nickname?.trim().orEmpty()
+        val nick = nickname?.trim().orEmpty().replace(Regex("\\s*(고객님|고객|님)$"), "").trim()
         val name = customerName?.trim()?.takeIf { it.isNotBlank() } ?: nick.ifBlank { "고객" }
         val nickLabel = nick.ifBlank { name }
         val marketer = TokenStore.get(context).getUserName()?.trim()?.takeIf { it.isNotBlank() } ?: "상담사"

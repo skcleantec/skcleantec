@@ -24,6 +24,9 @@
 #cb-sg-bar.up button.re{background:#fde047;color:#422006;border-color:#fde047}
 #cb-sg-bar button.call{background:#fff;color:#0f172a;border-color:#fff}
 #cb-sg-bar button.call.done{background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.7)}
+#cb-sg-bar button.done-c{background:#fff;color:#334155;border-color:#fff}
+#cb-sg-bar button.done-c.on{background:#334155;color:#fff;border-color:#e2e8f0}
+.cb-sg-donemark{position:absolute;right:10px;top:6px;z-index:2;pointer-events:none;background:#e2e8f0;color:#334155;border:1px solid #94a3b8;border-radius:999px;padding:1px 6px;font:700 10.5px/1.4 system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;white-space:nowrap}
 #cb-sg-bar .cm{font-weight:500;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .cb-sg-callmark{position:absolute;right:10px;bottom:6px;z-index:2;pointer-events:none;background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:999px;padding:1px 6px;font:700 10.5px/1.4 system-ui,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;white-space:nowrap}
 html.cb-sg-on body{margin-top:${H}px!important}`;
@@ -32,12 +35,14 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
   const bar = document.createElement('div');
   bar.id = 'cb-sg-bar';
   bar.innerHTML =
-    '<span class="b"></span><button type="button" class="call" hidden>📞 전화요청</button><span class="cm"></span><span class="v"></span><button type="button" class="re">새로고침</button>';
+    '<span class="b"></span><button type="button" class="call" hidden>📞 전화요청</button><button type="button" class="done-c" hidden>✓ 상담완료</button><span class="cm"></span><span class="v"></span><button type="button" class="re">새로고침</button>';
   const nameEl = bar.querySelector('.b');
   const verEl = bar.querySelector('.v');
   const btn = bar.querySelector('.re');
   const callBtn = bar.querySelector('.call');
   const callMsg = bar.querySelector('.cm');
+  const doneBtn = bar.querySelector('.done-c');
+  let doneIds = {};
   let mine = false;
   let brand = null;
   let update = null;
@@ -85,7 +90,40 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     const m = location.pathname.match(/\/pro\/chats\/(\d+)/);
     return m ? m[1] : '';
   }
+  function renderDone() {
+    const id = roomId();
+    doneBtn.hidden = !id;
+    if (!id || doneBtn.disabled) return;
+    const on = Boolean(doneIds[id]);
+    doneBtn.classList.toggle('on', on);
+    doneBtn.textContent = on ? '✓ 상담완료됨' : '✓ 상담완료';
+    doneBtn.title = on
+      ? '상담완료로 정리한 고객입니다. 다시 누르면 상담완료를 되돌립니다.'
+      : '더 상담하지 않아도 되는 고객 — 청소비서 부재·보류에서 상담완료로 바꾸고 전화 목록에서 뺍니다.';
+  }
+  doneBtn.addEventListener('click', async () => {
+    if (doneBtn.disabled) return;
+    const id = roomId();
+    if (!id) return;
+    const undo = Boolean(doneIds[id]);
+    doneBtn.disabled = true;
+    doneBtn.textContent = undo ? '되돌리는 중…' : '저장 중…';
+    callMsg.textContent = '';
+    try {
+      const r = await chrome.runtime.sendMessage({ kind: 'consultDone', undo });
+      callMsg.textContent = r && r.ok ? (undo ? '상담완료를 되돌리는 중이에요' : `${r.nickname || '고객'} — CRM에 상담완료로 저장하는 중`) : (r && r.error) || '상담완료로 바꾸지 못했어요';
+    } catch {
+      callMsg.textContent = '확장이 응답하지 않아요 — 「새로고침」을 눌러 주세요';
+    } finally {
+      doneBtn.disabled = false;
+      renderDone();
+      setTimeout(() => {
+        callMsg.textContent = '';
+      }, 6000);
+    }
+  });
   function renderCall() {
+    renderDone();
     const id = roomId();
     callBtn.hidden = !id;
     if (!id) {
@@ -133,8 +171,29 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     },
     true,
   );
+  function markDoneList() {
+    const anchors = document.querySelectorAll('a[href*="/pro/chats/"]');
+    for (const a of anchors) {
+      const m = (a.getAttribute('href') || '').match(/\/pro\/chats\/(\d+)/);
+      if (!m) continue;
+      const has = a.querySelector(':scope > .cb-sg-donemark');
+      if (!doneIds[m[1]]) {
+        if (has) has.remove();
+        continue;
+      }
+      if (has) continue;
+      const r = a.getBoundingClientRect();
+      if (r.height < 40) continue;
+      if (getComputedStyle(a).position === 'static') a.style.position = 'relative';
+      const tag = document.createElement('span');
+      tag.className = 'cb-sg-donemark';
+      tag.textContent = '✓ 상담완료';
+      a.appendChild(tag);
+    }
+  }
   function markList() {
     if (!mine) return;
+    markDoneList();
     const ids = called;
     const anchors = document.querySelectorAll('a[href*="/pro/chats/"]');
     for (const a of anchors) {
@@ -160,7 +219,8 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     try {
       const me = await chrome.runtime.sendMessage({ kind: 'whoami' });
       mine = Boolean(me && me.mine);
-      const v = await chrome.storage.local.get(['currentBrand', 'soomgoUpdate', 'soomgoPhoneRequested']);
+      const v = await chrome.storage.local.get(['currentBrand', 'soomgoUpdate', 'soomgoPhoneRequested', 'soomgoConsultDone']);
+      doneIds = v.soomgoConsultDone && typeof v.soomgoConsultDone === 'object' ? v.soomgoConsultDone : {};
       brand = v.currentBrand || null;
       update = v.soomgoUpdate || null;
       called = v.soomgoPhoneRequested && typeof v.soomgoPhoneRequested === 'object' ? v.soomgoPhoneRequested : {};
@@ -174,6 +234,11 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     if (ch.currentBrand) brand = ch.currentBrand.newValue || null;
     if (ch.soomgoUpdate) update = ch.soomgoUpdate.newValue || null;
     if (ch.currentBrand || ch.soomgoUpdate) render();
+    if (ch.soomgoConsultDone) {
+      doneIds = ch.soomgoConsultDone.newValue && typeof ch.soomgoConsultDone.newValue === 'object' ? ch.soomgoConsultDone.newValue : {};
+      renderDone();
+      markList();
+    }
     if (ch.soomgoPhoneRequested) {
       called = ch.soomgoPhoneRequested.newValue && typeof ch.soomgoPhoneRequested.newValue === 'object' ? ch.soomgoPhoneRequested.newValue : {};
       renderCall();
@@ -260,12 +325,62 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
       ch.dataset.cbSgH = '1';
     }
   }
+  // 스크롤하다 줄 밑으로 들어간 고정·붙는 칸(채팅방 머리 — 고객 이름) 찾기.
+  // 위 pushDown 은 몇 단계 위쪽만 보므로 깊은 곳의 머리줄을 놓친다 — 줄 바로 밑 점을 찍어 그 자리에 있는 칸을 직접 찾는다.
+  function fixUnderBar() {
+    if (!mine || !document.body) return;
+    const w = window.innerWidth;
+    const seen = new Set();
+    for (const fx of [0.08, 0.3, 0.5, 0.7, 0.92]) {
+      let stack = [];
+      try {
+        stack = document.elementsFromPoint(Math.round(w * fx), H - 3);
+      } catch {
+        continue;
+      }
+      for (const hit of stack) {
+        if (hit === bar || bar.contains(hit) || hit === document.body || hit === document.documentElement) continue;
+        let el = hit;
+        while (el && el !== document.body && el !== document.documentElement) {
+          if (seen.has(el)) break;
+          seen.add(el);
+          const st = getComputedStyle(el);
+          if (st.position === 'fixed' || st.position === 'sticky') {
+            const r = el.getBoundingClientRect();
+            // 화면 전체를 덮는 창(대화창 틀)은 pushDown 이 맡는다 — 머리줄처럼 낮은 칸만
+            if (r.top < H - 1 && r.bottom > 0 && r.height < window.innerHeight * 0.6) {
+              const cur = parseFloat(st.top);
+              const base = Number.isNaN(cur) ? 0 : cur;
+              const next = base + (H - r.top);
+              el.style.setProperty('top', `${next}px`, 'important');
+              if (!el.dataset.cbSgTop) el.dataset.cbSgTop = String(next - H);
+            }
+            break;
+          }
+          el = el.parentElement;
+        }
+      }
+    }
+  }
+  let fixRaf = 0;
+  function scheduleFix() {
+    if (fixRaf) return;
+    fixRaf = requestAnimationFrame(() => {
+      fixRaf = 0;
+      fixUnderBar();
+    });
+  }
+  // 스크롤할 때마다 바로(0.5초 기다리지 않고) 줄 밑을 확인한다 — 안쪽 스크롤 칸도 잡히게 capture 로 듣는다
+  document.addEventListener('scroll', scheduleFix, true);
+  window.addEventListener('scroll', scheduleFix, { passive: true });
+
   let pushT = null;
   function schedulePush() {
     if (pushT) return;
     pushT = setTimeout(() => {
       pushT = null;
       pushDown();
+      fixUnderBar();
     }, 500);
   }
   new MutationObserver(schedulePush).observe(document.documentElement, { childList: true, subtree: true });
@@ -298,6 +413,7 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     if (mine && brand?.name && !document.title.startsWith(`[${brand.name}]`)) render();
     if (mine) {
       pushDown();
+      fixUnderBar();
       renderCall();
       markList();
     }

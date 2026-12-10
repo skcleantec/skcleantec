@@ -511,6 +511,17 @@ class ApiClient(private val baseUrl: String) {
         }
     }
 
+    /** 숨고·미소 채팅방 「상담완료」 — 그 방 고객을 부재·보류에서 상담완료로(undo 면 되돌림) */
+    fun chatConsultDone(token: String, body: JSONObject, operatingCompanyId: String?): Result<JSONObject> =
+        authorizedPostJson("/api/crm/chat-consult-done" + brandQuery(operatingCompanyId), token, body)
+
+    /** 숨고 채팅 목록 줄(채팅방 번호·닉네임) → 청소비서에 저장된 상태 */
+    fun soomgoCustomersLookup(token: String, rows: JSONArray, operatingCompanyId: String?): Result<JSONObject> =
+        authorizedPostJson("/api/crm/soomgo-customers/lookup" + brandQuery(operatingCompanyId), token, JSONObject().put("rows", rows))
+
+    private fun brandQuery(id: String?): String =
+        id?.trim()?.takeIf { it.isNotBlank() }?.let { "?operatingCompanyId=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
+
     /** 채팅방 견적보내기 — 평수(와 구조) → AI 견적 금액 + 「견적보내기」 서식을 채운 글 */
     fun mobileQuotePrepare(token: String, body: JSONObject): Result<JSONObject> =
         authorizedPostJson("/api/crm/mobile-quote/prepare", token, body)
