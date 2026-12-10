@@ -74,7 +74,7 @@ export type FollowupBooking = {
   conflict?: StructureConflict[];
 };
 
-const OPEN_CALL = new Set(['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING']);
+const OPEN_CALL = new Set(['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'CHAT']);
 const LATER = new Set(['DEPOSIT_COMPLETED', 'ORDER_FORM_PENDING', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED']);
 const BUILDING_LABELS: { word: string; label: string }[] = [
   { word: '오피스텔', label: '오피스텔' },

@@ -14,7 +14,7 @@ import {
   loadPendingInquiryCrmPrefill,
 } from './pendingInquiryPrefill.js';
 import { rematchInquiryDeposits } from '../bank-deposit/bankDepositTeam.service.js';
-import { scheduleFollowupBookingSync } from '../order-followups/orderFollowupBooking.service.js';
+import { closeFollowupForIssuedOrder, scheduleFollowupBookingSync } from '../order-followups/orderFollowupBooking.service.js';
 import { normalizeCustomerLinkBlockOrder } from '../../lib/orderFormCustomerLinkBlocks.js';
 import { computeEstimateTotalFromPyeong } from '../../lib/estimateTotal.js';
 import { authMiddleware, adminOrMarketerOrTeamLeader } from '../auth/auth.middleware.js';
@@ -1640,6 +1640,24 @@ router.get('/force-match-candidates', authMiddleware, requireStaffPermission('or
 
 /** 관리자/마케터: 발주서 발급 (고객명, 견적 입력 → 링크 생성). `pendingInquiryId` 있으면 대기 접수에 발주서 연결  
  * `POST /` 는 `POST /:id/delete` 보다 **먼저** 등록해야 루트 경로가 잘못 매칭되지 않습니다. */
+/** CRM 팀장 전달 메모를 접수 「마케터 메모」에 덧붙인다 — 실패해도 발급은 그대로 */
+async function appendTeamLeaderMemoToInquiry(tenantId: string, inquiryId: string, raw: unknown): Promise<void> {
+  const memo = typeof raw === 'string' ? raw.trim().slice(0, 4000) : '';
+  if (!memo) return;
+  try {
+    const row = await prisma.inquiry.findFirst({ where: { id: inquiryId, tenantId }, select: { consultationMemo: true } });
+    if (!row) return;
+    const prev = row.consultationMemo?.trim() ?? '';
+    if (prev.includes(memo)) return;
+    await prisma.inquiry.update({
+      where: { id: inquiryId },
+      data: { consultationMemo: prev ? `${prev}\n\n[팀장 전달]\n${memo}` : `[팀장 전달]\n${memo}` },
+    });
+  } catch (error) {
+    console.error('[orderform] team leader memo save failed', error instanceof Error ? error.message : error);
+  }
+}
+
 router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), async (req, res) => {
   const authUser = (req as unknown as { user: AuthPayload }).user;
   const { userId, role, tenantId: authTenantId } = authUser;
@@ -1659,6 +1677,8 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     preferredTime,
     preferredTimeDetail,
     pendingInquiryId,
+    followupId: followupIdRaw,
+    teamLeaderMemo: teamLeaderMemoRaw,
     internalCustomerTone: internalCustomerToneRaw,
     operatingCompanyId: bodyOperatingCompanyIdRaw,
     areaPyeong: areaPyeongRaw,
@@ -1676,6 +1696,10 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     preferredTime?: string;
     preferredTimeDetail?: string;
     pendingInquiryId?: string;
+    /** CRM 에서 불러온 부재·보류 건 — 발급하면 이 접수에 묶고 목록에서 내린다 */
+    followupId?: string;
+    /** CRM 팀장 전달 메모 — 발급한 접수의 마케터 메모(consultationMemo)에 덧붙인다 */
+    teamLeaderMemo?: string;
     /** 대기 접수 연결 시 접수에 저장 — GOOD|NORMAL|BAD|ELDERLY, 기본 NORMAL */
     internalCustomerTone?: string;
     operatingCompanyId?: string;
@@ -1964,6 +1988,16 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
           }),
         );
       });
+      await appendTeamLeaderMemoToInquiry(authTenantId, pid, teamLeaderMemoRaw);
+      if (typeof followupIdRaw === 'string' && followupIdRaw.trim()) {
+        await closeFollowupForIssuedOrder(prisma, {
+          tenantId: authTenantId,
+          followupId: followupIdRaw.trim(),
+          inquiryId: pid,
+          actorUserId: userId,
+          orderFormId: orderForm.id,
+        });
+      }
       scheduleFollowupBookingSync(prisma, {
         tenantId: authTenantId,
         inquiryId: pid,
@@ -2105,6 +2139,16 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
       );
     });
     const issuedInquiryId = orderForm.inquiries?.[0]?.id;
+    if (issuedInquiryId) await appendTeamLeaderMemoToInquiry(authTenantId, issuedInquiryId, teamLeaderMemoRaw);
+    if (issuedInquiryId && typeof followupIdRaw === 'string' && followupIdRaw.trim()) {
+      await closeFollowupForIssuedOrder(prisma, {
+        tenantId: authTenantId,
+        followupId: followupIdRaw.trim(),
+        inquiryId: issuedInquiryId,
+        actorUserId: userId,
+        orderFormId: orderForm.id,
+      });
+    }
     if (issuedInquiryId) {
       scheduleFollowupBookingSync(prisma, {
         tenantId: authTenantId,

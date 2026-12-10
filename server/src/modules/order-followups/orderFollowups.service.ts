@@ -113,6 +113,7 @@ export function parseStatus(raw: unknown): OrderFollowupStatus | null {
     'RESERVED',
     'FULFILLED',
     'OTHER_COMPANY_HIRED',
+    'CHAT',
   ];
   return (allowed as string[]).includes(u) ? (u as OrderFollowupStatus) : null;
 }
@@ -128,11 +129,12 @@ export function isFinishedFollowupStatus(status: string | null | undefined): boo
 }
 
 /** 부재·보류 목록에 남아 있는 상태 — 동일 연락처 재저장 시 덮어쓰기 대상 */
-export const OPEN_FOLLOWUP_DEDUP_STATUSES = ['REQUESTED', 'ABSENT', 'ON_HOLD'] as const satisfies readonly OrderFollowupStatus[];
+export const OPEN_FOLLOWUP_DEDUP_STATUSES = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'CHAT'] as const satisfies readonly OrderFollowupStatus[];
 
 /** 열린(아직 끝나지 않은) 부재현황 — 같은 연락처 재등록 시 이 행에 합친다 (상태 무관 dedupe) */
 export const OPEN_FOLLOWUP_MERGE_STATUSES = [
   'REQUESTED',
+  'CHAT',
   'ABSENT',
   'ON_HOLD',
   'DEPOSIT_PENDING',

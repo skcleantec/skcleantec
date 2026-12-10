@@ -24,7 +24,7 @@ import {
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-const OPEN_STATUSES = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING'] as const;
+const OPEN_STATUSES = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'CHAT'] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const inquirySelect = {
@@ -275,7 +275,7 @@ async function loadFollowupCandidates(db: Db, tenantId: string, inquiry: Inquiry
   const found = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM order_followups
     WHERE tenant_id = ${tenantId}
-      AND status IN ('REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING')
+      AND status IN ('REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'CHAT')
       AND (${whereOr})
     LIMIT 4000
   `;
@@ -664,4 +664,71 @@ export function startOrderFollowupBookingSweep(db: PrismaClient): void {
   };
   sweepTimer = setInterval(tick, 60 * 1000);
   sweepTimer.unref();
+}
+
+
+/**
+ * CRM 에서 부재·보류 고객을 불러와 발주서를 발급했을 때 — 그 부재·보류 건을 발급으로 생긴 접수에 묶고 목록에서 내린다.
+ * 전화번호가 없거나(채팅 고객) 안심번호뿐이라 자동 맞춤이 안 되는 경우를 위해 CRM 이 건 id 를 직접 넘긴다.
+ */
+export async function closeFollowupForIssuedOrder(
+  db: Db,
+  params: { tenantId: string; followupId: string; inquiryId: string; actorUserId: string; orderFormId?: string | null },
+): Promise<boolean> {
+  try {
+    const [row, inquiry] = await Promise.all([
+      db.orderFollowup.findFirst({
+        where: { id: params.followupId, tenantId: params.tenantId },
+        select: { id: true, status: true, inquiryId: true, depositReceivedAt: true },
+      }),
+      db.inquiry.findFirst({
+        where: { id: params.inquiryId, tenantId: params.tenantId, deletedAt: null },
+        select: { id: true, status: true },
+      }),
+    ]);
+    if (!row || !inquiry) return false;
+    const next = closedStatusForBookedInquiry(inquiry.status);
+    const data: Prisma.OrderFollowupUncheckedUpdateInput = {};
+    const relink = row.inquiryId !== inquiry.id;
+    if (relink) data.inquiryId = inquiry.id;
+    const close = Boolean(next) && isOpenCallStatus(row.status) && row.status !== next;
+    if (close && next) {
+      data.status = next;
+      if (next === 'RESERVED' && !row.depositReceivedAt) data.depositReceivedAt = new Date();
+    }
+    if (!relink && !close) return false;
+    await db.orderFollowup.update({ where: { id: row.id }, data });
+    if (relink) {
+      await db.orderFollowupLog.create({
+        data: {
+          followupId: row.id,
+          actorId: params.actorUserId,
+          action: 'INQUIRY_LINK',
+          detail: JSON.stringify({ from: row.inquiryId ?? null, to: inquiry.id, orderFormId: params.orderFormId ?? null }),
+        },
+      });
+    }
+    if (close) {
+      await db.orderFollowupLog.create({
+        data: {
+          followupId: row.id,
+          actorId: params.actorUserId,
+          action: 'STATUS',
+          detail: JSON.stringify({
+            from: row.status,
+            to: next,
+            auto: true,
+            reasons: ['linked'],
+            inquiryId: inquiry.id,
+            linkedBefore: !relink,
+            note: 'CRM 에서 발주서를 발급해 부재·보류 목록에서 내렸습니다.',
+          }),
+        },
+      });
+    }
+    return close;
+  } catch (error) {
+    console.error('[order-followups] closeFollowupForIssuedOrder failed', error instanceof Error ? error.message : error);
+    return false;
+  }
 }

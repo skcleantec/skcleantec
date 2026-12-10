@@ -59,9 +59,10 @@ class WorkFragment : Fragment() {
     private var loadingList = false
 
     private val platforms = listOf(null to "전체", "soomgo" to "숨고", "miso" to "미소")
-    private val statusFilters = listOf(null to "모든 상태", "ABSENT" to "부재", "ON_HOLD" to "보류·고민", "REQUESTED" to "요청", "DEPOSIT_PENDING" to "예약금 대기")
+    private val statusFilters = listOf(null to "모든 상태", "ABSENT" to "부재", "ON_HOLD" to "보류·고민", "REQUESTED" to "요청", "CHAT" to "💬 채팅", "DEPOSIT_PENDING" to "예약금 대기")
     private val statusChoices = listOf(
         "REQUESTED" to "요청",
+        "CHAT" to "💬 채팅",
         "ABSENT" to "부재",
         "ON_HOLD" to "보류·고민",
         "DEPOSIT_PENDING" to "예약금 대기",
@@ -524,6 +525,7 @@ class WorkFragment : Fragment() {
             "DEPOSIT_PENDING" -> Color.parseColor("#7C3AED") to Color.parseColor("#EDE9FE")
             "RESERVED", "FULFILLED" -> Color.parseColor("#047857") to Color.parseColor("#D1FAE5")
             "REQUESTED" -> Color.parseColor("#1D4ED8") to Color.parseColor("#DBEAFE")
+            "CHAT" -> Color.parseColor("#6D28D9") to Color.parseColor("#EDE9FE")
             else -> Color.parseColor("#475569") to Color.parseColor("#E2E8F0")
         }
         return DetailKit.text(c, TelecrmInquiryLabels.followupStatusLabel(code) + " ▾", 10f, fg, bold = true).apply {

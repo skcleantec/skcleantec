@@ -44,6 +44,7 @@ object TelecrmInquiryLabels {
         "RESERVED" to "입금 완료",
         "FULFILLED" to "처리 완료",
         "OTHER_COMPANY_HIRED" to "다른업체고용",
+        "CHAT" to "💬 채팅",
     )
 
     fun followupStatusLabel(code: String?): String {

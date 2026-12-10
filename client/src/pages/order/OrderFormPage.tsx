@@ -1731,6 +1731,8 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
         preferredTimeDetail: form.preferredTimeDetail.trim() || undefined,
         ...(areaPyeongNum != null ? { areaPyeong: areaPyeongNum, areaBasis: form.areaBasis } : {}),
         pendingInquiryId: editor.create.pendingInquiryId || undefined,
+        ...(editor.create.crmSeed?.followupId ? { followupId: editor.create.crmSeed.followupId } : {}),
+        ...(editor.create.crmSeed?.teamLeaderMemo ? { teamLeaderMemo: editor.create.crmSeed.teamLeaderMemo } : {}),
         internalCustomerTone: internalCustomerToneForApi(editor.create.internalCustomerTone),
         templateId: editor.create.templateId || undefined,
         leadSource,

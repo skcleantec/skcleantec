@@ -25,6 +25,8 @@ function statusToneClass(status: OrderFollowupStatus): string {
       ? 'bg-blue-50 text-blue-900 border border-blue-200'
       : status === 'REQUESTED'
         ? 'bg-sky-50 text-sky-950 border border-sky-200'
+        : status === 'CHAT'
+          ? 'bg-violet-50 text-violet-900 border border-violet-300'
         : status === 'ON_HOLD'
           ? 'bg-amber-50 text-amber-950 border border-amber-200'
           : status === 'DEPOSIT_PENDING'
@@ -38,7 +40,12 @@ const STATUS_BADGE_BASE =
 export function FollowupStatusBadge({ status }: { status: OrderFollowupStatus }) {
   return (
     <span className={`${STATUS_BADGE_BASE} ${statusToneClass(status)}`}>
-      {ORDER_FOLLOWUP_STATUS_LABEL[status]}
+      {status === 'CHAT' ? (
+        <svg aria-hidden viewBox="0 0 16 16" className="mr-0.5 h-3 w-3" fill="currentColor">
+          <path d="M8 1.5c-3.6 0-6.5 2.4-6.5 5.4 0 1.7.9 3.2 2.4 4.2l-.6 2.6 2.9-1.6c.6.1 1.2.2 1.8.2 3.6 0 6.5-2.4 6.5-5.4S11.6 1.5 8 1.5Z" />
+        </svg>
+      ) : null}
+      {ORDER_FOLLOWUP_STATUS_LABEL[status] ?? status}
     </span>
   );
 }

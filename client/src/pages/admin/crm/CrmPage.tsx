@@ -1,3 +1,5 @@
+import { toast } from '../../../components/ui/Toast';
+import { CrmLeaderMemoPad } from '../../../components/crm/memo/CrmLeaderMemoPad';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { canAccessAdminPath } from '@shared/marketerPermissionNav';
@@ -453,6 +455,15 @@ export function CrmPage() {
   const [recoverableDraft, setRecoverableDraft] = useState<CrmIntakeDraft | null>(null);
   /** 접수란 내용이 속한 숨고 채팅방(가져오기·빈 접수란에서 방 진입 시) */
   const lastIntakeChatIdRef = useRef<string | null>(null);
+  /** 팀장 전달 메모 — 고객(번호·채팅방)마다 이 브라우저에 남기고, 발주서 발급 때 접수 「마케터 메모」로 넘긴다 */
+  const [leaderMemo, setLeaderMemo] = useState('');
+  /** 전화번호 없는 채팅 고객의 견적 묶음 키 — sg:숨고방 / miso:미소고객번호 */
+  const [intakeChatKey, setIntakeChatKey] = useState('');
+  const rememberIntakeChat = useCallback((platform: 'soomgo' | 'miso' | null, id: string | null) => {
+    lastIntakeChatIdRef.current = id;
+    const digits = (id ?? '').replace(/\D/g, '');
+    setIntakeChatKey(platform && /^\d{3,20}$/.test(digits) ? `${platform === 'miso' ? 'miso' : 'sg'}:${digits}` : '');
+  }, []);
   /** 지금 접수란 내용이 어느 연동에서 왔는지 — 미소 고객을 숨고 연동으로 넘겨 숨고 방을 엉뚱하게 찾지 않게 */
   const intakeOriginRef = useRef<'miso' | 'soomgo' | null>(null);
   /** 기존 고객 찾기로 숨고 채팅방을 연 고객 — 같은 고객을 다시 불러와도 또 이동하지 않게 */
@@ -1287,7 +1298,7 @@ export function CrmPage() {
       setHasUnsavedDraft(false);
       formSnapshotRef.current = null;
       pricingContextPhoneRef.current = '';
-      lastIntakeChatIdRef.current = null;
+      rememberIntakeChat(null, null);
       intakeOriginRef.current = null;
       lookupChatOpenedKeyRef.current = null;
       if (notice) showDispatchNotice(notice);
@@ -1388,7 +1399,7 @@ export function CrmPage() {
           const misoNo = nick.replace(/\D/g, '');
           const isMiso = /^\d{5,10}$/.test(misoNo) && nick === misoNo && (src === 'miso' || lead.includes('미소') || !lead.includes('숨고'));
           if (isMiso && misoPlatformEnabled && !isMobileApp) {
-            lastIntakeChatIdRef.current = misoNo;
+            rememberIntakeChat('miso', misoNo);
             lastMisoAutoRef.current = { id: misoNo, at: Date.now() };
             misoWebSelfOpenUntilRef.current = Date.now() + 30_000;
             openMisoRoomRef.current?.(misoNo);
@@ -1417,7 +1428,7 @@ export function CrmPage() {
     (data: SoomgoExtractedChat) => {
       work.noteLoad('soomgo');
       intakeOriginRef.current = 'soomgo';
-      if (data.chatId?.trim()) lastIntakeChatIdRef.current = data.chatId.trim();
+      if (data.chatId?.trim()) rememberIntakeChat('soomgo', data.chatId.trim());
       const mergeBase = followupSoomgoMergeRef.current;
       if (mergeBase) {
         followupSoomgoMergeRef.current = null;
@@ -1549,7 +1560,7 @@ export function CrmPage() {
     (data: MisoExtractPayload) => {
       work.noteLoad('miso');
       intakeOriginRef.current = 'miso';
-      if (data.chatId?.trim()) lastIntakeChatIdRef.current = data.chatId.trim();
+      if (data.chatId?.trim()) rememberIntakeChat('miso', data.chatId.trim());
       resetQuotePricingState();
       const intakeDefaults = deriveMisoIntakeDefaults(data);
       const name = data.customerName?.trim() || '';
@@ -1683,7 +1694,7 @@ export function CrmPage() {
       try {
         const opened = await openChatByNicknameRaw(...args);
         const openedChatId = opened?.chatId != null ? String(opened.chatId).trim() : '';
-        if (openedChatId) lastIntakeChatIdRef.current = openedChatId;
+        if (openedChatId) rememberIntakeChat('soomgo', openedChatId);
         return opened;
       } finally {
         // 방이 열린 소식(숨고 창 → CRM)이 조금 늦게 올 수 있어 잠깐 더 기다린다
@@ -1722,7 +1733,7 @@ export function CrmPage() {
     buildDraft: buildCurrentIntakeDraft,
     refreshStatus: refreshSoomgoStatus,
     onRoomSeen: (chatId) => {
-      lastIntakeChatIdRef.current = chatId;
+      rememberIntakeChat('soomgo', chatId);
     },
     onLeave: (decision, draft) => {
       resetIntakeFormState(null);
@@ -1832,7 +1843,7 @@ export function CrmPage() {
     buildDraft: buildCurrentIntakeDraft,
     refreshStatus: refreshMisoStatus,
     onRoomSeen: (chatId) => {
-      lastIntakeChatIdRef.current = chatId;
+      rememberIntakeChat('miso', chatId);
     },
     onLeave: (decision, draft) => {
       resetIntakeFormState(null);
@@ -1957,7 +1968,7 @@ export function CrmPage() {
         const [saved] = await Promise.all([findSavedMisoCustomer(customerNo), hiredPromise]);
         if (saved) {
           work.noteLoad('miso');
-          lastIntakeChatIdRef.current = customerNo;
+          rememberIntakeChat('miso', customerNo);
           intakeOriginRef.current = 'miso';
           resetQuotePricingState();
           setMode('existing');
@@ -2184,7 +2195,7 @@ export function CrmPage() {
         if (saved.kind === 'followup' && snapFound) {
           const snap = snapFound;
           applyFollowupFieldsRef.current(snap, { notice: savedNotice });
-          lastIntakeChatIdRef.current = chatId;
+          rememberIntakeChat('soomgo', chatId);
           intakeOriginRef.current = 'soomgo';
           // 저장된 기록에 방·화장실·베란다·평수·주소 등이 비어 있으면 숨고 요청서에서 마저 채운다(저장된 값은 그대로)
           const needsMore = !snap.roomCount.trim() || !snap.bathroomCount.trim() || !snap.pyeong.trim() || !snap.address.trim();
@@ -2200,7 +2211,7 @@ export function CrmPage() {
           return;
         }
         work.noteLoad('soomgo');
-        lastIntakeChatIdRef.current = chatId;
+        rememberIntakeChat('soomgo', chatId);
         intakeOriginRef.current = 'soomgo';
         resetQuotePricingState();
         setMode('existing');
@@ -2258,7 +2269,7 @@ export function CrmPage() {
       if (prev === (nextId ?? '')) return;
       if (Date.now() < soomgoWebSelfOpenUntilRef.current) {
         // CRM 이 불러온 고객 방으로 옮기는 중 — 목록을 거쳐 가도 묻지 않고, 도착한 방을 이 고객 방으로 기억한다
-        if (nextId) lastIntakeChatIdRef.current = nextId;
+        if (nextId) rememberIntakeChat('soomgo', nextId);
         return;
       }
       const loaded = lastIntakeChatIdRef.current ?? '';
@@ -2722,15 +2733,17 @@ export function CrmPage() {
     minimumTotalAmount,
     quoteLines,
     baseEstimateOverrideWon,
-    hasLocalContent: telecrmQuotePayloadHasContent(quotePayload),
+    // 평수만 들어간 건 견적이 아니다 — AI 견적을 넣었거나 금액·항목을 직접 고친 것만 이 고객 견적으로 저장한다
+    hasLocalContent: quoteLines.length > 0 || baseEstimateOverrideWon != null,
     operatingCompanyId: activeOperatingCompanyId,
     enabled: Boolean(activeOperatingCompanyId),
+    chatKey: intakeChatKey,
   });
 
   const applyPendingQuote = useCallback(() => {
     if (!pendingQuote) return;
     const payload = pendingQuote.payload;
-    setPyeong(payload.pyeong);
+    if (payload.pyeong.trim()) setPyeong(payload.pyeong);
     setQuoteLines(crmQuoteLinesFromPayload(payload));
     const pyeongNum = parseFloat(payload.pyeong.replace(/,/g, ''));
     const catalogBase =
@@ -2745,6 +2758,56 @@ export function CrmPage() {
     );
     dismissPendingQuote();
   }, [pendingQuote, dismissPendingQuote, pricePerPyeong, minimumTotalAmount]);
+
+  // 이 고객에게 저장해 둔 견적(AI 견적·직접 고친 금액)이 있으면 묻지 않고 그대로 불러와 고정한다
+  const autoAppliedQuoteIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingQuote) return;
+    if (quoteLines.length > 0 || baseEstimateOverrideWon != null) return;
+    if (autoAppliedQuoteIdRef.current === pendingQuote.id) return;
+    autoAppliedQuoteIdRef.current = pendingQuote.id;
+    applyPendingQuote();
+    const total = pendingQuote.payload.grandTotalWon;
+    toast.success(total ? `이 고객에게 잡아 둔 견적 ${total.toLocaleString('ko-KR')}원을 불러왔어요` : '이 고객에게 잡아 둔 견적을 불러왔어요');
+  }, [pendingQuote, quoteLines.length, baseEstimateOverrideWon, applyPendingQuote]);
+
+  const leaderMemoKey = useMemo(() => {
+    const d = outboundPhone.replace(/\D/g, '');
+    if (d.length >= 4) return `p:${d}`;
+    return intakeChatKey ? `c:${intakeChatKey}` : '';
+  }, [outboundPhone, intakeChatKey]);
+  const leaderMemoKeyRef = useRef('');
+  useEffect(() => {
+    const prev = leaderMemoKeyRef.current;
+    leaderMemoKeyRef.current = leaderMemoKey;
+    if (prev === leaderMemoKey || !leaderMemoKey) return;
+    let stored = '';
+    try {
+      stored = window.localStorage.getItem(`crm.leaderMemo.${leaderMemoKey}`) ?? '';
+    } catch {
+      /* 저장소를 못 쓰면 이번 화면에서만 */
+    }
+    // 번호를 받기 전에 적던 메모는 이 고객 메모로 이어 쓴다. 다른 고객으로 넘어가면 그 고객 메모를 불러온다.
+    setLeaderMemo((cur) => (stored ? stored : prev ? '' : cur));
+  }, [leaderMemoKey]);
+  useEffect(() => {
+    if (formResetKey === 0) return;
+    setLeaderMemo('');
+    leaderMemoKeyRef.current = '';
+  }, [formResetKey]);
+  const handleLeaderMemoChange = useCallback(
+    (next: string) => {
+      setLeaderMemo(next);
+      if (!leaderMemoKey) return;
+      try {
+        if (next.trim()) window.localStorage.setItem(`crm.leaderMemo.${leaderMemoKey}`, next);
+        else window.localStorage.removeItem(`crm.leaderMemo.${leaderMemoKey}`);
+      } catch {
+        /* 무시 */
+      }
+    },
+    [leaderMemoKey],
+  );
 
   const handleStartFreshQuote = useCallback(async () => {
     resetQuotePricingState();
@@ -3058,7 +3121,7 @@ export function CrmPage() {
       if (isMisoCustomer && misoPlatformEnabled && !isMobileApp) {
         applyFollowupFieldsToCrm(snapshot, opts);
         // 방이 바뀌어도 「저장할까요?」를 묻지 않고, 가져온 내용을 미소 정보로 덮어쓰지 않게
-        lastIntakeChatIdRef.current = misoNo;
+        rememberIntakeChat('miso', misoNo);
         lastMisoAutoRef.current = { id: misoNo, at: Date.now() };
         misoWebSelfOpenUntilRef.current = Date.now() + 30_000;
         openMisoRoom(misoNo);
@@ -3232,8 +3295,12 @@ export function CrmPage() {
       depositAmount: depositAmount > 0 ? String(depositAmount) : undefined,
       ...(profIds.length > 0 ? { professionalOptionIds: profIds } : {}),
       ...(quotePayload.copyText.trim() ? { crmQuoteBreakdown: quotePayload.copyText } : {}),
+      ...(followupImport?.snapshot.followupId ? { followupId: followupImport.snapshot.followupId } : {}),
+      ...(leaderMemo.trim() ? { teamLeaderMemo: leaderMemo.trim() } : {}),
     };
   }, [
+    followupImport,
+    leaderMemo,
     customerName,
     contactPhone,
     outboundPhone,
@@ -3843,6 +3910,9 @@ export function CrmPage() {
                 onDispatchNotice={showDispatchNotice}
                 onContextChange={setCrmContext}
                 formResetKey={formResetKey}
+                leaderMemoSlot={
+                  <CrmLeaderMemoPad value={leaderMemo} onChange={handleLeaderMemoChange} saved={Boolean(leaderMemoKey)} />
+                }
                 quotePayload={telecrmQuotePayloadHasContent(quotePayload) ? quotePayload : null}
                 soomgoImportBanner={soomgoImportBanner}
                 soomgoImportFlashKey={soomgoImportFlashKey}

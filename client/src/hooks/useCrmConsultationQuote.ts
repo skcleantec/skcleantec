@@ -21,8 +21,11 @@ export function useCrmConsultationQuote({
   hasLocalContent,
   operatingCompanyId,
   enabled = true,
+  chatKey = '',
 }: {
   phone: string;
+  /** 전화번호가 없을 때 견적을 묶을 채팅 키 — sg:숨고방번호 / miso:미소고객번호 */
+  chatKey?: string;
   pyeong: string;
   pricePerPyeong: number;
   minimumTotalAmount: number;
@@ -40,7 +43,11 @@ export function useCrmConsultationQuote({
   const [finalizeError, setFinalizeError] = useState<string | null>(null);
   const skipSaveRef = useRef(false);
 
-  const digits = phone.replace(/\D/g, '');
+  const phoneDigits = phone.replace(/\D/g, '');
+  const validChatKey = /^(sg|miso):\d{3,20}$/.test(chatKey) ? chatKey : '';
+  /** 견적을 묶는 키 — 전화번호 우선, 없으면 채팅 키 */
+  const digits = phoneDigits.length >= 4 ? phoneDigits : validChatKey;
+  const fallbackKey = phoneDigits.length >= 4 ? validChatKey : '';
 
   const buildPayload = useCallback(
     () =>
@@ -64,15 +71,22 @@ export function useCrmConsultationQuote({
       }
       try {
         const res = await fetchTelecrmConsultationQuotes(token, phoneDigits, operatingCompanyId);
-        setLatestSentQuote(res.latestSent);
-        const candidate = res.draft;
+        let candidate = res.draft;
+        let sent = res.latestSent;
+        // 채팅으로 먼저 견적을 잡고 나중에 번호를 받은 고객 — 번호에 견적이 없으면 채팅 키 견적을 쓴다
+        if (!candidate && fallbackKey) {
+          const alt = await fetchTelecrmConsultationQuotes(token, fallbackKey, operatingCompanyId).catch(() => null);
+          if (alt?.draft) candidate = alt.draft;
+          if (!sent && alt?.latestSent) sent = alt.latestSent;
+        }
+        setLatestSentQuote(sent);
         setPendingQuote(candidate && !hasLocalContent ? candidate : null);
       } catch {
         setPendingQuote(null);
         setLatestSentQuote(null);
       }
     },
-    [hasLocalContent, operatingCompanyId],
+    [fallbackKey, hasLocalContent, operatingCompanyId],
   );
 
   useEffect(() => {
@@ -91,7 +105,8 @@ export function useCrmConsultationQuote({
   useEffect(() => {
     if (!enabled || !operatingCompanyId || digits.length < 4) return;
     const payload = buildPayload();
-    if (!telecrmQuotePayloadHasContent(payload)) return;
+    // 평수만 채워진 상태(불러오기로 자동 입력)는 저장하지 않는다 — 저장해 둔 견적(AI 견적·직접 고친 금액)을 덮어쓰지 않게
+    if (!hasLocalContent || !telecrmQuotePayloadHasContent(payload)) return;
     if (skipSaveRef.current) {
       skipSaveRef.current = false;
       return;
@@ -109,7 +124,7 @@ export function useCrmConsultationQuote({
     }, 2000);
 
     return () => window.clearTimeout(t);
-  }, [buildPayload, digits, enabled, operatingCompanyId]);
+  }, [buildPayload, digits, enabled, hasLocalContent, operatingCompanyId]);
 
   const dismissPendingQuote = useCallback(() => {
     setPendingQuote(null);

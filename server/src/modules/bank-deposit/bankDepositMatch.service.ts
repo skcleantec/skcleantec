@@ -21,7 +21,7 @@ import {
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-const OPEN_FOLLOWUP = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'RESERVED'] as const;
+const OPEN_FOLLOWUP = ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'RESERVED', 'CHAT'] as const;
 
 export async function matchStoredDeposit(
   db: Db,

@@ -648,6 +648,7 @@ export function CrmPricingPanel({
               areaBasis={areaBasis}
               onApplyRecommended={(input) => void applyAiRecommended(input)}
               baseAmountWon={catalogBaseEstimate}
+              fixedAmountWon={baseEstimateOverrideWon != null || quoteLines.length > 0 ? grandTotal ?? null : null}
             />
           </div>
         ) : null}

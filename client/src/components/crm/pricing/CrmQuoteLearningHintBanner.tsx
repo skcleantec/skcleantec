@@ -111,8 +111,11 @@ export function CrmQuoteLearningHintBanner({
   onApplyRecommended,
   baseAmountWon,
   areaBasis = null,
+  fixedAmountWon = null,
 }: {
   context: CrmQuoteLearningContext;
+  /** 이 고객 견적이 이미 잡혀 있으면(AI 견적 넣음·직접 고침) 그 합계 — AI 금액은 참고로만 보여 준다 */
+  fixedAmountWon?: number | null;
   areaBasis?: CrmQuoteAreaBasis | null;
   /** 업체 평당 기준가로 계산한 금액 — 추천가와 비교해 보여 줌 (초보 마케터가 추천가를 기준가로 오해하지 않게) */
   baseAmountWon?: number | null;
@@ -239,6 +242,12 @@ export function CrmQuoteLearningHintBanner({
 
   return (
     <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-emerald-900">
+      {fixedAmountWon != null ? (
+        <p className="mb-1 rounded-md bg-white px-1.5 py-1 font-semibold text-slate-800">
+          🔒 이 고객 견적은 <span className="tabular-nums">{formatWon(fixedAmountWon)}</span>으로 고정돼 있어요
+          <span className="font-normal text-slate-500"> · 아래 AI 금액은 참고용</span>
+        </p>
+      ) : null}
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="shrink-0 font-semibold">AI 견적</span>
         <span className="shrink-0 text-fluid-base font-bold tabular-nums text-slate-900">{formatWon(recommendedAmount)}</span>
@@ -333,7 +342,7 @@ export function CrmQuoteLearningHintBanner({
                 })
               }
             >
-              AI 견적 넣기
+              {fixedAmountWon != null ? 'AI 견적으로 다시 넣기' : 'AI 견적 넣기'}
             </Button>
           ) : null}
           {onOpenLearningSettings ? (

@@ -15,6 +15,7 @@ import { parseCrmIntakePyeong, resolveCrmIntakeCustomerName, validateCrmIntakeFo
 
 export type CrmIntakeKind =
   | 'requested'
+  | 'chat'
   | 'absent'
   | 'hold'
   | 'deposit'
@@ -128,7 +129,7 @@ export function appendCrmIntakeMemo(existing: string | null | undefined, additio
   return `${base}\n${newLines.join('\n')}`;
 }
 
-const CRM_INTAKE_FOLLOWUP_DEFER_KINDS = new Set<CrmIntakeKind>(['requested', 'absent', 'hold']);
+const CRM_INTAKE_FOLLOWUP_DEFER_KINDS = new Set<CrmIntakeKind>(['requested', 'chat', 'absent', 'hold']);
 
 export { CRM_INTAKE_FOLLOWUP_DEFER_KINDS };
 
@@ -260,9 +261,15 @@ export async function submitCrmIntake(
       : {}),
   };
 
-  if (values.kind === 'requested' || values.kind === 'absent' || values.kind === 'hold') {
+  if (values.kind === 'requested' || values.kind === 'chat' || values.kind === 'absent' || values.kind === 'hold') {
     const status: OrderFollowupStatus =
-      values.kind === 'requested' ? 'REQUESTED' : values.kind === 'absent' ? 'ABSENT' : 'ON_HOLD';
+      values.kind === 'requested'
+        ? 'REQUESTED'
+        : values.kind === 'chat'
+          ? 'CHAT'
+          : values.kind === 'absent'
+            ? 'ABSENT'
+            : 'ON_HOLD';
     const quotePayload = opts.quotePayload;
     if (
       (values.kind === 'absent' || values.kind === 'hold') &&

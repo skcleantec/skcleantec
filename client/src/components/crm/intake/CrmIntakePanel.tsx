@@ -160,6 +160,7 @@ export function CrmIntakePanel({
   onDispatchNotice,
   onContextChange,
   formResetKey = 0,
+  leaderMemoSlot = null,
   quotePayload = null,
   soomgoImportBanner = null,
   soomgoImportFlashKey = 0,
@@ -197,6 +198,8 @@ export function CrmIntakePanel({
   onDispatchNotice?: (message: string) => void;
   onContextChange?: (ctx: { inquiryId: string | null; customerMatch: 'new' | 'existing' | 'pick' | 'unknown' }) => void;
   formResetKey?: number;
+  /** 팀장 전달 메모판 — 저장 단추 바로 아래 */
+  leaderMemoSlot?: import('react').ReactNode;
   quotePayload?: TelecrmConsultationQuotePayload | null;
   soomgoImportBanner?: string | null;
   soomgoImportFlashKey?: number;
@@ -835,6 +838,7 @@ export function CrmIntakePanel({
             onSaveFlash={(flash) => setSaveFlash({ id: Date.now(), tone: flash.tone, text: flash.text })}
           />
           <CrmIntakeSaveNotice notice={saveFlash} onDone={() => setSaveFlash(null)} />
+          {leaderMemoSlot ? <div className="mt-3">{leaderMemoSlot}</div> : null}
         </div>
 
         <CrmCallMemoSection phone={outboundPhone} inquiryId={activeInquiryId} resetKey={formResetKey} />

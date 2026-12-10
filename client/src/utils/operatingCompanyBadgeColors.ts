@@ -112,3 +112,59 @@ export function operatingCompanyBadgeColorClasses(input: {
   const { bg, text, ring } = PALETTE_LIST[stablePaletteIndex(key)];
   return `${bg} ${text} ring-1 ring-inset ${ring}`;
 }
+
+/** 접수 목록용 — 눈에 확 띄는 진한 배지. 클래스는 Tailwind 가 찾을 수 있게 글자 그대로 둔다 */
+const VIVID: Record<OperatingCompanyBadgeColorKey, string> = {
+  indigo: 'bg-indigo-600 text-white ring-indigo-700',
+  emerald: 'bg-emerald-600 text-white ring-emerald-700',
+  amber: 'bg-amber-400 text-amber-950 ring-amber-500',
+  rose: 'bg-rose-600 text-white ring-rose-700',
+  sky: 'bg-sky-600 text-white ring-sky-700',
+  violet: 'bg-violet-600 text-white ring-violet-700',
+  teal: 'bg-teal-600 text-white ring-teal-700',
+  orange: 'bg-orange-500 text-white ring-orange-600',
+  fuchsia: 'bg-fuchsia-600 text-white ring-fuchsia-700',
+  cyan: 'bg-cyan-400 text-cyan-950 ring-cyan-500',
+};
+
+/** 보색끼리 먼저 — 브랜드가 둘이면 남색·주황, 셋이면 + 초록 … */
+const VIVID_ORDER: OperatingCompanyBadgeColorKey[] = [
+  'indigo',
+  'orange',
+  'emerald',
+  'rose',
+  'sky',
+  'amber',
+  'violet',
+  'teal',
+  'fuchsia',
+  'cyan',
+];
+
+/**
+ * 브랜드마다 서로 다른 진한 색을 정한다. 업체가 고른 색이 있으면 그 색을 쓰되,
+ * 두 브랜드가 같은 색이면 뒤 브랜드는 아직 안 쓴 보색으로 바꾼다.
+ */
+export function assignDistinctBrandColors(
+  companies: { id: string; badgeColorKey?: string | null }[],
+): Map<string, OperatingCompanyBadgeColorKey> {
+  const used = new Set<OperatingCompanyBadgeColorKey>();
+  const out = new Map<string, OperatingCompanyBadgeColorKey>();
+  for (const c of companies) {
+    if (isOperatingCompanyBadgeColorKey(c.badgeColorKey) && !used.has(c.badgeColorKey)) {
+      out.set(c.id, c.badgeColorKey);
+      used.add(c.badgeColorKey);
+    }
+  }
+  for (const c of companies) {
+    if (out.has(c.id)) continue;
+    const next = VIVID_ORDER.find((k) => !used.has(k)) ?? VIVID_ORDER[out.size % VIVID_ORDER.length];
+    out.set(c.id, next);
+    used.add(next);
+  }
+  return out;
+}
+
+export function operatingCompanyVividClasses(key: OperatingCompanyBadgeColorKey): string {
+  return `${VIVID[key]} ring-1 ring-inset`;
+}

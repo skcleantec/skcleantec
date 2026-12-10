@@ -51,6 +51,9 @@ export type TelecrmConsultationQuoteDto = {
 };
 
 export function normalizeTelecrmQuotePhone(raw: string): string {
+  const t = raw.trim();
+  // 전화번호가 없는 채팅 고객 — 숨고 방(sg:번호)·미소 고객(miso:번호)으로 견적을 묶는다
+  if (/^(sg|miso):\d{3,20}$/.test(t)) return t.slice(0, 32);
   return normalizeKrPhoneDigits(raw).slice(0, 32);
 }
 
