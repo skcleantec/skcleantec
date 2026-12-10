@@ -121,10 +121,14 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
   }
 
   /** 수정 발급: 이 계산서 내용을 발행 창에 채우고, 새로 발행하면 원래 것은 자동으로 발급 취소 */
-  const reissueFrom = params.get('from') || '';
-  function openModify(id: string) {
-    patchParams({ from: id });
+  // 주소의 from 은 조회 기간(직접)이라 다시 발행 원본은 reissue 로 둔다. reissueMode=copy 는 취소된 건을 그대로 새로 발행(원본 취소 없음)
+  const reissueFrom = params.get('reissue') || '';
+  const reissueCopy = params.get('reissueMode') === 'copy';
+  const [issuedNote, setIssuedNote] = useState<string | null>(null);
+  function openModify(id: string, mode: 'modify' | 'copy' = 'modify') {
+    patchParams({ reissue: id, reissueMode: mode === 'copy' ? 'copy' : null });
     setShowForm(true);
+    setIssuedNote(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -176,7 +180,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
               disabled={!certValid}
               title={!certValid ? '공동인증서를 먼저 등록해 주세요' : undefined}
               onClick={() => {
-                if (showForm) patchParams({ from: null });
+                if (showForm) patchParams({ reissue: null, reissueMode: null });
                 setShowForm((v) => !v);
               }}
             >
@@ -190,7 +194,9 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
             {/* 플랫폼 명의 발행은 업체 지갑이 없다 — 빈 지갑으로 감싸야 발행 창이 열린다 */}
             {reissueFrom ? (
               <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                수정 발급 중이에요. 내용을 고쳐 발행하면 원래 세금계산서는 자동으로 발급 취소됩니다(국세청 전송 전에만 가능).
+                {reissueCopy
+                  ? '취소된 세금계산서 내용을 채웠어요. 확인하고 발행하면 새 세금계산서가 나갑니다.'
+                  : '수정 발급 중이에요. 내용을 고쳐 발행하면 원래 세금계산서는 자동으로 발급 취소됩니다(국세청 전송 전에만 가능).'}
               </p>
             ) : null}
             <ReceiptWalletStubProvider>
@@ -198,11 +204,14 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
               key={reissueFrom || 'new'}
               embedded
               adapter={platformAdapter}
+              reissueFromId={reissueFrom}
               onDone={(id) => {
                 setShowForm(false);
-                if (reissueFrom) {
+                // 목록은 작성일자 기준 — 지난달 작성일로 발행하면 「이번 달」에 안 보이므로 최근 3개월로 넓힌다
+                patchParams({ period: 'last3Months', from: null, to: null, reissue: null, reissueMode: null }, true);
+                setIssuedNote('발행했어요. 목록은 작성일자 기준이라 최근 3개월로 바꿔 보여 드려요.');
+                if (reissueFrom && !reissueCopy) {
                   const orig = reissueFrom;
-                  patchParams({ from: null });
                   setCancelErr(null);
                   void cancelPlatformTaxInvoice(orig)
                     .then(() => loadList())
@@ -236,6 +245,8 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
         <h2 className="text-base font-semibold text-gray-900">발행 목록</h2>
         {listErr ? <p className="text-sm text-red-700">{listErr}</p> : null}
         {cancelErr ? <p className="text-sm text-red-700">{cancelErr}</p> : null}
+        {issuedNote ? <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{issuedNote}</p> : null}
+        <p className="text-xs text-gray-500">기간은 작성일자 기준이에요. 지난달 날짜로 발행한 건은 「지난 달」·「최근 3개월」에서 보여요.</p>
         <ListPaginationBar
           mode="summary"
           page={page}
@@ -258,7 +269,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
               </div>
               {row.error ? <p className="mt-1 text-xs text-red-600">{row.error}</p> : null}
               <div className="mt-2 flex justify-end gap-2">
-                {row.status === 'ISSUED' ? (
+                {row.status ? (
                   <ReceiptRowMenu
                     kind="taxinvoice"
                     issueId={row.id}
@@ -269,6 +280,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
                     cancelling={cancellingId === row.id}
                     onCancel={() => void handleCancel(row.id)}
                     onModify={row.status === 'ISSUED' ? () => openModify(row.id) : undefined}
+                    onReissue={row.status !== 'ISSUED' ? () => openModify(row.id, 'copy') : undefined}
                     mailUrlResolver={(mode) => fetchPlatformReceiptMailUrl('taxinvoice', row.id, mode)}
                   />
                 ) : null}
@@ -316,6 +328,7 @@ export function PlatformTaxInvoiceTab({ certValid = true }: { certValid?: boolea
                       cancelling={cancellingId === row.id}
                       onCancel={() => void handleCancel(row.id)}
                       onModify={row.status === 'ISSUED' ? () => openModify(row.id) : undefined}
+                      onReissue={row.status !== 'ISSUED' ? () => openModify(row.id, 'copy') : undefined}
                       compact
                       mailUrlResolver={(mode) => fetchPlatformReceiptMailUrl('taxinvoice', row.id, mode)}
                     />

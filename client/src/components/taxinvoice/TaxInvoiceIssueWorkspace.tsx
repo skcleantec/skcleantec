@@ -115,11 +115,11 @@ function supplierParty(supplier: TaxInvoiceSupplier | null | undefined): TaxPart
   };
 }
 
-export function TaxInvoiceIssueWorkspace({ embedded = false, pageLayout = false, onDone, onDirtyChange, adapter: adapterProp = tenantTaxInvoiceAdapter }: { embedded?: boolean; /** 발행 전용 페이지: 바깥 머리줄이 뒤로가기·제목을 맡는다 */ pageLayout?: boolean; onDone?: (issueId: string) => void; onDirtyChange?: (dirty: boolean) => void; adapter?: TaxInvoiceIssuerAdapter } = {}) {
+export function TaxInvoiceIssueWorkspace({ embedded = false, pageLayout = false, onDone, onDirtyChange, adapter: adapterProp = tenantTaxInvoiceAdapter, reissueFromId }: { embedded?: boolean; /** 발행 전용 페이지: 바깥 머리줄이 뒤로가기·제목을 맡는다 */ pageLayout?: boolean; onDone?: (issueId: string) => void; onDirtyChange?: (dirty: boolean) => void; adapter?: TaxInvoiceIssuerAdapter; /** 다시 발행할 원본 id — 주소의 from 대신(플랫폼은 from 이 조회 기간이라 따로 넘긴다) */ reissueFromId?: string } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const inquiryId = searchParams.get('inquiryId') || '';
-  const fromId = searchParams.get('from') || '';
+  const fromId = reissueFromId !== undefined ? reissueFromId : searchParams.get('from') || '';
   const { summary, openCharge, reload } = useReceiptWallet();
   const dates = useMemo(() => writeDateOptions(), []);
   const [brands, setBrands] = useState<TaxInvoiceBrand[]>([]);
