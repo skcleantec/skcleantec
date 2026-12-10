@@ -34,6 +34,7 @@ import {
   type IssuedReceiptKindFilter,
 } from './platformIssuedList.service.js';
 import { prisma } from '../../lib/prisma.js';
+import type { TaxInvoiceLine } from '../taxinvoice/taxInvoice.barobill.js';
 import { splitCashbillTax } from '../cashbill/cashbillIssue.amounts.js';
 import { formatCorpNumDisplay, parsePlatformReceiptListQuery } from './platformReceiptsQuery.js';
 import {
@@ -430,13 +431,33 @@ router.post('/tax-invoices', async (req, res) => {
       res.status(400).json({ error: '매입자 상호를 입력해 주세요.' });
       return;
     }
-    const supply = Math.trunc(Number(body.supplyAmountKrw ?? body.supply ?? 0));
+    const itemName = String(body.itemName ?? '청소비서 이용료').trim() || '청소비서 이용료';
+    // 화면의 품목 줄을 그대로(여러 줄 가능) — 없으면 예전처럼 한 줄
+    const rawLines = Array.isArray(body.lines) ? (body.lines as Record<string, unknown>[]) : [];
+    const cleanLines: TaxInvoiceLine[] = rawLines
+      .slice(0, 16)
+      .map((l) => ({
+        name: String(l.name ?? '').trim().slice(0, 100) || itemName,
+        supply: Math.trunc(Number(l.supply) || 0),
+        tax: Math.trunc(Number(l.tax) || 0),
+        month: typeof l.month === 'string' ? l.month : undefined,
+        day: typeof l.day === 'string' ? l.day : undefined,
+        spec: typeof l.spec === 'string' ? l.spec.slice(0, 60) : undefined,
+        qty: l.qty != null && String(l.qty).trim() ? String(l.qty).trim() : undefined,
+        unitPrice: l.unitPrice != null && String(l.unitPrice).trim() ? String(l.unitPrice).trim() : undefined,
+        remark: typeof l.remark === 'string' ? l.remark.slice(0, 100) : undefined,
+      }))
+      .filter((l) => l.supply !== 0 || l.tax !== 0);
+    const supply = cleanLines.length
+      ? cleanLines.reduce((a, l) => a + l.supply, 0)
+      : Math.trunc(Number(body.supplyAmountKrw ?? body.supply ?? 0));
     if (!Number.isFinite(supply) || supply < 0) {
       res.status(400).json({ error: '공급가액을 확인해 주세요.' });
       return;
     }
-    const tax = Math.trunc(Number(body.vatAmountKrw ?? body.tax ?? Math.round(supply * 0.1)));
-    const itemName = String(body.itemName ?? '청소비서 이용료').trim() || '청소비서 이용료';
+    const tax = cleanLines.length
+      ? cleanLines.reduce((a, l) => a + l.tax, 0)
+      : Math.trunc(Number(body.vatAmountKrw ?? body.tax ?? Math.round(supply * 0.1)));
     const purposeType = Number(body.purposeType) === 2 ? 2 : 1;
 
     const record = await issuePlatformTaxInvoice({
@@ -452,7 +473,7 @@ router.post('/tax-invoices', async (req, res) => {
       buyerBizClass: typeof body.bizClass === 'string' ? body.bizClass.trim() : '',
       supply,
       tax,
-      lines: [{ name: itemName, supply, tax }],
+      lines: cleanLines.length ? cleanLines : [{ name: itemName, supply, tax }],
       internalMemo: typeof body.memo === 'string' ? body.memo.trim() : typeof body.internalMemo === 'string' ? body.internalMemo.trim() : undefined,
       buyerTenantId: typeof body.tenantId === 'string' ? body.tenantId.trim() : typeof body.buyerTenantId === 'string' ? body.buyerTenantId.trim() : undefined,
       createdByPlatformUserId: user.platformUserId,
@@ -461,6 +482,44 @@ router.post('/tax-invoices', async (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : '세금계산서 발행 실패' });
   }
+});
+
+/** 수정 발급 — 이 계산서 내용을 발행 창에 다시 채우기 */
+router.get('/tax-invoices/:id/source', async (req, res) => {
+  const row = await prisma.platformTaxInvoiceIssue.findUnique({ where: { id: req.params.id } });
+  if (!row) {
+    res.status(404).json({ error: '세금계산서를 찾을 수 없습니다.' });
+    return;
+  }
+  const lines = (Array.isArray(row.lines) ? row.lines : []) as Record<string, unknown>[];
+  res.json({
+    operatingCompanyId: 'platform',
+    purposeType: row.purposeType === 2 ? 2 : 1,
+    taxKind: 'taxable',
+    remark: '',
+    buyerTaxRegId: '',
+    buyerTenantId: row.buyerTenantId,
+    buyer: {
+      corpNum: row.buyerCorpNum,
+      corpName: row.buyerCorpName,
+      ceoName: row.buyerCeoName,
+      addr: row.buyerAddr,
+      email: row.buyerEmail,
+      bizType: '',
+      bizClass: '',
+    },
+    lines: (lines.length ? lines : [{ name: '청소비서 이용료', supply: row.supplyKrw, tax: row.taxKrw }]).map((l) => ({
+      name: String(l.name ?? ''),
+      month: String(l.month ?? ''),
+      day: String(l.day ?? ''),
+      spec: String(l.spec ?? ''),
+      qty: String(l.qty ?? '1'),
+      unitPrice: String(l.unitPrice ?? ''),
+      supply: Number(l.supply) || 0,
+      tax: Number(l.tax) || 0,
+      remark: String(l.remark ?? ''),
+    })),
+  });
 });
 
 router.post('/tax-invoices/:id/cancel', async (req, res) => {

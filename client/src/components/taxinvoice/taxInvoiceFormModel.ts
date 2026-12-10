@@ -140,6 +140,31 @@ export function lineTax(line: TaxFormLine, kind: TaxKind = 'taxable'): number {
   return Math.floor(lineSupply(line) * 0.1);
 }
 
+/**
+ * 부가세 포함 합계 → 공급가액·세액 나누기 (과세: 세액 = 합계 ÷ 11 원 미만 버림, 공급가액 = 합계 − 세액).
+ * 영세·면세는 세액 0, 공급가액 = 합계.
+ */
+export function splitTotalWon(totalWon: number, kind: TaxKind = 'taxable'): { supply: number; tax: number } {
+  const total = Math.max(0, Math.trunc(totalWon));
+  if (kind !== 'taxable') return { supply: total, tax: 0 };
+  const tax = Math.floor(total / 11);
+  return { supply: total - tax, tax };
+}
+
+/** 한 줄에 부가세 포함 합계를 넣는다 — 수량 1, 단가 = 공급가액 */
+export function lineFromTotal(line: TaxFormLine, totalWon: number, kind: TaxKind = 'taxable'): TaxFormLine {
+  const { supply, tax } = splitTotalWon(totalWon, kind);
+  return {
+    ...line,
+    qty: '1',
+    unitPrice: String(supply),
+    supply: String(supply),
+    tax: String(tax),
+    supplyEdited: true,
+    taxEdited: kind === 'taxable',
+  };
+}
+
 export function won(n: number): string {
   return Number(n).toLocaleString('ko-KR');
 }
