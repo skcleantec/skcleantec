@@ -1,4 +1,5 @@
 import { toast } from '../../../components/ui/Toast';
+import { setChatConsultDone } from '../../../api/chatConsultDone';
 import { CrmLeaderMemoPad } from '../../../components/crm/memo/CrmLeaderMemoPad';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -1798,13 +1799,13 @@ export function CrmPage() {
           ? 'hired'
           : r.kind === 'inquiry' || r.status === 'RESERVED'
             ? 'contract'
-            : r.status === 'FULFILLED'
+            : r.status === 'FULFILLED' || r.status === 'CONSULT_DONE'
               ? 'done'
               : r.status === 'ABSENT' || r.status === 'ON_HOLD'
                 ? 'warn'
                 : 'crm';
       badges[r.customerId] = {
-        label: r.kind === 'inquiry' ? `예약 · ${r.statusLabel}` : r.statusLabel,
+        label: r.kind === 'inquiry' ? `예약 · ${r.statusLabel}` : r.status === 'CONSULT_DONE' ? '✓ 상담완료' : r.statusLabel,
         tone,
         // 청소비서에 번호가 저장된 고객 → 미소 목록에 📞
         phone: Boolean(r.customerPhone?.trim()),
@@ -2378,6 +2379,68 @@ export function CrmPage() {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [misoWebMode, handleMisoWebRoomChange, misoWebRefresh]);
+
+  // 숨고·미소 채팅창 맨 위 「✓ 상담완료」 — 확장이 알려 주면 이 CRM(로그인·작업 브랜드)이 저장한다.
+  // CRM 창이 여러 개면 한 창만 저장하도록 5초 잠금을 둔다.
+  const refreshMisoBadgesRef = useRef(refreshMisoBadges);
+  refreshMisoBadgesRef.current = refreshMisoBadges;
+  useEffect(() => {
+    if (isMobileApp) return;
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as {
+        __cbSoomgo?: string;
+        __cbMiso?: string;
+        event?: { type?: string; chatId?: string; nickname?: string; customerId?: string; name?: string; undo?: boolean };
+      } | null;
+      if (!d || d.event?.type !== 'consultDone') return;
+      const platform = d.__cbSoomgo === 'event' ? 'soomgo' : d.__cbMiso === 'event' ? 'miso' : null;
+      if (!platform) return;
+      const chatId = String((platform === 'soomgo' ? d.event.chatId : d.event.customerId) ?? '').replace(/\D/g, '');
+      if (!chatId) return;
+      const lockKey = `crm.consultDoneLock.${platform}.${chatId}`;
+      try {
+        const at = Number(window.localStorage.getItem(lockKey) || 0);
+        if (Date.now() - at < 5000) return;
+        window.localStorage.setItem(lockKey, String(Date.now()));
+      } catch {
+        /* 잠금 못 쓰면 그냥 저장 */
+      }
+      const token = getToken();
+      if (!token) return;
+      const undo = d.event.undo === true;
+      void (async () => {
+        try {
+          const r = await setChatConsultDone(
+            token,
+            {
+              platform,
+              chatId,
+              nickname: platform === 'soomgo' ? d.event?.nickname ?? '' : chatId,
+              customerName: platform === 'miso' ? d.event?.name ?? undefined : d.event?.nickname ?? undefined,
+              undo,
+            },
+            activeOperatingCompanyId,
+          );
+          if (platform === 'soomgo') {
+            await soomgoExtRequest('consultDoneMark', { chatId, done: r.done }, 8000).catch(() => null);
+          } else {
+            await refreshMisoBadgesRef.current([chatId], true);
+          }
+          const who = platform === 'soomgo' ? d.event?.nickname || '고객' : d.event?.name || `미소 ${chatId}`;
+          showDispatchNotice(
+            undo
+              ? `${who} — 상담완료를 되돌렸어요.`
+              : `${who} — 상담완료로 정리했어요${r.created ? '(부재·보류에 새로 저장)' : ''}. 부재·보류 목록에서 빠집니다.`,
+          );
+        } catch (err) {
+          showDispatchNotice(err instanceof Error ? err.message : '상담완료로 바꾸지 못했어요.');
+        }
+      })();
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [activeOperatingCompanyId, isMobileApp, showDispatchNotice]);
 
   // 주소로 미소 방 바로 열기 — /crm?miso=고객번호 (오토봇 텔레그램 「CRM에서 채팅방 열기」)
   const misoRoomLink = useMisoRoomLink({
