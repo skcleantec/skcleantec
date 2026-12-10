@@ -14,6 +14,7 @@ const STATUS_CHIPS = [
   { value: 'ABSENT' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT },
   { value: 'ON_HOLD' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
   { value: 'CHAT' as const, label: `💬 ${ORDER_FOLLOWUP_STATUS_LABEL.CHAT}` },
+  { value: 'CONSULT_DONE' as const, label: `✓ ${ORDER_FOLLOWUP_STATUS_LABEL.CONSULT_DONE}` },
 ];
 
 export type FollowupBrandOption = { id: string; name: string };

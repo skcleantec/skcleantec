@@ -92,6 +92,29 @@ import {
 const router = Router();
 
 /** 부재현황 상태 순위 — 요청·부재·보류는 같은 단계(서로 이동 가능) */
+/** 「상담완료」 고객 찾기 — 번호가 겹치거나, 번호가 없으면 닉네임이 같은 건 */
+async function findConsultDoneFollowup(
+  tenantId: string,
+  input: { customerPhone: string; customerPhone2: string | null; nickname: string | null },
+): Promise<{ id: string; customerName: string } | null> {
+  const byPhone = await findOpenFollowupForPhones(prisma, {
+    tenantId,
+    customerPhone: input.customerPhone,
+    customerPhone2: input.customerPhone2,
+    statuses: ['CONSULT_DONE'],
+  });
+  if (byPhone) return { id: byPhone.id, customerName: byPhone.customerName };
+  const hasPhone = `${input.customerPhone}${input.customerPhone2 ?? ''}`.replace(/\D/g, '').length >= 4;
+  const nick = input.nickname?.trim() ?? '';
+  if (hasPhone || nick.length < 2) return null;
+  const row = await prisma.orderFollowup.findFirst({
+    where: { tenantId, status: 'CONSULT_DONE', nickname: nick },
+    select: { id: true, customerName: true },
+    orderBy: { updatedAt: 'desc' },
+  });
+  return row;
+}
+
 function followupStatusRank(st: string): number {
   switch (st) {
     case 'DEPOSIT_PENDING':
@@ -100,6 +123,7 @@ function followupStatusRank(st: string): number {
       return 3;
     case 'FULFILLED':
     case 'OTHER_COMPANY_HIRED':
+    case 'CONSULT_DONE':
       return 4;
     default:
       return 1;
@@ -408,6 +432,9 @@ router.get('/', async (req, res) => {
     status: { in: ['REQUESTED', 'ABSENT', 'ON_HOLD', 'CHAT'] },
   };
   if (opsDrill && statusFilter) {
+    where.status = statusFilter;
+  } else if (statusFilter === 'CONSULT_DONE') {
+    // 「상담완료」 필터 — 정리한 고객만 따로 본다
     where.status = statusFilter;
   } else {
     where.AND = [absHoldOnly];
@@ -1130,6 +1157,22 @@ router.post('/', async (req, res) => {
       customerPhone2: customerPhone2 ?? null,
       statuses: OPEN_FOLLOWUP_MERGE_STATUSES,
     });
+  }
+  /** 「상담완료」로 정리한 고객은 다시 저장하지 않는다(번호가 같거나, 번호 없는 채팅 고객은 닉네임이 같으면) */
+  if (!existing && status !== 'CONSULT_DONE') {
+    const done = await findConsultDoneFollowup(tenantId, {
+      customerPhone,
+      customerPhone2: customerPhone2 ?? null,
+      nickname: nickname ?? null,
+    });
+    if (done) {
+      res.status(409).json({
+        error: `「상담완료」로 정리한 고객이라 다시 저장하지 않았어요.${done.customerName ? ` (${done.customerName})` : ''} 다시 상담하려면 부재·보류에서 상태를 바꿔 주세요.`,
+        code: 'CONSULT_DONE',
+        followupId: done.id,
+      });
+      return;
+    }
   }
   if (!connectInquiryId && existing?.inquiryId && (status === 'DEPOSIT_PENDING' || status === 'RESERVED')) {
     connectInquiryId = existing.inquiryId;

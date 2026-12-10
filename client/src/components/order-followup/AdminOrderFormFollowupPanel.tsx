@@ -291,6 +291,8 @@ function statusToneClass(status: OrderFollowupStatus): string {
         ? 'bg-sky-50 text-sky-950 border border-sky-200'
         : status === 'CHAT'
           ? 'bg-violet-50 text-violet-900 border border-violet-300'
+        : status === 'CONSULT_DONE'
+          ? 'bg-slate-200 text-slate-700 border border-slate-300'
         : status === 'ON_HOLD'
           ? 'bg-amber-50 text-amber-950 border border-amber-200'
           : status === 'DEPOSIT_PENDING'
@@ -641,7 +643,8 @@ export function AdminOrderFormFollowupPanel({
       filterStatus !== 'REQUESTED' &&
       filterStatus !== 'ABSENT' &&
       filterStatus !== 'ON_HOLD' &&
-      filterStatus !== 'CHAT'
+      filterStatus !== 'CHAT' &&
+      filterStatus !== 'CONSULT_DONE'
     ) {
       setFilterStatus('');
     }
@@ -824,6 +827,7 @@ export function AdminOrderFormFollowupPanel({
         { value: 'ABSENT' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT },
         { value: 'ON_HOLD' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
         { value: 'CHAT' as const, label: `💬 ${ORDER_FOLLOWUP_STATUS_LABEL.CHAT}` },
+        { value: 'CONSULT_DONE' as const, label: `✓ ${ORDER_FOLLOWUP_STATUS_LABEL.CONSULT_DONE}` },
       ] as const,
     []
   );
@@ -839,6 +843,7 @@ export function AdminOrderFormFollowupPanel({
           'ON_HOLD',
           'DEPOSIT_PENDING',
           'RESERVED',
+          'CONSULT_DONE',
         ] as const satisfies readonly OrderFollowupStatus[]
       ).map((value) => ({
         value,

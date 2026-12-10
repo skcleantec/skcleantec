@@ -864,7 +864,7 @@ class MisoWebActivity : AppCompatActivity() {
             val tone = when {
                 status == "OTHER_COMPANY_HIRED" -> "hired"
                 kind == "inquiry" || status == "RESERVED" -> "contract"
-                status == "FULFILLED" -> "done"
+                status == "FULFILLED" || status == "CONSULT_DONE" -> "done"
                 status == "ABSENT" || status == "ON_HOLD" || status == "CHAT" -> "warn"
                 else -> "crm"
             }

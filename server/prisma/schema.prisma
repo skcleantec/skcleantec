@@ -4602,6 +4602,8 @@ enum OrderFollowupStatus {
   FULFILLED
   /// 채팅 — 전화번호 없이 숨고·미소 채팅으로만 상담 중인 고객
   CHAT
+  /// 상담완료 — 더 상담하지 않아도 되는 고객. 다시 저장하지 않고 진행 목록·전화 대상에서 빠진다
+  CONSULT_DONE
   /// 미소 안내 — 다른 업체를 고용함. 부재·보류 진행 목록에서는 처리 완료와 같이 빠진다.
   OTHER_COMPANY_HIRED
 }
