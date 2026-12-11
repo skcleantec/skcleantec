@@ -6915,6 +6915,8 @@ model AiChatbotDraft {
   draftText          String    @map("draft_text") @db.Text
   /// 방에서 봇이 처음 답할 때 먼저 보낼 안내(없으면 null)
   disclosure         String?   @db.Text
+  /// 같이 보낼 정해진 서식 [{name, messages[]}]
+  forms              Json?
   /// 사람에게 넘겨야 하는 이유(없으면 null)
   handoffReason      String?   @map("handoff_reason") @db.VarChar(200)
   model              String    @db.VarChar(80)

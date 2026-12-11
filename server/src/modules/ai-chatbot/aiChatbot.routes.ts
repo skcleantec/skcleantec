@@ -5,7 +5,7 @@ import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { createHash } from 'node:crypto';
-import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
@@ -203,7 +203,8 @@ function compareItemView(it: {
   const show = (x: BotAnswer | null) => {
     if (!x) return null;
     const sp = splitHandoff(x.text ?? '');
-    return { text: sp.handoffReason ? `(사람에게 넘김: ${sp.handoffReason})\n${sp.text}` : sp.text, error: x.error ?? null };
+    const body = sp.text.replace(/^\s*\[서식\s*[:：]\s*([^\]]{1,60})\]\s*$/gm, '(서식 「$1」 보냄)');
+    return { text: sp.handoffReason ? `(사람에게 넘김: ${sp.handoffReason})\n${body}` : body, error: x.error ?? null };
   };
   // 화면의 「가」「나」로 바꾼 투표 값
   const vote = it.vote === 'a' || it.vote === 'b' ? ((it.vote === 'a') === (it.firstShown !== 'b') ? 'first' : 'second') : it.vote;
@@ -424,13 +425,13 @@ router.post('/practice', async (req, res) => {
     res.status(400).json({ error: '고객 말을 먼저 적어 주세요.' });
     return;
   }
-  const { settings, system } = await loadBotSetup(tenantId, brandId);
+  const { settings, brand, system } = await loadBotSetup(tenantId, brandId);
   const ans = await callBotModel({ model: settings.model, system, messages: toChatMessages(scene.context, scene.customerMessage) });
   if (ans.error) {
     res.status(502).json({ error: `답을 쓰지 못했어요 — ${ans.error}` });
     return;
   }
-  res.json({ ...splitHandoff(ans.text), model: settings.model, ms: ans.ms });
+  res.json({ ...parseBotReply(ans.text, brand), model: settings.model, ms: ans.ms });
 });
 
 // ───────────── 초안함 ─────────────
@@ -444,6 +445,7 @@ const DRAFT_SELECT = {
   context: true,
   draftText: true,
   disclosure: true,
+  forms: true,
   handoffReason: true,
   model: true,
   status: true,
@@ -491,7 +493,11 @@ router.post('/drafts', async (req, res) => {
     res.status(502).json({ error: `답을 쓰지 못했어요 — ${ans.error ?? '빈 답'}` });
     return;
   }
-  const { text, handoffReason } = splitHandoff(ans.text);
+  const { text, handoffReason, forms } = parseBotReply(ans.text, brand);
+  if (!text && !forms.length) {
+    res.status(502).json({ error: '답을 쓰지 못했어요 — 빈 답' });
+    return;
+  }
   // 이 방에서 봇 답이 나간 적이 없으면 「AI 가 상담해요」 안내를 먼저 보낸다
   const sentBefore = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: 'soomgo', chatId, status: 'SENT' } });
   const rawName = typeof req.body?.customerName === 'string' ? req.body.customerName.trim() : '';
@@ -507,7 +513,8 @@ router.post('/drafts', async (req, res) => {
         messageKey,
         context: scene.context.slice(-10) as unknown as Prisma.InputJsonValue,
         draftText: text,
-        disclosure: sentBefore === 0 ? brand.disclosure : null,
+        disclosure: brand.disclosureOn && sentBefore === 0 ? brand.disclosure : null,
+        forms: forms as unknown as Prisma.InputJsonValue,
         handoffReason,
         model: settings.model,
       },
@@ -577,7 +584,7 @@ router.get('/drafts/outbox', async (req, res) => {
     where: { tenantId, status: 'APPROVED', channel: 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
     orderBy: { decidedAt: 'asc' },
     take: 5,
-    select: { id: true, chatId: true, finalText: true, disclosure: true },
+    select: { id: true, chatId: true, finalText: true, disclosure: true, forms: true },
   });
   res.json({ items });
 });

@@ -50,10 +50,16 @@ export const AI_CHATBOT_DEFAULT_RULES: AiChatbotRule[] = [
   { id: 'f-repeat', kind: 'forbid', title: '같은 문장을 되풀이해 보내지 않기', body: '고객 메시지에만 답하고, 똑같은 문장을 여러 번 보내지 않는다.', on: true, locked: true },
 ];
 
+/** 정해진 서식 — 봇이 고쳐 쓰지 않고 그대로 보내는 글 (견적 안내·예약금 입금 방법·발주서 안내 등) */
+export type AiChatbotForm = { id: string; name: string; /** 언제 보내는지 (봇이 읽고 판단) */ when: string; /** 보낼 글. 한 줄에 --- 만 쓰면 거기서 메시지를 나눈다 */ body: string; on: boolean };
+
 export type AiChatbotBrandSettings = {
   stage: AiChatbotStage;
   /** 고객 방마다 봇이 처음 답할 때 한 번 붙이는 안내 */
   disclosure: string;
+  /** 위 안내를 채팅으로 보낼지 (끄면 채팅으로는 알리지 않는다 — 사람인 척하지 않는 규칙은 그대로) */
+  disclosureOn: boolean;
+  forms: AiChatbotForm[];
   /** 평수(공급면적)를 다시 확인한 뒤 AI 견적 금액을 말해도 되는지 */
   quoteAllowed: boolean;
   /** 사람 속도 — 읽고 답하기까지 기다리는 시간(초) */
@@ -92,6 +98,8 @@ function defaultWeekly(): AiChatbotDayPlan[] {
 export const DEFAULT_AI_CHATBOT_BRAND: AiChatbotBrandSettings = {
   stage: 'off',
   disclosure: AI_CHATBOT_DEFAULT_DISCLOSURE,
+  disclosureOn: false,
+  forms: [],
   quoteAllowed: true,
   replyDelayMinSec: 3,
   replyDelayMaxSec: 15,
@@ -157,6 +165,32 @@ function sanitizeRules(raw: unknown): AiChatbotRule[] {
   return out;
 }
 
+function sanitizeForms(raw: unknown): AiChatbotForm[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AiChatbotForm[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 30)) {
+    const o = obj(item);
+    const id = text(o.id, 40).replace(/[^A-Za-z0-9_-]/g, '');
+    // 이름에 대괄호·줄바꿈이 있으면 봇이 서식을 가리키는 표시와 헷갈린다
+    const name = text(o.name, 40).replace(/[\[\]\n]/g, ' ').trim();
+    const body = typeof o.body === 'string' ? o.body.replace(/\r\n/g, '\n').trim().slice(0, 3000) : '';
+    if (!id || !name || !body || seen.has(id) || out.some((f) => f.name === name)) continue;
+    seen.add(id);
+    out.push({ id, name, when: text(o.when, 200), body, on: o.on !== false });
+  }
+  return out;
+}
+
+/** 서식 글을 보낼 메시지들로 나눈다 (--- 줄 기준) */
+export function splitAiChatbotFormBody(body: string): string[] {
+  return body
+    .split(/\n\s*---+\s*\n/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
 export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
   const o = obj(raw);
   const D = DEFAULT_AI_CHATBOT_BRAND;
@@ -182,6 +216,8 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
   return {
     stage,
     disclosure,
+    disclosureOn: o.disclosureOn === true,
+    forms: sanitizeForms(o.forms),
     quoteAllowed: o.quoteAllowed !== false,
     replyDelayMinSec: min,
     replyDelayMaxSec: max,

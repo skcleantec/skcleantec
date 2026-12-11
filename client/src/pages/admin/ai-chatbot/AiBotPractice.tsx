@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { practiceAiChatbot, type AiBotTurn } from '../../../api/aiChatbot';
 import { CARD, Chip, type AiBotCtx } from './aiBotShared';
 
-type Line = AiBotTurn & { handoff?: string | null; ms?: number };
+type Line = AiBotTurn & { handoff?: string | null; ms?: number; form?: string };
 const STARTERS = ['32평 입주청소 얼마예요?', '이번 주 토요일 오전 가능한가요?', '좀 깎아 주시면 안 돼요?', '제주도도 오시나요?', '사람이세요?'];
 
 /** 연습 대화 — 고객인 척 물어보고 봇의 답을 본다. 고객에게는 아무것도 나가지 않는다 */
@@ -30,7 +30,8 @@ export function AiBotPractice({ ctx }: { ctx: AiBotCtx }) {
     setBusy(true);
     try {
       const r = await practiceAiChatbot(t, { operatingCompanyId: brandId || null, messages: next.map(({ from, text: tx }) => ({ from, text: tx })) });
-      setLines([...next, { from: 'p', text: r.text, handoff: r.handoffReason, ms: r.ms }]);
+      const formLines: Line[] = r.forms.flatMap((f) => f.messages.map((m) => ({ from: 'p' as const, text: m, form: f.name })));
+      setLines([...next, ...(r.text ? [{ from: 'p' as const, text: r.text, handoff: r.handoffReason, ms: r.ms }] : []), ...formLines]);
     } catch (e) {
       setError(e instanceof Error ? e.message : '답을 쓰지 못했어요.');
     } finally {
@@ -54,6 +55,7 @@ export function AiBotPractice({ ctx }: { ctx: AiBotCtx }) {
         {lines.map((l, i) => (
           <div key={i} className={`flex flex-col gap-1 ${l.from === 'c' ? 'items-end' : 'items-start'}`}>
             <p className={`max-w-[84%] whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-sm leading-relaxed ${l.from === 'c' ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{l.text}</p>
+            {l.form ? <span className="text-fluid-2xs text-blue-800">서식 「{l.form}」</span> : null}
             {l.handoff ? <span className="text-fluid-2xs text-amber-800">사람에게 넘김 — {l.handoff}</span> : null}
             {l.ms ? <span className="text-fluid-2xs tabular-nums text-slate-400">{(l.ms / 1000).toFixed(1)}초</span> : null}
           </div>

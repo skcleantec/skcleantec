@@ -1,4 +1,4 @@
-import { AI_CHATBOT_TONE_LABEL, type AiChatbotBrandSettings } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_TONE_LABEL, splitAiChatbotFormBody, type AiChatbotBrandSettings } from '../../lib/aiChatbot.js';
 
 /**
  * AI 상담봇 엔진 — 대화와 학습 자료로 「다음에 할 말」을 쓴다.
@@ -70,6 +70,15 @@ function clip(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max)}\n…(뒤는 줄임)` : s;
 }
 
+function formsBlock(brand: AiChatbotBrandSettings): string {
+  const forms = brand.forms.filter((f) => f.on);
+  if (!forms.length) return '- (없음)';
+  return [
+    '아래 서식은 업체가 정해 둔 글이다. 보내야 할 때는 답장 안에 한 줄로 `[서식: 이름]` 만 쓴다. 서식 내용을 직접 옮겨 적거나 고쳐 쓰지 않는다(그 줄 자리에 서식이 그대로 나간다). 서식만 보내도 되면 짧은 한마디와 함께 쓴다.',
+    ...forms.map((f) => `- 「${f.name}」 — 보낼 때: ${f.when || '(적혀 있지 않음)'}\n  내용 요약: ${clip(f.body.replace(/\s+/g, ' '), 300)}`),
+  ].join('\n');
+}
+
 /** 봇에게 주는 지침 — 브랜드 설정·규칙·학습 자료 */
 export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number }): string {
   const { brandName, brand } = args;
@@ -99,6 +108,7 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     `- 길이: ${brand.replyLength === 'short' ? '2~3문장. 길게 늘어놓지 않는다.' : '필요한 만큼 자세히, 그래도 한 화면을 넘기지 않는다.'}`,
     '- 한 번에 한 가지만 묻는다. 고객이 이미 말한 것은 다시 묻지 않는다.',
     '- 제목·목록·굵은 글씨 같은 꾸밈은 쓰지 않는다. 채팅 한 통처럼 쓴다. 이모지는 많아야 하나.',
+    '- 휴대폰에서 읽기 쉽게, 문장이 끝날 때마다 줄을 바꾼다. 내용이 바뀌는 곳에는 빈 줄을 하나 넣는다. 한 줄에 문장을 여러 개 이어 쓰지 않는다.',
     '',
     '## 견적',
     brand.quoteAllowed ? rule('quote') : '- 금액은 말하지 않는다. 금액을 물으면 담당자가 안내한다고 답한다.',
@@ -111,6 +121,9 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     rule('forbid'),
     '- 자료에 없는 금액·할인·일정·약속을 지어내지 않는다. 모르면 확인 후 안내한다고 말한다.',
     '- 고객 이름·전화번호·상세 주소를 지어내지 않는다.',
+    '',
+    '## 정해진 서식',
+    formsBlock(brand),
     '',
     `## 받는 지역: ${brand.regions.allow.join('·') || '(없음)'}${brand.regions.deny.length ? ` (받지 않는 곳: ${brand.regions.deny.join('·')})` : ''}`,
     '',
@@ -262,4 +275,33 @@ export function sceneFromLiveChat(turns: BotTurn[]): { context: BotTurn[]; custo
     .join('\n');
   if (!customerMessage.replace(/\[사진[^\]]*\]/g, '').trim()) return null; // 사진만 보낸 경우는 사람이 본다
   return { context: talk.slice(Math.max(0, start - 16), start), customerMessage };
+}
+
+/** 한 줄로 이어 쓴 답을 문장마다 줄바꿈한다 (모델이 줄을 안 바꿨을 때만) */
+export function formatForChat(text: string): string {
+  const t = text.trim();
+  if (t.includes('\n') || t.length < 45) return t;
+  return t.replace(/([.!?~]|[요다죠]\s?[😊🙏😀🙂]+)\s+(?=\S)/g, '$1\n').trim();
+}
+
+/**
+ * 봇의 답을 풀어낸다 — 「[넘김: 이유]」 첫 줄, 「[서식: 이름]」 줄.
+ * 서식 이름이 설정에 없으면 그 줄은 버린다(지어낸 서식은 보내지 않는다).
+ */
+export function parseBotReply(raw: string, brand: AiChatbotBrandSettings): { text: string; handoffReason: string | null; forms: { name: string; messages: string[] }[] } {
+  const h = splitHandoff(raw);
+  const forms: { name: string; messages: string[] }[] = [];
+  const kept: string[] = [];
+  for (const line of h.text.split('\n')) {
+    const m = line.match(/^\s*\[서식\s*[:：]\s*([^\]]{1,60})\]\s*$/);
+    if (!m) {
+      kept.push(line);
+      continue;
+    }
+    const name = m[1].replace(/[「」]/g, '').trim();
+    const f = brand.forms.find((x) => x.on && x.name === name);
+    if (f && !forms.some((x) => x.name === f.name)) forms.push({ name: f.name, messages: splitAiChatbotFormBody(f.body) });
+  }
+  const text = formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n'));
+  return { text, handoffReason: h.handoffReason, forms };
 }

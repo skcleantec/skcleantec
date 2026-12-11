@@ -89,7 +89,7 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
       // 1) 보내기로 한 글
       const out = await fetchAiBotOutbox(t, brandId);
       const job = out.items[0];
-      if (job && job.finalText) {
+      if (job && (job.finalText || job.forms?.length)) {
         setRunLog('보내기로 한 글을 보내는 중…');
         try {
           const opened = await soomgoExtRequest('openRoom', { chatId: job.chatId }, 40000);
@@ -100,8 +100,18 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
             if (!d.ok) throw new Error(d.error || '안내를 보내지 못했어요.');
             await sleep(1800);
           }
-          const s = await soomgoExtRequest('sendText', { chatId: job.chatId, text: job.finalText }, 40000);
-          if (!s.ok) throw new Error(s.error || '보내지 못했어요.');
+          if (job.finalText) {
+            const s = await soomgoExtRequest('sendText', { chatId: job.chatId, text: job.finalText }, 40000);
+            if (!s.ok) throw new Error(s.error || '보내지 못했어요.');
+          }
+          // 정해진 서식은 글 그대로, 메시지 하나씩
+          for (const f of job.forms ?? []) {
+            for (const m of f.messages) {
+              await sleep(1500 + Math.random() * 1500);
+              const fs = await soomgoExtRequest('sendText', { chatId: job.chatId, text: m }, 40000);
+              if (!fs.ok) throw new Error(fs.error || `서식 「${f.name}」을 보내지 못했어요.`);
+            }
+          }
           await reportAiBotDraftResult(t, job.id, true);
         } catch (e) {
           await reportAiBotDraftResult(t, job.id, false, e instanceof Error ? e.message : '보내지 못했어요.').catch(() => undefined);
@@ -208,7 +218,13 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
                 </div>
                 <p className="whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-600">고객: {d.customerMessage}</p>
                 {d.disclosure && d.status === 'PENDING' ? <p className="text-fluid-2xs text-slate-500">이 방에서는 처음이라 「AI 가 상담해요」 안내를 먼저 보내요.</p> : null}
-                <p className="whitespace-pre-wrap rounded-xl bg-white px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900">{d.finalText ?? d.draftText}</p>
+                {(d.finalText ?? d.draftText) ? <p className="whitespace-pre-wrap rounded-xl bg-white px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900">{d.finalText ?? d.draftText}</p> : null}
+                {(d.forms ?? []).map((f) => (
+                  <div key={f.name} className="flex flex-col gap-1 rounded-xl bg-blue-50 px-3 py-2.5">
+                    <span className="text-fluid-2xs font-bold text-blue-900">이어서 보낼 서식 「{f.name}」</span>
+                    <p className="line-clamp-3 whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-800">{f.messages.join('\n')}</p>
+                  </div>
+                ))}
                 {d.error ? <p className="text-fluid-xs text-rose-700">{d.error}</p> : null}
                 {canEdit && d.status === 'PENDING' ? (
                   <div className="flex flex-wrap gap-2">
@@ -248,7 +264,7 @@ function EditModal({ draft, busy, onClose, onSend }: { draft: AiBotDraft; busy: 
           <Button size="lg" onClick={onClose}>
             닫기
           </Button>
-          <Button variant="primary" size="lg" disabled={busy || !text.trim()} onClick={() => onSend(text)}>
+          <Button variant="primary" size="lg" disabled={busy || (!text.trim() && !(draft.forms ?? []).length)} onClick={() => onSend(text)}>
             보내기
           </Button>
         </>

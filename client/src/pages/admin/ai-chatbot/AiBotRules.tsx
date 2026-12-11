@@ -9,6 +9,7 @@ import {
   AI_CHATBOT_SIDO,
   AI_CHATBOT_TONE_LABEL,
   type AiChatbotBrandSettings,
+  type AiChatbotForm,
   type AiChatbotRule,
   type AiChatbotRuleKind,
   type AiChatbotTone,
@@ -16,7 +17,7 @@ import {
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
 
-type Key = 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
+type Key = 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
 const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
 /** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
@@ -27,7 +28,20 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
   const onCount = (k: AiChatbotRuleKind) => ofKind(k).filter((r) => r.on).length;
   const firstOn = (k: AiChatbotRuleKind) => ofKind(k).find((r) => r.on)?.title ?? '켜진 규칙이 없어요';
   const cards: { key: Key; title: string; chip: ReactNode; line1: string; line2: string }[] = [
-    { key: 'hello', title: '처음 인사', chip: <Chip tone="lock">항상 켜짐</Chip>, line1: `「${brand.disclosure}」`, line2: 'AI 가 상담한다는 걸 먼저 알려요' },
+    {
+      key: 'forms',
+      title: '정해진 서식',
+      chip: <Chip tone={brand.forms.some((f) => f.on) ? 'on' : 'lock'}>{brand.forms.filter((f) => f.on).length}개</Chip>,
+      line1: brand.forms.filter((f) => f.on).map((f) => f.name).join(' · ') || '견적 안내·예약금 입금 방법처럼 그대로 보낼 글을 넣어 두세요',
+      line2: '봇이 고쳐 쓰지 않고 글자 그대로 보내요',
+    },
+    {
+      key: 'hello',
+      title: 'AI 안내 문구',
+      chip: <Chip tone={brand.disclosureOn ? 'on' : 'lock'}>{brand.disclosureOn ? '채팅으로 보냄' : '보내지 않음'}</Chip>,
+      line1: brand.disclosureOn ? `「${brand.disclosure}」` : '채팅으로는 AI 라고 먼저 알리지 않아요',
+      line2: '「사람이세요?」라고 물으면 AI 라고 답해요',
+    },
     {
       key: 'tone',
       title: '말투',
@@ -86,7 +100,8 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
 }
 
 const TITLE: Record<Key, string> = {
-  hello: '처음 인사',
+  forms: '정해진 서식',
+  hello: 'AI 안내 문구',
   tone: '말투',
   quote: AI_CHATBOT_RULE_KIND_LABEL.quote,
   handoff: AI_CHATBOT_RULE_KIND_LABEL.handoff,
@@ -114,7 +129,9 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
   const [newBody, setNewBody] = useState('');
   const [denyInput, setDenyInput] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
+  const [formEdit, setFormEdit] = useState<AiChatbotForm | null>(null);
   const isRules = what === 'quote' || what === 'handoff' || what === 'forbid';
+  const wide = isRules || what === 'forms';
   const delayBad = d.replyDelayMaxSec < d.replyDelayMinSec;
 
   const save = async () => {
@@ -140,11 +157,77 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
   };
 
   let body: ReactNode = null;
-  if (what === 'hello') {
+  if (what === 'forms') {
+    const setForm = (id: string, patch: Partial<AiChatbotForm>) => setD((p) => ({ ...p, forms: p.forms.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+    body = formEdit ? (
+      <div className="flex flex-col gap-3">
+        <Row label="이름">
+          <input type="text" aria-label="서식 이름" maxLength={40} value={formEdit.name} onChange={(e) => setFormEdit({ ...formEdit, name: e.target.value.replace(/[[\]]/g, '') })} placeholder="예: 예약금 입금 방법" className={`${FIELD_INPUT} w-full max-w-[320px]`} />
+        </Row>
+        <Row label="언제 보내나요">
+          <input type="text" aria-label="언제 보내는지" maxLength={200} value={formEdit.when} onChange={(e) => setFormEdit({ ...formEdit, when: e.target.value })} placeholder="예: 고객이 예약하겠다고 하거나 입금 방법을 물을 때" className={`${FIELD_INPUT} w-full`} />
+        </Row>
+        <label htmlFor="aibot-form-body" className="text-fluid-xs text-slate-500">
+          보낼 글 (글자 그대로 나가요. 한 줄에 --- 만 쓰면 거기서 메시지를 나눠 보내요)
+        </label>
+        <textarea id="aibot-form-body" rows={10} maxLength={3000} value={formEdit.body} onChange={(e) => setFormEdit({ ...formEdit, body: e.target.value })} className={TEXTAREA} />
+        {d.forms.some((f) => f.id !== formEdit.id && f.name === formEdit.name.trim()) ? <span className="text-fluid-xs text-rose-700">같은 이름의 서식이 있어요.</span> : null}
+        <div className="flex gap-2">
+          <Button
+            variant="primary"
+            disabled={!formEdit.name.trim() || !formEdit.body.trim() || d.forms.some((f) => f.id !== formEdit.id && f.name === formEdit.name.trim())}
+            onClick={() => {
+              const clean = { ...formEdit, name: formEdit.name.trim(), when: formEdit.when.trim() };
+              setD((p) => ({ ...p, forms: p.forms.some((f) => f.id === clean.id) ? p.forms.map((f) => (f.id === clean.id ? clean : f)) : [...p.forms, clean] }));
+              setFormEdit(null);
+            }}
+          >
+            목록에 넣기
+          </Button>
+          <Button onClick={() => setFormEdit(null)}>돌아가기</Button>
+        </div>
+      </div>
+    ) : (
+      <div className="flex flex-col gap-2.5">
+        <p className="text-fluid-xs leading-relaxed text-slate-500">견적 안내, 예약금 입금 방법, 발주서 안내처럼 늘 같은 글은 여기에 넣어 두세요. 봇이 「언제 보내나요」를 보고 알맞을 때 글자 그대로 보내요.</p>
+        {d.forms.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 서식이 없어요.</p> : null}
+        {d.forms.map((f) => (
+          <div key={f.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="text-fluid-sm font-bold text-slate-900">{f.name}</span>
+              <span className="text-fluid-2xs text-slate-500">{f.when || '언제 보내는지 적어 주세요'}</span>
+              <span className="line-clamp-2 whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-700">{f.body}</span>
+            </div>
+            {canEdit ? (
+              <>
+                <button type="button" onClick={() => setFormEdit(f)} className="shrink-0 px-1 text-fluid-xs text-blue-700 hover:underline">
+                  고치기
+                </button>
+                <button type="button" onClick={() => setD((p) => ({ ...p, forms: p.forms.filter((x) => x.id !== f.id) }))} className="shrink-0 px-1 text-fluid-xs text-rose-700 hover:underline">
+                  지우기
+                </button>
+              </>
+            ) : null}
+            <OnOffSwitch checked={f.on} disabled={!canEdit} showState={false} title={`${f.name} 켜기`} onChange={(v) => setForm(f.id, { on: v })} />
+          </div>
+        ))}
+        {canEdit && d.forms.length < 30 ? (
+          <div className="flex justify-end">
+            <Button onClick={() => setFormEdit({ id: `f${Date.now().toString(36)}`, name: '', when: '', body: '', on: true })}>+ 서식</Button>
+          </div>
+        ) : null}
+      </div>
+    );
+  } else if (what === 'hello') {
     body = (
       <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+          <span className="text-fluid-sm text-slate-800">방마다 처음 답할 때 채팅으로 AI 안내를 보내요</span>
+          <OnOffSwitch checked={d.disclosureOn} disabled={!canEdit} onChange={(v) => setD((p) => ({ ...p, disclosureOn: v }))} />
+        </div>
+        <p className="text-fluid-2xs leading-relaxed text-slate-500">꺼 두면 채팅으로는 먼저 알리지 않아요. 그래도 고객이 「사람이세요?」라고 물으면 AI 상담도우미라고 답해요(끌 수 없는 규칙).</p>
         <label htmlFor="aibot-hello" className="text-fluid-xs text-slate-500">
-          고객 방마다 봇이 처음 답할 때 한 번 붙여요. AI 가 상담한다는 내용은 꼭 들어가야 해요.
+          안내 문구
         </label>
         <textarea id="aibot-hello" rows={3} maxLength={300} disabled={!canEdit} value={d.disclosure} onChange={(e) => setD((p) => ({ ...p, disclosure: e.target.value }))} className={TEXTAREA} />
         {d.disclosure.trim() === AI_CHATBOT_DEFAULT_DISCLOSURE ? (
@@ -379,10 +462,10 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
     );
   }
 
-  const blocked = (what === 'hello' && (!d.disclosure.trim() || !/AI/i.test(d.disclosure))) || (what === 'tone' && delayBad) || (what === 'afterHours' && d.afterHours.on && !d.afterHours.text.trim());
+  const blocked = Boolean(formEdit) || (what === 'hello' && d.disclosureOn && (!d.disclosure.trim() || !/AI/i.test(d.disclosure))) || (what === 'tone' && delayBad) || (what === 'afterHours' && d.afterHours.on && !d.afterHours.text.trim());
   return (
     <Modal
-      narrow={!isRules}
+      narrow={!wide}
       title={TITLE[what]}
       onClose={onClose}
       footer={

@@ -52,3 +52,23 @@ test('지침에 규칙·자료가 들어가고 꺼진 규칙은 빠진다', () =
   assert.ok(!p.includes('가격을 깎아 달라고 하면'));
   assert.ok(!p.includes('비밀'));
 });
+
+import { formatForChat, parseBotReply } from './aiChatbotEngine.js';
+
+test('서식 줄·넘김 줄을 풀어낸다 — 없는 서식은 버린다', () => {
+  const brand = { ...DEFAULT_AI_CHATBOT_BRAND, forms: [{ id: 'f1', name: '예약금 입금 방법', when: '예약하겠다고 하면', body: '계좌 안내\n---\n입금 후 알려 주세요', on: true }, { id: 'f2', name: '꺼진 서식', when: '', body: 'x', on: false }] };
+  const r = parseBotReply('[넘김: 가격 조율]\n네, 예약 도와드릴게요.\n[서식: 예약금 입금 방법]\n[서식: 지어낸 서식]\n[서식: 꺼진 서식]', brand);
+  assert.equal(r.handoffReason, '가격 조율');
+  assert.equal(r.text, '네, 예약 도와드릴게요.');
+  assert.deepEqual(r.forms, [{ name: '예약금 입금 방법', messages: ['계좌 안내', '입금 후 알려 주세요'] }]);
+  assert.ok(buildSystemPrompt({ brandName: 'x', brand, knowledge: [] }).includes('「예약금 입금 방법」'));
+  assert.ok(!buildSystemPrompt({ brandName: 'x', brand, knowledge: [] }).includes('꺼진 서식'));
+});
+
+test('한 줄로 이어 쓴 답은 문장마다 줄을 바꾼다', () => {
+  const one = '문의 주셔서 감사합니다 😊 토요일 오전은 보통 8~9시 시작이고, 오전·오후 금액은 같아요. 해당 날짜에 팀이 비는지는 확인 후 안내드릴게요. 집이 몇 평인지 알려주시겠어요?';
+  const out = formatForChat(one);
+  assert.ok(out.split('\n').length >= 4);
+  assert.equal(formatForChat('이미\n줄바꿈'), '이미\n줄바꿈');
+  assert.equal(formatForChat('짧은 답이에요.'), '짧은 답이에요.');
+});

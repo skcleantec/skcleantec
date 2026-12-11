@@ -148,7 +148,9 @@ export async function voteAiCompareItem(token: string, id: string, pick: 'first'
 
 // ───────────── 연습 대화 · 초안함 ─────────────
 export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string };
-export async function practiceAiChatbot(token: string, body: { operatingCompanyId: string | null; messages: AiBotTurn[] }): Promise<{ text: string; handoffReason: string | null; model: string; ms: number }> {
+/** 답과 함께 나가는 정해진 서식 */
+export type AiBotFormOut = { name: string; messages: string[] };
+export async function practiceAiChatbot(token: string, body: { operatingCompanyId: string | null; messages: AiBotTurn[] }): Promise<{ text: string; handoffReason: string | null; forms: AiBotFormOut[]; model: string; ms: number }> {
   return jsonOrThrow(await fetch(`${API}/practice`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '답을 쓰지 못했어요.');
 }
 export type AiBotDraft = {
@@ -160,6 +162,7 @@ export type AiBotDraft = {
   context: AiBotTurn[];
   draftText: string;
   disclosure: string | null;
+  forms: AiBotFormOut[] | null;
   handoffReason: string | null;
   model: string;
   status: 'PENDING' | 'APPROVED' | 'SENT' | 'DISMISSED' | 'FAILED';
@@ -182,7 +185,7 @@ export async function createAiBotDraft(
 ): Promise<{ item?: AiBotDraft; skipped?: string }> {
   return jsonOrThrow(await fetch(`${API}/drafts`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '초안을 쓰지 못했어요.');
 }
-export async function fetchAiBotOutbox(token: string, operatingCompanyId: string): Promise<{ items: { id: string; chatId: string; finalText: string | null; disclosure: string | null }[] }> {
+export async function fetchAiBotOutbox(token: string, operatingCompanyId: string): Promise<{ items: { id: string; chatId: string; finalText: string | null; disclosure: string | null; forms: AiBotFormOut[] | null }[] }> {
   return jsonOrThrow(await fetch(`${API}/drafts/outbox?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '보낼 글을 불러오지 못했어요.');
 }
 export async function reportAiBotDraftResult(token: string, id: string, ok: boolean, error?: string): Promise<void> {
