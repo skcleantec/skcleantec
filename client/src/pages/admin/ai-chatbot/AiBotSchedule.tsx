@@ -147,6 +147,7 @@ function DayPlanModal({ ctx, target, canEdit, onClose }: { ctx: AiBotCtx; target
         <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-3 gap-y-4">
           <span className="text-fluid-xs text-slate-500">근무</span>
           <SegmentedControl
+            className="justify-self-start"
             ariaLabel="근무 여부"
             value={plan.on ? 'on' : 'off'}
             onChange={(v) => setPlan((p) => ({ ...p, on: v === 'on' }))}
@@ -161,13 +162,14 @@ function DayPlanModal({ ctx, target, canEdit, onClose }: { ctx: AiBotCtx; target
                 시간
               </label>
               <div className="flex flex-wrap items-center gap-2">
-                <input id="aibot-from" type="time" aria-label="시작 시간" disabled={!canEdit} value={plan.from} onChange={(e) => setPlan((p) => ({ ...p, from: e.target.value || p.from }))} className={`${FIELD_INPUT} w-[120px]`} />
+                <input id="aibot-from" type="time" aria-label="시작 시간" disabled={!canEdit} value={plan.from} onChange={(e) => setPlan((p) => ({ ...p, from: e.target.value || p.from }))} className={`${FIELD_INPUT} w-[148px]`} />
                 <span className="text-slate-400">–</span>
-                <input type="time" aria-label="끝 시간" disabled={!canEdit} value={plan.to === '24:00' ? '23:59' : plan.to} onChange={(e) => setPlan((p) => ({ ...p, to: e.target.value || p.to }))} className={`${FIELD_INPUT} w-[120px]`} />
+                <input type="time" aria-label="끝 시간" disabled={!canEdit} value={plan.to === '24:00' ? '23:59' : plan.to} onChange={(e) => setPlan((p) => ({ ...p, to: e.target.value || p.to }))} className={`${FIELD_INPUT} w-[148px]`} />
                 {timeBad ? <span className="text-fluid-xs text-rose-700">끝 시간이 시작보다 늦어야 해요</span> : null}
               </div>
               <span className="text-fluid-xs text-slate-500">단계</span>
               <SegmentedControl<AiChatbotWorkStage>
+                className="justify-self-start"
                 ariaLabel="단계"
                 value={plan.stage}
                 onChange={(stage) => setPlan((p) => ({ ...p, stage }))}

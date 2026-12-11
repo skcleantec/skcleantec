@@ -47,6 +47,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
   },
 ];
 const VIEWS = NAV.flatMap((g) => g.items);
+const BRAND_KEY = 'cb_aibot_brand';
 
 /**
  * AI 상담봇 「청소비서」 — 관리자 전용 모듈.
@@ -88,7 +89,14 @@ export function AiChatbotPage() {
         setCanEdit(d.canEdit && s.canEdit);
         setSettings(s.settings);
         setBrands(active);
-        setBrandId((cur) => cur || active[0]?.operatingCompanyId || '');
+        // 마지막에 보던 브랜드를 다시 연다(이 PC에서만 기억)
+        let remembered = '';
+        try {
+          remembered = window.localStorage.getItem(BRAND_KEY) ?? '';
+        } catch {
+          /* 저장소를 못 쓰면 첫 브랜드로 */
+        }
+        setBrandId((cur) => cur || (active.some((x) => x.operatingCompanyId === remembered) ? remembered : active[0]?.operatingCompanyId) || '');
       })
       .catch((e) => alive && setLoadError(e instanceof Error ? e.message : '불러오지 못했어요.'))
       .finally(() => alive && setLoading(false));
@@ -200,7 +208,15 @@ export function AiChatbotPage() {
           ) : null}
           <span className="flex-1" />
           {brands.length > 1 ? (
-            <SegmentedControl ariaLabel="브랜드" value={brandId} onChange={setBrandId} options={brands.map((b) => ({ value: b.operatingCompanyId, label: b.displayName || b.name }))} />
+            <SegmentedControl ariaLabel="브랜드" value={brandId}
+              onChange={(id) => {
+                setBrandId(id);
+                try {
+                  window.localStorage.setItem(BRAND_KEY, id);
+                } catch {
+                  /* 기억 못 해도 그대로 쓴다 */
+                }
+              }} options={brands.map((b) => ({ value: b.operatingCompanyId, label: b.displayName || b.name }))} />
           ) : null}
           {canEdit ? (
             <Button variant={settings.paused ? 'primary' : 'danger'} onClick={togglePause}>
