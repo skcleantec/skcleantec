@@ -80,6 +80,8 @@ export const AI_CHATBOT_DOC_KIND_LABEL: Record<AiChatbotDocKind, string> = {
 /** 파일 이름으로 종류를 짐작 (올릴 때 기본값) */
 export function guessAiChatbotDocKind(fileName: string): AiChatbotDocKind {
   const n = fileName.normalize('NFC');
+  // 날짜로 시작하는 이름(261105_010_가격안내)은 내용 제목과 상관없이 통화 기록이다
+  if (/^\d{6,8}[_-]/.test(n)) return 'CALL_LOG';
   if (/견적|가격|단가/.test(n)) return 'PRICE';
   if (/대응\s*카드/.test(n)) return 'CARD';
   if (/원칙|스킬/.test(n)) return 'PRINCIPLE';
