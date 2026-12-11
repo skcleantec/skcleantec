@@ -46,6 +46,15 @@ import {
 import { CrmSoomgoDrawer } from '../../../components/crm/soomgo/CrmSoomgoDrawer';
 import { CrmSoomgoStaleCleanupModal } from '../../../components/crm/soomgo/CrmSoomgoStaleCleanupModal';
 import { CrmSoomgoAlertDrawer, CrmIconBell } from '../../../components/crm/soomgo/CrmSoomgoAlertDrawer';
+import { CrmMisoAlertDrawer } from '../../../components/crm/miso/CrmMisoAlertDrawer';
+import { formatSoomgoInboxCustomerName, isSoomgoCustomerWrittenAlert } from '../../../utils/crmSoomgoChatInbox';
+import { sanitizeSoomgoMessagePreview } from '@shared/soomgoChatPreview';
+import {
+  appendChatHistory,
+  clearChatHistory,
+  loadChatHistory,
+  type ChatHistoryEntry,
+} from '../../../utils/crmChatMessageHistory';
 import { CrmSoomgoTopBar } from '../../../components/crm/soomgo/CrmSoomgoTopBar';
 import { CrmSoomgoUpdateStrip } from '../../../components/crm/soomgo/CrmSoomgoUpdateStrip';
 import { CrmMisoDrawer } from '../../../components/crm/miso/CrmMisoDrawer';
@@ -1191,6 +1200,27 @@ export function CrmPage() {
     });
   }, [authUserId, workBrandSlug]);
 
+  /** 숨고 「받은 메시지 기록」 — 고객이 직접 쓴 채팅만(우리 글·숨고 안내 제외), 읽음·열기 후에도 7일 남김 */
+  const soomgoHistoryScope = `${authUserId ?? 'anon'}:${workBrandSlug ?? 'default'}`;
+  const [soomgoHistory, setSoomgoHistory] = useState<ChatHistoryEntry[]>([]);
+  useEffect(() => {
+    setSoomgoHistory(loadChatHistory('soomgo', soomgoHistoryScope));
+  }, [soomgoHistoryScope]);
+  const recordSoomgoHistory = useCallback(
+    (rows: Array<Pick<SoomgoChatListSnapshotRow, 'chatId' | 'customerName' | 'previewKind' | 'unreadCount' | 'messagePreview' | 'previewText'>>) => {
+      const picked = rows
+        .filter((r) => isSoomgoCustomerWrittenAlert(r))
+        .map((r) => ({
+          chatId: r.chatId,
+          name: formatSoomgoInboxCustomerName(r.customerName).displayName,
+          text: sanitizeSoomgoMessagePreview(r.messagePreview ?? r.previewText),
+        }));
+      const got = appendChatHistory('soomgo', soomgoHistoryScope, picked);
+      if (got) setSoomgoHistory(got);
+    },
+    [soomgoHistoryScope],
+  );
+
   /** 위쪽 「새 숨고 채팅」 알림 줄 — 고객이 직접 쓴 채팅이 들어오면 「채팅방으로 이동」 */
   const [soomgoNewChat, setSoomgoNewChat] = useState<{ chatId: string; name: string; preview: string; count: number } | null>(null);
   /** 숨고 방에 직접 들어가 본 것 — 그 방의 「새 채팅」 알림(위쪽 줄·알림 목록)을 지운다. 아래에서 채운다 */
@@ -1198,6 +1228,7 @@ export function CrmPage() {
   const handleSoomgoChatAlerts = useCallback(
     (alerts: SoomgoChatAlert[]) => {
       if (alerts.length === 0) return;
+      recordSoomgoHistory(alerts);
       setSoomgoInboxItems((prev) => {
         const { items, added, bumped } = upsertSoomgoChatAlerts(prev, alerts, soomgoInboxRules);
         if (authUserId) saveSoomgoChatInbox(authUserId, workBrandSlug, items);
@@ -1216,12 +1247,13 @@ export function CrmPage() {
         return items;
       });
     },
-    [authUserId, showDispatchNotice, soomgoInboxRules, workBrandSlug],
+    [authUserId, recordSoomgoHistory, showDispatchNotice, soomgoInboxRules, workBrandSlug],
   );
 
   const handleSoomgoChatListSnapshot = useCallback(
     (rows: SoomgoChatListSnapshotRow[]) => {
       if (rows.length === 0) return;
+      recordSoomgoHistory(rows);
       setSoomgoInboxItems((prev) => {
         const next = syncSoomgoInboxFromScan(prev, rows, soomgoInboxDismissals, soomgoInboxRules);
         if (
@@ -1240,7 +1272,7 @@ export function CrmPage() {
         return next;
       });
     },
-    [authUserId, soomgoInboxDismissals, soomgoInboxRules, workBrandSlug],
+    [authUserId, recordSoomgoHistory, soomgoInboxDismissals, soomgoInboxRules, workBrandSlug],
   );
 
   const soomgoInboxPinnedChatIds = useMemo(
@@ -1838,6 +1870,7 @@ export function CrmPage() {
     void refreshMisoBadges(misoWebAlerts.rows.map((r) => r.customerId));
   }, [misoWebMode, misoWebAlerts.rows, refreshMisoBadges]);
   const [misoWebOpeningId, setMisoWebOpeningId] = useState<string | null>(null);
+  const [misoAlertDrawerOpen, setMisoAlertDrawerOpen] = useState(false);
 
   // 미소(0.7.0~): LD플레이어에서 채팅방을 나가거나 다른 방으로 옮기면 접수란을 비운다(미소 전용 훅)
   useMisoRoomLeave({
@@ -3885,6 +3918,14 @@ export function CrmPage() {
                         ...(misoWebMode
                           ? [
                               {
+                                id: 'miso-alerts',
+                                label: '미소 알림함',
+                                icon: <CrmIconBell className="h-[18px] w-[18px]" />,
+                                active: misoAlertDrawerOpen,
+                                badgeCount: misoWebAlerts.alerts.length,
+                                onClick: () => setMisoAlertDrawerOpen(true),
+                              },
+                              {
                                 id: 'miso-scan',
                                 label: '스캔',
                                 icon: <CrmIconSearch className="h-[18px] w-[18px]" />,
@@ -4291,6 +4332,24 @@ export function CrmPage() {
         />
         {!isMobileApp ? (
           <>
+            {misoWebMode ? (
+              <CrmMisoAlertDrawer
+                open={misoAlertDrawerOpen}
+                onClose={() => setMisoAlertDrawerOpen(false)}
+                alerts={misoWebAlerts.alerts}
+                history={misoWebAlerts.history}
+                openingId={misoWebOpeningId}
+                onOpen={(customerId) => {
+                  const found = misoWebAlerts.alerts.find((a) => a.customerId === customerId);
+                  const name = misoWebAlerts.history.find((h) => h.chatId === customerId)?.name ?? `미소 ${customerId}`;
+                  void openMisoWebAlert(
+                    found ?? { kind: 'new_message', customerId, title: name, preview: '', timeLabel: '', unread: 0, at: Date.now() },
+                  );
+                }}
+                onDismiss={misoWebAlerts.dismiss}
+                onClearHistory={misoWebAlerts.clearHistory}
+              />
+            ) : null}
             {soomgoPlatformEnabled ? (
               <>
                 <CrmSoomgoAlertDrawer
@@ -4306,6 +4365,11 @@ export function CrmPage() {
                   onDismissAll={handleDismissAllSoomgoInbox}
                   onRefresh={() => void handleRefreshSoomgoInbox()}
                   refreshing={soomgoInboxRefreshing}
+                  history={soomgoHistory}
+                  onClearHistory={() => {
+                    clearChatHistory('soomgo', soomgoHistoryScope);
+                    setSoomgoHistory([]);
+                  }}
                 />
                 <CrmSoomgoDrawer
                   open={soomgoDrawerOpen}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { misoWebRequest } from '../api/misoWeb';
+import { appendChatHistory, clearChatHistory, loadChatHistory, type ChatHistoryEntry } from '../utils/crmChatMessageHistory';
 
 /**
  * 미소 웹 채팅 목록 알림 — 크롬 확장(0.4.0~)이 미소 창의 목록이 바뀔 때마다 보내 주는 목록을 보고
@@ -82,11 +83,26 @@ export function useMisoWebAlerts(enabled: boolean) {
   const knownRef = useRef<string[] | null>(null);
   const ackRef = useRef<Record<string, number>>({});
   const alertsRef = useRef<MisoWebAlert[]>([]);
+  /** 받은 메시지 기록 — 안 읽음이 있는 줄의 미리보기 = 고객이 마지막에 보낸 글 */
+  const [history, setHistory] = useState<ChatHistoryEntry[]>(() => loadChatHistory('miso', 'miso'));
 
   const handleRows = useCallback((next: MisoWebListRow[]) => {
     if (!next.length) return;
     setRows(next);
     setListAt(Date.now());
+
+    // 고객이 보낸 글만 기록 — 안 읽음 숫자가 있는 줄(마지막 글이 고객 글). 우리가 보낸 글·미소 안내([…])는 빼요
+    {
+      const nowAt = Date.now();
+      const got = appendChatHistory(
+        'miso',
+        'miso',
+        next
+          .filter((r) => r.unread > 0 && r.preview.trim() && !/^\s*\[/.test(r.preview))
+          .map((r) => ({ chatId: r.customerId, name: r.title.replace(/\s*\(\d{5,10}\)\s*$/, ''), text: r.preview, at: nowAt })),
+      );
+      if (got) setHistory(got);
+    }
 
     // 처음 보는 PC·브라우저: 지금 목록은 모두 「아는 고객」으로 적고 시작 (예전 고객이 한꺼번에 뜨지 않게)
     if (knownRef.current == null) {
@@ -210,5 +226,10 @@ export function useMisoWebAlerts(enabled: boolean) {
     setAlerts(list);
   }, []);
 
-  return { alerts, rows, listAt, dismiss };
+  const clearHistory = useCallback(() => {
+    clearChatHistory('miso', 'miso');
+    setHistory([]);
+  }, []);
+
+  return { alerts, rows, listAt, dismiss, history, clearHistory };
 }
