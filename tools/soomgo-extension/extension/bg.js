@@ -919,7 +919,17 @@ function learnRowsInPage(max) {
     for (var k3 = 0; k3 < lines.length; k3++) {
       var ln = lines[k3];
       if (ln === name) continue;
-      if (/^(내 고용|다른 고수를 고용함)$/.test(ln)) continue;
+      if (/^(내 고용|다른 고수를 고용함|스마트견적)$/.test(ln)) continue;
+      // 서비스 줄·가운뎃점·지역이 따로따로 나오는 화면
+      if (/^[•·]$/.test(ln)) {
+        var nx = lines[k3 + 1] || '';
+        if (/청소|이사|입주/.test(lines[k3 - 1] || '') && nx.length < 30 && /[가-힣]+(시|군|구|동|읍|면)/.test(nx)) {
+          if (!region) region = nx;
+          k3++;
+        }
+        continue;
+      }
+      if (ln.length < 20 && /(청소업체|청소 업체)$/.test(ln)) continue;
       if (/[•·]/.test(ln) && /(청소|이사|입주|견적|원 부터)/.test(ln)) {
         if (!region && /청소|이사|입주/.test(ln)) region = ln.split(/[•·]/).pop().trim() || null;
         continue;

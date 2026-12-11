@@ -38,7 +38,7 @@ function writeRun(brandId: string, at: number): void {
 export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): AiBotRunner {
   const [running, setRun] = useState(() => readRun(brandId) > 0);
   const [runLog, setRunLog] = useState('');
-  const seenRef = useRef<Set<string>>(new Set());
+  const seenRef = useRef<Map<string, number>>(new Map());
   const startedRef = useRef(readRun(brandId));
   const tickingRef = useRef(false);
   const againRef = useRef(false);
@@ -49,7 +49,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     (on: boolean) => {
       const at = on ? Date.now() : 0;
       startedRef.current = at;
-      seenRef.current = new Set();
+      seenRef.current = new Map();
       writeRun(brandId, at);
       setRun(on);
       if (!on) setRunLog('');
@@ -122,11 +122,12 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         if (!hired && !(Number(r.unreadCount) > 0)) return false;
         if (!hired && (r.previewKind === 'quote_read' || r.previewKind === 'smart_quote')) return false;
         if ((r.capturedAt ?? 0) < startedRef.current - 60_000) return false; // 켜기 전에 쌓인 것은 건드리지 않는다
-        return !seenRef.current.has(`${r.chatId}|${r.messagePreview ?? r.previewText ?? ''}|${hired ? 'h' : ''}`);
+        return (r.capturedAt ?? 0) > (seenRef.current.get(r.chatId) ?? 0); // 이 방에서 이미 읽어 올린 뒤에 온 것만
       });
       const row = fresh[0];
       if (row?.chatId) {
-        seenRef.current.add(`${row.chatId}|${row.messagePreview ?? row.previewText ?? ''}|${row.hiredMe || row.hiredOther ? 'h' : ''}`);
+        // 같은 방에 쌓인 알림은 한 번 읽으면 모두 처리된 것으로 본다
+        seenRef.current.set(row.chatId, Math.max(...(st.chatInbox ?? []).filter((x) => x.chatId === row.chatId).map((x) => x.capturedAt ?? 0), Date.now()));
         setRunLog('새 고객 말을 읽는 중…');
         const tr = await soomgoExtRequest('learnReadTranscript', { chatId: row.chatId }, 60000);
         await soomgoExtRequest('backToList', null, 30000);
