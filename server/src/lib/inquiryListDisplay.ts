@@ -88,6 +88,8 @@ export type InquiryListDisplaySettings = {
   amountRule: { minWon: number; color: InquiryHighlightColor; bold: boolean };
   /** 줄 간격 */
   density: InquiryListDensity;
+  /** 스케쥴 목록에도 색·강조(브랜드 색·지역 강조·큰 금액) 적용 */
+  applyToSchedule: boolean;
 };
 
 export type InquiryListDensity = 'compact' | 'normal' | 'relaxed';
@@ -108,6 +110,7 @@ export const DEFAULT_INQUIRY_LIST_DISPLAY: InquiryListDisplaySettings = {
   sourceColors: {},
   amountRule: { minWon: 0, color: 'purple', bold: true },
   density: 'normal',
+  applyToSchedule: false,
 };
 
 /** 순서 목록을 모든 칸이 한 번씩 들어가게 맞춘다 */
@@ -186,6 +189,7 @@ export function sanitizeInquiryListDisplay(raw: unknown): InquiryListDisplaySett
       bold: ar.bold !== false,
     },
     density,
+    applyToSchedule: o.applyToSchedule === true,
   };
 }
 
