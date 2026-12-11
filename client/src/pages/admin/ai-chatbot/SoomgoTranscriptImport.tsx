@@ -6,7 +6,7 @@ import { uploadAiChatbotDocs, type AiChatbotDocUpload } from '../../../api/aiCha
 type Row = { chatId: string; customerName: string | null; unreadCount: number; hiredMe: boolean; hiredOther: boolean; region: string | null };
 type Msg = { from: 'c' | 'p' | 's' | 'd'; text: string; time?: string };
 
-const MIN_EXT = '0.3.17';
+const MIN_EXT = '0.3.18';
 function verAtLeast(v: string | null, min: string): boolean {
   if (!v) return false;
   const a = v.split('.').map((n) => parseInt(n, 10) || 0);

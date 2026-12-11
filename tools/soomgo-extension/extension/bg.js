@@ -937,11 +937,16 @@ async function listRoomsForLearning(args) {
     if ((Number(await runSafe(tab.id, countInPage)) || 0) > 0) break;
     await sleep(400);
   }
-  const filterLabel = { consulting: '상담 중', hired: '내 고용' }[String(args?.filter || '')] || null;
-  if (filterLabel) {
-    const picked = await runSafe(tab.id, listPickFilterInPage, [filterLabel]);
-    if (!picked) throw codeErr('NO_FILTER', `숨고 채팅 목록에서 「${filterLabel}」 갈래를 찾지 못했어요.`);
-    await sleep(1800);
+  // 숨고 목록 갈래는 주소로 고른다 (내 고용 = is_hired, 상담 중 = is_negotiating)
+  const filterKey = { consulting: 'is_negotiating', hired: 'is_hired' }[String(args?.filter || '')] || null;
+  const curUrl = ((await chrome.tabs.get(tab.id).catch(() => null)) || {}).url || '';
+  const curFilter = (curUrl.match(/[?&]filter=([a-z_]+)/) || [])[1] || null;
+  if (curFilter !== filterKey) {
+    await navigate(tab.id, filterKey ? `${CHAT_LIST_URL}?filter=${filterKey}` : CHAT_LIST_URL, 1200);
+    for (let i = 0; i < 25; i++) {
+      if ((Number(await runSafe(tab.id, countInPage)) || 0) > 0) break;
+      await sleep(400);
+    }
   }
   const steps = [];
   let count = 0;
