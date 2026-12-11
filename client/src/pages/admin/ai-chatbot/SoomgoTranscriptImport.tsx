@@ -6,7 +6,7 @@ import { uploadAiChatbotDocs, type AiChatbotDocUpload } from '../../../api/aiCha
 type Row = { chatId: string; customerName: string | null; unreadCount: number; hiredMe: boolean; hiredOther: boolean; region: string | null };
 type Msg = { from: 'c' | 'p' | 's' | 'd'; text: string; time?: string };
 
-const MIN_EXT = '0.3.15';
+const MIN_EXT = '0.3.16';
 function verAtLeast(v: string | null, min: string): boolean {
   if (!v) return false;
   const a = v.split('.').map((n) => parseInt(n, 10) || 0);
@@ -92,6 +92,7 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
       const list = await soomgoExtRequest('learnListRooms', { limit }, 240000);
       if (!list.ok) throw new Error(list.error || '숨고 채팅 목록을 읽지 못했어요.');
       const rows = ((list as { rows?: Row[] }).rows ?? []).slice(0, limit);
+      if (!rows.length) throw new Error('숨고 채팅 목록에서 방을 하나도 찾지 못했어요. 숨고 창이 채팅 목록 화면인지 확인한 뒤 다시 눌러 주세요.');
       s.rooms = rows.length;
       setStat({ ...s });
       let batch: AiChatbotDocUpload[] = [];
