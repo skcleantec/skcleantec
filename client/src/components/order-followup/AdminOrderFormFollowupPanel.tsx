@@ -1,3 +1,4 @@
+import { FollowupStatusIcon } from './followupListDisplay';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { useOperatingCompanies } from '../../hooks/useOperatingCompanies';
 
@@ -290,9 +291,9 @@ function statusToneClass(status: OrderFollowupStatus): string {
       : status === 'REQUESTED'
         ? 'bg-sky-50 text-sky-950 border border-sky-200'
         : status === 'CHAT'
-          ? 'bg-violet-50 text-violet-900 border border-violet-300'
+          ? 'bg-violet-600 text-white border border-violet-700'
         : status === 'CONSULT_DONE'
-          ? 'bg-slate-200 text-slate-700 border border-slate-300'
+          ? 'bg-teal-600 text-white border border-teal-700'
         : status === 'ON_HOLD'
           ? 'bg-amber-50 text-amber-950 border border-amber-200'
           : status === 'DEPOSIT_PENDING'
@@ -306,6 +307,7 @@ const STATUS_BADGE_BASE =
 function StatusBadge({ status }: { status: OrderFollowupStatus }) {
   return (
     <span className={`${STATUS_BADGE_BASE} ${statusToneClass(status)}`}>
+      <FollowupStatusIcon status={status} />
       {ORDER_FOLLOWUP_STATUS_LABEL[status]}
     </span>
   );
@@ -338,6 +340,7 @@ function StatusBadgeWithMemo({
           row.status
         )} cursor-pointer pr-1.5 ring-offset-1 hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400`}
       >
+        <FollowupStatusIcon status={row.status} />
         <span>{ORDER_FOLLOWUP_STATUS_LABEL[row.status]}</span>
         <svg
           className="ml-0.5 h-3 w-3 opacity-70"

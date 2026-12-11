@@ -26,9 +26,9 @@ function statusToneClass(status: OrderFollowupStatus): string {
       : status === 'REQUESTED'
         ? 'bg-sky-50 text-sky-950 border border-sky-200'
         : status === 'CHAT'
-          ? 'bg-violet-50 text-violet-900 border border-violet-300'
+          ? 'bg-violet-600 text-white border border-violet-700'
         : status === 'CONSULT_DONE'
-          ? 'bg-slate-200 text-slate-700 border border-slate-300'
+          ? 'bg-teal-600 text-white border border-teal-700'
         : status === 'ON_HOLD'
           ? 'bg-amber-50 text-amber-950 border border-amber-200'
           : status === 'DEPOSIT_PENDING'
@@ -39,14 +39,29 @@ function statusToneClass(status: OrderFollowupStatus): string {
 const STATUS_BADGE_BASE =
   'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums';
 
+/** 채팅·상담완료는 아이콘을 붙여 한눈에 구분 */
+export function FollowupStatusIcon({ status }: { status: OrderFollowupStatus }) {
+  if (status === 'CHAT') {
+    return (
+      <svg aria-hidden viewBox="0 0 16 16" className="mr-0.5 h-3 w-3 shrink-0" fill="currentColor">
+        <path d="M8 1.5c-3.6 0-6.5 2.4-6.5 5.4 0 1.7.9 3.2 2.4 4.2l-.6 2.6 2.9-1.6c.6.1 1.2.2 1.8.2 3.6 0 6.5-2.4 6.5-5.4S11.6 1.5 8 1.5Z" />
+      </svg>
+    );
+  }
+  if (status === 'CONSULT_DONE') {
+    return (
+      <svg aria-hidden viewBox="0 0 16 16" className="mr-0.5 h-3 w-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 8.5l3.2 3L13 4.5" />
+      </svg>
+    );
+  }
+  return null;
+}
+
 export function FollowupStatusBadge({ status }: { status: OrderFollowupStatus }) {
   return (
     <span className={`${STATUS_BADGE_BASE} ${statusToneClass(status)}`}>
-      {status === 'CHAT' ? (
-        <svg aria-hidden viewBox="0 0 16 16" className="mr-0.5 h-3 w-3" fill="currentColor">
-          <path d="M8 1.5c-3.6 0-6.5 2.4-6.5 5.4 0 1.7.9 3.2 2.4 4.2l-.6 2.6 2.9-1.6c.6.1 1.2.2 1.8.2 3.6 0 6.5-2.4 6.5-5.4S11.6 1.5 8 1.5Z" />
-        </svg>
-      ) : null}
+      <FollowupStatusIcon status={status} />
       {ORDER_FOLLOWUP_STATUS_LABEL[status] ?? status}
     </span>
   );
@@ -77,6 +92,7 @@ export function FollowupStatusBadgeWithMemo({
           row.status,
         )} cursor-pointer pr-1.5 ring-offset-1 hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400`}
       >
+        <FollowupStatusIcon status={row.status} />
         <span>{ORDER_FOLLOWUP_STATUS_LABEL[row.status]}</span>
         <svg
           className="ml-0.5 h-3 w-3 opacity-70"

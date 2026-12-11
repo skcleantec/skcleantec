@@ -12,7 +12,7 @@ import type { TelecrmCatalogOwnerScope } from '../../../../api/telecrm';
 import { DeletePasswordModal, SettingsCard } from '../../../../components/crm/settings/DeletePasswordModal';
 import { crmFieldClass } from '../../../../components/crm/crmUi';
 import { TelecrmBrandSelect } from '../../../../components/crm/settings/TelecrmBrandSelect';
-import { CrmCustomerMessagePreview, renderCrmMessageFields } from '../../../../components/crm/settings/CrmSettingsUsageGuide';
+import { CrmCustomerMessagePreviewButton, renderCrmMessageFields } from '../../../../components/crm/settings/CrmSettingsUsageGuide';
 import { CrmMessageFieldsButton } from '../../../../components/crm/settings/CrmMessageFieldsButton';
 
 export function TelecrmSmsTemplateSettingsPage({
@@ -120,17 +120,17 @@ export function TelecrmSmsTemplateSettingsPage({
             placeholder="문자 본문"
             className={crmFieldClass}
           />
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-1.5">
             <CrmMessageFieldsButton menu="sms" />
+            <CrmCustomerMessagePreviewButton
+              channel="sms"
+              menu="sms"
+              steps={[
+                { type: 'text', text: form.body },
+                ...(form.imageUrl ? [{ type: 'images' as const, urls: [form.imageUrl], mode: 'bundle' as const }] : []),
+              ]}
+            />
           </div>
-          <CrmCustomerMessagePreview
-            channel="sms"
-            menu="sms"
-            steps={[
-              { type: 'text', text: form.body },
-              ...(form.imageUrl ? [{ type: 'images' as const, urls: [form.imageUrl], mode: 'bundle' as const }] : []),
-            ]}
-          />
           <div className="flex flex-wrap items-center gap-2">
             <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-fluid-xs">
               사진 첨부
