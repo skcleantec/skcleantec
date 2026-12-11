@@ -618,6 +618,9 @@ export const CrmQuickScheduleWindowEntry = lazyWithRetry(() =>
 export const CrmSoomgoCompanionEntry = lazyWithRetry(() =>
   import('../pages/admin/crm/CrmSoomgoCompanionEntry').then((m) => ({ default: m.CrmSoomgoCompanionEntry }))
 );
+export const AiChatbotPage = lazyWithRetry(() =>
+  import('../pages/admin/ai-chatbot/AiChatbotPage').then((m) => ({ default: m.AiChatbotPage }))
+);
 export const TelecrmSettingsLayout = lazyWithRetry(() =>
   import('../pages/admin/crm/settings/TelecrmSettingsLayout').then((m) => ({ default: m.TelecrmSettingsLayout }))
 );

@@ -3902,6 +3902,18 @@ export function CrmPage() {
                     },
                   },
                   {
+                    id: 'ai-chatbot',
+                    label: 'AI 상담봇',
+                    // 별도 모듈 — 새 탭으로 연다(텔레CRM 화면은 그대로)
+                    icon: (
+                      <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
+                        <rect x="4" y="8" width="16" height="11" rx="3" />
+                        <path d="M12 8V4.5M9 13h.01M15 13h.01M9.5 16h5" strokeLinecap="round" strokeWidth={2.2} />
+                      </svg>
+                    ),
+                    onClick: () => window.open('/admin/ai-chatbot', '_blank', 'noopener'),
+                  },
+                  {
                     id: 'sms',
                     label: '문자 발송',
                     icon: <CrmIconMessage />,

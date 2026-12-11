@@ -370,6 +370,7 @@ model Tenant {
   telecrmPriceItems TelecrmPriceItem[]
   telecrmCallSessions TelecrmCallSession[]
   telecrmSmsTemplates TelecrmSmsTemplate[]
+  aiChatbotKnowledgeDocs AiChatbotKnowledgeDoc[]
   telecrmCallNotes    TelecrmCallNote[]
   telecrmWorkEntries  TelecrmWorkEntry[]
   bankDepositDevices BankDepositDevice[]
@@ -1825,6 +1826,7 @@ model OperatingCompany {
   telecrmMisoAutoMessageClaims TelecrmMisoAutoMessageClaim[]
   telecrmMisoAutoMessageLogs TelecrmMisoAutoMessageLog[]
   telecrmSmsTemplates         TelecrmSmsTemplate[]
+  aiChatbotKnowledgeDocs      AiChatbotKnowledgeDoc[]
   telecrmResponseCards        TelecrmResponseCard[]
   telecrmScriptCategories     TelecrmScriptCategory[]
   orderFormBrandCustomerLinkConfigs OrderFormBrandCustomerLinkConfig[]
@@ -6832,4 +6834,29 @@ model BankDepositMutedDepositor {
   @@unique([tenantId, operatingCompanyId, nameNorm])
   @@index([tenantId, enabled])
   @@map("bank_deposit_muted_depositors")
+}
+
+/// AI 상담봇 — 학습 자료(교본·견적기준·대응카드·통화기록). 봇이 답을 쓸 때 참고한다.
+model AiChatbotKnowledgeDoc {
+  id                 String            @id @default(uuid())
+  tenantId           String            @map("tenant_id")
+  tenant             Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// null = 업체 공통(모든 브랜드)
+  operatingCompanyId String?           @map("operating_company_id")
+  operatingCompany   OperatingCompany? @relation(fields: [operatingCompanyId], references: [id], onDelete: Cascade)
+  /// MANUAL 교본 · PRICE 견적기준 · CARD 대응카드 · PRINCIPLE 상담원칙 · CALL_LOG 통화기록 · CHAT_LOG 채팅기록 · ETC
+  kind               String            @db.VarChar(20)
+  title              String            @db.VarChar(200)
+  body               String            @db.Text
+  /// 올린 파일 이름(같은 파일을 다시 올리면 덮어쓴다)
+  sourceName         String?           @map("source_name") @db.VarChar(260)
+  charCount          Int               @default(0) @map("char_count")
+  isActive           Boolean           @default(true) @map("is_active")
+  createdById        String?           @map("created_by_id")
+  createdAt          DateTime          @default(now()) @map("created_at")
+  updatedAt          DateTime          @updatedAt @map("updated_at")
+
+  @@index([tenantId, kind])
+  @@index([tenantId, operatingCompanyId])
+  @@map("ai_chatbot_knowledge_docs")
 }
