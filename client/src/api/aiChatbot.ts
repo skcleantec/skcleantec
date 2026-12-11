@@ -269,3 +269,9 @@ export function logSoomgoSentByMe(token: string | null, chatId: string | null | 
   if (!token || !chatId || !texts.some((t) => t.trim())) return;
   void fetch(`${API}/sent-log`, { method: 'POST', headers: auth(token), body: JSON.stringify({ chatId, texts }) }).catch(() => undefined);
 }
+
+/** 보내기 전에 잡기 — false 면 다른 창·PC 가 이미 보내는 중 */
+export async function claimAiBotDraft(token: string, id: string): Promise<boolean> {
+  const r = await jsonOrThrow<{ ok: boolean }>(await fetch(`${API}/drafts/${id}/claim`, { method: 'POST', headers: auth(token) }), '보낼 글을 잡지 못했어요.');
+  return r.ok;
+}

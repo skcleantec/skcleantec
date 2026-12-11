@@ -307,7 +307,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
   });
 
   const pending = drafts.find((d) => d.status === 'PENDING') ?? null;
-  const sending = drafts.some((d) => d.status === 'APPROVED');
+  const sending = drafts.some((d) => d.status === 'APPROVED' || (d.status as string) === 'SENDING');
   // 초안이 새로 오면 입력칸에 채운다(사람이 고치는 중이면 건드리지 않는다)
   const textRef = useRef(text);
   textRef.current = text;

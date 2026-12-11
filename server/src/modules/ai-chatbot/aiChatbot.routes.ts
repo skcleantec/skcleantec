@@ -824,6 +824,8 @@ router.get('/drafts/outbox', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const brandId = typeof req.query.operatingCompanyId === 'string' ? req.query.operatingCompanyId : '';
+  // 보내다 멈춘 글(5분 넘게 「보내는 중」)은 실패로 돌린다 — 다시 보낼지는 사람이 정한다(두 번 나가지 않게)
+  await prisma.aiChatbotDraft.updateMany({ where: { tenantId, status: 'SENDING', sentAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } }, data: { status: 'FAILED', error: '보내다 멈췄어요. 숨고 채팅방에서 나갔는지 확인해 주세요.' } });
   const items = await prisma.aiChatbotDraft.findMany({
     where: { tenantId, status: 'APPROVED', channel: 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
     orderBy: { decidedAt: 'asc' },
@@ -831,6 +833,18 @@ router.get('/drafts/outbox', async (req, res) => {
     select: { id: true, chatId: true, finalText: true, disclosure: true, forms: true },
   });
   res.json({ items });
+});
+
+/** 보내기 전에 「내가 보낸다」고 잡는다 — 봇을 돌리는 창·PC 가 여럿이어도 한 곳만 보내게 */
+router.post('/drafts/:id/claim', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const r = await prisma.aiChatbotDraft.updateMany({ where: { id: req.params.id, tenantId, status: 'APPROVED' }, data: { status: 'SENDING', sentAt: new Date() } });
+  res.json({ ok: r.count > 0 });
 });
 
 router.post('/drafts/:id/result', async (req, res) => {
@@ -842,7 +856,7 @@ router.post('/drafts/:id/result', async (req, res) => {
   }
   const ok = req.body?.ok === true;
   const r = await prisma.aiChatbotDraft.updateMany({
-    where: { id: req.params.id, tenantId, status: 'APPROVED' },
+    where: { id: req.params.id, tenantId, status: { in: ['APPROVED', 'SENDING'] } },
     data: ok ? { status: 'SENT', sentAt: new Date(), error: null } : { status: 'FAILED', error: String(req.body?.error ?? '보내지 못했어요.').slice(0, 300) },
   });
   if (ok && r.count > 0) {

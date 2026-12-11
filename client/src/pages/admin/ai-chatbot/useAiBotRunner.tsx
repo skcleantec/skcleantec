@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -47,6 +47,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
   const seenRef = useRef<Map<string, number>>(new Map());
   const startedRef = useRef(readRun(brandId));
   const tickingRef = useRef(false);
+  const lockRef = useRef(false);
   const againRef = useRef(false);
   const runningRef = useRef(running);
   runningRef.current = running;
@@ -74,6 +75,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
   const tick = useCallback(async () => {
     const t = getToken();
     if (!t) return;
+    // 이 브라우저의 다른 창이 봇을 돌리고 있으면 이 창은 쉰다
+    if (!lockRef.current) return setRunLog('다른 창에서 봇을 돌리고 있어요. 이 창은 보기만 해요.');
     if (tickingRef.current) {
       againRef.current = true; // 도는 중에 새 알림이 오면 끝나자마자 한 바퀴 더
       return;
@@ -90,6 +93,11 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       const out = await fetchAiBotOutbox(t, brandId);
       const job = out.items[0];
       if (job && (job.finalText || job.forms?.length)) {
+        // 다른 창·PC 가 먼저 잡았으면 넘어간다(같은 글이 두 번 나가지 않게)
+        if (!(await claimAiBotDraft(t, job.id))) {
+          againRef.current = true;
+          return setRunLog('다른 곳에서 보내는 중이에요.');
+        }
         setRunLog('보내기로 한 글을 보내는 중…');
         try {
           const opened = await soomgoExtRequest('openRoom', { chatId: job.chatId }, 40000);
@@ -176,9 +184,30 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
 
   useEffect(() => {
     if (!running) return;
+    // 같은 브라우저의 여러 창 가운데 한 창만 봇을 돌린다(잠금을 가진 창)
+    let release: (() => void) | null = null;
+    let gone = false;
+    const locks = (navigator as Navigator & { locks?: LockManager }).locks;
+    if (locks) {
+      void locks.request('cb_aibot_runner', () => {
+        if (gone) return undefined;
+        lockRef.current = true;
+        void tickRef.current();
+        return new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      });
+    } else {
+      lockRef.current = true;
+    }
     void tickRef.current();
     const id = window.setInterval(() => void tickRef.current(), TICK_MS);
-    return () => window.clearInterval(id);
+    return () => {
+      gone = true;
+      window.clearInterval(id);
+      lockRef.current = false;
+      release?.();
+    };
   }, [running]);
 
   const hold = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
