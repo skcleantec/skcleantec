@@ -164,7 +164,7 @@ export function AiBotCompare({ ctx }: { ctx: AiBotCtx }) {
         </p>
       ) : null}
 
-      {run?.result ? <ResultCard run={run} /> : null}
+      {run?.result ? <ResultCard run={run} current={ctx.settings.model} canEdit={canEdit} onUse={(m) => void ctx.saveModel(m)} /> : null}
 
       {run && item ? (
         <section className={`${CARD} flex flex-col gap-4 px-5 py-4`}>
@@ -249,7 +249,7 @@ function Bubble({ mine, text, dim }: { mine: boolean; text: string; dim?: boolea
   );
 }
 
-function ResultCard({ run }: { run: AiCompareRun }) {
+function ResultCard({ run, current, canEdit, onUse }: { run: AiCompareRun; current: string; canEdit: boolean; onUse: (model: string) => void }) {
   const r = run.result!;
   const rows = [
     { name: r.modelA, wins: r.winsA, side: r.a },
@@ -268,6 +268,7 @@ function ResultCard({ run }: { run: AiCompareRun }) {
               <th className="py-1.5 text-right font-normal">답 하나에 걸린 시간</th>
               <th className="py-1.5 text-right font-normal">읽은 양</th>
               <th className="py-1.5 text-right font-normal">쓴 양</th>
+              <th className="py-1.5 text-right font-normal">봇에 쓰기</th>
             </tr>
           </thead>
           <tbody className="tabular-nums text-slate-900">
@@ -278,6 +279,15 @@ function ResultCard({ run }: { run: AiCompareRun }) {
                 <td className="py-1.5 text-right">{(x.side.avgMs / 1000).toFixed(1)}초</td>
                 <td className="py-1.5 text-right">{x.side.inTok.toLocaleString('ko-KR')}</td>
                 <td className="py-1.5 text-right">{x.side.outTok.toLocaleString('ko-KR')}</td>
+                <td className="py-1.5 text-right">
+                  {x.name === current ? (
+                    <Chip tone="on">지금 쓰는 중</Chip>
+                  ) : canEdit ? (
+                    <Button size="sm" onClick={() => onUse(x.name)}>
+                      이 모델로 쓰기
+                    </Button>
+                  ) : null}
+                </td>
               </tr>
             ))}
           </tbody>

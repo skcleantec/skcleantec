@@ -4,8 +4,9 @@ import { prisma } from '../../lib/prisma.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
-import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
-import { DEFAULT_AI_CHATBOT_BRAND } from '../../lib/aiChatbot.js';
+import { createHash } from 'node:crypto';
+import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+import { DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -199,7 +200,11 @@ function compareItemView(it: {
   const b = (it.answerB ?? null) as BotAnswer | null;
   const first = it.firstShown === 'b' ? b : a;
   const second = it.firstShown === 'b' ? a : b;
-  const show = (x: BotAnswer | null) => (x ? { text: x.text, error: x.error ?? null } : null);
+  const show = (x: BotAnswer | null) => {
+    if (!x) return null;
+    const sp = splitHandoff(x.text ?? '');
+    return { text: sp.handoffReason ? `(사람에게 넘김: ${sp.handoffReason})\n${sp.text}` : sp.text, error: x.error ?? null };
+  };
   // 화면의 「가」「나」로 바꾼 투표 값
   const vote = it.vote === 'a' || it.vote === 'b' ? ((it.vote === 'a') === (it.firstShown !== 'b') ? 'first' : 'second') : it.vote;
   return {
@@ -332,17 +337,7 @@ router.post('/compare/:id/generate', async (req, res) => {
     res.json({ ok: true, skipped: true });
     return;
   }
-  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
-  const settings = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
-  const brand = (it.operatingCompanyId && settings.brands[it.operatingCompanyId]) || DEFAULT_AI_CHATBOT_BRAND;
-  const oc = it.operatingCompanyId ? await prisma.operatingCompany.findFirst({ where: { id: it.operatingCompanyId, tenantId }, select: { name: true } }) : null;
-  const knowledge = await prisma.aiChatbotKnowledgeDoc.findMany({
-    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...(it.operatingCompanyId ? { OR: [{ operatingCompanyId: it.operatingCompanyId }, { operatingCompanyId: null }] } : {}) },
-    select: { kind: true, title: true, body: true },
-    orderBy: { updatedAt: 'desc' },
-    take: 40,
-  });
-  const system = buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge });
+  const { system } = await loadBotSetup(tenantId, it.operatingCompanyId);
   const messages = toChatMessages(it.context as unknown as BotTurn[], it.customerMessage);
   const [a, b] = await Promise.all([
     okA ? Promise.resolve(it.answerA as unknown as BotAnswer) : callBotModel({ model: it.modelA, system, messages }),
@@ -388,5 +383,218 @@ router.post('/compare/:id/vote', async (req, res) => {
   res.json({ item: compareItemView(saved) });
 });
 
+
+// ───────────── 봇 엔진: 지침 만들기 (시험·연습·초안이 함께 쓴다) ─────────────
+async function loadBotSetup(tenantId: string, brandId: string | null) {
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  const settings = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
+  const brand = (brandId && settings.brands[brandId]) || DEFAULT_AI_CHATBOT_BRAND;
+  const oc = brandId ? await prisma.operatingCompany.findFirst({ where: { id: brandId, tenantId }, select: { name: true } }) : null;
+  const knowledge = await prisma.aiChatbotKnowledgeDoc.findMany({
+    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
+    select: { kind: true, title: true, body: true },
+    orderBy: { updatedAt: 'desc' },
+    take: 40,
+  });
+  return { settings, brand, system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge }) };
+}
+function cleanTurns(raw: unknown, max = 80): BotTurn[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BotTurn[] = [];
+  for (const x of raw.slice(-max)) {
+    const o = (x ?? {}) as { from?: unknown; text?: unknown };
+    const from = o.from === 'c' || o.from === 'p' || o.from === 's' ? o.from : null;
+    const text = typeof o.text === 'string' ? maskPhones(o.text).slice(0, 3000) : '';
+    if (from && text.trim()) out.push({ from, text });
+  }
+  return out;
+}
+
+/** 연습 대화 — 고객인 척 물어보고 봇의 답을 본다 (저장하지 않고, 고객에게 나가지 않는다) */
+router.post('/practice', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const brandId = typeof req.body?.operatingCompanyId === 'string' && req.body.operatingCompanyId ? req.body.operatingCompanyId : null;
+  const scene = sceneFromLiveChat(cleanTurns(req.body?.messages));
+  if (!scene) {
+    res.status(400).json({ error: '고객 말을 먼저 적어 주세요.' });
+    return;
+  }
+  const { settings, system } = await loadBotSetup(tenantId, brandId);
+  const ans = await callBotModel({ model: settings.model, system, messages: toChatMessages(scene.context, scene.customerMessage) });
+  if (ans.error) {
+    res.status(502).json({ error: `답을 쓰지 못했어요 — ${ans.error}` });
+    return;
+  }
+  res.json({ ...splitHandoff(ans.text), model: settings.model, ms: ans.ms });
+});
+
+// ───────────── 초안함 ─────────────
+const DRAFT_SELECT = {
+  id: true,
+  operatingCompanyId: true,
+  channel: true,
+  chatId: true,
+  customerLabel: true,
+  customerMessage: true,
+  context: true,
+  draftText: true,
+  disclosure: true,
+  handoffReason: true,
+  model: true,
+  status: true,
+  finalText: true,
+  decidedVia: true,
+  decidedAt: true,
+  sentAt: true,
+  error: true,
+  createdAt: true,
+} as const;
+
+/** 봇을 돌리는 PC 가 방의 대화를 올리면 초안을 쓴다. 같은 고객 말에는 한 번만 */
+router.post('/drafts', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId : '';
+  const chatId = String(req.body?.chatId ?? '').trim();
+  if (!brandId || !/^\d{1,30}$/.test(chatId)) {
+    res.status(400).json({ error: '브랜드와 채팅방을 확인하지 못했어요.' });
+    return;
+  }
+  const { settings, brand, system } = await loadBotSetup(tenantId, brandId);
+  // 꺼짐·멈춤·쉬는 시간이면 쓰지 않는다
+  if (!aiChatbotActiveStage(settings, brandId) || !brand.channels.soomgo) {
+    res.json({ skipped: 'off' });
+    return;
+  }
+  const scene = sceneFromLiveChat(cleanTurns(req.body?.messages));
+  if (!scene) {
+    res.json({ skipped: 'no_customer_message' });
+    return;
+  }
+  const messageKey = createHash('sha256').update(`${scene.context.length}|${scene.customerMessage}`).digest('hex');
+  const dup = await prisma.aiChatbotDraft.findFirst({ where: { tenantId, channel: 'soomgo', chatId, messageKey }, select: { id: true } });
+  if (dup) {
+    res.json({ skipped: 'duplicate', id: dup.id });
+    return;
+  }
+  const ans = await callBotModel({ model: settings.model, system, messages: toChatMessages(scene.context, scene.customerMessage) });
+  if (ans.error || !ans.text) {
+    res.status(502).json({ error: `답을 쓰지 못했어요 — ${ans.error ?? '빈 답'}` });
+    return;
+  }
+  const { text, handoffReason } = splitHandoff(ans.text);
+  // 이 방에서 봇 답이 나간 적이 없으면 「AI 가 상담해요」 안내를 먼저 보낸다
+  const sentBefore = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: 'soomgo', chatId, status: 'SENT' } });
+  const rawName = typeof req.body?.customerName === 'string' ? req.body.customerName.trim() : '';
+  try {
+    const item = await prisma.aiChatbotDraft.create({
+      data: {
+        tenantId,
+        operatingCompanyId: brandId,
+        channel: 'soomgo',
+        chatId,
+        customerLabel: rawName ? `${rawName.slice(0, 1)}*` : '고객',
+        customerMessage: scene.customerMessage,
+        messageKey,
+        context: scene.context.slice(-10) as unknown as Prisma.InputJsonValue,
+        draftText: text,
+        disclosure: sentBefore === 0 ? brand.disclosure : null,
+        handoffReason,
+        model: settings.model,
+      },
+      select: DRAFT_SELECT,
+    });
+    res.json({ item });
+  } catch {
+    // 같은 순간에 두 번 올라온 경우
+    res.json({ skipped: 'duplicate' });
+  }
+});
+
+router.get('/drafts', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const tab = String(req.query.tab ?? 'pending');
+  const where =
+    tab === 'done' ? { tenantId, status: { in: ['SENT', 'APPROVED', 'FAILED'] } } : tab === 'dismissed' ? { tenantId, status: 'DISMISSED' } : { tenantId, status: 'PENDING' };
+  const [items, pending] = await Promise.all([
+    prisma.aiChatbotDraft.findMany({ where, orderBy: { createdAt: 'desc' }, take: 100, select: DRAFT_SELECT }),
+    prisma.aiChatbotDraft.count({ where: { tenantId, status: 'PENDING' } }),
+  ]);
+  res.json({ items, pending, canEdit: await isAdmin(userOf(req)) });
+});
+
+/**
+ * 보내기로 정한다 / 버린다 — 먼저 누른 쪽만 된다(CRM·텔레그램 어느 쪽이든 한 번만).
+ * 실제 전송은 봇을 돌리는 PC 가 한다.
+ */
+router.post('/drafts/:id/decide', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const user = userOf(req);
+  if (!(await isAdmin(user))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const action = String(req.body?.action ?? '');
+  if (action !== 'send' && action !== 'dismiss') {
+    res.status(400).json({ error: '할 일을 확인하지 못했어요.' });
+    return;
+  }
+  const cur = await prisma.aiChatbotDraft.findFirst({ where: { id: req.params.id, tenantId }, select: { draftText: true } });
+  if (!cur) {
+    res.status(404).json({ error: '초안을 찾지 못했어요.' });
+    return;
+  }
+  const edited = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 2000) : '';
+  // 상태가 아직 PENDING 일 때만 바꾼다 — 두 곳에서 동시에 눌러도 한 번만 된다
+  const r = await prisma.aiChatbotDraft.updateMany({
+    where: { id: req.params.id, tenantId, status: 'PENDING' },
+    data: action === 'send' ? { status: 'APPROVED', finalText: edited || cur.draftText, decidedById: user.userId, decidedVia: 'crm', decidedAt: new Date() } : { status: 'DISMISSED', decidedById: user.userId, decidedVia: 'crm', decidedAt: new Date() },
+  });
+  if (r.count === 0) {
+    res.status(409).json({ error: '이미 다른 곳에서 처리한 초안이에요.' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+/** 봇을 돌리는 PC 가 가져갈 「보내기로 한 글」 */
+router.get('/drafts/outbox', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const brandId = typeof req.query.operatingCompanyId === 'string' ? req.query.operatingCompanyId : '';
+  const items = await prisma.aiChatbotDraft.findMany({
+    where: { tenantId, status: 'APPROVED', channel: 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
+    orderBy: { decidedAt: 'asc' },
+    take: 5,
+    select: { id: true, chatId: true, finalText: true, disclosure: true },
+  });
+  res.json({ items });
+});
+
+router.post('/drafts/:id/result', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const ok = req.body?.ok === true;
+  const r = await prisma.aiChatbotDraft.updateMany({
+    where: { id: req.params.id, tenantId, status: 'APPROVED' },
+    data: ok ? { status: 'SENT', sentAt: new Date(), error: null } : { status: 'FAILED', error: String(req.body?.error ?? '보내지 못했어요.').slice(0, 300) },
+  });
+  res.json({ ok: r.count > 0 });
+});
 
 export const aiChatbotRouter = router;

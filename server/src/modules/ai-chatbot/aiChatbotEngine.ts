@@ -105,6 +105,7 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '',
     '## 사람에게 넘겨야 할 때',
     rule('handoff'),
+    '- 위 경우에 해당하면 답장 맨 첫 줄에 `[넘김: 이유를 한 줄로]` 를 쓰고, 다음 줄부터 고객에게 보낼 짧은 안내를 쓴다. 해당하지 않으면 이 줄을 쓰지 않는다.',
     '',
     '## 절대 하지 않는 것',
     rule('forbid'),
@@ -237,4 +238,28 @@ export async function listBotModels(): Promise<{ anthropic: string[]; openai: st
       .reverse();
   }
   return out;
+}
+
+/** 답에서 「[넘김: 이유]」 첫 줄을 떼어 낸다 */
+export function splitHandoff(text: string): { text: string; handoffReason: string | null } {
+  const m = text.match(/^\s*\[넘김\s*[:：]\s*([^\]\n]{1,200})\]\s*\n?/);
+  if (!m) return { text: text.trim(), handoffReason: null };
+  return { text: text.slice(m[0].length).trim(), handoffReason: m[1].trim() };
+}
+
+/**
+ * 방의 대화에서 「지금 답해야 할 고객 말」을 꺼낸다.
+ * 마지막 말이 고객이 아니면(우리가 이미 답했으면) null.
+ */
+export function sceneFromLiveChat(turns: BotTurn[]): { context: BotTurn[]; customerMessage: string } | null {
+  const talk = turns.filter((t) => t.from !== 's' && t.text.trim());
+  if (!talk.length || talk[talk.length - 1].from !== 'c') return null;
+  let start = talk.length - 1;
+  while (start > 0 && talk[start - 1].from === 'c') start--;
+  const customerMessage = talk
+    .slice(start)
+    .map((t) => t.text.trim())
+    .join('\n');
+  if (!customerMessage.replace(/\[사진[^\]]*\]/g, '').trim()) return null; // 사진만 보낸 경우는 사람이 본다
+  return { context: talk.slice(Math.max(0, start - 16), start), customerMessage };
 }

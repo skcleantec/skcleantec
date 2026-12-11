@@ -11,6 +11,8 @@ export const AI_CHATBOT_STAGE_LABEL: Record<AiChatbotStage, string> = {
   full: '3단계 · 24시간 자동',
 };
 
+export const AI_CHATBOT_DEFAULT_MODEL = 'claude-sonnet-5-5';
+
 export const AI_CHATBOT_DEFAULT_DISCLOSURE =
   '안녕하세요, AI 상담도우미 청소비서가 상담을 도와드리고 있어요. 관리자도 같이 내용을 보고 있으니 편하게 말씀해 주세요 😊';
 
@@ -78,7 +80,8 @@ export type AiChatbotSettings = {
   /** 브랜드(운영 업체 id) → 설정 */
   brands: Record<string, AiChatbotBrandSettings>;
   /** 「봇 모두 멈추기」 — 켜져 있으면 어느 브랜드도 답하지 않는다 */
-  paused: boolean;
+  paused: boolean;  /** 답을 쓰는 AI 모델 이름 (모델 비교로 고른다) */
+  model: string;
 };
 
 function defaultWeekly(): AiChatbotDayPlan[] {
@@ -199,7 +202,8 @@ export function sanitizeAiChatbotSettings(raw: unknown): AiChatbotSettings {
   for (const [id, v] of Object.entries(obj(o.brands)).slice(0, 50)) {
     if (/^[0-9a-f-]{8,40}$/i.test(id)) brands[id] = sanitizeAiChatbotBrand(v);
   }
-  return { brands, paused: o.paused === true };
+  const model = typeof o.model === 'string' && /^[A-Za-z0-9._:-]{2,80}$/.test(o.model.trim()) ? o.model.trim() : AI_CHATBOT_DEFAULT_MODEL;
+  return { brands, paused: o.paused === true, model };
 }
 
 /** 그 날짜의 근무 — 따로 정한 날이면 그것, 아니면 요일 기본 */

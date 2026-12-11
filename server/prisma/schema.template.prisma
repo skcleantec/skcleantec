@@ -372,6 +372,7 @@ model Tenant {
   telecrmSmsTemplates TelecrmSmsTemplate[]
   aiChatbotKnowledgeDocs AiChatbotKnowledgeDoc[]
   aiChatbotCompareItems  AiChatbotCompareItem[]
+  aiChatbotDrafts        AiChatbotDraft[]
   telecrmCallNotes    TelecrmCallNote[]
   telecrmWorkEntries  TelecrmWorkEntry[]
   bankDepositDevices BankDepositDevice[]
@@ -6892,4 +6893,44 @@ model AiChatbotCompareItem {
 
   @@index([tenantId, runId])
   @@map("ai_chatbot_compare_items")
+}
+
+/// AI 상담봇이 쓴 답 초안 — 사람이 확인해 보내거나(1단계) 봇이 바로 보낸다(나중 단계)
+model AiChatbotDraft {
+  id                 String    @id @default(uuid())
+  tenantId           String    @map("tenant_id")
+  tenant             Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String?   @map("operating_company_id")
+  /// soomgo · miso
+  channel            String    @default("soomgo") @db.VarChar(20)
+  chatId             String    @map("chat_id") @db.VarChar(40)
+  /// 가린 이름 (김*)
+  customerLabel      String    @default("고객") @map("customer_label") @db.VarChar(40)
+  /// 봇이 답한 고객 말
+  customerMessage    String    @map("customer_message") @db.Text
+  /// 같은 고객 말에 초안을 두 번 만들지 않게 하는 열쇠
+  messageKey         String    @map("message_key") @db.VarChar(64)
+  /// 그 시점까지의 대화 [{from, text}]
+  context            Json
+  draftText          String    @map("draft_text") @db.Text
+  /// 방에서 봇이 처음 답할 때 먼저 보낼 안내(없으면 null)
+  disclosure         String?   @db.Text
+  /// 사람에게 넘겨야 하는 이유(없으면 null)
+  handoffReason      String?   @map("handoff_reason") @db.VarChar(200)
+  model              String    @db.VarChar(80)
+  /// PENDING 확인 기다림 · APPROVED 보내기로 함 · SENT 보냄 · DISMISSED 버림 · FAILED 보내기 실패
+  status             String    @default("PENDING") @db.VarChar(12)
+  /// 실제로 보낼(보낸) 글 — 고쳐서 보내면 초안과 다르다
+  finalText          String?   @map("final_text") @db.Text
+  decidedById        String?   @map("decided_by_id")
+  /// crm · telegram
+  decidedVia         String?   @map("decided_via") @db.VarChar(12)
+  decidedAt          DateTime? @map("decided_at")
+  sentAt             DateTime? @map("sent_at")
+  error              String?   @db.VarChar(300)
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  @@unique([tenantId, channel, chatId, messageKey])
+  @@index([tenantId, status, createdAt])
+  @@map("ai_chatbot_drafts")
 }

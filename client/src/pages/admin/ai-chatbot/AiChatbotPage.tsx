@@ -7,12 +7,14 @@ import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePageTitle';
 import { fetchMyOperatingCompanies, type MyOperatingCompanyItem } from '../../../api/operatingCompanies';
 import { fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
-import { aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotSettings } from '@shared/aiChatbot';
+import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotSettings } from '@shared/aiChatbot';
 import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
 import { AiBotSchedule } from './AiBotSchedule';
 import { AiBotRules } from './AiBotRules';
 import { AiBotCompare } from './AiBotCompare';
+import { AiBotDrafts } from './AiBotDrafts';
+import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
 type View = 'dashboard' | 'schedule' | 'drafts' | 'knowledge' | 'rules' | 'compare' | 'practice' | 'logs' | 'results';
@@ -22,7 +24,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
     items: [
       { view: 'dashboard', label: '대시보드' },
       { view: 'schedule', label: '근무 일정' },
-      { view: 'drafts', label: '초안함', soon: '봇이 쓴 답을 여기서 확인하고 보내요. 봇 엔진을 만든 뒤에 열려요.' },
+      { view: 'drafts', label: '초안함' },
     ],
   },
   {
@@ -36,7 +38,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
     group: '시험',
     items: [
       { view: 'compare', label: '모델 비교' },
-      { view: 'practice', label: '연습 대화', soon: '고객인 척 물어보고 봇의 답을 미리 봐요. 봇 엔진을 만든 뒤에 열려요.' },
+      { view: 'practice', label: '연습 대화' },
     ],
   },
   {
@@ -63,11 +65,12 @@ export function AiChatbotPage() {
   const [docs, setDocs] = useState<AiChatbotDocSummary[]>([]);
   const [totalChars, setTotalChars] = useState(0);
   const [canEdit, setCanEdit] = useState(false);
-  const [settings, setSettings] = useState<AiChatbotSettings>({ brands: {}, paused: false });
+  const [settings, setSettings] = useState<AiChatbotSettings>({ brands: {}, paused: false, model: AI_CHATBOT_DEFAULT_MODEL });
   const [brands, setBrands] = useState<MyOperatingCompanyItem[]>([]);
   const [brandId, setBrandId] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [pendingDrafts, setPendingDrafts] = useState(0);
 
   const reloadDocs = useCallback(async () => {
     const t = getToken();
@@ -130,6 +133,7 @@ export function AiChatbotPage() {
       brand,
       canEdit,
       saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage),
+      saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),
     [settings, brandId, brandName, brand, canEdit, save],
   );
@@ -186,6 +190,7 @@ export function AiChatbotPage() {
                 >
                   {it.label}
                   {it.soon ? <span className="text-fluid-2xs font-normal text-slate-400">준비 중</span> : null}
+                  {it.view === 'drafts' && pendingDrafts > 0 ? <span className="rounded-full bg-amber-100 px-1.5 text-fluid-2xs font-bold tabular-nums text-amber-900">{pendingDrafts}</span> : null}
                 </button>
               ))}
             </div>
@@ -240,6 +245,10 @@ export function AiChatbotPage() {
           <AiBotSchedule ctx={ctx} />
         ) : view === 'rules' ? (
           <AiBotRules ctx={ctx} />
+        ) : view === 'drafts' ? (
+          <AiBotDrafts ctx={ctx} onPending={setPendingDrafts} />
+        ) : view === 'practice' ? (
+          <AiBotPractice ctx={ctx} />
         ) : view === 'compare' ? (
           <AiBotCompare ctx={ctx} />
         ) : view === 'knowledge' ? (

@@ -145,3 +145,46 @@ export async function generateAiCompareItem(token: string, id: string): Promise<
 export async function voteAiCompareItem(token: string, id: string, pick: 'first' | 'second' | 'tie' | 'none'): Promise<{ item: AiCompareItem }> {
   return jsonOrThrow(await fetch(`${API}/compare/${id}/vote`, { method: 'POST', headers: auth(token), body: JSON.stringify({ pick }) }), '저장하지 못했어요.');
 }
+
+// ───────────── 연습 대화 · 초안함 ─────────────
+export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string };
+export async function practiceAiChatbot(token: string, body: { operatingCompanyId: string | null; messages: AiBotTurn[] }): Promise<{ text: string; handoffReason: string | null; model: string; ms: number }> {
+  return jsonOrThrow(await fetch(`${API}/practice`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '답을 쓰지 못했어요.');
+}
+export type AiBotDraft = {
+  id: string;
+  operatingCompanyId: string | null;
+  chatId: string;
+  customerLabel: string;
+  customerMessage: string;
+  context: AiBotTurn[];
+  draftText: string;
+  disclosure: string | null;
+  handoffReason: string | null;
+  model: string;
+  status: 'PENDING' | 'APPROVED' | 'SENT' | 'DISMISSED' | 'FAILED';
+  finalText: string | null;
+  decidedVia: string | null;
+  decidedAt: string | null;
+  sentAt: string | null;
+  error: string | null;
+  createdAt: string;
+};
+export async function fetchAiBotDrafts(token: string, tab: 'pending' | 'done' | 'dismissed'): Promise<{ items: AiBotDraft[]; pending: number; canEdit: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/drafts?tab=${tab}`, { headers: auth(token) }), '초안을 불러오지 못했어요.');
+}
+export async function decideAiBotDraft(token: string, id: string, action: 'send' | 'dismiss', text?: string): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/drafts/${id}/decide`, { method: 'POST', headers: auth(token), body: JSON.stringify({ action, text }) }), '처리하지 못했어요.');
+}
+export async function createAiBotDraft(
+  token: string,
+  body: { operatingCompanyId: string; chatId: string; customerName: string | null; messages: AiBotTurn[] },
+): Promise<{ item?: AiBotDraft; skipped?: string }> {
+  return jsonOrThrow(await fetch(`${API}/drafts`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '초안을 쓰지 못했어요.');
+}
+export async function fetchAiBotOutbox(token: string, operatingCompanyId: string): Promise<{ items: { id: string; chatId: string; finalText: string | null; disclosure: string | null }[] }> {
+  return jsonOrThrow(await fetch(`${API}/drafts/outbox?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '보낼 글을 불러오지 못했어요.');
+}
+export async function reportAiBotDraftResult(token: string, id: string, ok: boolean, error?: string): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/drafts/${id}/result`, { method: 'POST', headers: auth(token), body: JSON.stringify({ ok, error }) }), '결과를 남기지 못했어요.');
+}

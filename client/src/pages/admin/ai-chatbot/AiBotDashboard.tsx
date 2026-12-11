@@ -59,7 +59,7 @@ export function AiBotDashboard({
         />
         <p className="flex w-full items-center gap-1.5 text-fluid-xs text-amber-800">
           <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-amber-600" />
-          아직 봇 엔진을 만드는 중이라, 단계를 켜 두어도 고객에게 답이 나가지 않아요. 지금은 설정과 학습 자료만 준비해 둬요.
+          지금은 어느 단계를 골라도 봇이 초안만 써요. 고객에게는 사람이 「보내기」를 눌러야 나가요. (자동으로 보내기는 다음 단계에서 붙여요)
         </p>
       </section>
 
@@ -111,7 +111,10 @@ export function AiBotDashboard({
           </section>
           <section aria-label="확인 기다리는 초안" className={`${CARD} flex flex-col gap-2 px-5 py-4`}>
             <h2 className="text-fluid-base font-bold text-slate-900">확인 기다리는 초안</h2>
-            <p className="text-fluid-xs leading-relaxed text-slate-500">아직 없어요. 봇 엔진이 붙으면 봇이 쓴 답이 여기에 모이고, 「그대로 보내기」·「고쳐서 보내기」로 보내요.</p>
+            <p className="text-fluid-xs leading-relaxed text-slate-500">봇이 쓴 답은 초안함에 모여요. 「그대로 보내기」·「고쳐서 보내기」로 보내요.</p>
+            <button type="button" onClick={() => onGo('drafts')} className="w-fit text-fluid-xs text-blue-700 hover:underline">
+              초안함 열기 ›
+            </button>
           </section>
         </div>
       </div>

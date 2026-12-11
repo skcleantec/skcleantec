@@ -17,6 +17,8 @@ export type AiBotCtx = {
   canEdit: boolean;
   /** 고른 브랜드 설정을 바꿔 저장한다. 성공하면 true */
   saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string) => Promise<boolean>;
+  /** 답을 쓰는 AI 모델을 바꾼다 (모든 브랜드 공통) */
+  saveModel: (model: string) => Promise<boolean>;
 };
 
 export function brandOf(settings: AiChatbotSettings, brandId: string): AiChatbotBrandSettings {
