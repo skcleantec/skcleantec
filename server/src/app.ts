@@ -605,6 +605,19 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
     }
     return;
   }
+  // 사진·파일 업로드 한도 초과(multer) — 500 대신 알아듣는 말로
+  const code = (err as { code?: string; name?: string })?.code;
+  if ((err as { name?: string })?.name === 'MulterError' || (typeof code === 'string' && code.startsWith('LIMIT_'))) {
+    if (!res.headersSent) {
+      res.status(code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
+        error:
+          code === 'LIMIT_FILE_SIZE'
+            ? '파일이 너무 커요. 사진 크기를 줄이거나 다른 사진으로 올려 주세요.'
+            : '파일을 올리지 못했어요. 사진 한 장씩 다시 올려 주세요.',
+      });
+    }
+    return;
+  }
   console.error('[express]', err);
   if (res.headersSent) return;
   res.status(500).json({ error: 'internal_server_error' });

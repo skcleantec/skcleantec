@@ -1,3 +1,4 @@
+import { shrinkImageForUpload } from '../utils/shrinkImageForUpload';
 /** 텔레CRM 미소 전용 저장 문구·새 방 자동 메시지 — 숨고 저장 문구 API와 따로 쓴다. 모든 요청은 브랜드별이다. */
 import type {
   MisoAutoMessageLogEntry,
@@ -102,7 +103,7 @@ export async function markMisoPresetUsed(token: string, operatingCompanyId: stri
 
 export async function uploadMisoPresetImage(token: string, operatingCompanyId: string, file: File): Promise<string> {
   const fd = new FormData();
-  fd.append('image', file);
+  fd.append('image', await shrinkImageForUpload(file));
   const res = await fetch(withBrand(`${PRESETS}/upload-image`, operatingCompanyId), {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
