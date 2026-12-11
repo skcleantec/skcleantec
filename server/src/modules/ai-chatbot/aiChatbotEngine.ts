@@ -164,9 +164,18 @@ export function providerOf(model: string): 'anthropic' | 'openai' {
   return /^claude/i.test(model) ? 'anthropic' : 'openai';
 }
 
+/** 모델을 부른다. 답이 비어 오면(생각하는 데 몫을 다 쓴 경우) 몫을 늘려 한 번 더 부른다 */
 export async function callBotModel(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number }): Promise<BotAnswer> {
+  const first = await callBotModelOnce({ ...args, maxTokens: args.maxTokens ?? 1500 });
+  if (first.error || first.text) return first;
+  const second = await callBotModelOnce({ ...args, maxTokens: (args.maxTokens ?? 1500) * 3 });
+  const merged = { ...second, ms: first.ms + second.ms, inTok: first.inTok + second.inTok, outTok: first.outTok + second.outTok };
+  return merged.text || merged.error ? merged : { ...merged, error: '모델이 빈 답을 돌려줬어요.' };
+}
+
+async function callBotModelOnce(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number }): Promise<BotAnswer> {
   const started = Date.now();
-  const maxTokens = args.maxTokens ?? 500;
+  const maxTokens = args.maxTokens ?? 1500;
   try {
     if (providerOf(args.model) === 'anthropic') {
       const key = anthropicKey();
@@ -174,21 +183,22 @@ export async function callBotModel(args: { model: string; system: string; messag
       const r = await postJson(
         'https://api.anthropic.com/v1/messages',
         { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-        { model: args.model, max_tokens: maxTokens, system: args.system, messages: args.messages },
+        // 지침·자료는 매번 같으니 잠깐 기억해 두게 한다(같은 내용을 다시 읽는 값이 싸진다)
+        { model: args.model, max_tokens: maxTokens, system: [{ type: 'text', text: args.system, cache_control: { type: 'ephemeral' } }], messages: args.messages },
       );
       const ms = Date.now() - started;
       if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };
       const content = Array.isArray(r.json.content) ? (r.json.content as { type?: string; text?: string }[]) : [];
-      const usage = (r.json.usage ?? {}) as { input_tokens?: number; output_tokens?: number };
-      return { text: content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim(), ms, inTok: usage.input_tokens ?? 0, outTok: usage.output_tokens ?? 0 };
+      const usage = (r.json.usage ?? {}) as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+      return { text: content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim(), ms, inTok: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), outTok: usage.output_tokens ?? 0 };
     }
     const key = openAiKey();
     if (!key) return { text: '', ms: 0, inTok: 0, outTok: 0, error: 'GPT 키가 없어요.' };
     const base = { model: args.model, messages: [{ role: 'system', content: args.system }, ...args.messages] };
     // 새 모델은 max_completion_tokens 만 받고(생각에 쓰는 몫 포함), 옛 모델은 max_tokens 만 받는다
-    let r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_completion_tokens: maxTokens * 4 });
+    let r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_completion_tokens: maxTokens });
     if (!r.ok && r.status === 400 && /max_completion_tokens/.test(JSON.stringify(r.json))) {
-      r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_tokens: maxTokens });
+      r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_tokens: Math.min(maxTokens, 1000) });
     }
     const ms = Date.now() - started;
     if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };

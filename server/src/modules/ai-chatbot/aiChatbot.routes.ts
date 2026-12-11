@@ -325,8 +325,9 @@ router.post('/compare/:id/generate', async (req, res) => {
     res.status(404).json({ error: '시험 항목을 찾지 못했어요.' });
     return;
   }
-  const okA = it.answerA && !(it.answerA as BotAnswer).error;
-  const okB = it.answerB && !(it.answerB as BotAnswer).error;
+  const good = (x: unknown) => Boolean(x && !(x as BotAnswer).error && (x as BotAnswer).text);
+  const okA = good(it.answerA);
+  const okB = good(it.answerB);
   if (okA && okB) {
     res.json({ ok: true, skipped: true });
     return;
@@ -349,6 +350,18 @@ router.post('/compare/:id/generate', async (req, res) => {
   ]);
   await prisma.aiChatbotCompareItem.update({ where: { id: it.id }, data: { answerA: a as unknown as Prisma.InputJsonValue, answerB: b as unknown as Prisma.InputJsonValue } });
   res.json({ ok: !a.error && !b.error, errorA: a.error ?? null, errorB: b.error ?? null });
+});
+
+/** 시험 묶음 지우기 (잘못 만든 시험) */
+router.delete('/compare/run/:runId', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const r = await prisma.aiChatbotCompareItem.deleteMany({ where: { tenantId, runId: String(req.params.runId) } });
+  res.json({ deleted: r.count });
 });
 
 router.post('/compare/:id/vote', async (req, res) => {
