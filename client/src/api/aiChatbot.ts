@@ -51,7 +51,7 @@ export async function fetchAiChatbotDoc(token: string, id: string): Promise<AiCh
   return ((await res.json()) as { item: AiChatbotDoc }).item;
 }
 
-export type AiChatbotDocUpload = { kind: AiChatbotDocKind; title: string; body: string; sourceName?: string | null };
+export type AiChatbotDocUpload = { kind: AiChatbotDocKind; title: string; body: string; sourceName?: string | null; operatingCompanyId?: string | null };
 
 /** 여러 자료 올리기 — 한 번에 너무 크지 않게 나눠 보낸다 */
 export async function uploadAiChatbotDocs(

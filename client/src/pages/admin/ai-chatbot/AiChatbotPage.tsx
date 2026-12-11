@@ -17,6 +17,7 @@ import {
   type AiChatbotDocSummary,
   type AiChatbotDocUpload,
 } from '../../../api/aiChatbot';
+import { SoomgoTranscriptImport } from './SoomgoTranscriptImport';
 import {
   AI_CHATBOT_DEFAULT_DISCLOSURE,
   AI_CHATBOT_DOC_KINDS,
@@ -40,7 +41,7 @@ const TABS: [Tab, string][] = [
 /** 만드는 순서 — 지금 어디까지 됐는지 그대로 보여 준다 */
 const ROADMAP: { key: string; title: string; desc: string; done: boolean }[] = [
   { key: 'A', title: '모듈·학습 자료', desc: '이 화면, 교본·견적기준·대응카드·통화기록 넣기', done: true },
-  { key: 'B', title: '숨고 지난 대화 가져오기', desc: 'SK클린텍 숨고 대화를 읽어 와 사례집으로', done: false },
+  { key: 'B', title: '숨고 지난 대화 가져오기', desc: '학습 자료 → 「숨고 대화 가져오기」로 읽어 와 사례집으로', done: true },
   { key: 'C', title: 'AI 모델 비교', desc: '대화 40개로 이름을 가리고 투표', done: false },
   { key: 'D', title: '상담 엔진·초안함', desc: 'AI가 답을 쓰고 상담사가 눌러서 보냄 (1단계)', done: false },
   { key: 'E', title: '봇 전용 숨고 창·쉬운 답 자동', desc: '광이pc에서 사람 속도로 자동 전송 (2단계)', done: false },
@@ -282,6 +283,7 @@ function KnowledgeTab({
   const [pending, setPending] = useState<AiChatbotDocUpload[] | null>(null);
   const [busy, setBusy] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const shown = useMemo(() => {
     const kw = q.trim().toLowerCase();
@@ -360,6 +362,9 @@ function KnowledgeTab({
                 e.target.value = '';
               }}
             />
+            <button type="button" className={BTN_QUIET} onClick={() => setImportOpen(true)}>
+              숨고 대화 가져오기
+            </button>
             <button type="button" className={BTN_PRIMARY} onClick={() => fileRef.current?.click()}>
               파일 올리기
             </button>
@@ -440,6 +445,11 @@ function KnowledgeTab({
 
       {pending ? (
         <UploadConfirm pending={pending} busy={busy} onChange={setPending} onCancel={() => setPending(null)} onUpload={() => void upload()} />
+      ) : null}
+      {importOpen ? (
+        <Modal title="숨고 지난 대화 가져오기" onClose={() => setImportOpen(false)}>
+          <SoomgoTranscriptImport onClose={() => setImportOpen(false)} onDone={onChanged} />
+        </Modal>
       ) : null}
       {openId ? <DocModal id={openId} canEdit={canEdit} onClose={() => setOpenId(null)} onChanged={onChanged} /> : null}
     </div>

@@ -794,6 +794,120 @@ function hiredOtherInPage() {
   return ((document.body && document.body.innerText) || '').indexOf('다른 고수를 고용함') >= 0;
 }
 
+// ───────────── AI 상담봇 학습용: 지난 대화 읽기 (읽기만, 아무것도 보내지 않는다) ─────────────
+/** 방 안 대화를 처음부터 읽는다. from: c 고객 · p 우리 · s 숨고 안내 · d 날짜 */
+function transcriptInPage() {
+  var box = document.querySelector('.chat-messages ul');
+  if (!box) return null;
+  var out = [];
+  var lis = box.children;
+  for (var i = 0; i < lis.length; i++) {
+    var li = lis[i];
+    if (li.tagName !== 'LI') continue;
+    var dateEl = li.querySelector(':scope > .date');
+    if (dateEl) {
+      out.push({ from: 'd', text: (dateEl.innerText || '').replace(/\s+/g, ' ').trim() });
+      continue;
+    }
+    if (li.querySelector('.notice-text-box')) continue; // 숨고 고정 안내문
+    var right = window.getComputedStyle(li).textAlign === 'right';
+    var raw = (li.innerText || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    var time = '';
+    var lines = [];
+    for (var j = 0; j < raw.length; j++) {
+      var ln = raw[j];
+      if (/^(안읽음|읽음)$/.test(ln)) continue;
+      var tm = ln.match(/^(?:(?:안읽음|읽음)\s*)?((?:오전|오후)\s*\d{1,2}:\d{2})$/);
+      if (tm) { time = tm[1]; continue; }
+      lines.push(ln);
+    }
+    var imgs = li.querySelectorAll('.image-grid-section img, .group-message img, img.chat-image').length;
+    var isSystem = !right && (!!li.querySelector('[class*="system-"]') || /^숨고 알리미/.test(lines[0] || ''));
+    var isQuote = li.classList.contains('is-quote-msg');
+    var text = lines.join('\n');
+    if (imgs && !text) text = '[사진 ' + imgs + '장]';
+    else if (imgs) text += '\n[사진 ' + imgs + '장]';
+    if (isQuote) text = '[견적서] ' + text;
+    if (!text) continue;
+    out.push({ from: isSystem ? 's' : right ? 'p' : 'c', text: text.slice(0, 3000), time: time });
+  }
+  return out;
+}
+/** 옛 대화가 위에 더 있으면 불러온다(맨 위로 올림). 지금 줄 수를 돌려준다 */
+function transcriptLoadOlderInPage() {
+  var box = document.querySelector('.chat-messages');
+  if (!box) return -1;
+  var el = box;
+  for (var i = 0; i < 4 && el; i++) {
+    if (el.scrollHeight > el.clientHeight + 20) { el.scrollTop = 0; break; }
+    el = el.parentElement;
+  }
+  var ul = box.querySelector('ul');
+  return ul ? ul.children.length : 0;
+}
+/** 채팅 목록을 아래로 내려 더 많은 방을 불러온다. 지금 보이는 방 수를 돌려준다 */
+function listLoadMoreInPage() {
+  var links = document.querySelectorAll('a[href*="/pro/chats/"]');
+  var last = links[links.length - 1];
+  if (last) last.scrollIntoView({ block: 'end' });
+  var el = last ? last.parentElement : null;
+  for (var i = 0; i < 8 && el; i++) {
+    if (el.scrollHeight > el.clientHeight + 40) el.scrollTop = el.scrollHeight;
+    el = el.parentElement;
+  }
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  return links.length;
+}
+async function listRoomsForLearning(args) {
+  await requireRightAccount();
+  const tab = await requireTab();
+  if (pageMode(tab.url) !== 'chat_list') await navigate(tab.id, CHAT_LIST_URL, 1200);
+  const want = Math.min(300, Math.max(10, Number(args?.limit) || 60));
+  let count = 0;
+  for (let i = 0; i < 25; i++) {
+    const n = Number(await runSafe(tab.id, listLoadMoreInPage)) || 0;
+    if (n >= want || (i > 2 && n === count)) break;
+    count = n;
+    await sleep(900);
+  }
+  const snap = (await runSafe(tab.id, SG.chatListSnapshot)) || [];
+  const rows = (Array.isArray(snap) ? snap : [])
+    .filter((r) => r && r.chatId)
+    .map((r) => ({
+      chatId: String(r.chatId),
+      customerName: r.customerName || null,
+      unreadCount: Number(r.unreadCount || 0),
+      hiredMe: Boolean(r.hiredMe),
+      hiredOther: Boolean(r.hiredOther),
+      region: r.serviceRegion || null,
+    }));
+  await runSafe(tab.id, function () { window.scrollTo(0, 0); });
+  return { ok: true, rows: rows.slice(0, want) };
+}
+async function readTranscriptForLearning(args) {
+  await requireRightAccount();
+  const chatId = String(args?.chatId || '').trim();
+  if (!/^\d+$/.test(chatId)) throw codeErr('BAD_ARGS', '채팅방 번호가 올바르지 않습니다.');
+  await openRoom({ chatId });
+  const tab = await requireTab();
+  let prev = -1;
+  for (let i = 0; i < 12; i++) {
+    const n = Number(await runSafe(tab.id, transcriptLoadOlderInPage));
+    if (n > 0 && n === prev) break;
+    prev = n;
+    await sleep(i === 0 ? 500 : 350);
+  }
+  const messages = (await runSafe(tab.id, transcriptInPage)) || [];
+  const header = await runSafe(tab.id, SG.getHeaderName);
+  return {
+    ok: true,
+    chatId,
+    customerName: typeof header === 'string' && header.trim() ? header.trim() : null,
+    hiredOther: Boolean(await runSafe(tab.id, hiredOtherInPage)),
+    messages,
+  };
+}
+
 // ───────────── 고객 요청 창 (CustomerRequestManager) ─────────────
 const REQ_ITEMS = `.modal.show li[data-name='request-item'], [id*='BV_modal_body'] li[data-name='request-item'], .mobile-full-modal li[data-name='request-item']`;
 function hasRequestItemsInPage(sel) {
@@ -1443,6 +1557,10 @@ async function handle(msg) {
       return extract(a);
     case 'peek':
       return peek();
+    case 'learnListRooms':
+      return listRoomsForLearning(a);
+    case 'learnReadTranscript':
+      return readTranscriptForLearning(a);
     case 'selfReload':
       // 폴더판(압축해제) 확장: 디스크의 새 파일로 다시 읽는다
       setTimeout(() => chrome.runtime.reload(), 300);
