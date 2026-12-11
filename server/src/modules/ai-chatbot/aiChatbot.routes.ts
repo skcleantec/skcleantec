@@ -877,7 +877,7 @@ router.post('/drafts/:id/result', async (req, res) => {
 const NUDGE_EVERY_MS = 60 * 60 * 1000;
 const END_AFTER_MS = 3 * 60 * 60 * 1000;
 
-type SentKind = 'bot' | 'botEdit' | 'manual' | 'form' | 'phrase' | 'photo' | 'crm';
+type SentKind = 'bot' | 'botEdit' | 'manual' | 'form' | 'phrase' | 'photo' | 'crm' | 'action';
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
 /** 누가 무엇을 보냈는지 적어 둔다(관제·CRM 에서 보낸 사람을 보여 주려고). 실패해도 보내는 일은 막지 않는다 */
 async function logSent(tenantId: string, channel: string, chatId: string, userId: string | null, items: { kind: SentKind; text: string }[]): Promise<void> {
@@ -1075,7 +1075,7 @@ router.post('/rooms/:id/sent', async (req, res) => {
     return;
   }
   await appendOurMessages(tenantId, room.channel, room.chatId, texts);
-  const sentKind: SentKind = req.body?.kind === 'photo' ? 'photo' : 'phrase';
+  const sentKind: SentKind = req.body?.kind === 'photo' ? 'photo' : req.body?.kind === 'action' ? 'action' : 'phrase';
   await logSent(tenantId, room.channel, room.chatId, userOf(req).userId, texts.map((t) => ({ kind: /^\(사진 \d+장\)$/.test(t) ? ('photo' as const) : sentKind, text: t })));
   notifyBot(tenantId, 'rooms');
   res.json({ ok: true });

@@ -260,7 +260,7 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
 }
 
 /** 숨고 창으로 직접 보낸 것(내 문구·사진)을 관제 대화에 적어 둔다 */
-export async function reportAiBotRoomSent(token: string, id: string, texts: string[], kind: 'phrase' | 'photo' = 'phrase'): Promise<void> {
+export async function reportAiBotRoomSent(token: string, id: string, texts: string[], kind: 'phrase' | 'photo' | 'action' = 'phrase'): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts, kind }) }), '보낸 내용을 적어 두지 못했어요.');
 }
 

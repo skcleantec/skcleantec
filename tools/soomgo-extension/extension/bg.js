@@ -1429,6 +1429,55 @@ async function peek() {
   return { ok: true, chatId, nickname: name, customerName: name, mobilePhone: mobile };
 }
 
+/** 열린 채팅방에서 숨고 「고용 요청」을 보낸다 (실제 고객에게 간다) */
+async function hireRequest(args) {
+  await requireRightAccount();
+  const tab = await requireTab();
+  const cur = chatIdFromUrl(tab.url);
+  if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+  if (!args || String(args.chatId || '') !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
+  await dismissOverlays(tab.id, 1);
+  const r = await run(tab.id, hireRequestInPage);
+  if (!r || !r.ok) {
+    const why = { no_button: '이 채팅방에는 「고용 요청」 단추가 없어요(이미 요청했거나 고용이 끝난 방일 수 있어요).', disabled: '지금은 고용 요청을 보낼 수 없는 방이에요.', no_dialog: '고용 요청 확인 창이 뜨지 않았어요. 숨고 창에서 확인해 주세요.', still_open: '고용 요청을 눌렀는데 창이 닫히지 않았어요. 숨고 창에서 확인해 주세요.' }[r && r.step] || '고용 요청을 보내지 못했어요.';
+    throw codeErr('HIRE_REQUEST', why);
+  }
+  return { ok: true };
+}
+async function hireRequestInPage() {
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function visible(el) {
+    var r = el.getBoundingClientRect();
+    var st = window.getComputedStyle(el);
+    return r.width > 6 && r.height > 6 && st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  function byText(t, scope) {
+    var list = (scope || document).querySelectorAll('button, [role="button"]');
+    for (var i = 0; i < list.length; i++) if (visible(list[i]) && (list[i].innerText || '').replace(/\s+/g, ' ').trim() === t) return list[i];
+    return null;
+  }
+  var open = byText('고용 요청');
+  if (!open) return { ok: false, step: 'no_button' };
+  if (open.disabled) return { ok: false, step: 'disabled' };
+  open.click();
+  var go = null;
+  for (var i = 0; i < 20 && !go; i++) {
+    await wait(250);
+    var sheets = document.querySelectorAll('.prisma-contents-modal.open, .modal-container');
+    for (var s = 0; s < sheets.length && !go; s++) {
+      if (!visible(sheets[s]) || (sheets[s].innerText || '').indexOf('고용을 요청할까요') < 0) continue;
+      go = byText('고용 요청하기', sheets[s]);
+    }
+  }
+  if (!go) return { ok: false, step: 'no_dialog' };
+  go.click();
+  for (var k = 0; k < 24; k++) {
+    await wait(250);
+    if (!byText('고용 요청하기')) return { ok: true };
+  }
+  return { ok: false, step: 'still_open' };
+}
+
 /** 채팅방 화면에 보이는 단추·링크의 이름과 위치(위·가운데·아래)를 모은다. 읽기만 한다 */
 function probeRoomInPage() {
   var out = [];
@@ -1702,6 +1751,8 @@ async function handle(msg) {
       return backToList();
     case 'extract':
       return extract(a);
+    case 'hireRequest':
+      return hireRequest(a);
     case 'probeRoom': {
       // 열린 채팅방의 단추 이름만 읽는다(아무것도 누르지 않는다) — 관제에 어떤 기능을 넣을지 정하려고
       const tab = await requireTab();

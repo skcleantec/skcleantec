@@ -268,6 +268,8 @@ function senderLabel(m: { by?: string | null; how?: string }): string {
       return `${who} · 사진`;
     case 'crm':
       return `${who} · CRM에서`;
+    case 'action':
+      return `${who}`;
     default:
       return '숨고에서 직접';
   }
@@ -361,6 +363,31 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
       toast.error(e instanceof Error ? e.message : '사진을 올리지 못했어요.');
     }
   };
+  /** 숨고 「고용 요청」 — 고객에게 실제로 간다 */
+  const hireRequest = async () => {
+    const t = getToken();
+    if (!room || !t || busy) return;
+    const ok = await confirmDialog({ title: `${room.customerLabel} 님에게 고용을 요청할까요?`, body: '숨고에서 고객에게 고용 요청이 가요. 고용이 확정되면 리뷰를 받을 수 있고 고용 수가 올라가요.', confirmLabel: '고용 요청하기' });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await runner.hold(async () => {
+        const opened = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 45000);
+        if (!opened.ok) throw new Error(opened.error || '숨고 채팅방을 열지 못했어요.');
+        const r = await soomgoExtRequest('hireRequest', { chatId: room.chatId }, 40000);
+        if (!r.ok) throw new Error(r.error || '고용 요청을 보내지 못했어요.');
+        await soomgoExtRequest('backToList', null, 30000);
+      });
+      await reportAiBotRoomSent(t, room.id, ['(숨고 고용 요청을 보냈어요)'], 'action').catch(() => undefined);
+      toast.success('고용 요청을 보냈어요.');
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '고용 요청을 보내지 못했어요.');
+      await soomgoExtRequest('backToList', null, 30000).catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
   const openInSoomgo = async () => {
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
@@ -420,9 +447,16 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
               <span className="text-fluid-xs text-slate-500">{room.meta ?? ''}</span>
               <span className="flex-1" />
               {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
-                <Button size="sm" onClick={() => void openInSoomgo()}>
-                  숨고 채팅방 열기
-                </Button>
+                <>
+                  {canEdit ? (
+                    <Button size="sm" disabled={busy} onClick={() => void hireRequest()}>
+                      고용 요청
+                    </Button>
+                  ) : null}
+                  <Button size="sm" onClick={() => void openInSoomgo()}>
+                    숨고 채팅방 열기
+                  </Button>
+                </>
               ) : null}
             </div>
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
