@@ -411,6 +411,72 @@ function cleanTurns(raw: unknown, max = 80): BotTurn[] {
   return out;
 }
 
+/** 입금 알림 내역에서 입금자명으로 찾는다 (최근 7일) — 봇에게 돌려줄 한 줄과 화면에 보일 메모 */
+async function lookupDeposit(tenantId: string, brandId: string | null, nameRaw: string): Promise<{ found: boolean; forBot: string; note: string }> {
+  const name = nameRaw.replace(/\s+/g, '').slice(0, 20);
+  if (name.length < 2) return { found: false, forBot: '[시스템] 입금 확인 결과: 확인 안 됨 (입금자명이 너무 짧음)', note: `입금 확인: 「${nameRaw}」 — 이름이 너무 짧아 찾지 않았어요` };
+  const rows = await prisma.bankDeposit.findMany({
+    where: {
+      tenantId,
+      status: { not: 'CANCELLED' },
+      depositedAt: { gte: new Date(Date.now() - 7 * 24 * 3600 * 1000) },
+      depositorName: { contains: name },
+      ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}),
+    },
+    orderBy: { depositedAt: 'desc' },
+    take: 3,
+    select: { amountWon: true, depositedAt: true, depositorName: true, linkedInquiryId: true },
+  });
+  if (!rows.length) return { found: false, forBot: `[시스템] 입금 확인 결과: 확인 안 됨 (입금자명 「${name}」으로 최근 7일 입금 내역이 없음)`, note: `입금 확인: 「${name}」 — 최근 7일 내역에 없어요` };
+  const r = rows[0];
+  const when = new Date(r.depositedAt.getTime() + 9 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
+  const won = r.amountWon.toLocaleString('ko-KR');
+  const used = r.linkedInquiryId ? ' — 이미 다른 접수에 연결된 입금이니 사람이 확인해야 함' : '';
+  return {
+    found: true,
+    forBot: `[시스템] 입금 확인 결과: 확인됨 (입금자명 「${r.depositorName}」, ${won}원, ${when} 입금${used})`,
+    note: `입금 확인: 「${r.depositorName}」 ${won}원 · ${when}${r.linkedInquiryId ? ' · 이미 다른 접수에 연결된 입금' : ''}${rows.length > 1 ? ` · 같은 이름 입금 ${rows.length}건` : ''}`,
+  };
+}
+
+/** 답을 쓴다 — 봇이 입금 확인을 청하면 내역을 찾아 알려 주고 한 번 더 쓰게 한다 */
+async function writeBotReply(args: { tenantId: string; brandId: string | null; model: string; system: string; brand: Parameters<typeof parseBotReply>[1]; context: BotTurn[]; customerMessage: string }) {
+  const messages = toChatMessages(args.context, args.customerMessage);
+  let ans = await callBotModel({ model: args.model, system: args.system, messages });
+  if (ans.error || !ans.text) return { error: ans.error ?? '빈 답', ms: ans.ms };
+  let parsed = parseBotReply(ans.text, args.brand);
+  let note: string | null = null;
+  if (parsed.depositQuery) {
+    const dep = await lookupDeposit(args.tenantId, args.brandId, parsed.depositQuery);
+    note = dep.note;
+    const ms1 = ans.ms;
+    ans = await callBotModel({
+      model: args.model,
+      system: args.system,
+      messages: [...messages, { role: 'assistant', content: `[입금확인: ${parsed.depositQuery}]` }, { role: 'user', content: `${dep.forBot}\n(위 줄은 시스템이 알려 준 것이고 고객의 말이 아니다. 이 결과에 맞춰 고객의 마지막 말에 답장을 쓴다.)` }],
+    });
+    if (ans.error || !ans.text) return { error: ans.error ?? '빈 답', ms: ms1 + ans.ms };
+    parsed = { ...parseBotReply(ans.text, args.brand), depositQuery: null };
+    // 확인이 안 됐는데 발주서를 내려고 하면 막는다
+    if (!dep.found) parsed.order = null;
+    ans.ms += ms1;
+  }
+  return { ...parsed, note, ms: ans.ms };
+}
+
+/** 대화에서 고객이 적은 휴대폰 번호(가리기 전)를 찾는다 — AI 에게는 보내지 않고 발주서에만 쓴다 */
+function customerPhoneFromRaw(raw: unknown): string | null {
+  if (!Array.isArray(raw)) return null;
+  let found: string | null = null;
+  for (const x of raw) {
+    const o = (x ?? {}) as { from?: unknown; text?: unknown };
+    if (o.from !== 'c' || typeof o.text !== 'string') continue;
+    const m = o.text.match(/01[016789][\s.-]?\d{3,4}[\s.-]?\d{4}/g);
+    if (m) found = m[m.length - 1].replace(/\D/g, '');
+  }
+  return found;
+}
+
 /** 연습 대화 — 고객인 척 물어보고 봇의 답을 본다 (저장하지 않고, 고객에게 나가지 않는다) */
 router.post('/practice', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
@@ -426,12 +492,12 @@ router.post('/practice', async (req, res) => {
     return;
   }
   const { settings, brand, system } = await loadBotSetup(tenantId, brandId);
-  const ans = await callBotModel({ model: settings.model, system, messages: toChatMessages(scene.context, scene.customerMessage) });
-  if (ans.error) {
-    res.status(502).json({ error: `답을 쓰지 못했어요 — ${ans.error}` });
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, brand, context: scene.context, customerMessage: scene.customerMessage });
+  if ('error' in out) {
+    res.status(502).json({ error: `답을 쓰지 못했어요 — ${out.error}` });
     return;
   }
-  res.json({ ...parseBotReply(ans.text, brand), model: settings.model, ms: ans.ms });
+  res.json({ ...out, hasPhone: Boolean(customerPhoneFromRaw(req.body?.messages)), model: settings.model });
 });
 
 // ───────────── 초안함 ─────────────
@@ -446,6 +512,8 @@ const DRAFT_SELECT = {
   draftText: true,
   disclosure: true,
   forms: true,
+  note: true,
+  action: true,
   handoffReason: true,
   model: true,
   status: true,
@@ -488,12 +556,13 @@ router.post('/drafts', async (req, res) => {
     res.json({ skipped: 'duplicate', id: dup.id });
     return;
   }
-  const ans = await callBotModel({ model: settings.model, system, messages: toChatMessages(scene.context, scene.customerMessage) });
-  if (ans.error || !ans.text) {
-    res.status(502).json({ error: `답을 쓰지 못했어요 — ${ans.error ?? '빈 답'}` });
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, brand, context: scene.context, customerMessage: scene.customerMessage });
+  if ('error' in out) {
+    res.status(502).json({ error: `답을 쓰지 못했어요 — ${out.error}` });
     return;
   }
-  const { text, handoffReason, forms } = parseBotReply(ans.text, brand);
+  const { text, handoffReason, forms, order, note } = out;
+  const phone = customerPhoneFromRaw(req.body?.messages);
   if (!text && !forms.length) {
     res.status(502).json({ error: '답을 쓰지 못했어요 — 빈 답' });
     return;
@@ -515,6 +584,9 @@ router.post('/drafts', async (req, res) => {
         draftText: text,
         disclosure: brand.disclosureOn && sentBefore === 0 ? brand.disclosure : null,
         forms: forms as unknown as Prisma.InputJsonValue,
+        note,
+        // 발주서는 사람이 확인한 뒤 발급한다 — 전화번호는 대화 원문에서 가져온 것
+        action: order ? ({ type: 'orderform', fields: { ...order, phone } } as unknown as Prisma.InputJsonValue) : undefined,
         handoffReason,
         model: settings.model,
       },

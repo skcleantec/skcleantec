@@ -5,7 +5,9 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
-import { createAiBotDraft, decideAiBotDraft, fetchAiBotDrafts, fetchAiBotOutbox, reportAiBotDraftResult, type AiBotDraft, type AiBotTurn } from '../../../api/aiChatbot';
+import { createAiBotDraft, decideAiBotDraft, fetchAiBotDrafts, fetchAiBotOutbox, reportAiBotDraftResult, type AiBotDraft, type AiBotOrderFields, type AiBotTurn } from '../../../api/aiChatbot';
+import { createOrderForm, sendOrderFormOrderLinkAlimtalk } from '../../../api/orderform';
+import { FIELD_INPUT } from './aiBotShared';
 import { aiChatbotActiveStage } from '@shared/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, type AiBotCtx } from './aiBotShared';
@@ -26,6 +28,7 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
   const [items, setItems] = useState<AiBotDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [edit, setEdit] = useState<AiBotDraft | null>(null);
+  const [orderFor, setOrderFor] = useState<AiBotDraft | null>(null);
   const [busyId, setBusyId] = useState('');
   const [running, setRunning] = useState(false);
   const [runLog, setRunLog] = useState('');
@@ -217,6 +220,7 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
                   {d.status === 'SENT' ? <Chip tone="on">보냄</Chip> : d.status === 'APPROVED' ? <Chip tone="info">보내는 중</Chip> : d.status === 'FAILED' ? <Chip tone="warn">보내지 못함</Chip> : null}
                 </div>
                 <p className="whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-600">고객: {d.customerMessage}</p>
+                {d.note ? <p className="text-fluid-xs text-emerald-800">{d.note}</p> : null}
                 {d.disclosure && d.status === 'PENDING' ? <p className="text-fluid-2xs text-slate-500">이 방에서는 처음이라 「AI 가 상담해요」 안내를 먼저 보내요.</p> : null}
                 {(d.finalText ?? d.draftText) ? <p className="whitespace-pre-wrap rounded-xl bg-white px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900">{d.finalText ?? d.draftText}</p> : null}
                 {(d.forms ?? []).map((f) => (
@@ -226,10 +230,23 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
                   </div>
                 ))}
                 {d.error ? <p className="text-fluid-xs text-rose-700">{d.error}</p> : null}
+                {d.action?.type === 'orderform' ? (
+                  <div className="flex flex-col gap-1 rounded-xl bg-blue-50 px-3 py-2.5">
+                    <span className="text-fluid-2xs font-bold text-blue-900">발주서 발급 준비 (알림톡으로 링크 보내기)</span>
+                    <p className="text-fluid-xs leading-relaxed text-slate-800">
+                      {[d.action.fields.name || '이름 없음', d.action.fields.pyeong ? `${d.action.fields.pyeong}평` : '', d.action.fields.date, d.action.fields.time, d.action.fields.total ? `총 ${d.action.fields.total.toLocaleString('ko-KR')}원` : '총액 없음', d.action.fields.phone ? '전화번호 받음' : '전화번호 없음'].filter(Boolean).join(' · ')}
+                    </p>
+                  </div>
+                ) : null}
                 {canEdit && d.status === 'PENDING' ? (
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="primary" disabled={busyId === d.id} onClick={() => void decide(d, 'send')}>
-                      그대로 보내기
+                    {d.action?.type === 'orderform' ? (
+                      <Button variant="primary" disabled={busyId === d.id} onClick={() => setOrderFor(d)}>
+                        발주서 확인하고 보내기
+                      </Button>
+                    ) : null}
+                    <Button variant={d.action ? 'secondary' : 'primary'} disabled={busyId === d.id} onClick={() => void decide(d, 'send')}>
+                      {d.action ? '발주서 없이 글만 보내기' : '그대로 보내기'}
                     </Button>
                     <Button disabled={busyId === d.id} onClick={() => setEdit(d)}>
                       고쳐서 보내기
@@ -246,6 +263,18 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
         )}
       </section>
 
+      {orderFor ? (
+        <OrderModal
+          draft={orderFor}
+          brandId={brandId}
+          onClose={() => setOrderFor(null)}
+          onIssued={async () => {
+            const d = orderFor;
+            setOrderFor(null);
+            await decide(d, 'send');
+          }}
+        />
+      ) : null}
       {edit ? <EditModal draft={edit} busy={busyId === edit.id} onClose={() => setEdit(null)} onSend={(text) => void decide(edit, 'send', text)} /> : null}
     </div>
   );
@@ -283,6 +312,120 @@ function EditModal({ draft, busy, onClose, onSend }: { draft: AiBotDraft; busy: 
           보낼 글
         </label>
         <textarea id="aibot-draft-edit" rows={5} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} className="w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300" />
+      </div>
+    </Modal>
+  );
+}
+
+/** 발주서 발급 — 봇이 모은 내용을 사람이 확인·고친 뒤 발급하고, 링크를 알림톡으로 보낸다 */
+function OrderModal({ draft, brandId, onClose, onIssued }: { draft: AiBotDraft; brandId: string; onClose: () => void; onIssued: () => Promise<void> }) {
+  const f0 = draft.action!.fields;
+  const [f, setF] = useState<AiBotOrderFields>({ ...f0, phone: f0.phone ?? '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const phone = (f.phone ?? '').replace(/\D/g, '');
+  const ready = f.name.trim().length >= 2 && /^01\d{8,9}$/.test(phone) && (f.total ?? 0) > 0;
+  const num = (v: string) => {
+    const n = Number(v.replace(/[^0-9]/g, ''));
+    return n > 0 ? n : null;
+  };
+  const issue = async () => {
+    const t = getToken();
+    if (!t || !ready) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const of = await createOrderForm(t, {
+        customerName: f.name.trim(),
+        customerPhone: phone,
+        totalAmount: f.total ?? 0,
+        ...(f.deposit ? { depositAmount: f.deposit } : {}),
+        ...(f.date ? { preferredDate: f.date } : {}),
+        optionNote: [f.pyeong ? `공급 ${f.pyeong}평(고객 말씀 기준)` : '', f.time ? `희망 시간: ${f.time}` : '', 'AI 상담봇이 숨고 대화에서 모은 내용'].filter(Boolean).join(' / '),
+        leadSource: '숨고',
+        operatingCompanyId: brandId,
+      });
+      try {
+        await sendOrderFormOrderLinkAlimtalk(t, of.id, { toPhone: phone });
+      } catch (e) {
+        // 발주서는 이미 만들어졌다 — 알림톡만 실패한 것
+        setErr(`발주서는 발급됐는데 알림톡을 보내지 못했어요. 서비스접수 → 발주서 목록에서 다시 보내 주세요. (${e instanceof Error ? e.message : '오류'})`);
+        setBusy(false);
+        return;
+      }
+      toast.success('발주서를 발급하고 알림톡으로 링크를 보냈어요.');
+      await onIssued();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : '발주서를 발급하지 못했어요.');
+      setBusy(false);
+    }
+  };
+  const row = 'grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-3';
+  return (
+    <Modal
+      narrow
+      title="발주서 확인하고 보내기"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="flex-1" />
+          <Button size="lg" onClick={onClose}>
+            닫기
+          </Button>
+          <Button variant="primary" size="lg" disabled={busy || !ready} onClick={() => void issue()}>
+            {busy ? '발급하는 중…' : '발급하고 알림톡 보내기'}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 py-1">
+        <p className="text-fluid-xs leading-relaxed text-slate-500">봇이 대화에서 모은 내용이에요. 틀린 곳을 고친 뒤 발급해 주세요. 발급하면 고객 휴대폰으로 발주서 링크 알림톡이 나가고, 이어서 아래 답이 숨고로 나가요.</p>
+        {draft.note ? <p className="text-fluid-xs text-emerald-800">{draft.note}</p> : null}
+        <div className={row}>
+          <label htmlFor="aibot-of-name" className="text-fluid-xs text-slate-500">
+            고객 이름
+          </label>
+          <input id="aibot-of-name" type="text" maxLength={40} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={`${FIELD_INPUT} w-[200px]`} />
+        </div>
+        <div className={row}>
+          <label htmlFor="aibot-of-phone" className="text-fluid-xs text-slate-500">
+            휴대폰
+          </label>
+          <input id="aibot-of-phone" type="tel" maxLength={13} value={f.phone ?? ''} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="01012345678" className={`${FIELD_INPUT} w-[200px]`} />
+        </div>
+        <div className={row}>
+          <label htmlFor="aibot-of-total" className="text-fluid-xs text-slate-500">
+            총 금액
+          </label>
+          <span className="flex flex-wrap items-center gap-2 text-fluid-sm text-slate-700">
+            <input id="aibot-of-total" type="text" inputMode="numeric" value={f.total ? f.total.toLocaleString('ko-KR') : ''} onChange={(e) => setF({ ...f, total: num(e.target.value) })} className={`${FIELD_INPUT} w-[140px] text-right`} />원 · 예약금
+            <input type="text" inputMode="numeric" aria-label="예약금" value={f.deposit ? f.deposit.toLocaleString('ko-KR') : ''} onChange={(e) => setF({ ...f, deposit: num(e.target.value) })} placeholder="기본값" className={`${FIELD_INPUT} w-[110px] text-right`} />원
+          </span>
+        </div>
+        <div className={row}>
+          <label htmlFor="aibot-of-date" className="text-fluid-xs text-slate-500">
+            청소 날짜
+          </label>
+          <span className="flex flex-wrap items-center gap-2 text-fluid-sm text-slate-700">
+            <input id="aibot-of-date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} className={`${FIELD_INPUT} w-[160px]`} />
+            <input type="text" aria-label="희망 시간" maxLength={20} value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} placeholder="오전 / 오후" className={`${FIELD_INPUT} w-[120px]`} />
+          </span>
+        </div>
+        <div className={row}>
+          <label htmlFor="aibot-of-py" className="text-fluid-xs text-slate-500">
+            공급 평수
+          </label>
+          <span className="flex items-center gap-2 text-fluid-sm text-slate-700">
+            <input id="aibot-of-py" type="text" inputMode="numeric" value={f.pyeong ?? ''} onChange={(e) => setF({ ...f, pyeong: num(e.target.value) })} className={`${FIELD_INPUT} w-[80px] text-right`} />평
+          </span>
+        </div>
+        {!ready ? <p className="text-fluid-xs text-amber-800">고객 이름, 휴대폰 번호, 총 금액이 있어야 발급할 수 있어요.</p> : null}
+        <p className="whitespace-pre-wrap rounded-xl bg-slate-50 px-3 py-2.5 text-fluid-xs leading-relaxed text-slate-700">{draft.draftText}</p>
+        {err ? (
+          <p className="rounded-xl bg-rose-50 px-3 py-2 text-fluid-xs text-rose-700" role="alert">
+            {err}
+          </p>
+        ) : null}
       </div>
     </Modal>
   );

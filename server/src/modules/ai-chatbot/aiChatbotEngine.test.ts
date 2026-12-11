@@ -72,3 +72,14 @@ test('한 줄로 이어 쓴 답은 문장마다 줄을 바꾼다', () => {
   assert.equal(formatForChat('이미\n줄바꿈'), '이미\n줄바꿈');
   assert.equal(formatForChat('짧은 답이에요.'), '짧은 답이에요.');
 });
+
+test('입금확인·발주서 줄을 풀어낸다', () => {
+  const a = parseBotReply('[입금확인: 홍길동]', DEFAULT_AI_CHATBOT_BRAND);
+  assert.equal(a.depositQuery, '홍길동');
+  assert.equal(a.text, '');
+  const b = parseBotReply('발주서 링크를 알림톡으로 보내 드릴게요.\n[발주서: 이름=홍길동; 평수=32; 날짜=2026-12-19; 시간=오전; 총액=320,000; 예약금=30000]', DEFAULT_AI_CHATBOT_BRAND);
+  assert.deepEqual(b.order, { name: '홍길동', pyeong: 32, date: '2026-12-19', time: '오전', total: 320000, deposit: 30000 });
+  assert.equal(b.text, '발주서 링크를 알림톡으로 보내 드릴게요.');
+  const c = parseBotReply('안내드릴게요.\n[발주서: 이름=; 평수=; 날짜=; 시간=; 총액=; 예약금=]', DEFAULT_AI_CHATBOT_BRAND);
+  assert.deepEqual(c.order, { name: '', pyeong: null, date: '', time: '', total: null, deposit: null });
+});

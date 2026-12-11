@@ -6917,6 +6917,10 @@ model AiChatbotDraft {
   disclosure         String?   @db.Text
   /// 같이 보낼 정해진 서식 [{name, messages[]}]
   forms              Json?
+  /// 봇이 한 확인(입금 내역 등)을 사람이 보게 남긴 한 줄
+  note               String?   @db.VarChar(300)
+  /// 사람이 확인한 뒤 실행할 일 {type:'orderform', fields:{…}}
+  action             Json?
   /// 사람에게 넘겨야 하는 이유(없으면 null)
   handoffReason      String?   @map("handoff_reason") @db.VarChar(200)
   model              String    @db.VarChar(80)

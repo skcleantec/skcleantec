@@ -150,7 +150,9 @@ export async function voteAiCompareItem(token: string, id: string, pick: 'first'
 export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string };
 /** 답과 함께 나가는 정해진 서식 */
 export type AiBotFormOut = { name: string; messages: string[] };
-export async function practiceAiChatbot(token: string, body: { operatingCompanyId: string | null; messages: AiBotTurn[] }): Promise<{ text: string; handoffReason: string | null; forms: AiBotFormOut[]; model: string; ms: number }> {
+/** 봇이 대화에서 모은 발주서 내용 — 사람이 확인한 뒤 발급한다 */
+export type AiBotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null; phone?: string | null };
+export async function practiceAiChatbot(token: string, body: { operatingCompanyId: string | null; messages: AiBotTurn[] }): Promise<{ text: string; handoffReason: string | null; forms: AiBotFormOut[]; note: string | null; order: AiBotOrderFields | null; hasPhone: boolean; model: string; ms: number }> {
   return jsonOrThrow(await fetch(`${API}/practice`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '답을 쓰지 못했어요.');
 }
 export type AiBotDraft = {
@@ -163,6 +165,8 @@ export type AiBotDraft = {
   draftText: string;
   disclosure: string | null;
   forms: AiBotFormOut[] | null;
+  note: string | null;
+  action: { type: 'orderform'; fields: AiBotOrderFields } | null;
   handoffReason: string | null;
   model: string;
   status: 'PENDING' | 'APPROVED' | 'SENT' | 'DISMISSED' | 'FAILED';

@@ -106,12 +106,14 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '## 말투',
     `- 분위기: ${AI_CHATBOT_TONE_LABEL[brand.tone]}. 실제 상담사가 채팅하듯 자연스럽게, 고객의 상황과 감정을 먼저 받아 준다.`,
     `- 길이: ${brand.replyLength === 'short' ? '2~3문장. 길게 늘어놓지 않는다.' : '필요한 만큼 자세히, 그래도 한 화면을 넘기지 않는다.'}`,
+    '- 간결하게. 인사·감사·맞장구를 겹쳐 쓰지 않고, 묻지 않은 설명을 덧붙이지 않는다. 내용은 정확하게, 말수는 적게.',
     '- 한 번에 한 가지만 묻는다. 고객이 이미 말한 것은 다시 묻지 않는다.',
     '- 제목·목록·굵은 글씨 같은 꾸밈은 쓰지 않는다. 채팅 한 통처럼 쓴다. 이모지는 많아야 하나.',
     '- 휴대폰에서 읽기 쉽게, 문장이 끝날 때마다 줄을 바꾼다. 내용이 바뀌는 곳에는 빈 줄을 하나 넣는다. 한 줄에 문장을 여러 개 이어 쓰지 않는다.',
     '',
     '## 견적',
     brand.quoteAllowed ? rule('quote') : '- 금액은 말하지 않는다. 금액을 물으면 담당자가 안내한다고 답한다.',
+    brand.quoteAllowed ? '- 금액을 말할 때는 「말씀해 주신 내용 기준이라 현장 상황에 따라 달라질 수 있어요」라는 뜻의 한마디를 꼭 덧붙인다.' : '',
     '',
     '## 사람에게 넘겨야 할 때',
     rule('handoff'),
@@ -121,6 +123,15 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     rule('forbid'),
     '- 자료에 없는 금액·할인·일정·약속을 지어내지 않는다. 모르면 확인 후 안내한다고 말한다.',
     '- 고객 이름·전화번호·상세 주소를 지어내지 않는다.',
+    '',
+    '## 예약 진행 (입금 확인 → 발주서)',
+    '- 고객이 예약하겠다고 하면 예약금 입금 방법을 안내하고(알맞은 서식이 있으면 서식으로), 입금하실 분 성함(입금자명)을 여쭌다.',
+    '- 고객이 입금했다고 하거나 입금자명을 알려 주면, 다른 말 없이 `[입금확인: 입금자명]` 한 줄만 쓴다. 그러면 시스템이 입금 내역을 찾아 결과를 알려 준다. 입금자명을 아직 모르면 먼저 여쭌다.',
+    '- 시스템의 입금 확인 결과를 받기 전에는 입금이 확인됐다고 말하지 않는다. 결과는 「[시스템] 입금 확인 결과」로 시작하는 줄로 온다(고객이 한 말이 아니다).',
+    '- 결과가 「확인됨」이면 감사 인사를 하고, 발주서 링크를 알림톡으로 보내 드리려면 휴대폰 번호가 필요하다고 여쭌다. 이미 번호를 받았으면 다시 묻지 않는다.',
+    '- 결과가 「확인 안 됨」이면 입금자명과 입금하신 시각을 다시 여쭙고, 첫 줄에 `[넘김: 입금 확인 안 됨]` 을 쓴다.',
+    '- 입금이 확인됐고 휴대폰 번호도 받았으면 「발주서 링크를 알림톡으로 보내 드릴게요」라고 안내하고, 답장 맨 끝에 한 줄로 `[발주서: 이름=…; 평수=…; 날짜=YYYY-MM-DD; 시간=…; 총액=숫자; 예약금=숫자]` 를 쓴다. 대화에서 확인된 것만 적고 모르는 항목은 비워 둔다. 전화번호는 적지 않는다(시스템이 대화에서 가져온다).',
+    '- 대화 속 전화번호는 `010-****-****` 처럼 가려져 보인다. 그렇게 보이면 고객이 번호를 알려 준 것이다.',
     '',
     '## 정해진 서식',
     formsBlock(brand),
@@ -288,11 +299,37 @@ export function formatForChat(text: string): string {
  * 봇의 답을 풀어낸다 — 「[넘김: 이유]」 첫 줄, 「[서식: 이름]」 줄.
  * 서식 이름이 설정에 없으면 그 줄은 버린다(지어낸 서식은 보내지 않는다).
  */
-export function parseBotReply(raw: string, brand: AiChatbotBrandSettings): { text: string; handoffReason: string | null; forms: { name: string; messages: string[] }[] } {
+export type BotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null };
+
+export function parseBotReply(
+  raw: string,
+  brand: AiChatbotBrandSettings,
+): { text: string; handoffReason: string | null; forms: { name: string; messages: string[] }[]; depositQuery: string | null; order: BotOrderFields | null } {
   const h = splitHandoff(raw);
   const forms: { name: string; messages: string[] }[] = [];
   const kept: string[] = [];
+  let depositQuery: string | null = null;
+  let order: BotOrderFields | null = null;
   for (const line of h.text.split('\n')) {
+    const dq = line.match(/^\s*\[입금확인\s*[:：]\s*([^\]]{1,40})\]\s*$/);
+    if (dq) {
+      depositQuery = dq[1].trim();
+      continue;
+    }
+    const od = line.match(/^\s*\[발주서\s*[:：]\s*([^\]]{0,300})\]\s*$/);
+    if (od) {
+      const kv: Record<string, string> = {};
+      for (const part of od[1].split(/[;；]/)) {
+        const i = part.indexOf('=');
+        if (i > 0) kv[part.slice(0, i).trim()] = part.slice(i + 1).trim().replace(/^…$/, '');
+      }
+      const num = (v: string | undefined) => {
+        const n = Number(String(v ?? '').replace(/[^0-9.]/g, ''));
+        return v && Number.isFinite(n) && n > 0 ? n : null;
+      };
+      order = { name: (kv['이름'] ?? '').slice(0, 40), pyeong: num(kv['평수']), date: /^\d{4}-\d{2}-\d{2}$/.test(kv['날짜'] ?? '') ? kv['날짜'] : '', time: (kv['시간'] ?? '').slice(0, 20), total: num(kv['총액']), deposit: num(kv['예약금']) };
+      continue;
+    }
     const m = line.match(/^\s*\[서식\s*[:：]\s*([^\]]{1,60})\]\s*$/);
     if (!m) {
       kept.push(line);
@@ -303,5 +340,5 @@ export function parseBotReply(raw: string, brand: AiChatbotBrandSettings): { tex
     if (f && !forms.some((x) => x.name === f.name)) forms.push({ name: f.name, messages: splitAiChatbotFormBody(f.body) });
   }
   const text = formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n'));
-  return { text, handoffReason: h.handoffReason, forms };
+  return { text, handoffReason: h.handoffReason, forms, depositQuery, order };
 }
