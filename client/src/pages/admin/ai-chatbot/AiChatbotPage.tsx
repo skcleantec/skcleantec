@@ -14,6 +14,7 @@ import { AiBotSchedule } from './AiBotSchedule';
 import { AiBotRules } from './AiBotRules';
 import { AiBotCompare } from './AiBotCompare';
 import { AiBotControl } from './AiBotControl';
+import { useAiBotRunner } from './useAiBotRunner';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
@@ -124,6 +125,8 @@ export function AiChatbotPage() {
   }, []);
 
   const brand = brandOf(settings, brandId);
+  // 봇 돌리기는 메뉴 전체에서 살아 있다 — 다른 화면(근무 일정·응대 규칙 등)을 봐도 멈추지 않는다
+  const runner = useAiBotRunner(brandId, settings);
   const brandName = brands.find((b) => b.operatingCompanyId === brandId)?.displayName ?? '브랜드';
   const ctx: AiBotCtx = useMemo(
     () => ({
@@ -246,7 +249,7 @@ export function AiChatbotPage() {
         ) : view === 'rules' ? (
           <AiBotRules ctx={ctx} />
         ) : view === 'control' ? (
-          <AiBotControl ctx={ctx} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
+          <AiBotControl ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
         ) : view === 'practice' ? (
           <AiBotPractice ctx={ctx} />
         ) : view === 'compare' ? (

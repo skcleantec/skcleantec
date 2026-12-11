@@ -7,30 +7,21 @@ import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import {
   decideAiBotDraft,
-  fetchAiBotOutbox,
   fetchAiBotRoom,
   fetchAiBotRooms,
   patchAiBotRoom,
-  reportAiBotDraftResult,
   sayInAiBotRoom,
-  syncAiBotRoom,
-  tickAiBotRooms,
   type AiBotDraft,
   type AiBotRoomCard,
   type AiBotRoomDetail,
   type AiBotRoomState,
-  type AiBotTurn,
 } from '../../../api/aiChatbot';
-import { aiChatbotActiveStage } from '@shared/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
 import { CARD, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
+import type { AiBotRunner } from './useAiBotRunner';
 
-const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
-// 평소에는 서버·확장이 알려 줄 때 바로 움직인다. 아래 주기는 알림을 놓쳤을 때를 위한 것
-const TICK_MS = 45_000;
-type InboxRow = { chatId?: string; customerName?: string | null; unreadCount?: number; previewKind?: string; messagePreview?: string | null; previewText?: string; capturedAt?: number; hiredMe?: boolean; hiredOther?: boolean; serviceRegion?: string | null };
 
 const STATE: Record<AiBotRoomState, { label: string; dot: string; chip: string }> = {
   wait: { label: '확인 기다림', dot: 'bg-amber-600', chip: 'bg-amber-100 text-amber-900' },
@@ -64,20 +55,15 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
  * 관제 — 진행 중인 모든 대화를 카드로 보고, 눌러서 바로 개입한다.
  * 「이 PC에서 봇 돌리기」를 켠 PC 가 숨고 창에서 새 고객 말을 읽어 올리고, 보내기로 한 글을 대신 보낸다.
  */
-export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; onPending?: (n: number) => void }) {
-  const { brandId, brandName, settings, canEdit } = ctx;
+export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; runner: AiBotRunner; onPending?: (n: number) => void }) {
+  const { brandName, canEdit } = ctx;
+  const { running, setRunning, runLog } = runner;
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
   const [channel, setChannel] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
   const [openId, setOpenId] = useState<string | null>(null);
-  const [running, setRunning] = useState(false);
-  const [runLog, setRunLog] = useState('');
-  const seenRef = useRef<Set<string>>(new Set());
-  const startedRef = useRef(0);
-  const tickingRef = useRef(false);
-  const againRef = useRef(false);
 
   const brandTag = useCallback(
     (id: string | null) => {
@@ -107,126 +93,13 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
     return () => window.clearInterval(id);
   }, [reload]);
 
-  /** 한 바퀴 — 보낼 글 하나 보내고, 새 고객 말이 온 방 하나를 읽어 올리고, 답 없는 방을 살핀다 */
-  const tick = useCallback(async () => {
-    const t = getToken();
-    if (!t) return;
-    if (tickingRef.current) {
-      againRef.current = true; // 도는 중에 새 알림이 오면 끝나자마자 한 바퀴 더
-      return;
-    }
-    tickingRef.current = true;
-    againRef.current = false;
-    try {
-      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[] };
-      if (!st.window) return setRunLog('숨고 창이 없어요. 「숨고 창 열기」를 눌러 주세요.');
-      if (!st.loggedIn) return setRunLog('숨고 창에 로그인되어 있지 않아요.');
-      if (st.brand?.key !== brandId) return setRunLog(`숨고 창이 ${st.brand?.name ?? '다른 브랜드'} 계정이에요. 위에서 그 브랜드를 고르거나 숨고 계정을 바꿔 주세요.`);
-
-      // 1) 보내기로 한 글
-      const out = await fetchAiBotOutbox(t, brandId);
-      const job = out.items[0];
-      if (job && (job.finalText || job.forms?.length)) {
-        setRunLog('보내기로 한 글을 보내는 중…');
-        try {
-          const opened = await soomgoExtRequest('openRoom', { chatId: job.chatId }, 40000);
-          if (!opened.ok) throw new Error(opened.error || '채팅방을 열지 못했어요.');
-          // 사람이 「보내기」를 누른 글은 바로 보낸다(사람 속도로 기다리는 것은 봇이 스스로 보낼 때만)
-          await sleep(500);
-          if (job.disclosure) {
-            const d = await soomgoExtRequest('sendText', { chatId: job.chatId, text: job.disclosure }, 40000);
-            if (!d.ok) throw new Error(d.error || '안내를 보내지 못했어요.');
-            await sleep(1800);
-          }
-          if (job.finalText) {
-            const s = await soomgoExtRequest('sendText', { chatId: job.chatId, text: job.finalText }, 40000);
-            if (!s.ok) throw new Error(s.error || '보내지 못했어요.');
-          }
-          for (const f of job.forms ?? []) {
-            for (const m of f.messages) {
-              await sleep(1500 + Math.random() * 1500);
-              const fs = await soomgoExtRequest('sendText', { chatId: job.chatId, text: m }, 40000);
-              if (!fs.ok) throw new Error(fs.error || `서식 「${f.name}」을 보내지 못했어요.`);
-            }
-          }
-          await reportAiBotDraftResult(t, job.id, true);
-        } catch (e) {
-          await reportAiBotDraftResult(t, job.id, false, e instanceof Error ? e.message : '보내지 못했어요.').catch(() => undefined);
-        }
-        await soomgoExtRequest('backToList', null, 30000);
-        await reload();
-        againRef.current = true; // 보낼 글이 더 있을 수 있다
-        return setRunLog('한 건 보냈어요.');
-      }
-
-      // 2) 새 고객 말이 온 방 → 대화를 읽어 올린다(초안은 서버가 쓴다)
-      const fresh = (st.chatInbox ?? []).filter((r) => {
-        if (!r.chatId) return false;
-        const hired = r.hiredMe || r.hiredOther;
-        if (!hired && !(Number(r.unreadCount) > 0)) return false;
-        if (!hired && (r.previewKind === 'quote_read' || r.previewKind === 'smart_quote')) return false;
-        if ((r.capturedAt ?? 0) < startedRef.current - 60_000) return false; // 켜기 전에 쌓인 것은 건드리지 않는다
-        return !seenRef.current.has(`${r.chatId}|${r.messagePreview ?? r.previewText ?? ''}|${hired ? 'h' : ''}`);
-      });
-      const row = fresh[0];
-      if (row?.chatId) {
-        seenRef.current.add(`${row.chatId}|${row.messagePreview ?? row.previewText ?? ''}|${row.hiredMe || row.hiredOther ? 'h' : ''}`);
-        setRunLog('새 고객 말을 읽는 중…');
-        const tr = await soomgoExtRequest('learnReadTranscript', { chatId: row.chatId }, 60000);
-        await soomgoExtRequest('backToList', null, 30000);
-        if (!tr.ok) return setRunLog(tr.error || '대화를 읽지 못했어요.');
-        const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
-        const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
-        // 봇은 근무 시간에만 초안을 쓴다 — 시간 밖에도 대화는 올려 둔다(관제에 보이게)
-        const r = await syncAiBotRoom(t, {
-          operatingCompanyId: brandId,
-          chatId: row.chatId,
-          customerName: data.customerName ?? row.customerName ?? null,
-          meta: row.serviceRegion ?? null,
-          hiredMe: Boolean(row.hiredMe),
-          hiredOther: Boolean(row.hiredOther || data.hiredOther),
-          messages,
-        });
-        await reload();
-        againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
-        return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
-      }
-
-      // 3) 답 없는 방 살피기 (1·2시간에 한 번 여쭙기, 3시간이면 끝내기)
-      if (aiChatbotActiveStage(settings, brandId)) {
-        const k = await tickAiBotRooms(t);
-        if (k.ended || k.nudged) await reload();
-      }
-      setRunLog('새 고객 말을 기다리는 중…');
-    } catch (e) {
-      setRunLog(e instanceof Error ? e.message : '잠깐 문제가 있었어요. 다음 바퀴에 다시 해요.');
-    } finally {
-      tickingRef.current = false;
-      if (againRef.current && runningRef.current) window.setTimeout(() => void tickRef.current(), 300);
-    }
-  }, [brandId, settings, reload]);
-  const tickRef = useRef(tick);
-  tickRef.current = tick;
-  const runningRef = useRef(running);
-  runningRef.current = running;
-
-  // 실시간: 서버가 바뀌었다고 알리면 바로 다시 그리고, 보낼 글·새 고객 말이면 봇도 바로 움직인다
+  // 실시간: 서버가 바뀌었다고 알리면 바로 다시 그린다
   const liveTimer = useRef(0);
   useAiBotLive((what) => {
-    if (what !== 'chat') {
-      window.clearTimeout(liveTimer.current);
-      liveTimer.current = window.setTimeout(() => void reload(), 150);
-    }
-    if (runningRef.current && (what === 'outbox' || what === 'chat')) void tickRef.current();
+    if (what === 'chat') return;
+    window.clearTimeout(liveTimer.current);
+    liveTimer.current = window.setTimeout(() => void reload(), 150);
   });
-
-  useEffect(() => {
-    if (!running) return;
-    startedRef.current = Date.now();
-    void tick();
-    const id = window.setInterval(() => void tick(), TICK_MS);
-    return () => window.clearInterval(id);
-  }, [running, tick]);
 
   const openSoomgo = async () => {
     const st = (await soomgoExtRequest('status', null, 10000)) as { window?: boolean };
