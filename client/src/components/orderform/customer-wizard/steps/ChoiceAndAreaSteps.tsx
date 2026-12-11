@@ -410,7 +410,11 @@ export function RoomsStep({ form, setForm, order, step, fieldErrorsActive }: Cus
                   value={display}
                   disabled={locked}
                   onChange={(e) => {
-                    const raw = e.target.value.replace(/[^\d]/g, '');
+                    // 전각 숫자(１２３)로 쳐도 받아 준다 — 지워져서 「다음」이 안 되던 일 방지
+                    const raw = e.target.value
+                      .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+                      .replace(/[^\d]/g, '')
+                      .slice(0, 2);
                     setForm((f) => ({ ...f, [key]: raw }));
                   }}
                   placeholder="-"
