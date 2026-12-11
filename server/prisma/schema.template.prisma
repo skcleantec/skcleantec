@@ -371,6 +371,7 @@ model Tenant {
   telecrmCallSessions TelecrmCallSession[]
   telecrmSmsTemplates TelecrmSmsTemplate[]
   aiChatbotKnowledgeDocs AiChatbotKnowledgeDoc[]
+  aiChatbotCompareItems  AiChatbotCompareItem[]
   telecrmCallNotes    TelecrmCallNote[]
   telecrmWorkEntries  TelecrmWorkEntry[]
   bankDepositDevices BankDepositDevice[]
@@ -6859,4 +6860,36 @@ model AiChatbotKnowledgeDoc {
   @@index([tenantId, kind])
   @@index([tenantId, operatingCompanyId])
   @@map("ai_chatbot_knowledge_docs")
+}
+
+/// AI 상담봇 모델 비교 시험 — 같은 대화에 두 모델이 답하고, 이름을 가린 채 사람이 고른다
+model AiChatbotCompareItem {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// 한 번의 시험 묶음
+  runId              String   @map("run_id") @db.VarChar(40)
+  operatingCompanyId String?  @map("operating_company_id")
+  docId              String?  @map("doc_id")
+  /// 그 시점까지의 대화 [{from:'c'|'p', text}]
+  context            Json
+  /// 봇이 답해야 할 고객 말
+  customerMessage    String   @map("customer_message") @db.Text
+  /// 실제로 상담사가 한 답
+  humanReply         String   @map("human_reply") @db.Text
+  modelA             String   @map("model_a") @db.VarChar(80)
+  modelB             String   @map("model_b") @db.VarChar(80)
+  /// {text, ms, inTok, outTok, error}
+  answerA            Json?    @map("answer_a")
+  answerB            Json?    @map("answer_b")
+  /// 화면에 「가」로 보여 줄 쪽 — 'a' 또는 'b' (섞기)
+  firstShown         String   @default("a") @map("first_shown") @db.VarChar(1)
+  /// a · b · tie · none
+  vote               String?  @db.VarChar(8)
+  votedById          String?  @map("voted_by_id")
+  votedAt            DateTime? @map("voted_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, runId])
+  @@map("ai_chatbot_compare_items")
 }

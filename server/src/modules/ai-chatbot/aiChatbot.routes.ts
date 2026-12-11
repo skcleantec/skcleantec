@@ -4,6 +4,8 @@ import { prisma } from '../../lib/prisma.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
+import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+import { DEFAULT_AI_CHATBOT_BRAND } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -169,5 +171,209 @@ router.delete('/knowledge/:id', async (req, res) => {
   const r = await prisma.aiChatbotKnowledgeDoc.deleteMany({ where: { id: req.params.id, tenantId } });
   res.json({ ok: r.count > 0 });
 });
+
+// ───────────── 모델 비교 시험 ─────────────
+const MODEL_ID = /^[A-Za-z0-9._:-]{2,80}$/;
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** 시험 화면에 보낼 모양 — 투표가 끝나기 전에는 어느 모델인지 알려 주지 않는다 */
+function compareItemView(it: {
+  id: string;
+  context: unknown;
+  customerMessage: string;
+  humanReply: string;
+  answerA: unknown;
+  answerB: unknown;
+  firstShown: string;
+  vote: string | null;
+}) {
+  const a = (it.answerA ?? null) as BotAnswer | null;
+  const b = (it.answerB ?? null) as BotAnswer | null;
+  const first = it.firstShown === 'b' ? b : a;
+  const second = it.firstShown === 'b' ? a : b;
+  const show = (x: BotAnswer | null) => (x ? { text: x.text, error: x.error ?? null } : null);
+  // 화면의 「가」「나」로 바꾼 투표 값
+  const vote = it.vote === 'a' || it.vote === 'b' ? ((it.vote === 'a') === (it.firstShown !== 'b') ? 'first' : 'second') : it.vote;
+  return {
+    id: it.id,
+    context: it.context,
+    customerMessage: it.customerMessage,
+    humanReply: it.vote ? it.humanReply : null,
+    first: show(first),
+    second: show(second),
+    ready: Boolean(a && b),
+    vote,
+  };
+}
+
+router.get('/compare/models', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  res.json(await listBotModels());
+});
+
+/** 가장 최근 시험 묶음 */
+router.get('/compare', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const last = await prisma.aiChatbotCompareItem.findFirst({ where: { tenantId }, orderBy: { createdAt: 'desc' }, select: { runId: true } });
+  if (!last) {
+    res.json({ run: null, canEdit: await isAdmin(userOf(req)) });
+    return;
+  }
+  const items = await prisma.aiChatbotCompareItem.findMany({ where: { tenantId, runId: last.runId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+  const voted = items.filter((i) => i.vote);
+  const done = items.length > 0 && voted.length === items.length;
+  const sum = (key: 'answerA' | 'answerB') => {
+    const xs = items.map((i) => i[key] as BotAnswer | null).filter((x): x is BotAnswer => Boolean(x && !x.error));
+    const n = xs.length || 1;
+    return { answered: xs.length, avgMs: Math.round(xs.reduce((s, x) => s + x.ms, 0) / n), inTok: xs.reduce((s, x) => s + x.inTok, 0), outTok: xs.reduce((s, x) => s + x.outTok, 0) };
+  };
+  res.json({
+    canEdit: await isAdmin(userOf(req)),
+    run: {
+      runId: last.runId,
+      total: items.length,
+      ready: items.filter((i) => i.answerA && i.answerB).length,
+      voted: voted.length,
+      items: items.map(compareItemView),
+      // 이름은 투표가 모두 끝난 뒤에만 알려 준다
+      result: done
+        ? {
+            modelA: items[0].modelA,
+            modelB: items[0].modelB,
+            winsA: items.filter((i) => i.vote === 'a').length,
+            winsB: items.filter((i) => i.vote === 'b').length,
+            tie: items.filter((i) => i.vote === 'tie').length,
+            none: items.filter((i) => i.vote === 'none').length,
+            a: sum('answerA'),
+            b: sum('answerB'),
+          }
+        : null,
+    },
+  });
+});
+
+/** 새 시험 만들기 — 숨고 채팅 기록에서 장면을 고른다(답은 아직 안 씀) */
+router.post('/compare', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '모델 비교는 관리자만 시작할 수 있어요.' });
+    return;
+  }
+  const modelA = String(req.body?.modelA ?? '').trim();
+  const modelB = String(req.body?.modelB ?? '').trim();
+  if (!MODEL_ID.test(modelA) || !MODEL_ID.test(modelB) || modelA === modelB) {
+    res.status(400).json({ error: '비교할 모델 두 개를 골라 주세요.' });
+    return;
+  }
+  const count = Math.min(60, Math.max(5, Number(req.body?.count) || 40));
+  const brandId = typeof req.body?.operatingCompanyId === 'string' && req.body.operatingCompanyId ? req.body.operatingCompanyId : null;
+  const docs = await prisma.aiChatbotKnowledgeDoc.findMany({
+    where: { tenantId, kind: 'CHAT_LOG', isActive: true, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
+    select: { id: true, body: true },
+    take: 3000,
+  });
+  const scenes: { docId: string; context: BotTurn[]; customerMessage: string; humanReply: string }[] = [];
+  for (const d of shuffle(docs)) {
+    const scene = pickTestScene(parseChatLog(d.body));
+    if (!scene || !scene.humanReply) continue;
+    scenes.push({ docId: d.id, ...scene });
+    if (scenes.length >= count) break;
+  }
+  if (scenes.length < 5) {
+    res.status(400).json({ error: `시험에 쓸 대화가 부족해요(${scenes.length}개). 숨고 대화를 더 가져와 주세요.` });
+    return;
+  }
+  const runId = `r${Date.now().toString(36)}`;
+  await prisma.aiChatbotCompareItem.createMany({
+    data: scenes.map((sc) => ({
+      tenantId,
+      runId,
+      operatingCompanyId: brandId,
+      docId: sc.docId,
+      context: sc.context as unknown as Prisma.InputJsonValue,
+      customerMessage: sc.customerMessage,
+      humanReply: sc.humanReply,
+      modelA,
+      modelB,
+      firstShown: Math.random() < 0.5 ? 'a' : 'b',
+    })),
+  });
+  res.json({ runId, total: scenes.length });
+});
+
+/** 한 장면의 답을 두 모델에게 쓰게 한다 (화면이 하나씩 부른다) */
+router.post('/compare/:id/generate', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const it = await prisma.aiChatbotCompareItem.findFirst({ where: { id: req.params.id, tenantId } });
+  if (!it) {
+    res.status(404).json({ error: '시험 항목을 찾지 못했어요.' });
+    return;
+  }
+  const okA = it.answerA && !(it.answerA as BotAnswer).error;
+  const okB = it.answerB && !(it.answerB as BotAnswer).error;
+  if (okA && okB) {
+    res.json({ ok: true, skipped: true });
+    return;
+  }
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  const settings = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
+  const brand = (it.operatingCompanyId && settings.brands[it.operatingCompanyId]) || DEFAULT_AI_CHATBOT_BRAND;
+  const oc = it.operatingCompanyId ? await prisma.operatingCompany.findFirst({ where: { id: it.operatingCompanyId, tenantId }, select: { name: true } }) : null;
+  const knowledge = await prisma.aiChatbotKnowledgeDoc.findMany({
+    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...(it.operatingCompanyId ? { OR: [{ operatingCompanyId: it.operatingCompanyId }, { operatingCompanyId: null }] } : {}) },
+    select: { kind: true, title: true, body: true },
+    orderBy: { updatedAt: 'desc' },
+    take: 40,
+  });
+  const system = buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge });
+  const messages = toChatMessages(it.context as unknown as BotTurn[], it.customerMessage);
+  const [a, b] = await Promise.all([
+    okA ? Promise.resolve(it.answerA as unknown as BotAnswer) : callBotModel({ model: it.modelA, system, messages }),
+    okB ? Promise.resolve(it.answerB as unknown as BotAnswer) : callBotModel({ model: it.modelB, system, messages }),
+  ]);
+  await prisma.aiChatbotCompareItem.update({ where: { id: it.id }, data: { answerA: a as unknown as Prisma.InputJsonValue, answerB: b as unknown as Prisma.InputJsonValue } });
+  res.json({ ok: !a.error && !b.error, errorA: a.error ?? null, errorB: b.error ?? null });
+});
+
+router.post('/compare/:id/vote', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const user = userOf(req);
+  if (!(await isAdmin(user))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const pick = String(req.body?.pick ?? '');
+  if (!['first', 'second', 'tie', 'none'].includes(pick)) {
+    res.status(400).json({ error: '고른 답이 올바르지 않아요.' });
+    return;
+  }
+  const it = await prisma.aiChatbotCompareItem.findFirst({ where: { id: req.params.id, tenantId } });
+  if (!it || !it.answerA || !it.answerB) {
+    res.status(404).json({ error: '아직 답이 준비되지 않았어요.' });
+    return;
+  }
+  const firstIs = it.firstShown === 'b' ? 'b' : 'a';
+  const vote = pick === 'first' ? firstIs : pick === 'second' ? (firstIs === 'a' ? 'b' : 'a') : pick;
+  const saved = await prisma.aiChatbotCompareItem.update({ where: { id: it.id }, data: { vote, votedById: user.userId ?? null, votedAt: new Date() } });
+  res.json({ item: compareItemView(saved) });
+});
+
 
 export const aiChatbotRouter = router;

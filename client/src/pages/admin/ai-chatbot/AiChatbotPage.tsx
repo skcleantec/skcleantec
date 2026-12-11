@@ -12,6 +12,7 @@ import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
 import { AiBotSchedule } from './AiBotSchedule';
 import { AiBotRules } from './AiBotRules';
+import { AiBotCompare } from './AiBotCompare';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
 type View = 'dashboard' | 'schedule' | 'drafts' | 'knowledge' | 'rules' | 'compare' | 'practice' | 'logs' | 'results';
@@ -34,7 +35,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
   {
     group: '시험',
     items: [
-      { view: 'compare', label: '모델 비교', soon: '같은 대화에 여러 AI 가 답하게 하고, 이름을 가린 채 더 나은 답을 골라요.' },
+      { view: 'compare', label: '모델 비교' },
       { view: 'practice', label: '연습 대화', soon: '고객인 척 물어보고 봇의 답을 미리 봐요. 봇 엔진을 만든 뒤에 열려요.' },
     ],
   },
@@ -239,6 +240,8 @@ export function AiChatbotPage() {
           <AiBotSchedule ctx={ctx} />
         ) : view === 'rules' ? (
           <AiBotRules ctx={ctx} />
+        ) : view === 'compare' ? (
+          <AiBotCompare ctx={ctx} />
         ) : view === 'knowledge' ? (
           <div className={`${CARD} p-5`}>
             <KnowledgeTab docs={docs} totalChars={totalChars} canEdit={canEdit} onChanged={reloadDocs} />

@@ -98,3 +98,50 @@ export async function deleteAiChatbotDoc(token: string, id: string): Promise<voi
   const res = await fetch(`${API}/knowledge/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders(token) });
   if (!res.ok) await fail(res, '자료를 지우지 못했어요.');
 }
+
+// ───────────── 모델 비교 시험 ─────────────
+export type AiCompareAnswer = { text: string; error: string | null };
+export type AiCompareItem = {
+  id: string;
+  context: { from: 'c' | 'p' | 's'; text: string }[];
+  customerMessage: string;
+  /** 투표한 뒤에만 온다 — 실제 상담사가 한 답 */
+  humanReply: string | null;
+  first: AiCompareAnswer | null;
+  second: AiCompareAnswer | null;
+  ready: boolean;
+  vote: 'first' | 'second' | 'tie' | 'none' | null;
+};
+export type AiCompareSide = { answered: number; avgMs: number; inTok: number; outTok: number };
+export type AiCompareRun = {
+  runId: string;
+  total: number;
+  ready: number;
+  voted: number;
+  items: AiCompareItem[];
+  result: { modelA: string; modelB: string; winsA: number; winsB: number; tie: number; none: number; a: AiCompareSide; b: AiCompareSide } | null;
+};
+
+async function jsonOrThrow<T>(res: Response, fallback: string): Promise<T> {
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(data.error || fallback);
+  return data as T;
+}
+function auth(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+}
+export async function fetchAiCompareModels(token: string): Promise<{ anthropic: string[]; openai: string[]; hasAnthropicKey: boolean; hasOpenAiKey: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/compare/models`, { headers: auth(token) }), '모델 목록을 불러오지 못했어요.');
+}
+export async function fetchAiCompare(token: string): Promise<{ run: AiCompareRun | null; canEdit: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/compare`, { headers: auth(token) }), '비교 시험을 불러오지 못했어요.');
+}
+export async function startAiCompare(token: string, body: { modelA: string; modelB: string; count: number; operatingCompanyId: string | null }): Promise<{ runId: string; total: number }> {
+  return jsonOrThrow(await fetch(`${API}/compare`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '비교 시험을 만들지 못했어요.');
+}
+export async function generateAiCompareItem(token: string, id: string): Promise<{ ok: boolean; errorA?: string | null; errorB?: string | null }> {
+  return jsonOrThrow(await fetch(`${API}/compare/${id}/generate`, { method: 'POST', headers: auth(token) }), '답을 쓰지 못했어요.');
+}
+export async function voteAiCompareItem(token: string, id: string, pick: 'first' | 'second' | 'tie' | 'none'): Promise<{ item: AiCompareItem }> {
+  return jsonOrThrow(await fetch(`${API}/compare/${id}/vote`, { method: 'POST', headers: auth(token), body: JSON.stringify({ pick }) }), '저장하지 못했어요.');
+}
