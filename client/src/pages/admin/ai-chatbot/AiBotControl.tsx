@@ -279,9 +279,21 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
   const pending = drafts.find((d) => d.status === 'PENDING') ?? null;
   const sending = drafts.some((d) => d.status === 'APPROVED');
   // 초안이 새로 오면 입력칸에 채운다(사람이 고치는 중이면 건드리지 않는다)
+  const textRef = useRef(text);
+  textRef.current = text;
   useEffect(() => {
-    if (!touched) setText(pending?.draftText ?? '');
+    // 입력칸이 비어 있으면 손댄 적이 있어도 새 초안을 채운다(초안이 와 있는데 빈칸으로 보이지 않게)
+    if (!touched || !textRef.current.trim()) {
+      setText(pending?.draftText ?? '');
+      if (touched) setTouched(false);
+    }
   }, [pending?.id, pending?.draftText, touched]);
+  const openInSoomgo = async () => {
+    if (!room) return;
+    const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
+    if (!r.ok) return void toast.error(r.error || '숨고 채팅방을 열지 못했어요.');
+    await soomgoExtRequest('place', { focus: true }, 25000);
+  };
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' });
   }, [room?.messages.length]);
@@ -333,6 +345,12 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
               {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
               {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
               <span className="text-fluid-xs text-slate-500">{room.meta ?? ''}</span>
+              <span className="flex-1" />
+              {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
+                <Button size="sm" onClick={() => void openInSoomgo()}>
+                  숨고 채팅방 열기
+                </Button>
+              ) : null}
             </div>
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
               {room.messages.map((m, i) => (

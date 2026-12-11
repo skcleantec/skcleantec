@@ -48,7 +48,7 @@ test('지침에 규칙·자료가 들어가고 꺼진 규칙은 빠진다', () =
   const brand = { ...DEFAULT_AI_CHATBOT_BRAND, rules: DEFAULT_AI_CHATBOT_BRAND.rules.map((r) => (r.id === 'h-nego' ? { ...r, on: false } : r)) };
   const p = buildSystemPrompt({ brandName: '시험', brand, knowledge: [{ kind: 'PRICE', title: '견적기준', body: '30평 30만원' }, { kind: 'CALL_LOG', title: '통화', body: '비밀' }] });
   assert.ok(p.includes('30평 30만원'));
-  assert.ok(p.includes('공급면적'));
+  assert.ok(p.includes('공급평수 기준'));
   assert.ok(!p.includes('가격을 깎아 달라고 하면'));
   assert.ok(!p.includes('비밀'));
 });
