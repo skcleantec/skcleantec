@@ -1429,6 +1429,33 @@ async function peek() {
   return { ok: true, chatId, nickname: name, customerName: name, mobilePhone: mobile };
 }
 
+/** 채팅방 화면에 보이는 단추·링크의 이름과 위치(위·가운데·아래)를 모은다. 읽기만 한다 */
+function probeRoomInPage() {
+  var out = [];
+  var seen = {};
+  var H = window.innerHeight || 800;
+  var nodes = document.querySelectorAll('button, a, [role="button"], [role="menuitem"], [role="tab"]');
+  for (var i = 0; i < nodes.length && out.length < 120; i++) {
+    var el = nodes[i];
+    var r = el.getBoundingClientRect();
+    if (r.width < 6 || r.height < 6) continue;
+    var st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden') continue;
+    var label = ((el.getAttribute('aria-label') || '') + ' ' + (el.innerText || el.textContent || '') + ' ' + (el.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
+    var img = el.querySelector && el.querySelector('img[alt]');
+    if (!label && img) label = (img.getAttribute('alt') || '').trim();
+    if (!label) label = '(이름 없음: ' + String(el.className || '').slice(0, 40) + ')';
+    label = label.slice(0, 40);
+    var where = r.top < H * 0.2 ? '위' : r.top > H * 0.75 ? '아래' : '가운데';
+    var inBubble = !!(el.closest && el.closest('[class*="message"], [class*="Message"], [class*="bubble"], [class*="Bubble"]'));
+    var key = where + '|' + label;
+    if (seen[key]) continue;
+    seen[key] = 1;
+    out.push({ label: label, where: where, tag: el.tagName.toLowerCase(), inBubble: inBubble, disabled: !!el.disabled });
+  }
+  return out;
+}
+
 // ───────────── 방 열기 ─────────────
 async function openRoom(args) {
   const chatId = String(args?.chatId || '').trim();
@@ -1675,6 +1702,13 @@ async function handle(msg) {
       return backToList();
     case 'extract':
       return extract(a);
+    case 'probeRoom': {
+      // 열린 채팅방의 단추 이름만 읽는다(아무것도 누르지 않는다) — 관제에 어떤 기능을 넣을지 정하려고
+      const tab = await requireTab();
+      if (!chatIdFromUrl(tab.url)) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+      const items = (await runSafe(tab.id, probeRoomInPage)) || [];
+      return { ok: true, items };
+    }
     case 'peek':
       return peek();
     case 'learnListRooms':
