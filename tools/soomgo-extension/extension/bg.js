@@ -930,7 +930,7 @@ async function listRoomsForLearning(args) {
   if (pageMode(tab.url) !== 'chat_list') await navigate(tab.id, CHAT_LIST_URL, 1200);
   // 가려진 창은 목록을 더 불러오지 않는다 — 숨고 창을 앞으로
   await chrome.windows.update(tab.windowId, { focused: true, state: 'normal' }).catch(() => {});
-  const want = Math.min(600, Math.max(10, Number(args?.limit) || 60));
+  const want = Math.min(1500, Math.max(10, Number(args?.limit) || 60));
   const countInPage = function () { return document.querySelectorAll('a[href*="/pro/chats/"]').length; };
   // 목록이 그려질 때까지 기다린다
   for (let i = 0; i < 25; i++) {
@@ -946,7 +946,7 @@ async function listRoomsForLearning(args) {
   const steps = [];
   let count = 0;
   let stall = 0;
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 120; i++) {
     const n = Number(await runSafe(tab.id, listLoadMoreInPage)) || 0;
     if (steps.length < 40) steps.push(n);
     if (n >= want) break;

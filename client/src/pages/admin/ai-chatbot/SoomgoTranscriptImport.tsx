@@ -98,7 +98,7 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
       }
       if (!loggedIn) throw new Error(`숨고 창에서 ${brand.name ?? '가져올 브랜드'} 계정으로 로그인한 뒤 다시 눌러 주세요.`);
       setLog('숨고 채팅 목록을 불러오는 중… (방 20개마다 2초쯤 걸려요)');
-      const list = await soomgoExtRequest('learnListRooms', { limit, filter }, 240000);
+      const list = await soomgoExtRequest('learnListRooms', { limit, filter }, 420000);
       if (!list.ok) throw new Error(list.error || '숨고 채팅 목록을 읽지 못했어요.');
       const rows = ((list as { rows?: Row[] }).rows ?? []).slice(0, limit);
       if (!rows.length) throw new Error('숨고 채팅 목록에서 방을 하나도 찾지 못했어요. 숨고 창이 채팅 목록 화면인지 확인한 뒤 다시 눌러 주세요.');
@@ -201,7 +201,7 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
           </div>
           <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="훑을 방 수">
             <span className="text-fluid-xs font-semibold text-slate-600">훑을 방 수</span>
-            {[20, 100, 200, 300, 600].map((n) => (
+            {[20, 100, 300, 600, 1000].map((n) => (
               <button
                 key={n}
                 type="button"
