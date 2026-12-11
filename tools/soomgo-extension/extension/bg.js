@@ -822,7 +822,7 @@ function transcriptInPage() {
       lines.push(ln);
     }
     var imgs = li.querySelectorAll('.image-grid-section img, .group-message img, img.chat-image').length;
-    var isSystem = !right && (!!li.querySelector('[class*="system-"]') || /^숨고 알리미/.test(lines[0] || ''));
+    var isSystem = !right && (!!li.querySelector('[class*="system-"]') || /^(숨고 알리미|거래가 성사됐다면|고객이 견적을|고객에게 고용을|고용이 완료|숨고페이|안전결제|리뷰를 요청)/.test(lines[0] || ''));
     var isQuote = li.classList.contains('is-quote-msg');
     var text = lines.join('\n');
     if (imgs && !text) text = '[사진 ' + imgs + '장]';
@@ -837,13 +837,29 @@ function transcriptInPage() {
 function transcriptLoadOlderInPage() {
   var box = document.querySelector('.chat-messages');
   if (!box) return -1;
+  var ul = box.querySelector('ul');
+  var first = ul && ul.children[0];
   var el = box;
-  for (var i = 0; i < 4 && el; i++) {
-    if (el.scrollHeight > el.clientHeight + 20) { el.scrollTop = 0; break; }
+  for (var i = 0; i < 6 && el; i++) {
+    if (el.scrollHeight > el.clientHeight + 20) el.scrollTop = 0;
     el = el.parentElement;
   }
-  var ul = box.querySelector('ul');
+  if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center' });
+  window.scrollTo(0, 0);
   return ul ? ul.children.length : 0;
+}
+/** 채팅 목록 위쪽 갈래(전체·상담 중·내 고용)를 누른다 */
+function listPickFilterInPage(label) {
+  var els = document.querySelectorAll('button, a, [role="tab"], li, span');
+  for (var i = 0; i < els.length; i++) {
+    var e = els[i];
+    if ((e.textContent || '').trim() !== label) continue;
+    var r = e.getBoundingClientRect();
+    if (r.width < 20 || r.height < 16 || r.top > 400) continue;
+    e.click();
+    return true;
+  }
+  return false;
 }
 /**
  * 채팅 목록에서 다음 20개를 불러온다. 지금 보이는 방 수를 돌려준다.
@@ -921,6 +937,12 @@ async function listRoomsForLearning(args) {
     if ((Number(await runSafe(tab.id, countInPage)) || 0) > 0) break;
     await sleep(400);
   }
+  const filterLabel = { consulting: '상담 중', hired: '내 고용' }[String(args?.filter || '')] || null;
+  if (filterLabel) {
+    const picked = await runSafe(tab.id, listPickFilterInPage, [filterLabel]);
+    if (!picked) throw codeErr('NO_FILTER', `숨고 채팅 목록에서 「${filterLabel}」 갈래를 찾지 못했어요.`);
+    await sleep(1800);
+  }
   const steps = [];
   let count = 0;
   let stall = 0;
@@ -955,11 +977,13 @@ async function readTranscriptForLearning(args) {
   await openRoom({ chatId });
   const tab = await requireTab();
   let prev = -1;
-  for (let i = 0; i < 12; i++) {
+  let same = 0;
+  for (let i = 0; i < 24; i++) {
     const n = Number(await runSafe(tab.id, transcriptLoadOlderInPage));
-    if (n > 0 && n === prev) break;
+    same = n > 0 && n === prev ? same + 1 : 0;
+    if (same >= 2) break; // 두 번 연속 그대로면 맨 처음까지 온 것
     prev = n;
-    await sleep(i === 0 ? 500 : 350);
+    await sleep(600);
   }
   const messages = (await runSafe(tab.id, transcriptInPage)) || [];
   const header = await runSafe(tab.id, SG.getHeaderName);

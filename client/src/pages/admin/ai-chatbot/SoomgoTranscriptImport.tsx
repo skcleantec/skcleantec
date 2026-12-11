@@ -6,7 +6,7 @@ import { uploadAiChatbotDocs, type AiChatbotDocUpload } from '../../../api/aiCha
 type Row = { chatId: string; customerName: string | null; unreadCount: number; hiredMe: boolean; hiredOther: boolean; region: string | null };
 type Msg = { from: 'c' | 'p' | 's' | 'd'; text: string; time?: string };
 
-const MIN_EXT = '0.3.16';
+const MIN_EXT = '0.3.17';
 function verAtLeast(v: string | null, min: string): boolean {
   if (!v) return false;
   const a = v.split('.').map((n) => parseInt(n, 10) || 0);
@@ -21,6 +21,14 @@ function maskName(name: string | null): string {
   const n = (name ?? '').trim();
   return n ? `${n.slice(0, 1)}*` : '고객';
 }
+/** 상세 주소(동·호, 도로명 번호, 번지)를 가린다 — 동네 이름까지만 남긴다 */
+export function maskAddressDetail(t: string): string {
+  return t
+    .replace(/\d{1,4}\s?동\s?\d{1,4}\s?호/g, '○동 ○호')
+    .replace(/\d{1,4}\s?호(?![가-힣])/g, '○호')
+    .replace(/([가-힣0-9]+(?:로|길))\s?\d+(?:-\d+)?(?:번길\s?\d+(?:-\d+)?)?/g, '$1 ○')
+    .replace(/\d{1,4}(?:-\d{1,4})?\s?번지/g, '○번지');
+}
 const WHO: Record<Msg['from'], string> = { c: '고객', p: '우리', s: '숨고 안내', d: '' };
 
 /** 대화를 학습 자료 글로 바꾼다 — 고객 이름은 가린다(전화번호는 서버가 가림) */
@@ -30,7 +38,7 @@ export function transcriptToDoc(args: { brandId: string; row: Row; name: string 
   if (customerCount === 0) return null; // 고객이 한마디도 안 한 방은 배울 게 없다
   const result = row.hiredMe ? '고용됨(예약 성사)' : args.hiredOther || row.hiredOther ? '다른 고수 고용' : '상담 중·미정';
   const names = [args.name, row.customerName].map((n) => (n ?? '').trim()).filter((n) => n.length >= 2);
-  const hide = (t: string) => names.reduce((acc, n) => acc.split(n).join('○○'), t);
+  const hide = (t: string) => maskAddressDetail(names.reduce((acc, n) => acc.split(n).join('○○'), t));
   const lines = messages.map((m) => (m.from === 'd' ? `\n— ${m.text} —` : `${WHO[m.from]}${m.time ? ` (${m.time})` : ''}: ${hide(m.text)}`));
   const body = [`[채널] 숨고`, `[결과] ${result}`, row.region ? `[지역] ${row.region}` : '', `[고객 메시지] ${customerCount}개`, '', ...lines]
     .filter((x) => x !== '')
@@ -51,6 +59,7 @@ export function transcriptToDoc(args: { brandId: string; row: Row; name: string 
  */
 export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<void> }) {
   const [limit, setLimit] = useState(200);
+  const [filter, setFilter] = useState<'hired' | 'consulting' | 'all'>('hired');
   const [phase, setPhase] = useState<'idle' | 'running' | 'done'>('idle');
   const [log, setLog] = useState('');
   const [error, setError] = useState('');
@@ -89,7 +98,7 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
       }
       if (!loggedIn) throw new Error(`숨고 창에서 ${brand.name ?? '가져올 브랜드'} 계정으로 로그인한 뒤 다시 눌러 주세요.`);
       setLog('숨고 채팅 목록을 불러오는 중… (방 20개마다 2초쯤 걸려요)');
-      const list = await soomgoExtRequest('learnListRooms', { limit }, 240000);
+      const list = await soomgoExtRequest('learnListRooms', { limit, filter }, 240000);
       if (!list.ok) throw new Error(list.error || '숨고 채팅 목록을 읽지 못했어요.');
       const rows = ((list as { rows?: Row[] }).rows ?? []).slice(0, limit);
       if (!rows.length) throw new Error('숨고 채팅 목록에서 방을 하나도 찾지 못했어요. 숨고 창이 채팅 목록 화면인지 확인한 뒤 다시 눌러 주세요.');
@@ -164,10 +173,32 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
           <ul className="list-disc space-y-0.5 pl-5 text-fluid-xs leading-relaxed text-slate-500">
             <li>안 읽은 메시지가 있는 방은 열지 않아요(읽음으로 바뀌지 않게).</li>
             <li>고객이 한마디도 안 한 방은 저장하지 않아요.</li>
-            <li>고객 이름·전화번호는 가려서 저장해요.</li>
+            <li>고객 이름·전화번호·상세 주소(동·호, 번지)는 가려서 저장해요.</li>
             <li>가져오는 동안 숨고 창을 닫거나 다른 창으로 완전히 가리지 말아 주세요. 방 하나에 2~3초 걸려요.</li>
-            <li>견적만 보내고 고객 답이 없는 방이 많아서, 훑은 방의 10~20%쯤만 저장돼요. 넉넉히 골라 주세요.</li>
+            <li>「전체」는 견적만 보내고 답이 없는 방이 대부분이에요. 「내 고용」·「상담 중」이 실제 대화가 많아요.</li>
           </ul>
+          <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="가져올 방 종류">
+            <span className="text-fluid-xs font-semibold text-slate-600">가져올 방</span>
+            {(
+              [
+                ['hired', '내 고용 (예약된 대화)'],
+                ['consulting', '상담 중'],
+                ['all', '전체'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={filter === k}
+                disabled={phase === 'running'}
+                onClick={() => setFilter(k)}
+                className={`rounded-lg border px-2.5 py-1 text-fluid-xs font-medium ${filter === k ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="훑을 방 수">
             <span className="text-fluid-xs font-semibold text-slate-600">훑을 방 수</span>
             {[20, 100, 200, 300, 600].map((n) => (
