@@ -6,7 +6,7 @@ import { uploadAiChatbotDocs, type AiChatbotDocUpload } from '../../../api/aiCha
 type Row = { chatId: string; customerName: string | null; unreadCount: number; hiredMe: boolean; hiredOther: boolean; region: string | null };
 type Msg = { from: 'c' | 'p' | 's' | 'd'; text: string; time?: string };
 
-const MIN_EXT = '0.3.14';
+const MIN_EXT = '0.3.15';
 function verAtLeast(v: string | null, min: string): boolean {
   if (!v) return false;
   const a = v.split('.').map((n) => parseInt(n, 10) || 0);
@@ -50,7 +50,7 @@ export function transcriptToDoc(args: { brandId: string; row: Row; name: string 
  * 안 읽은 메시지가 있는 방은 건드리지 않는다(읽음 표시가 사라지지 않게).
  */
 export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<void> }) {
-  const [limit, setLimit] = useState(60);
+  const [limit, setLimit] = useState(200);
   const [phase, setPhase] = useState<'idle' | 'running' | 'done'>('idle');
   const [log, setLog] = useState('');
   const [error, setError] = useState('');
@@ -76,8 +76,20 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
     setPhase('running');
     const s = { rooms: 0, visited: 0, saved: 0, skippedUnread: 0, noCustomer: 0, failed: 0 };
     try {
-      setLog('숨고 채팅 목록을 불러오는 중…');
-      const list = await soomgoExtRequest('learnListRooms', { limit }, 90000);
+      // 숨고 창이 없으면 여기서 따로 띄운다(텔레CRM 을 열 필요 없음). 이미 있으면 그 창을 앞으로.
+      setLog('숨고 창을 여는 중…');
+      const st0 = (await soomgoExtRequest('status', null, 10000)) as { window?: boolean };
+      const placed = await soomgoExtRequest('place', st0.window ? { focus: true } : { bounds: { left: 0, top: 0, width: 560, height: 920 }, focus: true }, 25000);
+      if (!placed.ok) throw new Error(placed.error || '숨고 창을 열지 못했어요.');
+      let loggedIn = false;
+      for (let i = 0; i < 12 && !loggedIn; i++) {
+        const st = (await soomgoExtRequest('status', null, 10000)) as { loggedIn?: boolean };
+        loggedIn = Boolean(st.loggedIn);
+        if (!loggedIn) await sleep(1000);
+      }
+      if (!loggedIn) throw new Error(`숨고 창에서 ${brand.name ?? '가져올 브랜드'} 계정으로 로그인한 뒤 다시 눌러 주세요.`);
+      setLog('숨고 채팅 목록을 불러오는 중… (방 20개마다 2초쯤 걸려요)');
+      const list = await soomgoExtRequest('learnListRooms', { limit }, 240000);
       if (!list.ok) throw new Error(list.error || '숨고 채팅 목록을 읽지 못했어요.');
       const rows = ((list as { rows?: Row[] }).rows ?? []).slice(0, limit);
       s.rooms = rows.length;
@@ -141,22 +153,23 @@ export function SoomgoTranscriptImport({ onClose, onDone }: { onClose: () => voi
         </p>
       ) : !brand ? (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-fluid-sm text-amber-950">
-          숨고 창을 찾지 못했어요. 텔레CRM 에서 가져올 브랜드로 「숨고 연동」을 켜 둔 뒤 다시 열어 주세요.
+          이 크롬에서 숨고 연동을 아직 한 번도 쓰지 않았어요. 텔레CRM 에서 가져올 브랜드로 「숨고 연동」을 한 번 켠 뒤 다시 열어 주세요.
         </p>
       ) : (
         <>
           <p className="text-fluid-sm leading-relaxed text-slate-700">
-            텔레CRM 이 연 숨고 창(<b>{brand.name ?? '작업 브랜드'}</b>)에서 채팅방을 위에서부터 하나씩 열어 <b>읽기만</b> 해요. 고객에게는 아무것도 보내지 않아요.
+            시작하면 숨고 창(<b>{brand.name ?? '작업 브랜드'}</b>)이 따로 열리고, 거기서 채팅방을 위에서부터 하나씩 열어 <b>읽기만</b> 해요. 고객에게는 아무것도 보내지 않아요.
           </p>
           <ul className="list-disc space-y-0.5 pl-5 text-fluid-xs leading-relaxed text-slate-500">
             <li>안 읽은 메시지가 있는 방은 열지 않아요(읽음으로 바뀌지 않게).</li>
             <li>고객이 한마디도 안 한 방은 저장하지 않아요.</li>
             <li>고객 이름·전화번호는 가려서 저장해요.</li>
-            <li>가져오는 동안 그 숨고 창은 방이 계속 바뀌니, 상담 중이 아닐 때 해 주세요. 방 하나에 2~3초 걸려요.</li>
+            <li>가져오는 동안 숨고 창을 닫거나 다른 창으로 완전히 가리지 말아 주세요. 방 하나에 2~3초 걸려요.</li>
+            <li>견적만 보내고 고객 답이 없는 방이 많아서, 훑은 방의 10~20%쯤만 저장돼요. 넉넉히 골라 주세요.</li>
           </ul>
           <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="훑을 방 수">
             <span className="text-fluid-xs font-semibold text-slate-600">훑을 방 수</span>
-            {[20, 60, 120, 200, 300].map((n) => (
+            {[20, 100, 200, 300, 600].map((n) => (
               <button
                 key={n}
                 type="button"

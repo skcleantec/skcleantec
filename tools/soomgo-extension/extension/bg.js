@@ -845,31 +845,48 @@ function transcriptLoadOlderInPage() {
   var ul = box.querySelector('ul');
   return ul ? ul.children.length : 0;
 }
-/** 채팅 목록을 아래로 내려 더 많은 방을 불러온다. 지금 보이는 방 수를 돌려준다 */
+/**
+ * 채팅 목록에서 다음 20개를 불러온다. 지금 보이는 방 수를 돌려준다.
+ * 숨고는 마지막 방 바로 아래가 화면에 "들어올 때" 다음 묶음을 부른다 — 맨 아래(바닥글)로 한 번에 뛰면 부르지 않는다.
+ * 그래서 마지막 방 조금 위로 갔다가, 마지막 방 바로 아래까지 내려온다.
+ */
 function listLoadMoreInPage() {
   var links = document.querySelectorAll('a[href*="/pro/chats/"]');
   var last = links[links.length - 1];
-  if (last) last.scrollIntoView({ block: 'end' });
-  var el = last ? last.parentElement : null;
-  for (var i = 0; i < 8 && el; i++) {
-    if (el.scrollHeight > el.clientHeight + 40) el.scrollTop = el.scrollHeight;
-    el = el.parentElement;
-  }
-  window.scrollTo(0, document.documentElement.scrollHeight);
+  if (!last) return 0;
+  var y = last.getBoundingClientRect().bottom + window.scrollY;
+  window.scrollTo(0, Math.max(0, y - window.innerHeight - 600));
+  setTimeout(function () {
+    window.scrollTo(0, Math.max(0, y - window.innerHeight + 200));
+  }, 250);
   return links.length;
 }
 async function listRoomsForLearning(args) {
   await requireRightAccount();
   const tab = await requireTab();
   if (pageMode(tab.url) !== 'chat_list') await navigate(tab.id, CHAT_LIST_URL, 1200);
-  const want = Math.min(300, Math.max(10, Number(args?.limit) || 60));
-  let count = 0;
-  for (let i = 0; i < 25; i++) {
-    const n = Number(await runSafe(tab.id, listLoadMoreInPage)) || 0;
-    if (n >= want || (i > 2 && n === count)) break;
-    count = n;
-    await sleep(900);
+  // 가려진 창은 목록을 더 불러오지 않는다 — 숨고 창을 앞으로
+  await chrome.windows.update(tab.windowId, { focused: true, state: 'normal' }).catch(() => {});
+  const want = Math.min(600, Math.max(10, Number(args?.limit) || 60));
+  // 목록이 그려질 때까지 잠깐 기다린다
+  for (let i = 0; i < 20; i++) {
+    const n = Number(await runSafe(tab.id, function () { return document.querySelectorAll('a[href*="/pro/chats/"]').length; })) || 0;
+    if (n > 0) break;
+    await sleep(400);
   }
+  let count = 0;
+  let stall = 0;
+  for (let i = 0; i < 80; i++) {
+    const n = Number(await runSafe(tab.id, listLoadMoreInPage)) || 0;
+    if (n >= want) break;
+    stall = n === count ? stall + 1 : 0;
+    if (stall >= 4) break; // 더 없음
+    count = n;
+    await sleep(1500);
+  }
+  // 목록 읽는 도구는 화면을 새로 열면 사라진다 — 없으면 다시 넣는다
+  const hasScan = await runSafe(tab.id, function () { return typeof window.__soomgoBridgeScanChatRows === 'function'; });
+  if (!hasScan) await runSafe(tab.id, SG.installChatWatcher);
   const snap = (await runSafe(tab.id, SG.chatListSnapshot)) || [];
   const rows = (Array.isArray(snap) ? snap : [])
     .filter((r) => r && r.chatId)
