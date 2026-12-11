@@ -5,7 +5,10 @@ import {
   INQUIRY_HIGHLIGHT_COLOR_LABEL,
   INQUIRY_LIST_COLUMN_KEYS,
   INQUIRY_LIST_COLUMN_LABEL,
+  INQUIRY_LIST_DENSITY_LABEL,
+  normalizeInquiryColumnOrder,
   type InquiryHighlightColor,
+  type InquiryListDensity,
   type InquiryListColumnKey,
   type InquiryListDisplaySettings,
   type InquiryRegionRule,
@@ -120,6 +123,7 @@ export function InquiryListDisplaySettingsModal({
   canEdit,
   brands,
   regionSuggestions,
+  sourceOptions,
   hasInspectionModule,
   saving,
   onSave,
@@ -131,6 +135,8 @@ export function InquiryListDisplaySettingsModal({
   brands: { id: string; name: string; autoKey: string | null }[];
   /** 지금 목록 주소에서 뽑은 시·구 (예: 「인천 연수구」) */
   regionSuggestions: string[];
+  /** 지금 목록에 보이는 유입경로 이름 */
+  sourceOptions: string[];
   hasInspectionModule: boolean;
   saving?: boolean;
   onSave: (next: InquiryListDisplaySettings) => void;
@@ -139,17 +145,24 @@ export function InquiryListDisplaySettingsModal({
   const [tab, setTab] = useState<Tab>('regions');
   const [draft, setDraft] = useState<InquiryListDisplaySettings>(initial);
   const [keyword, setKeyword] = useState('');
+  const [amountText, setAmountText] = useState('');
   useEffect(() => {
     if (open) {
       setDraft(initial);
       setKeyword('');
+      setAmountText(initial.amountRule.minWon ? String(initial.amountRule.minWon) : '');
     }
   }, [open, initial]);
 
   const columnKeys = useMemo(
-    () => INQUIRY_LIST_COLUMN_KEYS.filter((k) => k !== 'inspection' || hasInspectionModule),
-    [hasInspectionModule],
+    () => normalizeInquiryColumnOrder(draft.columnOrder).filter((k) => k !== 'inspection' || hasInspectionModule),
+    [hasInspectionModule, draft.columnOrder],
   );
+  const sourceList = useMemo(() => {
+    const set = new Set<string>(sourceOptions);
+    for (const k of Object.keys(draft.sourceColors)) set.add(k);
+    return [...set].filter((x) => x && x !== '—');
+  }, [sourceOptions, draft.sourceColors]);
   const suggestions = useMemo(() => {
     const used = new Set(draft.regionRules.map((r) => r.keyword.replace(/\s+/g, '')));
     return regionSuggestions.filter((s) => !used.has(s.replace(/\s+/g, ''))).slice(0, 24);
@@ -162,6 +175,27 @@ export function InquiryListDisplaySettingsModal({
       ...d,
       hiddenColumns: d.hiddenColumns.includes(k) ? d.hiddenColumns.filter((x) => x !== k) : [...d.hiddenColumns, k],
     }));
+  const moveColumn = (k: InquiryListColumnKey, dir: -1 | 1) =>
+    setDraft((d) => {
+      const order = normalizeInquiryColumnOrder(d.columnOrder);
+      const visibleKeys = order.filter((x) => x !== 'inspection' || hasInspectionModule);
+      const vi = visibleKeys.indexOf(k);
+      const other = visibleKeys[vi + dir];
+      if (vi < 0 || !other) return d;
+      const a = order.indexOf(k);
+      const b = order.indexOf(other);
+      const next = [...order];
+      next[a] = other;
+      next[b] = k;
+      return { ...d, columnOrder: next };
+    });
+  const setSourceColor = (label: string, c: InquiryHighlightColor | null) =>
+    setDraft((d) => {
+      const next = { ...d.sourceColors };
+      if (c) next[label] = c;
+      else delete next[label];
+      return { ...d, sourceColors: next };
+    });
   const patchRule = (id: string, patch: Partial<InquiryRegionRule>) =>
     setDraft((d) => ({ ...d, regionRules: d.regionRules.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
   const addRule = (kw: string) => {
@@ -173,9 +207,9 @@ export function InquiryListDisplaySettingsModal({
 
   const tabs: [Tab, string][] = [
     ['regions', '지역 강조'],
-    ['columns', '보이는 칸'],
-    ['brands', '브랜드 색'],
-    ['extra', '추천 강조'],
+    ['columns', '칸 보이기·순서'],
+    ['brands', '브랜드·유입 색'],
+    ['extra', '추천 강조·줄 간격'],
   ];
 
   return createPortal(
@@ -334,18 +368,52 @@ export function InquiryListDisplaySettingsModal({
           {tab === 'columns' ? (
             <>
               <p className="text-fluid-2xs leading-snug text-slate-500">
-                끄면 목록에서 그 칸이 빠지고 나머지 칸이 넓어져요. 「접수일」과 「작업」은 늘 보여요.
+                끄면 목록에서 그 칸이 빠지고 나머지 칸이 넓어져요. ▲▼로 순서를 바꿔요(위가 왼쪽). 「접수일」은 늘 맨 앞, 「작업」은 늘 맨 뒤예요.
               </p>
-              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-                {columnKeys.map((k) => {
+              <ol className="space-y-1">
+                {columnKeys.map((k, i) => {
                   const on = !draft.hiddenColumns.includes(k);
                   return (
-                    <Toggle key={k} on={on} onChange={() => toggleColumn(k)}>
-                      {INQUIRY_LIST_COLUMN_LABEL[k]}
-                    </Toggle>
+                    <li
+                      key={k}
+                      className={`flex items-center gap-2 rounded-lg border px-2 py-1 ${on ? 'border-slate-200 bg-white' : 'border-dashed border-slate-200 bg-slate-50'}`}
+                    >
+                      <span className="w-5 text-right text-[10px] tabular-nums text-slate-400">{i + 1}</span>
+                      <span className={`min-w-0 flex-1 text-fluid-xs font-medium ${on ? 'text-slate-900' : 'text-slate-400 line-through'}`}>
+                        {INQUIRY_LIST_COLUMN_LABEL[k]}
+                      </span>
+                      <Toggle on={on} onChange={() => toggleColumn(k)}>
+                        {on ? '보임' : '숨김'}
+                      </Toggle>
+                      <button
+                        type="button"
+                        onClick={() => moveColumn(k, -1)}
+                        disabled={i === 0}
+                        aria-label={`${INQUIRY_LIST_COLUMN_LABEL[k]} 앞으로`}
+                        className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-300 text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-30"
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveColumn(k, 1)}
+                        disabled={i === columnKeys.length - 1}
+                        aria-label={`${INQUIRY_LIST_COLUMN_LABEL[k]} 뒤로`}
+                        className="inline-flex size-8 items-center justify-center rounded-lg border border-slate-300 text-[11px] text-slate-700 hover:bg-slate-50 disabled:opacity-30"
+                      >
+                        ▼
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ol>
+              <button
+                type="button"
+                onClick={() => setDraft((d) => ({ ...d, columnOrder: [...INQUIRY_LIST_COLUMN_KEYS], hiddenColumns: [] }))}
+                className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] text-slate-600 hover:bg-slate-50"
+              >
+                처음 순서로 되돌리기
+              </button>
             </>
           ) : null}
 
@@ -397,6 +465,27 @@ export function InquiryListDisplaySettingsModal({
                   })}
                 </ul>
               )}
+              <div className="space-y-2 border-t border-slate-100 pt-3">
+                <p className="text-fluid-xs font-semibold text-slate-900">유입경로 색</p>
+                <p className="text-[11px] text-slate-500">「유입」 칸 글자에 색을 칠해요. 숨고·미소·전화처럼 경로마다 구분할 때 써요.</p>
+                {sourceList.length === 0 ? (
+                  <p className="text-fluid-2xs text-slate-500">지금 목록에 유입경로가 없어요.</p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {sourceList.map((label) => {
+                      const cur = draft.sourceColors[label] ?? null;
+                      return (
+                        <li key={label} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2 py-1.5">
+                          <span className="w-20 shrink-0 truncate text-fluid-xs font-semibold text-slate-900" title={label}>
+                            {label}
+                          </span>
+                          <ColorDots label={`${label} 색`} value={cur} allowNone onChange={(c) => setSourceColor(label, c)} />
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </>
           ) : null}
 
@@ -427,6 +516,59 @@ export function InquiryListDisplaySettingsModal({
                 <Toggle on={draft.highlightNotes} onChange={(v) => setDraft((d) => ({ ...d, highlightNotes: v }))}>
                   {draft.highlightNotes ? '켜짐' : '꺼짐'}
                 </Toggle>
+              </div>
+              <div className="space-y-2 rounded-xl border border-slate-200 p-2.5">
+                <p className="text-fluid-xs font-semibold text-slate-900">큰 금액 건</p>
+                <p className="text-[11px] text-slate-500">총 금액이 이 이상이면 고객 칸에 색과 💰 표시를 해요. 비워 두면 꺼져요.</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    inputMode="numeric"
+                    value={amountText ? Number(amountText).toLocaleString('ko-KR') : ''}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^0-9]/g, '').slice(0, 9);
+                      setAmountText(digits);
+                      setDraft((d) => ({ ...d, amountRule: { ...d.amountRule, minWon: digits ? Number(digits) : 0 } }));
+                    }}
+                    placeholder="예: 500,000"
+                    aria-label="강조할 최소 금액(원)"
+                    className="min-h-8 w-32 rounded-lg border border-slate-300 px-2 text-right text-fluid-xs tabular-nums"
+                  />
+                  <span className="text-fluid-2xs text-slate-600">원 이상</span>
+                  {[300000, 500000, 1000000].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        setAmountText(String(n));
+                        setDraft((d) => ({ ...d, amountRule: { ...d.amountRule, minWon: n } }));
+                      }}
+                      className="rounded-full border border-slate-300 px-2 py-0.5 text-[11px] text-slate-600 hover:bg-slate-50"
+                    >
+                      {n / 10000}만
+                    </button>
+                  ))}
+                </div>
+                <ColorDots
+                  label="큰 금액 색"
+                  value={draft.amountRule.color}
+                  onChange={(c) => {
+                    if (c) setDraft((d) => ({ ...d, amountRule: { ...d.amountRule, color: c } }));
+                  }}
+                />
+                <Toggle on={draft.amountRule.bold} onChange={(v) => setDraft((d) => ({ ...d, amountRule: { ...d.amountRule, bold: v } }))}>
+                  <b>두껍게</b>
+                </Toggle>
+              </div>
+              <div className="space-y-2 rounded-xl border border-slate-200 p-2.5">
+                <p className="text-fluid-xs font-semibold text-slate-900">줄 간격</p>
+                <p className="text-[11px] text-slate-500">촘촘히 하면 한 화면에 더 많은 건이 보여요.</p>
+                <div className="flex flex-wrap gap-1">
+                  {(['compact', 'normal', 'relaxed'] as InquiryListDensity[]).map((k) => (
+                    <Toggle key={k} on={draft.density === k} onChange={() => setDraft((d) => ({ ...d, density: k }))}>
+                      {INQUIRY_LIST_DENSITY_LABEL[k]}
+                    </Toggle>
+                  ))}
+                </div>
               </div>
             </>
           ) : null}

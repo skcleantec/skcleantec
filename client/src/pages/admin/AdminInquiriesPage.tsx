@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect, Fragment, type ReactNode } from 'react';
 import { useStaffAppScrollPreserve } from '../../hooks/useStaffAppScrollPreserve';
 import { useModalScrollKeyboardAvoidance } from '../../hooks/useMobileInputVisibility';
 import { beginListRefresh, shouldShowListBlockingLoading } from '../../utils/listRefreshDisplay';
@@ -75,10 +75,10 @@ import { fetchInquiryListDisplay, saveInquiryListDisplay } from '../../api/inqui
 import {
   DEFAULT_INQUIRY_LIST_DISPLAY,
   matchInquiryRegionRule,
-  type InquiryListColumnKey,
+  normalizeInquiryColumnOrder,
   type InquiryListDisplaySettings,
 } from '@shared/inquiryListDisplay';
-import { regionRowBg, regionTextClass } from '../../utils/inquiryListHighlight';
+import { amountTextClass, regionRowBg, regionTextClass, sourceChipClass } from '../../utils/inquiryListHighlight';
 import { listInquiryLeadSources } from '../../api/inquiryLeadSources';
 import { PreferredDateCalendarModal } from '../../components/admin/PreferredDateCalendarModal';
 import {
@@ -997,37 +997,30 @@ export function AdminInquiriesPage() {
   const [listDisplayOpen, setListDisplayOpen] = useState(false);
   const [listDisplaySaving, setListDisplaySaving] = useState(false);
   const listTableWidthRem = (hasInspectionModule ? 90 : 84) + 12;
-  /** 목록 칸 — 보기 설정에서 숨긴 칸은 빼고, 남은 칸 비율을 다시 맞춘다 */
+  /** 목록 칸 — 보기 설정의 순서대로, 숨긴 칸은 빼고 남은 칸 비율을 다시 맞춘다 */
   const listColumns = useMemo(() => {
-    type Col = { key: 'createdAt' | 'actions' | InquiryListColumnKey; pct: number };
-    const base: Col[] = hasInspectionModule
-      ? [
-          { key: 'createdAt', pct: 7 }, { key: 'marketer', pct: 4 }, { key: 'service', pct: 4 }, { key: 'source', pct: 4 },
-          { key: 'customer', pct: 11 }, { key: 'phone', pct: 8 }, { key: 'address', pct: 10 }, { key: 'area', pct: 7 },
-          { key: 'preferredDate', pct: 6 }, { key: 'timeDistance', pct: 6 }, { key: 'status', pct: 6 }, { key: 'deposit', pct: 3 },
-          { key: 'notes', pct: 3 }, { key: 'photos', pct: 3 }, { key: 'inspection', pct: 5 }, { key: 'leader', pct: 7 },
-          { key: 'actions', pct: 13 },
-        ]
-      : [
-          { key: 'createdAt', pct: 8 }, { key: 'marketer', pct: 4 }, { key: 'service', pct: 4 }, { key: 'source', pct: 4 },
-          { key: 'customer', pct: 11 }, { key: 'phone', pct: 8 }, { key: 'address', pct: 10 }, { key: 'area', pct: 7 },
-          { key: 'preferredDate', pct: 7 }, { key: 'timeDistance', pct: 6 }, { key: 'status', pct: 7 }, { key: 'deposit', pct: 3 },
-          { key: 'notes', pct: 3 }, { key: 'photos', pct: 3 }, { key: 'leader', pct: 8 }, { key: 'actions', pct: 11 },
-        ];
+    const pct: Record<string, number> = hasInspectionModule
+      ? {
+          createdAt: 7, marketer: 4, service: 4, source: 4, customer: 11, phone: 8, address: 10, area: 7,
+          preferredDate: 6, timeDistance: 6, status: 6, deposit: 3, notes: 3, photos: 3, inspection: 5, leader: 7, actions: 13,
+        }
+      : {
+          createdAt: 8, marketer: 4, service: 4, source: 4, customer: 11, phone: 8, address: 10, area: 7,
+          preferredDate: 7, timeDistance: 6, status: 7, deposit: 3, notes: 3, photos: 3, inspection: 0, leader: 8, actions: 11,
+        };
     const hidden = new Set<string>(listDisplay.hiddenColumns);
-    const hiddenIdx: number[] = [];
-    base.forEach((c, i) => {
-      if (hidden.has(c.key)) hiddenIdx.push(i + 1);
-    });
-    const visible = base.filter((c) => !hidden.has(c.key));
-    const visPct = visible.reduce((a, c) => a + c.pct, 0) || 100;
-    const hideCss = hiddenIdx.length
-      ? hiddenIdx
-          .map((n) => `table[data-inq-list-table] > thead > tr > th:nth-child(${n}),table[data-inq-list-table] > tbody > tr > td:nth-child(${n})`)
-          .join(',') + '{display:none}'
+    const middle = normalizeInquiryColumnOrder(listDisplay.columnOrder).filter(
+      (k) => !hidden.has(k) && (k !== 'inspection' || hasInspectionModule),
+    );
+    const keys: string[] = ['createdAt', ...middle, 'actions'];
+    const visible = keys.map((key) => ({ key, pct: pct[key] ?? 4 }));
+    const visPct = visible.reduce((acc, c) => acc + c.pct, 0) || 100;
+    const pad = listDisplay.density === 'compact' ? '0px' : listDisplay.density === 'relaxed' ? '0.4rem' : '';
+    const densityCss = pad
+      ? `table[data-inq-list-table] > tbody > tr > td{padding-top:${pad};padding-bottom:${pad}}`
       : '';
-    return { visible, scale: 100 / visPct, widthRatio: Math.max(0.55, visPct / 100), hideCss };
-  }, [hasInspectionModule, listDisplay.hiddenColumns]);
+    return { keys, visible, scale: 100 / visPct, widthRatio: Math.max(0.55, visPct / 100), hideCss: densityCss };
+  }, [hasInspectionModule, listDisplay.hiddenColumns, listDisplay.columnOrder, listDisplay.density]);
   const listSoonCutoff = useMemo(() => {
     if (!listDisplay.soonDays) return null;
     const d = new Date();
@@ -1292,6 +1285,13 @@ export function AdminInquiriesPage() {
       if (k && k !== '-' && k.length <= 20) cnt.set(k, (cnt.get(k) ?? 0) + 1);
     }
     return [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }, [items]);
+  const listSourceOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const it of items) {
+      if (!isInquirySourceHiddenFromUi(it.source)) set.add(formatInquiryLeadPlatformLabel(it.source));
+    }
+    return [...set].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
   }, [items]);
   const listDisplayBrands = useMemo(() => {
     const sorted = [...operatingCompanies].sort(
@@ -4003,68 +4003,141 @@ export function AdminInquiriesPage() {
               </colgroup>
               <thead>
                 <tr className="bg-slate-50/85 border-b border-slate-200/60">
-                  <InquiryListSortTh
-                    label="접수일"
-                    field="createdAt"
-                    activeField={listSort.field}
-                    activeDir={listSort.dir}
-                    onSort={handleListSort}
-                    className="sticky left-0 z-10 border-r border-slate-200/60 bg-slate-50/90 px-1 py-1.5 text-center text-fluid-2xs font-semibold xl:px-1.5 2xl:text-fluid-xs"
-                  />
-                  <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs">접수자</th>
-                  <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs">서비스</th>
-                  <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs">유입</th>
-                  <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">고객</th>
-                  <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">연락처</th>
-                  <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">주소</th>
-                  <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-[12px]">
-                    평수
-                  </th>
-                  <InquiryListSortTh
-                    label="예약일"
-                    field="preferredDate"
-                    activeField={listSort.field}
-                    activeDir={listSort.dir}
-                    onSort={handleListSort}
-                    className="px-1 py-1.5 text-center text-fluid-2xs font-semibold xl:px-1.5 2xl:text-fluid-xs"
-                  />
-                  <th
-                    className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs"
-                    title="희망 시간대 · 인천 주안 기준 직선거리"
-                  >
-                    시간·거리
-                  </th>
-                  <InquiryListSortTh
-                    label="상태"
-                    field="status"
-                    activeField={listSort.field}
-                    activeDir={listSort.dir}
-                    onSort={handleListSort}
-                    className="px-1 py-1.5 text-center text-fluid-2xs font-semibold xl:px-1.5 2xl:text-fluid-xs"
-                  />
-                  <th
-                    className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs"
-                    title="예약금 있음 O · 없음 X · 미정 —"
-                  >
-                    예약금
-                  </th>
-                  <th
-                    className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs"
-                    title="고객 발주 특이사항"
-                  >
-                    <span className="line-clamp-2 break-keep leading-tight">특이사항</span>
-                  </th>
-                  <th
-                    className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs"
-                    title="발주서 고객 첨부 사진"
-                  >
-                    <span className="line-clamp-2 break-keep leading-tight">사진첨부</span>
-                  </th>
-                  {hasInspectionModule ? (
-                    <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">현장검수</th>
-                  ) : null}
-                  <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">팀장</th>
-                  <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">작업</th>
+                  {(() => {
+                    const headCells: Record<string, ReactNode> = {
+                      createdAt: (
+                        <Fragment key="createdAt">
+                          <InquiryListSortTh
+                            label="접수일"
+                            field="createdAt"
+                            activeField={listSort.field}
+                            activeDir={listSort.dir}
+                            onSort={handleListSort}
+                            className="sticky left-0 z-10 border-r border-slate-200/60 bg-slate-50/90 px-1 py-1.5 text-center text-fluid-2xs font-semibold xl:px-1.5 2xl:text-fluid-xs"
+                          />
+                        </Fragment>
+                      ),
+                      marketer: (
+                        <Fragment key="marketer">
+                          <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs">접수자</th>
+                        </Fragment>
+                      ),
+                      service: (
+                        <Fragment key="service">
+                          <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs">서비스</th>
+                        </Fragment>
+                      ),
+                      source: (
+                        <Fragment key="source">
+                          <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs">유입</th>
+                        </Fragment>
+                      ),
+                      customer: (
+                        <Fragment key="customer">
+                          <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">고객</th>
+                        </Fragment>
+                      ),
+                      phone: (
+                        <Fragment key="phone">
+                          <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">연락처</th>
+                        </Fragment>
+                      ),
+                      address: (
+                        <Fragment key="address">
+                          <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">주소</th>
+                        </Fragment>
+                      ),
+                      area: (
+                        <Fragment key="area">
+                          <th className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-[12px]">
+                            평수
+                          </th>
+                        </Fragment>
+                      ),
+                      preferredDate: (
+                        <Fragment key="preferredDate">
+                          <InquiryListSortTh
+                            label="예약일"
+                            field="preferredDate"
+                            activeField={listSort.field}
+                            activeDir={listSort.dir}
+                            onSort={handleListSort}
+                            className="px-1 py-1.5 text-center text-fluid-2xs font-semibold xl:px-1.5 2xl:text-fluid-xs"
+                          />
+                        </Fragment>
+                      ),
+                      timeDistance: (
+                        <Fragment key="timeDistance">
+                          <th
+                            className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs"
+                            title="희망 시간대 · 인천 주안 기준 직선거리"
+                          >
+                            시간·거리
+                          </th>
+                        </Fragment>
+                      ),
+                      status: (
+                        <Fragment key="status">
+                          <InquiryListSortTh
+                            label="상태"
+                            field="status"
+                            activeField={listSort.field}
+                            activeDir={listSort.dir}
+                            onSort={handleListSort}
+                            className="px-1 py-1.5 text-center text-fluid-2xs font-semibold xl:px-1.5 2xl:text-fluid-xs"
+                          />
+                        </Fragment>
+                      ),
+                      deposit: (
+                        <Fragment key="deposit">
+                          <th
+                            className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs"
+                            title="예약금 있음 O · 없음 X · 미정 —"
+                          >
+                            예약금
+                          </th>
+                        </Fragment>
+                      ),
+                      notes: (
+                        <Fragment key="notes">
+                          <th
+                            className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs"
+                            title="고객 발주 특이사항"
+                          >
+                            <span className="line-clamp-2 break-keep leading-tight">특이사항</span>
+                          </th>
+                        </Fragment>
+                      ),
+                      photos: (
+                        <Fragment key="photos">
+                          <th
+                            className="px-0.5 py-1.5 text-center text-[11px] font-semibold leading-tight text-slate-500 xl:px-1 2xl:text-fluid-xs"
+                            title="발주서 고객 첨부 사진"
+                          >
+                            <span className="line-clamp-2 break-keep leading-tight">사진첨부</span>
+                          </th>
+                        </Fragment>
+                      ),
+                      inspection: (
+                        <Fragment key="inspection">
+                          {hasInspectionModule ? (
+                            <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">현장검수</th>
+                          ) : null}
+                        </Fragment>
+                      ),
+                      leader: (
+                        <Fragment key="leader">
+                          <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">팀장</th>
+                        </Fragment>
+                      ),
+                      actions: (
+                        <Fragment key="actions">
+                          <th className="px-1 py-1.5 text-center text-fluid-2xs font-semibold text-slate-500 xl:px-1.5 2xl:text-fluid-xs">작업</th>
+                        </Fragment>
+                      ),
+                    };
+                    return listColumns.keys.map((k) => headCells[k]);
+                  })()}
                 </tr>
               </thead>
               <tbody>
@@ -4136,6 +4209,11 @@ export function AdminInquiriesPage() {
                     item.status === 'RECEIVED' &&
                     item.assignments.length === 0;
                   const notesHot = listDisplay.highlightNotes && inquiryListHasCustomerSpecialNotes(item);
+                  const sourceLabel = !isInquirySourceHiddenFromUi(item.source) ? formatInquiryLeadPlatformLabel(item.source) : '—';
+                  const sourceColor = listDisplay.sourceColors[sourceLabel] ?? null;
+                  const itemTotalWon = item.serviceTotalAmount ?? item.orderForm?.totalAmount ?? null;
+                  const amountHot =
+                    listDisplay.amountRule.minWon > 0 && itemTotalWon != null && itemTotalWon >= listDisplay.amountRule.minWon;
                   return (
                   <tr
                     key={item.id}
@@ -4143,401 +4221,477 @@ export function AdminInquiriesPage() {
                     onClick={() => openEdit(item)}
                     title={inquiryListPinRowTitle(item)}
                   >
-                    <td
-                      className={`sticky left-0 z-10 min-w-0 align-middle px-1 py-0.5 text-slate-700 xl:px-1.5 ${stickyBg} ${stickyR} ${pBorder} ${pinStyle.stickyLeft} ${stickyHover}`}
-                    >
-                      <span className="block leading-tight tabular-nums text-fluid-2xs xl:text-fluid-xs">
-                        {formatDateCompactWithWeekday(item.createdAt)}
-                      </span>
-                      {item.inquiryNumber ? (
-                        <span className="mt-0.5 block truncate text-fluid-2xs tabular-nums text-slate-500 xl:text-fluid-xs">
-                          {item.inquiryNumber}
-                        </span>
-                      ) : null}
-                      {item.operatingCompany ? (
-                        <span className="mt-0.5 block">
-                          <OperatingCompanyBadge company={item.operatingCompany} vividColorKey={brandVividColor(item.operatingCompany)} />
-                        </span>
-                      ) : null}
-                      {item.tenantShare ? (
-                        <span className="mt-0.5 block">
-                          <TenantInquiryShareBadge share={item.tenantShare} compact />
-                        </span>
-                      ) : null}
-                      {item.dbListing ? (
-                        <span className="mt-0.5 block">
-                          <InquiryDbMarketplaceBadge dbListing={item.dbListing} iconOnly />
-                        </span>
-                      ) : null}
-                    </td>
-                    <td
-                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center text-[9px] leading-snug text-slate-600 break-keep whitespace-normal xl:text-[11px] ${pBorder}`}
-                    >
-                      <InquiryListMarketerDisplay item={item} />
-                    </td>
-                    <td
-                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center text-[11px] font-medium leading-tight xl:text-fluid-2xs ${pBorder} ${
-                        inquiryListServiceKindLabel(item) === '에어컨'
-                          ? 'text-sky-800'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      {inquiryListServiceKindLabel(item)}
-                    </td>
-                    <td
-                      className={`min-w-0 truncate px-0.5 py-0.5 align-middle text-center text-[11px] leading-tight text-slate-600 xl:px-1 xl:text-fluid-2xs ${pBorder}`}
-                      title={formatInquiryLeadPlatformLabel(item.source)}
-                    >
-                      {!isInquirySourceHiddenFromUi(item.source)
-                        ? formatInquiryLeadPlatformLabel(item.source)
-                        : '—'}
-                    </td>
-                    <td
-                      className={`min-w-0 px-1 py-0.5 align-middle text-center text-fluid-2xs xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
-                      title={`${item.customerName}${item.claimMemo ? ' (클레임)' : ''}`}
-                    >
-                      <div className="mx-auto flex min-w-0 max-w-full flex-col items-center leading-snug">
-                        <div className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-0.5 gap-y-0">
-                          <CustomerNameWithInternalTone
-                            name={item.customerName}
-                            tone={item.internalCustomerTone}
-                            viewerRole={me?.role}
-                            nameClassName="break-keep font-medium text-slate-900"
-                          />
-                          {item.claimMemo ? (
-                            <span className="shrink-0 text-orange-600" title={item.claimMemo}>
-                              ●
-                            </span>
-                          ) : null}
-                        </div>
-                        {item.scheduleMemo?.trim() ? (
-                          <div
-                            className="mt-0.5 max-w-full break-keep text-fluid-2xs font-normal leading-snug text-slate-500"
-                            title={item.scheduleMemo}
-                          >
-                            {item.scheduleMemo}
-                          </div>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td
-                      className={`min-w-0 whitespace-nowrap px-1 py-0.5 align-middle text-center text-fluid-2xs tabular-nums text-slate-700 xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
-                      title={item.customerPhone}
-                    >
-                      {phoneLine}
-                    </td>
-                    <td
-                      className={`min-w-0 px-1 py-0.5 align-middle text-center text-fluid-2xs leading-snug text-slate-600 xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
-                      title={inquiryListAddressFull(item.address, item.addressDetail)}
-                    >
-                      <span className={`block break-keep ${regionTextClass(regionRule)}`}>{addressListShortSiGu(item.address)}</span>
-                    </td>
-                    <td
-                      className={`min-w-[6.75rem] px-0.5 py-0.5 align-middle text-center text-[11px] leading-tight tabular-nums text-slate-600 xl:min-w-[7.5rem] xl:px-1 xl:py-0.5 2xl:text-[12px] ${pBorder}`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <InquiryListQuickEditTrigger
-                        label="평수·방"
-                        onClick={() => setListQuickEdit({ field: 'area', item })}
-                      >
-                        <span
-                          className="flex w-full flex-col items-center justify-center gap-0 leading-tight"
-                          title={formatInquiryAreaKoLine(item)}
-                        >
-                          {/* 1줄: 평수·원/투룸 — 말줄임 금지 */}
-                          <span className="whitespace-nowrap break-keep">
-                            {formatInquiryListAreaOrServiceLabel(item, { oneRoomLabel })}
-                          </span>
-                          {/* 2줄: 구조 compact 만 말줄임 */}
-                          <OneRoomStructureChips
-                            compact
-                            className="max-w-full"
-                            isOneRoom={item.isOneRoom}
-                            oneRoomLoft={item.oneRoomLoft}
-                            oneRoomSlidingPartition={item.oneRoomSlidingPartition}
-                            structureBalconyNonExpanded={item.structureBalconyNonExpanded}
-                            structurePartitionWall={item.structurePartitionWall}
-                            structureOutdoorTerrace={item.structureOutdoorTerrace}
-                            createdAt={item.createdAt}
-                          />
-                        </span>
-                      </InquiryListQuickEditTrigger>
-                    </td>
-                    <td
-                      className={`min-w-0 truncate px-1 py-0.5 align-middle text-center xl:px-1.5 ${dateSoon ? 'bg-red-50 font-bold text-red-700' : 'text-slate-600'} ${pBorder}`}
-                      onClick={(e) => e.stopPropagation()}
-                      title={dateSoon ? `예약일이 ${listDisplay.soonDays}일 안이에요` : undefined}
-                    >
-                      <InquiryListQuickEditTrigger
-                        label="예약일"
-                        onClick={() => setListQuickEdit({ field: 'date', item })}
-                      >
-                        <span className="block leading-tight tabular-nums text-fluid-2xs xl:text-fluid-xs">
-                          {formatDateCompactWithWeekday(item.preferredDate)}
-                        </span>
-                      </InquiryListQuickEditTrigger>
-                    </td>
-                    <td
-                      className={`min-w-0 truncate px-1 py-0.5 align-middle text-center text-slate-600 xl:px-1.5 ${pBorder}`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <InquiryListQuickEditTrigger
-                        label="시간"
-                        onClick={() => setListQuickEdit({ field: 'time', item })}
-                        className="block"
-                      >
-                        <span className="block leading-tight text-fluid-2xs xl:text-fluid-xs">
-                          {item.preferredTime ? shortTimeSlotLabelForTenant(item.preferredTime) : '-'}
-                        </span>
-                        <span className="mt-0.5 block truncate text-fluid-2xs tabular-nums text-slate-500 pointer-events-none">
-                          {formatDistanceFromJuan(item)}
-                        </span>
-                      </InquiryListQuickEditTrigger>
-                    </td>
-                    <td className={`min-w-0 px-1 py-0.5 align-middle text-center xl:px-1.5 ${pBorder}`} onClick={(e) => e.stopPropagation()}>
-                      <StatusQuickPicker
-                        value={item.status}
-                        onChange={(next) => handleStatusChange(item.id, next)}
-                        disabled={saving}
-                        compact
-                      />
-                      {isInquiryLinkedOrderFormPendingSubmit(item) && item.status !== 'ORDER_FORM_PENDING' ? (
-                        <span
-                          className="mt-0.5 block text-center text-fluid-2xs text-slate-500 xl:text-fluid-xs"
-                          title="발주서 목록과 동일: 고객 제출 전"
-                        >
-                          발주서 · 미제출
-                        </span>
-                      ) : null}
-                      {item.profOptionsAmountReviewPending || item.profOptionsAmountReviewCompleted ? (
-                        <div className="mt-1 flex justify-center">
-                          <InquiryProfOptionsReviewListBadge item={item} />
-                        </div>
-                      ) : null}
-                    </td>
-                    <td
-                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${pBorder}`}
-                      title={
-                        inquiryDepositPresence(item) === 'yes'
-                          ? '예약금 있음'
-                          : inquiryDepositPresence(item) === 'no'
-                            ? '예약금 없음'
-                            : '예약금 미정'
-                      }
-                    >
-                      <InquiryListDepositMark item={item} />
-                    </td>
-                    <td
-                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-100' : ''} ${pBorder}`}
-                      title={
-                        inquiryListHasCustomerSpecialNotes(item)
-                          ? '고객 발주 특이사항 있음'
-                          : '고객 발주 특이사항 없음'
-                      }
-                    >
-                      <InquiryListAttachmentOx
-                        yes={inquiryListHasCustomerSpecialNotes(item)}
-                        shortLabel="특이사항"
-                      />
-                    </td>
-                    <td
-                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${pBorder}`}
-                      title={
-                        inquiryListHasOrderFormPhotos(item.orderFormPhotoCount)
-                          ? `발주서 첨부 사진 ${item.orderFormPhotoCount ?? 0}장`
-                          : '발주서 첨부 사진 없음'
-                      }
-                    >
-                      <InquiryListAttachmentOx
-                        yes={inquiryListHasOrderFormPhotos(item.orderFormPhotoCount)}
-                        shortLabel="사진첨부"
-                      />
-                    </td>
-                    {hasInspectionModule ? (
-                      <td className={`min-w-0 px-1 py-0.5 align-middle text-center xl:px-1.5 ${pBorder}`}>
-                        <InspectionProgressBadge summary={item.inspectionSummary} variant="list" />
-                      </td>
-                    ) : null}
-                    <td
-                      className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-100' : ''} ${pBorder}`}
-                      onClick={(e) => e.stopPropagation()}
-                      title={leaderMissing ? '접수됐는데 팀장이 아직 없어요' : undefined}
-                    >
-                      <select
-                        value={item.assignments[0]?.teamLeader?.id ?? ''}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          if (v) handleAssign(item.id, v);
-                        }}
-                        disabled={
-                          assigningId === item.id ||
-                          item.status === 'PENDING' ||
-                          item.status === 'DEPOSIT_PENDING' ||
-                          item.status === 'DEPOSIT_COMPLETED' ||
-                          item.status === 'ORDER_FORM_PENDING' ||
-                          item.status === 'ON_HOLD'
-                        }
-                        title={
-                          formatInquiryTeamSummary(item) +
-                          (isInquiryLinkedOrderFormPendingSubmit(item)
-                            ? ' · 발주서 링크는 발급됐으나 고객 미제출입니다. 고객이 제출하면 분배할 수 있습니다.'
-                            : item.status === 'PENDING' || item.status === 'DEPOSIT_COMPLETED'
-                              ? ' · 대기·입금완료 건은 발주서 연결·고객 제출 후 분배할 수 있습니다.'
-                              : item.status === 'DEPOSIT_PENDING'
-                                ? ' · 입금대기 건은 입금 완료·발주서 생성 후 분배할 수 있습니다.'
-                                : item.status === 'ON_HOLD'
-                                  ? ' · 보류 건에는 분배할 수 없습니다.'
-                                  : '')
-                        }
-                        className="w-full min-w-0 max-w-full rounded-lg border border-slate-200 px-1 py-0.5 text-fluid-2xs focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-300 bg-white"
-                      >
-                        <option value="">미배정</option>
-                        {filterableTeamLeaders.map((tl) => (
-                          <option key={tl.id} value={tl.id}>
-                            {formatAssignableUserLabel(tl)}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td
-                      className={`min-w-0 align-middle px-1 py-0.5 xl:px-1.5 ${pBorder} ${pinStyle.stickyRight}`}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="flex flex-wrap content-start items-center justify-start gap-1">
-                        {item.status === 'DEPOSIT_PENDING' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleStatusChange(item.id, 'DEPOSIT_COMPLETED');
-                              }}
-                              disabled={saving}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-sky-700`}
+                    {(() => {
+                      const rowCells: Record<string, ReactNode> = {
+                        createdAt: (
+                          <Fragment key="createdAt">
+                            <td
+                              className={`sticky left-0 z-10 min-w-0 align-middle px-1 py-0.5 text-slate-700 xl:px-1.5 ${stickyBg} ${stickyR} ${pBorder} ${pinStyle.stickyLeft} ${stickyHover}`}
                             >
-                              입금완료
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openEdit(item)}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-blue-600`}
+                              <span className="block leading-tight tabular-nums text-fluid-2xs xl:text-fluid-xs">
+                                {formatDateCompactWithWeekday(item.createdAt)}
+                              </span>
+                              {item.inquiryNumber ? (
+                                <span className="mt-0.5 block truncate text-fluid-2xs tabular-nums text-slate-500 xl:text-fluid-xs">
+                                  {item.inquiryNumber}
+                                </span>
+                              ) : null}
+                              {item.operatingCompany ? (
+                                <span className="mt-0.5 block">
+                                  <OperatingCompanyBadge company={item.operatingCompany} vividColorKey={brandVividColor(item.operatingCompany)} />
+                                </span>
+                              ) : null}
+                              {item.tenantShare ? (
+                                <span className="mt-0.5 block">
+                                  <TenantInquiryShareBadge share={item.tenantShare} compact />
+                                </span>
+                              ) : null}
+                              {item.dbListing ? (
+                                <span className="mt-0.5 block">
+                                  <InquiryDbMarketplaceBadge dbListing={item.dbListing} iconOnly />
+                                </span>
+                              ) : null}
+                            </td>
+                          </Fragment>
+                        ),
+                        marketer: (
+                          <Fragment key="marketer">
+                            <td
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center text-[9px] leading-snug text-slate-600 break-keep whitespace-normal xl:text-[11px] ${pBorder}`}
                             >
-                              메모
-                            </button>
-                            {canDeleteInquiry && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(item)}
-                                className={`${INQUIRY_LIST_ACTION_BTN} text-red-600`}
+                              <InquiryListMarketerDisplay item={item} />
+                            </td>
+                          </Fragment>
+                        ),
+                        service: (
+                          <Fragment key="service">
+                            <td
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center text-[11px] font-medium leading-tight xl:text-fluid-2xs ${pBorder} ${
+                                inquiryListServiceKindLabel(item) === '에어컨'
+                                  ? 'text-sky-800'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              {inquiryListServiceKindLabel(item)}
+                            </td>
+                          </Fragment>
+                        ),
+                        source: (
+                          <Fragment key="source">
+                            <td
+                              className={`min-w-0 truncate px-0.5 py-0.5 align-middle text-center text-[11px] leading-tight text-slate-600 xl:px-1 xl:text-fluid-2xs ${pBorder}`}
+                              title={formatInquiryLeadPlatformLabel(item.source)}
+                            >
+                              <span className={sourceChipClass(sourceColor)}>{sourceLabel}</span>
+                            </td>
+                          </Fragment>
+                        ),
+                        customer: (
+                          <Fragment key="customer">
+                            <td
+                              className={`min-w-0 px-1 py-0.5 align-middle text-center text-fluid-2xs xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
+                              title={`${item.customerName}${item.claimMemo ? ' (클레임)' : ''}${amountHot ? ` · 총 ${itemTotalWon!.toLocaleString('ko-KR')}원` : ''}`}
+                            >
+                              <div className="mx-auto flex min-w-0 max-w-full flex-col items-center leading-snug">
+                                <div className="inline-flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-0.5 gap-y-0">
+                                  <CustomerNameWithInternalTone
+                                    name={item.customerName}
+                                    tone={item.internalCustomerTone}
+                                    viewerRole={me?.role}
+                                    nameClassName={`break-keep font-medium ${amountHot ? amountTextClass(listDisplay.amountRule.color, listDisplay.amountRule.bold) : 'text-slate-900'}`}
+                                  />
+                                  {amountHot ? (
+                                    <span className="shrink-0" aria-label="큰 금액">
+                                      💰
+                                    </span>
+                                  ) : null}
+                                  {item.claimMemo ? (
+                                    <span className="shrink-0 text-orange-600" title={item.claimMemo}>
+                                      ●
+                                    </span>
+                                  ) : null}
+                                </div>
+                                {item.scheduleMemo?.trim() ? (
+                                  <div
+                                    className="mt-0.5 max-w-full break-keep text-fluid-2xs font-normal leading-snug text-slate-500"
+                                    title={item.scheduleMemo}
+                                  >
+                                    {item.scheduleMemo}
+                                  </div>
+                                ) : null}
+                              </div>
+                            </td>
+                          </Fragment>
+                        ),
+                        phone: (
+                          <Fragment key="phone">
+                            <td
+                              className={`min-w-0 whitespace-nowrap px-1 py-0.5 align-middle text-center text-fluid-2xs tabular-nums text-slate-700 xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
+                              title={item.customerPhone}
+                            >
+                              {phoneLine}
+                            </td>
+                          </Fragment>
+                        ),
+                        address: (
+                          <Fragment key="address">
+                            <td
+                              className={`min-w-0 px-1 py-0.5 align-middle text-center text-fluid-2xs leading-snug text-slate-600 xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
+                              title={inquiryListAddressFull(item.address, item.addressDetail)}
+                            >
+                              <span className={`block break-keep ${regionTextClass(regionRule)}`}>{addressListShortSiGu(item.address)}</span>
+                            </td>
+                          </Fragment>
+                        ),
+                        area: (
+                          <Fragment key="area">
+                            <td
+                              className={`min-w-[6.75rem] px-0.5 py-0.5 align-middle text-center text-[11px] leading-tight tabular-nums text-slate-600 xl:min-w-[7.5rem] xl:px-1 xl:py-0.5 2xl:text-[12px] ${pBorder}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <InquiryListQuickEditTrigger
+                                label="평수·방"
+                                onClick={() => setListQuickEdit({ field: 'area', item })}
                               >
-                                삭제
-                              </button>
-                            )}
-                          </>
-                        ) : item.status === 'ORDER_FORM_PENDING' ? (
-                          renderOrderFormPendingRowActions(item)
-                        ) : item.status === 'DEPOSIT_COMPLETED' ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate(
-                                  `/admin/inquiries/order-issue?pendingInquiryId=${encodeURIComponent(item.id)}`
-                                );
-                              }}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-blue-700`}
+                                <span
+                                  className="flex w-full flex-col items-center justify-center gap-0 leading-tight"
+                                  title={formatInquiryAreaKoLine(item)}
+                                >
+                                  {/* 1줄: 평수·원/투룸 — 말줄임 금지 */}
+                                  <span className="whitespace-nowrap break-keep">
+                                    {formatInquiryListAreaOrServiceLabel(item, { oneRoomLabel })}
+                                  </span>
+                                  {/* 2줄: 구조 compact 만 말줄임 */}
+                                  <OneRoomStructureChips
+                                    compact
+                                    className="max-w-full"
+                                    isOneRoom={item.isOneRoom}
+                                    oneRoomLoft={item.oneRoomLoft}
+                                    oneRoomSlidingPartition={item.oneRoomSlidingPartition}
+                                    structureBalconyNonExpanded={item.structureBalconyNonExpanded}
+                                    structurePartitionWall={item.structurePartitionWall}
+                                    structureOutdoorTerrace={item.structureOutdoorTerrace}
+                                    createdAt={item.createdAt}
+                                  />
+                                </span>
+                              </InquiryListQuickEditTrigger>
+                            </td>
+                          </Fragment>
+                        ),
+                        preferredDate: (
+                          <Fragment key="preferredDate">
+                            <td
+                              className={`min-w-0 truncate px-1 py-0.5 align-middle text-center xl:px-1.5 ${dateSoon ? 'bg-red-50 font-bold text-red-700' : 'text-slate-600'} ${pBorder}`}
+                              onClick={(e) => e.stopPropagation()}
+                              title={dateSoon ? `예약일이 ${listDisplay.soonDays}일 안이에요` : undefined}
                             >
-                              발주서
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openListIntakeEditModal(item)}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-blue-600`}
-                            >
-                              수정
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleCancelInquiry(item)}
-                              disabled={saving}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-slate-700`}
-                            >
-                              취소
-                            </button>
-                            {canDeleteInquiry && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(item)}
-                                className={`${INQUIRY_LIST_ACTION_BTN} text-red-600`}
+                              <InquiryListQuickEditTrigger
+                                label="예약일"
+                                onClick={() => setListQuickEdit({ field: 'date', item })}
                               >
-                                삭제
-                              </button>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            {(item.status === 'PENDING' || item.status === 'DEPOSIT_COMPLETED') && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  navigate(
-                                    `/admin/inquiries/order-issue?pendingInquiryId=${encodeURIComponent(item.id)}`
-                                  );
+                                <span className="block leading-tight tabular-nums text-fluid-2xs xl:text-fluid-xs">
+                                  {formatDateCompactWithWeekday(item.preferredDate)}
+                                </span>
+                              </InquiryListQuickEditTrigger>
+                            </td>
+                          </Fragment>
+                        ),
+                        timeDistance: (
+                          <Fragment key="timeDistance">
+                            <td
+                              className={`min-w-0 truncate px-1 py-0.5 align-middle text-center text-slate-600 xl:px-1.5 ${pBorder}`}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <InquiryListQuickEditTrigger
+                                label="시간"
+                                onClick={() => setListQuickEdit({ field: 'time', item })}
+                                className="block"
+                              >
+                                <span className="block leading-tight text-fluid-2xs xl:text-fluid-xs">
+                                  {item.preferredTime ? shortTimeSlotLabelForTenant(item.preferredTime) : '-'}
+                                </span>
+                                <span className="mt-0.5 block truncate text-fluid-2xs tabular-nums text-slate-500 pointer-events-none">
+                                  {formatDistanceFromJuan(item)}
+                                </span>
+                              </InquiryListQuickEditTrigger>
+                            </td>
+                          </Fragment>
+                        ),
+                        status: (
+                          <Fragment key="status">
+                            <td className={`min-w-0 px-1 py-0.5 align-middle text-center xl:px-1.5 ${pBorder}`} onClick={(e) => e.stopPropagation()}>
+                              <StatusQuickPicker
+                                value={item.status}
+                                onChange={(next) => handleStatusChange(item.id, next)}
+                                disabled={saving}
+                                compact
+                              />
+                              {isInquiryLinkedOrderFormPendingSubmit(item) && item.status !== 'ORDER_FORM_PENDING' ? (
+                                <span
+                                  className="mt-0.5 block text-center text-fluid-2xs text-slate-500 xl:text-fluid-xs"
+                                  title="발주서 목록과 동일: 고객 제출 전"
+                                >
+                                  발주서 · 미제출
+                                </span>
+                              ) : null}
+                              {item.profOptionsAmountReviewPending || item.profOptionsAmountReviewCompleted ? (
+                                <div className="mt-1 flex justify-center">
+                                  <InquiryProfOptionsReviewListBadge item={item} />
+                                </div>
+                              ) : null}
+                            </td>
+                          </Fragment>
+                        ),
+                        deposit: (
+                          <Fragment key="deposit">
+                            <td
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${pBorder}`}
+                              title={
+                                inquiryDepositPresence(item) === 'yes'
+                                  ? '예약금 있음'
+                                  : inquiryDepositPresence(item) === 'no'
+                                    ? '예약금 없음'
+                                    : '예약금 미정'
+                              }
+                            >
+                              <InquiryListDepositMark item={item} />
+                            </td>
+                          </Fragment>
+                        ),
+                        notes: (
+                          <Fragment key="notes">
+                            <td
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-100' : ''} ${pBorder}`}
+                              title={
+                                inquiryListHasCustomerSpecialNotes(item)
+                                  ? '고객 발주 특이사항 있음'
+                                  : '고객 발주 특이사항 없음'
+                              }
+                            >
+                              <InquiryListAttachmentOx
+                                yes={inquiryListHasCustomerSpecialNotes(item)}
+                                shortLabel="특이사항"
+                              />
+                            </td>
+                          </Fragment>
+                        ),
+                        photos: (
+                          <Fragment key="photos">
+                            <td
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${pBorder}`}
+                              title={
+                                inquiryListHasOrderFormPhotos(item.orderFormPhotoCount)
+                                  ? `발주서 첨부 사진 ${item.orderFormPhotoCount ?? 0}장`
+                                  : '발주서 첨부 사진 없음'
+                              }
+                            >
+                              <InquiryListAttachmentOx
+                                yes={inquiryListHasOrderFormPhotos(item.orderFormPhotoCount)}
+                                shortLabel="사진첨부"
+                              />
+                            </td>
+                          </Fragment>
+                        ),
+                        inspection: (
+                          <Fragment key="inspection">
+                            {hasInspectionModule ? (
+                              <td className={`min-w-0 px-1 py-0.5 align-middle text-center xl:px-1.5 ${pBorder}`}>
+                                <InspectionProgressBadge summary={item.inspectionSummary} variant="list" />
+                              </td>
+                            ) : null}
+                          </Fragment>
+                        ),
+                        leader: (
+                          <Fragment key="leader">
+                            <td
+                              className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-100' : ''} ${pBorder}`}
+                              onClick={(e) => e.stopPropagation()}
+                              title={leaderMissing ? '접수됐는데 팀장이 아직 없어요' : undefined}
+                            >
+                              <select
+                                value={item.assignments[0]?.teamLeader?.id ?? ''}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  if (v) handleAssign(item.id, v);
                                 }}
-                                className={`${INQUIRY_LIST_ACTION_BTN} text-blue-700`}
+                                disabled={
+                                  assigningId === item.id ||
+                                  item.status === 'PENDING' ||
+                                  item.status === 'DEPOSIT_PENDING' ||
+                                  item.status === 'DEPOSIT_COMPLETED' ||
+                                  item.status === 'ORDER_FORM_PENDING' ||
+                                  item.status === 'ON_HOLD'
+                                }
+                                title={
+                                  formatInquiryTeamSummary(item) +
+                                  (isInquiryLinkedOrderFormPendingSubmit(item)
+                                    ? ' · 발주서 링크는 발급됐으나 고객 미제출입니다. 고객이 제출하면 분배할 수 있습니다.'
+                                    : item.status === 'PENDING' || item.status === 'DEPOSIT_COMPLETED'
+                                      ? ' · 대기·입금완료 건은 발주서 연결·고객 제출 후 분배할 수 있습니다.'
+                                      : item.status === 'DEPOSIT_PENDING'
+                                        ? ' · 입금대기 건은 입금 완료·발주서 생성 후 분배할 수 있습니다.'
+                                        : item.status === 'ON_HOLD'
+                                          ? ' · 보류 건에는 분배할 수 없습니다.'
+                                          : '')
+                                }
+                                className="w-full min-w-0 max-w-full rounded-lg border border-slate-200 px-1 py-0.5 text-fluid-2xs focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-300 bg-white"
                               >
-                                발주서
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openEdit(item)}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-blue-600`}
+                                <option value="">미배정</option>
+                                {filterableTeamLeaders.map((tl) => (
+                                  <option key={tl.id} value={tl.id}>
+                                    {formatAssignableUserLabel(tl)}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                          </Fragment>
+                        ),
+                        actions: (
+                          <Fragment key="actions">
+                            <td
+                              className={`min-w-0 align-middle px-1 py-0.5 xl:px-1.5 ${pBorder} ${pinStyle.stickyRight}`}
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              상세
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openClaim(item)}
-                              className={`${INQUIRY_LIST_ACTION_BTN} text-orange-600`}
-                            >
-                              클레임
-                            </button>
-                            {item.status !== 'CANCELLED' && (
-                              <button
-                                type="button"
-                                onClick={() => handleCancelInquiry(item)}
-                                disabled={saving}
-                                className={`${INQUIRY_LIST_ACTION_BTN} text-slate-700`}
-                              >
-                                취소
-                              </button>
-                            )}
-                            {canDeleteInquiry && (
-                              <button
-                                type="button"
-                                onClick={() => setDeleteTarget(item)}
-                                className={`${INQUIRY_LIST_ACTION_BTN} text-red-600`}
-                              >
-                                삭제
-                              </button>
-                            )}
-                            {item.status === 'CS_PROCESSING' && (
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(item.id, 'COMPLETED')}
-                                disabled={saving}
-                                className={`${INQUIRY_LIST_ACTION_BTN} text-green-600`}
-                              >
-                                완료
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </td>
+                              <div className="flex flex-wrap content-start items-center justify-start gap-1">
+                                {item.status === 'DEPOSIT_PENDING' ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleStatusChange(item.id, 'DEPOSIT_COMPLETED');
+                                      }}
+                                      disabled={saving}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-sky-700`}
+                                    >
+                                      입금완료
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openEdit(item)}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-blue-600`}
+                                    >
+                                      메모
+                                    </button>
+                                    {canDeleteInquiry && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteTarget(item)}
+                                        className={`${INQUIRY_LIST_ACTION_BTN} text-red-600`}
+                                      >
+                                        삭제
+                                      </button>
+                                    )}
+                                  </>
+                                ) : item.status === 'ORDER_FORM_PENDING' ? (
+                                  renderOrderFormPendingRowActions(item)
+                                ) : item.status === 'DEPOSIT_COMPLETED' ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        navigate(
+                                          `/admin/inquiries/order-issue?pendingInquiryId=${encodeURIComponent(item.id)}`
+                                        );
+                                      }}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-blue-700`}
+                                    >
+                                      발주서
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openListIntakeEditModal(item)}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-blue-600`}
+                                    >
+                                      수정
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCancelInquiry(item)}
+                                      disabled={saving}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-slate-700`}
+                                    >
+                                      취소
+                                    </button>
+                                    {canDeleteInquiry && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteTarget(item)}
+                                        className={`${INQUIRY_LIST_ACTION_BTN} text-red-600`}
+                                      >
+                                        삭제
+                                      </button>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    {(item.status === 'PENDING' || item.status === 'DEPOSIT_COMPLETED') && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          navigate(
+                                            `/admin/inquiries/order-issue?pendingInquiryId=${encodeURIComponent(item.id)}`
+                                          );
+                                        }}
+                                        className={`${INQUIRY_LIST_ACTION_BTN} text-blue-700`}
+                                      >
+                                        발주서
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => openEdit(item)}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-blue-600`}
+                                    >
+                                      상세
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openClaim(item)}
+                                      className={`${INQUIRY_LIST_ACTION_BTN} text-orange-600`}
+                                    >
+                                      클레임
+                                    </button>
+                                    {item.status !== 'CANCELLED' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCancelInquiry(item)}
+                                        disabled={saving}
+                                        className={`${INQUIRY_LIST_ACTION_BTN} text-slate-700`}
+                                      >
+                                        취소
+                                      </button>
+                                    )}
+                                    {canDeleteInquiry && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeleteTarget(item)}
+                                        className={`${INQUIRY_LIST_ACTION_BTN} text-red-600`}
+                                      >
+                                        삭제
+                                      </button>
+                                    )}
+                                    {item.status === 'CS_PROCESSING' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStatusChange(item.id, 'COMPLETED')}
+                                        disabled={saving}
+                                        className={`${INQUIRY_LIST_ACTION_BTN} text-green-600`}
+                                      >
+                                        완료
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </Fragment>
+                        ),
+                      };
+                      return listColumns.keys.map((k) => rowCells[k]);
+                    })()}
                   </tr>
                   );
                 })}
@@ -5962,6 +6116,7 @@ export function AdminInquiriesPage() {
         canEdit={listDisplayCanEdit}
         brands={listDisplayBrands}
         regionSuggestions={listRegionSuggestions}
+        sourceOptions={listSourceOptions}
         hasInspectionModule={hasInspectionModule}
         saving={listDisplaySaving}
         onSave={(next) => void handleSaveListDisplay(next)}

@@ -79,6 +79,21 @@ export type InquiryListDisplaySettings = {
   highlightUnassignedLeader: boolean;
   /** 추천: 특이사항 있는 줄 표시 강조 */
   highlightNotes: boolean;
+  /** 칸 순서 (접수일·작업은 늘 맨 앞·맨 뒤) */
+  columnOrder: InquiryListColumnKey[];
+  /** 유입경로 이름(목록에 보이는 글) → 색 */
+  sourceColors: Record<string, InquiryHighlightColor>;
+  /** 금액이 이 이상이면 고객 칸 강조 (minWon 0 = 끔) */
+  amountRule: { minWon: number; color: InquiryHighlightColor; bold: boolean };
+  /** 줄 간격 */
+  density: InquiryListDensity;
+};
+
+export type InquiryListDensity = 'compact' | 'normal' | 'relaxed';
+export const INQUIRY_LIST_DENSITY_LABEL: Record<InquiryListDensity, string> = {
+  compact: '촘촘히',
+  normal: '보통',
+  relaxed: '넉넉히',
 };
 
 export const DEFAULT_INQUIRY_LIST_DISPLAY: InquiryListDisplaySettings = {
@@ -88,7 +103,25 @@ export const DEFAULT_INQUIRY_LIST_DISPLAY: InquiryListDisplaySettings = {
   soonDays: 0,
   highlightUnassignedLeader: false,
   highlightNotes: false,
+  columnOrder: [...INQUIRY_LIST_COLUMN_KEYS],
+  sourceColors: {},
+  amountRule: { minWon: 0, color: 'purple', bold: true },
+  density: 'normal',
 };
+
+/** 순서 목록을 모든 칸이 한 번씩 들어가게 맞춘다 */
+export function normalizeInquiryColumnOrder(raw: unknown): InquiryListColumnKey[] {
+  const known = INQUIRY_LIST_COLUMN_KEYS as readonly string[];
+  const out: InquiryListColumnKey[] = [];
+  if (Array.isArray(raw)) {
+    for (const k of raw) {
+      const v = String(k);
+      if (known.includes(v) && !out.includes(v as InquiryListColumnKey)) out.push(v as InquiryListColumnKey);
+    }
+  }
+  for (const k of INQUIRY_LIST_COLUMN_KEYS) if (!out.includes(k)) out.push(k);
+  return out;
+}
 
 const BRAND_COLOR_KEYS = ['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet', 'teal', 'orange', 'fuchsia', 'cyan'];
 
@@ -127,6 +160,16 @@ export function sanitizeInquiryListDisplay(raw: unknown): InquiryListDisplaySett
     }
   }
   const soon = Number(o.soonDays);
+  const sourceColors: Record<string, InquiryHighlightColor> = {};
+  if (o.sourceColors && typeof o.sourceColors === 'object') {
+    for (const [label, c] of Object.entries(o.sourceColors as Record<string, unknown>).slice(0, 40)) {
+      const k = label.trim().slice(0, 30);
+      if (k && isColor(c)) sourceColors[k] = c;
+    }
+  }
+  const ar = o.amountRule && typeof o.amountRule === 'object' ? (o.amountRule as Record<string, unknown>) : {};
+  const minWon = Number(ar.minWon);
+  const density = o.density === 'compact' || o.density === 'relaxed' ? o.density : 'normal';
   return {
     hiddenColumns: [...new Set(hidden)],
     brandColors,
@@ -134,6 +177,14 @@ export function sanitizeInquiryListDisplay(raw: unknown): InquiryListDisplaySett
     soonDays: Number.isFinite(soon) ? Math.min(14, Math.max(0, Math.round(soon))) : 0,
     highlightUnassignedLeader: o.highlightUnassignedLeader === true,
     highlightNotes: o.highlightNotes === true,
+    columnOrder: normalizeInquiryColumnOrder(o.columnOrder),
+    sourceColors,
+    amountRule: {
+      minWon: Number.isFinite(minWon) ? Math.min(100_000_000, Math.max(0, Math.round(minWon))) : 0,
+      color: isColor(ar.color) ? ar.color : 'purple',
+      bold: ar.bold !== false,
+    },
+    density,
   };
 }
 

@@ -70,3 +70,14 @@ export function regionRowBg(rule: InquiryRegionRule | null): string {
   if (!rule || rule.scope !== 'row' || !rule.bgColor) return '';
   return ROW_BG[rule.bgColor];
 }
+
+/** 유입경로 색 — 연한 배경 + 진한 글자 */
+export function sourceChipClass(color: InquiryHighlightColor | null | undefined): string {
+  if (!color) return '';
+  return `${BG[color]} ${TEXT[color]} rounded px-1 font-semibold`;
+}
+
+/** 큰 금액 강조 — 글자색(+두껍게) */
+export function amountTextClass(color: InquiryHighlightColor, bold: boolean): string {
+  return `${TEXT[color]} ${bold ? 'font-bold' : ''}`;
+}
