@@ -45,7 +45,6 @@ export const AI_CHATBOT_DEFAULT_RULES: AiChatbotRule[] = [
   { id: 'q-nofake', kind: 'quote', title: '할인·마감 임박을 지어내지 않기', body: '견적 기준에 없는 할인이나 「오늘만」 같은 말은 하지 않는다.', on: true, locked: true },
   { id: 'h-nego', kind: 'handoff', title: '가격을 깎아 달라고 하면 사람에게', body: '금액 조율은 답하지 않고 「담당자가 바로 확인해 드릴게요」라고 한 뒤 텔레그램으로 알린다.', on: true },
   { id: 'h-angry', kind: 'handoff', title: '화가 났거나 불만이면 바로 사람에게', body: '사과 한마디만 하고 더 설명하지 않는다. 텔레그램에 「급함」으로 알린다.', on: true },
-  { id: 'f-offplatform', kind: 'forbid', title: '숨고 밖에서 거래하자는 말 하지 않기', body: '계좌·개인 연락처로 직접 거래를 권하지 않는다.', on: true, locked: true },
   { id: 'f-human', kind: 'forbid', title: '사람인 척하지 않기', body: '「사람이세요?」라고 물으면 AI 상담도우미라고 답한다.', on: true, locked: true },
   { id: 'f-repeat', kind: 'forbid', title: '같은 문장을 되풀이해 보내지 않기', body: '고객 메시지에만 답하고, 똑같은 문장을 여러 번 보내지 않는다.', on: true, locked: true },
 ];
@@ -153,6 +152,8 @@ function sanitizeRules(raw: unknown): AiChatbotRule[] {
     const kind = (AI_CHATBOT_RULE_KINDS as readonly string[]).includes(String(o.kind)) ? (o.kind as AiChatbotRuleKind) : null;
     const title = text(o.title, 80);
     const body = text(o.body, 600);
+    // 없앤 규칙(예약금을 업체 계좌로 받고 전화번호를 주고받으므로) — 저장돼 있어도 버린다
+    if (id === 'f-offplatform') continue;
     if (!id || !kind || !title || seen.has(id)) continue;
     seen.add(id);
     const base = AI_CHATBOT_DEFAULT_RULES.find((r) => r.id === id);
