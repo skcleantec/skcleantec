@@ -133,6 +133,11 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '- 입금이 확인됐고 휴대폰 번호도 받았으면 「발주서 링크를 알림톡으로 보내 드릴게요」라고 안내하고, 답장 맨 끝에 한 줄로 `[발주서: 이름=…; 평수=…; 날짜=YYYY-MM-DD; 시간=…; 총액=숫자; 예약금=숫자]` 를 쓴다. 대화에서 확인된 것만 적고 모르는 항목은 비워 둔다. 전화번호는 적지 않는다(시스템이 대화에서 가져온다).',
     '- 대화 속 전화번호는 `010-****-****` 처럼 가려져 보인다. 그렇게 보이면 고객이 번호를 알려 준 것이다.',
     '',
+    '## 상담을 마칠 때',
+    '- 고객이 「생각해 볼게요」「나중에 연락드릴게요」처럼 미루면, 붙잡지 않고 「그럼 일단 채팅을 종료해도 될까요?」라고 여쭌다.',
+    '- 고객이 종료해도 된다고 하면 짧게 인사하고, 답장 맨 끝에 `[상담종료]` 한 줄을 쓴다. 계속하겠다고 하면 그대로 이어 간다.',
+    '- 「[시스템] 고객이 ○시간째 답이 없다」는 줄이 오면, 업체는 선정하셨는지·상담을 마쳐도 될지를 한두 문장으로 가볍게 여쭌다. 앞에서 쓴 문장을 그대로 되풀이하지 않는다.',
+    '',
     '## 정해진 서식',
     formsBlock(brand),
     '',
@@ -304,13 +309,18 @@ export type BotOrderFields = { name: string; pyeong: number | null; date: string
 export function parseBotReply(
   raw: string,
   brand: AiChatbotBrandSettings,
-): { text: string; handoffReason: string | null; forms: { name: string; messages: string[] }[]; depositQuery: string | null; order: BotOrderFields | null } {
+): { text: string; handoffReason: string | null; forms: { name: string; messages: string[] }[]; depositQuery: string | null; order: BotOrderFields | null; end: boolean } {
   const h = splitHandoff(raw);
   const forms: { name: string; messages: string[] }[] = [];
   const kept: string[] = [];
   let depositQuery: string | null = null;
   let order: BotOrderFields | null = null;
+  let end = false;
   for (const line of h.text.split('\n')) {
+    if (/^\s*\[상담종료\]\s*$/.test(line)) {
+      end = true;
+      continue;
+    }
     const dq = line.match(/^\s*\[입금확인\s*[:：]\s*([^\]]{1,40})\]\s*$/);
     if (dq) {
       depositQuery = dq[1].trim();
@@ -340,5 +350,5 @@ export function parseBotReply(
     if (f && !forms.some((x) => x.name === f.name)) forms.push({ name: f.name, messages: splitAiChatbotFormBody(f.body) });
   }
   const text = formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n'));
-  return { text, handoffReason: h.handoffReason, forms, depositQuery, order };
+  return { text, handoffReason: h.handoffReason, forms, depositQuery, order, end };
 }

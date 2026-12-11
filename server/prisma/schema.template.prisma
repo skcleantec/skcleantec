@@ -373,6 +373,7 @@ model Tenant {
   aiChatbotKnowledgeDocs AiChatbotKnowledgeDoc[]
   aiChatbotCompareItems  AiChatbotCompareItem[]
   aiChatbotDrafts        AiChatbotDraft[]
+  aiChatbotRooms         AiChatbotRoom[]
   telecrmCallNotes    TelecrmCallNote[]
   telecrmWorkEntries  TelecrmWorkEntry[]
   bankDepositDevices BankDepositDevice[]
@@ -6939,4 +6940,38 @@ model AiChatbotDraft {
   @@unique([tenantId, channel, chatId, messageKey])
   @@index([tenantId, status, createdAt])
   @@map("ai_chatbot_drafts")
+}
+
+/// AI 상담봇 관제 — 진행 중인 대화 한 건 (채널의 채팅방 하나)
+model AiChatbotRoom {
+  id                 String    @id @default(uuid())
+  tenantId           String    @map("tenant_id")
+  tenant             Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String?   @map("operating_company_id")
+  /// soomgo · miso · kakao
+  channel            String    @default("soomgo") @db.VarChar(20)
+  chatId             String    @map("chat_id") @db.VarChar(40)
+  customerLabel      String    @default("고객") @map("customer_label") @db.VarChar(40)
+  /// 지역·평수 같은 한 줄
+  meta               String?   @db.VarChar(120)
+  /// 최근 대화 [{from, text}] — 이름·전화번호를 가린 것
+  messages           Json
+  /// 0 견적 · 1 예약 · 2 입금 · 3 발주서
+  step               Int       @default(0)
+  /// 사람이 맡은 방(봇이 초안을 쓰지 않는다)
+  humanTakeover      Boolean   @default(false) @map("human_takeover")
+  lastCustomerAt     DateTime? @map("last_customer_at")
+  lastOurAt          DateTime? @map("last_our_at")
+  /// 답 없는 고객에게 여쭌 횟수(고객이 답하면 0으로)
+  nudges             Int       @default(0)
+  /// 끝난 시각 — null 이면 진행 중
+  endedAt            DateTime? @map("ended_at")
+  /// hired_me · hired_other · no_reply · customer · staff
+  endedReason        String?   @map("ended_reason") @db.VarChar(20)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@unique([tenantId, channel, chatId])
+  @@index([tenantId, endedAt, updatedAt])
+  @@map("ai_chatbot_rooms")
 }

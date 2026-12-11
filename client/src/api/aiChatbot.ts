@@ -195,3 +195,59 @@ export async function fetchAiBotOutbox(token: string, operatingCompanyId: string
 export async function reportAiBotDraftResult(token: string, id: string, ok: boolean, error?: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/drafts/${id}/result`, { method: 'POST', headers: auth(token), body: JSON.stringify({ ok, error }) }), '결과를 남기지 못했어요.');
 }
+
+// ───────────── 관제 ─────────────
+export type AiBotRoomState = 'wait' | 'human' | 'bot' | 'idle';
+export type AiBotRoomCard = {
+  id: string;
+  operatingCompanyId: string | null;
+  channel: string;
+  chatId: string;
+  customerLabel: string;
+  meta: string | null;
+  step: number;
+  state: AiBotRoomState;
+  humanTakeover: boolean;
+  sending: boolean;
+  lastCustomer: string | null;
+  lastOur: string | null;
+  lastCustomerAt: string | null;
+  lastOurAt: string | null;
+  draft: AiBotDraft | null;
+};
+export type AiBotRoomDetail = {
+  id: string;
+  operatingCompanyId: string | null;
+  channel: string;
+  chatId: string;
+  customerLabel: string;
+  meta: string | null;
+  step: number;
+  humanTakeover: boolean;
+  messages: AiBotTurn[];
+  lastCustomerAt: string | null;
+  lastOurAt: string | null;
+  nudges: number;
+  endedAt: string | null;
+};
+export async function fetchAiBotRooms(token: string): Promise<{ items: AiBotRoomCard[]; canEdit: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/rooms`, { headers: auth(token) }), '대화 목록을 불러오지 못했어요.');
+}
+export async function fetchAiBotRoom(token: string, id: string): Promise<{ room: AiBotRoomDetail; drafts: AiBotDraft[] }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/${id}`, { headers: auth(token) }), '대화를 불러오지 못했어요.');
+}
+export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean }): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify(body) }), '바꾸지 못했어요.');
+}
+export async function sayInAiBotRoom(token: string, id: string, text: string): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}/say`, { method: 'POST', headers: auth(token), body: JSON.stringify({ text }) }), '보내지 못했어요.');
+}
+export async function syncAiBotRoom(
+  token: string,
+  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[] },
+): Promise<{ roomId: string; ended: string | null; draft: string | null }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/sync`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '대화를 올리지 못했어요.');
+}
+export async function tickAiBotRooms(token: string): Promise<{ ended: number; nudged: number }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/tick`, { method: 'POST', headers: auth(token) }), '대화 상태를 갱신하지 못했어요.');
+}

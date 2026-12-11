@@ -13,18 +13,18 @@ import { AiBotDashboard } from './AiBotDashboard';
 import { AiBotSchedule } from './AiBotSchedule';
 import { AiBotRules } from './AiBotRules';
 import { AiBotCompare } from './AiBotCompare';
-import { AiBotDrafts } from './AiBotDrafts';
+import { AiBotControl } from './AiBotControl';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
-type View = 'dashboard' | 'schedule' | 'drafts' | 'knowledge' | 'rules' | 'compare' | 'practice' | 'logs' | 'results';
+type View = 'dashboard' | 'control' | 'schedule' | 'knowledge' | 'rules' | 'compare' | 'practice' | 'logs' | 'results';
 const NAV: { group: string; items: { view: View; label: string; soon?: string }[] }[] = [
   {
     group: '운영',
     items: [
       { view: 'dashboard', label: '대시보드' },
+      { view: 'control', label: '관제' },
       { view: 'schedule', label: '근무 일정' },
-      { view: 'drafts', label: '초안함' },
     ],
   },
   {
@@ -59,7 +59,7 @@ const BRAND_KEY = 'cb_aibot_brand';
 export function AiChatbotPage() {
   const [params, setParams] = useSearchParams();
   const legacy = params.get('tab');
-  const view = (VIEWS.find((v) => v.view === (params.get('view') ?? (legacy === 'knowledge' ? 'knowledge' : legacy === 'settings' ? 'rules' : '')))?.view ?? 'dashboard') as View;
+  const view = (VIEWS.find((v) => v.view === ((params.get('view') === 'drafts' ? 'control' : params.get('view')) ?? (legacy === 'knowledge' ? 'knowledge' : legacy === 'settings' ? 'rules' : '')))?.view ?? 'dashboard') as View;
   const go = useCallback((v: View) => setParams({ view: v }, { replace: true }), [setParams]);
 
   const [docs, setDocs] = useState<AiChatbotDocSummary[]>([]);
@@ -190,7 +190,7 @@ export function AiChatbotPage() {
                 >
                   {it.label}
                   {it.soon ? <span className="text-fluid-2xs font-normal text-slate-400">준비 중</span> : null}
-                  {it.view === 'drafts' && pendingDrafts > 0 ? <span className="rounded-full bg-amber-100 px-1.5 text-fluid-2xs font-bold tabular-nums text-amber-900">{pendingDrafts}</span> : null}
+                  {it.view === 'control' && pendingDrafts > 0 ? <span className="rounded-full bg-amber-100 px-1.5 text-fluid-2xs font-bold tabular-nums text-amber-900">{pendingDrafts}</span> : null}
                 </button>
               ))}
             </div>
@@ -245,8 +245,8 @@ export function AiChatbotPage() {
           <AiBotSchedule ctx={ctx} />
         ) : view === 'rules' ? (
           <AiBotRules ctx={ctx} />
-        ) : view === 'drafts' ? (
-          <AiBotDrafts ctx={ctx} onPending={setPendingDrafts} />
+        ) : view === 'control' ? (
+          <AiBotControl ctx={ctx} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
         ) : view === 'practice' ? (
           <AiBotPractice ctx={ctx} />
         ) : view === 'compare' ? (

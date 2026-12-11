@@ -280,7 +280,7 @@ export function AiBotDrafts({ ctx, onPending }: { ctx: AiBotCtx; onPending?: (n:
   );
 }
 
-function EditModal({ draft, busy, onClose, onSend }: { draft: AiBotDraft; busy: boolean; onClose: () => void; onSend: (text: string) => void }) {
+export function EditModal({ draft, busy, onClose, onSend }: { draft: AiBotDraft; busy: boolean; onClose: () => void; onSend: (text: string) => void }) {
   const [text, setText] = useState(draft.draftText);
   return (
     <Modal
@@ -318,7 +318,7 @@ function EditModal({ draft, busy, onClose, onSend }: { draft: AiBotDraft; busy: 
 }
 
 /** 발주서 발급 — 봇이 모은 내용을 사람이 확인·고친 뒤 발급하고, 링크를 알림톡으로 보낸다 */
-function OrderModal({ draft, brandId, onClose, onIssued }: { draft: AiBotDraft; brandId: string; onClose: () => void; onIssued: () => Promise<void> }) {
+export function OrderModal({ draft, brandId, onClose, onIssued }: { draft: AiBotDraft; brandId: string; onClose: () => void; onIssued: () => Promise<void> }) {
   const f0 = draft.action!.fields;
   const [f, setF] = useState<AiBotOrderFields>({ ...f0, phone: f0.phone ?? '' });
   const [busy, setBusy] = useState(false);

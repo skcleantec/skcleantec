@@ -21,7 +21,7 @@ export function AiBotDashboard({
   ctx: AiBotCtx;
   docs: AiChatbotDocSummary[];
   totalChars: number;
-  onGo: (v: 'schedule' | 'knowledge' | 'rules' | 'drafts') => void;
+  onGo: (v: 'schedule' | 'knowledge' | 'rules' | 'control') => void;
 }) {
   const { brand, brandName, canEdit, saveBrand } = ctx;
   const today = todayYmdKst();
@@ -111,9 +111,9 @@ export function AiBotDashboard({
           </section>
           <section aria-label="확인 기다리는 초안" className={`${CARD} flex flex-col gap-2 px-5 py-4`}>
             <h2 className="text-fluid-base font-bold text-slate-900">확인 기다리는 초안</h2>
-            <p className="text-fluid-xs leading-relaxed text-slate-500">봇이 쓴 답은 초안함에 모여요. 「그대로 보내기」·「고쳐서 보내기」로 보내요.</p>
-            <button type="button" onClick={() => onGo('drafts')} className="w-fit text-fluid-xs text-blue-700 hover:underline">
-              초안함 열기 ›
+            <p className="text-fluid-xs leading-relaxed text-slate-500">봇이 쓴 답은 관제에 모여요. 「그대로 보내기」·「고쳐서 보내기」로 보내요.</p>
+            <button type="button" onClick={() => onGo('control')} className="w-fit text-fluid-xs text-blue-700 hover:underline">
+              관제 열기 ›
             </button>
           </section>
         </div>
