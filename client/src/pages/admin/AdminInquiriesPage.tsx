@@ -70,6 +70,15 @@ import { InquiryDbMarketplaceBadge } from '../../components/admin/InquiryDbMarke
 import type { OrderFormListSnapshot } from '@shared/orderFormListSnapshot';
 import { listOperatingCompanies, type OperatingCompanyItem } from '../../api/operatingCompanies';
 import { assignDistinctBrandColors } from '../../utils/operatingCompanyBadgeColors';
+import { InquiryListDisplaySettingsModal } from '../../components/admin/inquiries/InquiryListDisplaySettingsModal';
+import { fetchInquiryListDisplay, saveInquiryListDisplay } from '../../api/inquiryListDisplay';
+import {
+  DEFAULT_INQUIRY_LIST_DISPLAY,
+  matchInquiryRegionRule,
+  type InquiryListColumnKey,
+  type InquiryListDisplaySettings,
+} from '@shared/inquiryListDisplay';
+import { regionRowBg, regionTextClass } from '../../utils/inquiryListHighlight';
 import { listInquiryLeadSources } from '../../api/inquiryLeadSources';
 import { PreferredDateCalendarModal } from '../../components/admin/PreferredDateCalendarModal';
 import {
@@ -93,6 +102,7 @@ import {
 import { formatStaffAttributionLabel } from '@shared/staffAttributionLabel';
 import { resolveMarketerOperationalAdminFromMe, hasStaffPermission, canDeleteInquiryFromMe } from '../../utils/staffAdminAccess';
 import { getToken } from '../../stores/auth';
+import { toast } from '../../components/ui/Toast';
 import { useAdminStaffSession } from '../../hooks/useAdminStaffSession';
 import { useDebouncedCallback } from '../../utils/debounceCallback';
 import { useStaffTenantSlugForLinks } from '../../hooks/useStaffTenantSlugForLinks';
@@ -982,7 +992,48 @@ export function AdminInquiriesPage() {
   const appliedSearchQuery = searchParams.get('q') ?? '';
   const [searchInput, setSearchInput] = useState(() => searchParams.get('q') ?? '');
   const [teamLeaders, setTeamLeaders] = useState<UserItem[]>([]);
+  const [listDisplay, setListDisplay] = useState<InquiryListDisplaySettings>(DEFAULT_INQUIRY_LIST_DISPLAY);
+  const [listDisplayCanEdit, setListDisplayCanEdit] = useState(false);
+  const [listDisplayOpen, setListDisplayOpen] = useState(false);
+  const [listDisplaySaving, setListDisplaySaving] = useState(false);
   const listTableWidthRem = (hasInspectionModule ? 90 : 84) + 12;
+  /** 목록 칸 — 보기 설정에서 숨긴 칸은 빼고, 남은 칸 비율을 다시 맞춘다 */
+  const listColumns = useMemo(() => {
+    type Col = { key: 'createdAt' | 'actions' | InquiryListColumnKey; pct: number };
+    const base: Col[] = hasInspectionModule
+      ? [
+          { key: 'createdAt', pct: 7 }, { key: 'marketer', pct: 4 }, { key: 'service', pct: 4 }, { key: 'source', pct: 4 },
+          { key: 'customer', pct: 11 }, { key: 'phone', pct: 8 }, { key: 'address', pct: 10 }, { key: 'area', pct: 7 },
+          { key: 'preferredDate', pct: 6 }, { key: 'timeDistance', pct: 6 }, { key: 'status', pct: 6 }, { key: 'deposit', pct: 3 },
+          { key: 'notes', pct: 3 }, { key: 'photos', pct: 3 }, { key: 'inspection', pct: 5 }, { key: 'leader', pct: 7 },
+          { key: 'actions', pct: 13 },
+        ]
+      : [
+          { key: 'createdAt', pct: 8 }, { key: 'marketer', pct: 4 }, { key: 'service', pct: 4 }, { key: 'source', pct: 4 },
+          { key: 'customer', pct: 11 }, { key: 'phone', pct: 8 }, { key: 'address', pct: 10 }, { key: 'area', pct: 7 },
+          { key: 'preferredDate', pct: 7 }, { key: 'timeDistance', pct: 6 }, { key: 'status', pct: 7 }, { key: 'deposit', pct: 3 },
+          { key: 'notes', pct: 3 }, { key: 'photos', pct: 3 }, { key: 'leader', pct: 8 }, { key: 'actions', pct: 11 },
+        ];
+    const hidden = new Set<string>(listDisplay.hiddenColumns);
+    const hiddenIdx: number[] = [];
+    base.forEach((c, i) => {
+      if (hidden.has(c.key)) hiddenIdx.push(i + 1);
+    });
+    const visible = base.filter((c) => !hidden.has(c.key));
+    const visPct = visible.reduce((a, c) => a + c.pct, 0) || 100;
+    const hideCss = hiddenIdx.length
+      ? hiddenIdx
+          .map((n) => `table[data-inq-list-table] > thead > tr > th:nth-child(${n}),table[data-inq-list-table] > tbody > tr > td:nth-child(${n})`)
+          .join(',') + '{display:none}'
+      : '';
+    return { visible, scale: 100 / visPct, widthRatio: Math.max(0.55, visPct / 100), hideCss };
+  }, [hasInspectionModule, listDisplay.hiddenColumns]);
+  const listSoonCutoff = useMemo(() => {
+    if (!listDisplay.soonDays) return null;
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return { from: d.getTime(), to: d.getTime() + listDisplay.soonDays * 86400000 + 86399999 };
+  }, [listDisplay.soonDays]);
   const [serviceZones, setServiceZones] = useState<ServiceZoneItem[]>([]);
   const [customCalendars, setCustomCalendars] = useState<UserCustomCalendarItem[]>([]);
   const [listQuickEdit, setListQuickEdit] = useState<{
@@ -1204,14 +1255,61 @@ export function AdminInquiriesPage() {
   >([]);
   const [operatingCompanies, setOperatingCompanies] = useState<OperatingCompanyItem[]>([]);
   /** 접수 목록 브랜드 배지 — 브랜드마다 서로 다른 진한 색 */
+  /** 목록 보기 설정(보이는 칸·브랜드 색·지역 강조·추천 강조) — 업체 공용, 관리자만 저장 */
+  useEffect(() => {
+    const t = getToken();
+    if (!t) return;
+    let alive = true;
+    void fetchInquiryListDisplay(t).then((r) => {
+      if (!alive) return;
+      setListDisplay(r.settings);
+      setListDisplayCanEdit(r.canEdit);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const handleSaveListDisplay = useCallback(async (next: InquiryListDisplaySettings) => {
+    const t = getToken();
+    if (!t) return;
+    setListDisplaySaving(true);
+    try {
+      const saved = await saveInquiryListDisplay(t, next);
+      setListDisplay(saved);
+      setListDisplayOpen(false);
+      toast.success('목록 보기 설정을 저장했어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '설정을 저장하지 못했어요.');
+    } finally {
+      setListDisplaySaving(false);
+    }
+  }, []);
+  /** 지역 강조 추천 — 지금 목록 주소에서 많이 나온 시·구 */
+  const listRegionSuggestions = useMemo(() => {
+    const cnt = new Map<string, number>();
+    for (const it of items) {
+      const k = addressListShortSiGu(it.address)?.trim();
+      if (k && k !== '-' && k.length <= 20) cnt.set(k, (cnt.get(k) ?? 0) + 1);
+    }
+    return [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  }, [items]);
+  const listDisplayBrands = useMemo(() => {
+    const sorted = [...operatingCompanies].sort(
+      (a, b) => Number(b.isActive) - Number(a.isActive) || a.sortOrder - b.sortOrder,
+    );
+    const auto = assignDistinctBrandColors(
+      sorted.map((c) => ({ id: c.id, badgeColorKey: c.config?.branding?.badgeColorKey ?? null })),
+    );
+    return sorted.map((c) => ({ id: c.id, name: c.name, autoKey: auto.get(c.id) ?? null }));
+  }, [operatingCompanies]);
   const brandVividMap = useMemo(
     () =>
       assignDistinctBrandColors(
         [...operatingCompanies]
           .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.sortOrder - b.sortOrder)
-          .map((c) => ({ id: c.id, badgeColorKey: c.config?.branding?.badgeColorKey ?? null })),
+          .map((c) => ({ id: c.id, badgeColorKey: listDisplay.brandColors[c.id] ?? c.config?.branding?.badgeColorKey ?? null })),
       ),
-    [operatingCompanies],
+    [operatingCompanies, listDisplay.brandColors],
   );
   const brandVividColor = useCallback(
     (company: { id?: string | null } | null | undefined) => (company?.id ? brandVividMap.get(company.id) ?? null : null),
@@ -3068,6 +3166,19 @@ export function AdminInquiriesPage() {
                 >
                   일반 등록
                 </Button>
+                <button
+                  type="button"
+                  onClick={() => setListDisplayOpen(true)}
+                  title="목록 보기 설정 — 보이는 칸·브랜드 색·지역 강조"
+                  aria-label="목록 보기 설정"
+                  className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M10.3 4.3c.4-1.7 2.9-1.7 3.4 0a1.7 1.7 0 002.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 001 2.6c1.8.4 1.8 2.9 0 3.4a1.7 1.7 0 00-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 00-2.6 1c-.4 1.8-2.9 1.8-3.4 0a1.7 1.7 0 00-2.6-1c-1.5.9-3.3-.9-2.4-2.4a1.7 1.7 0 00-1-2.6c-1.8-.4-1.8-2.9 0-3.4a1.7 1.7 0 001-2.6c-.9-1.5.9-3.3 2.4-2.4a1.7 1.7 0 002.6-1.1z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <span className="max-sm:hidden">설정</span>
+                </button>
               </div>
             )}
           </div>
@@ -3621,7 +3732,7 @@ export function AdminInquiriesPage() {
                             </span>
                           </p>
                           <p className="mt-0.5 line-clamp-1 text-fluid-2xs leading-snug text-slate-600 sm:mt-1 sm:line-clamp-2 sm:text-fluid-xs" title={addrFull}>
-                            {addrShort}
+                            <span className={regionTextClass(matchInquiryRegionRule(item.address, listDisplay.regionRules))}>{addrShort}</span>
                           </p>
                         </div>
                       </div>
@@ -3879,51 +3990,16 @@ export function AdminInquiriesPage() {
             {isLgUp ? (
             <div className="min-w-0 overflow-x-hidden">
             <SyncHorizontalScroll className="min-w-0 w-full">
+            {listColumns.hideCss ? <style>{listColumns.hideCss}</style> : null}
             <table
               className="table-fixed border-collapse text-fluid-2xs xl:text-fluid-xs 2xl:text-fluid-sm max-w-none"
-              style={{ width: `${listTableWidthRem}rem`, minWidth: `${listTableWidthRem}rem` }}
+              data-inq-list-table
+              style={{ width: `${listTableWidthRem * listColumns.widthRatio}rem`, minWidth: `${listTableWidthRem * listColumns.widthRatio}rem` }}
             >
               <colgroup>
-                {hasInspectionModule ? (
-                  <>
-                    <col className="w-[7%]" />
-                    <col className="w-[4%]" />
-                    <col className="w-[4%]" />
-                    <col className="w-[4%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[10%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[6%]" />
-                    <col className="w-[6%]" />
-                    <col className="w-[6%]" />
-                    <col className="w-[3%]" />
-                    <col className="w-[3%]" />
-                    <col className="w-[3%]" />
-                    <col className="w-[5%]" />
-                    <col className="w-[7%]" />
-                    <col style={{ width: '13%' }} />
-                  </>
-                ) : (
-                  <>
-                    <col className="w-[8%]" />
-                    <col className="w-[4%]" />
-                    <col className="w-[4%]" />
-                    <col className="w-[4%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[10%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[6%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[3%]" />
-                    <col className="w-[3%]" />
-                    <col className="w-[3%]" />
-                    <col className="w-[8%]" />
-                    <col style={{ width: '11%' }} />
-                  </>
-                )}
+                {listColumns.visible.map((c) => (
+                  <col key={c.key} style={{ width: `${c.pct * listColumns.scale}%` }} />
+                ))}
               </colgroup>
               <thead>
                 <tr className="bg-slate-50/85 border-b border-slate-200/60">
@@ -4043,10 +4119,27 @@ export function AdminInquiriesPage() {
                         ? 'hover:bg-amber-100/40'
                         : pinStyle.rowHover;
                   const phoneLine = phoneListOneLine(item.customerPhone);
+                  const regionRule = matchInquiryRegionRule(item.address, listDisplay.regionRules);
+                  const regionRowCls = !pinStyle.isPinned && hcTone === 'none' ? regionRowBg(regionRule) : '';
+                  const preferredMs = item.preferredDate ? new Date(item.preferredDate).getTime() : NaN;
+                  const dateSoon =
+                    listSoonCutoff != null &&
+                    Number.isFinite(preferredMs) &&
+                    preferredMs >= listSoonCutoff.from &&
+                    preferredMs <= listSoonCutoff.to &&
+                    item.status !== 'COMPLETED' &&
+                    item.status !== 'CANCELLED' &&
+                    item.status !== 'CANCEL_CONFIRMED';
+                  const leaderMissing =
+                    listDisplay.highlightUnassignedLeader &&
+                    !isSoloOperator &&
+                    item.status === 'RECEIVED' &&
+                    item.assignments.length === 0;
+                  const notesHot = listDisplay.highlightNotes && inquiryListHasCustomerSpecialNotes(item);
                   return (
                   <tr
                     key={item.id}
-                    className={`cursor-pointer group active:bg-slate-100 ${rowBg} ${rowHover} ${tierGroupTop}`}
+                    className={`cursor-pointer group active:bg-slate-100 ${rowBg} ${regionRowCls} ${rowHover} ${tierGroupTop}`}
                     onClick={() => openEdit(item)}
                     title={inquiryListPinRowTitle(item)}
                   >
@@ -4137,7 +4230,7 @@ export function AdminInquiriesPage() {
                       className={`min-w-0 px-1 py-0.5 align-middle text-center text-fluid-2xs leading-snug text-slate-600 xl:px-1.5 xl:text-fluid-xs ${pBorder}`}
                       title={inquiryListAddressFull(item.address, item.addressDetail)}
                     >
-                      <span className="block break-keep">{addressListShortSiGu(item.address)}</span>
+                      <span className={`block break-keep ${regionTextClass(regionRule)}`}>{addressListShortSiGu(item.address)}</span>
                     </td>
                     <td
                       className={`min-w-[6.75rem] px-0.5 py-0.5 align-middle text-center text-[11px] leading-tight tabular-nums text-slate-600 xl:min-w-[7.5rem] xl:px-1 xl:py-0.5 2xl:text-[12px] ${pBorder}`}
@@ -4171,8 +4264,9 @@ export function AdminInquiriesPage() {
                       </InquiryListQuickEditTrigger>
                     </td>
                     <td
-                      className={`min-w-0 truncate px-1 py-0.5 align-middle text-center text-slate-600 xl:px-1.5 ${pBorder}`}
+                      className={`min-w-0 truncate px-1 py-0.5 align-middle text-center xl:px-1.5 ${dateSoon ? 'bg-red-50 font-bold text-red-700' : 'text-slate-600'} ${pBorder}`}
                       onClick={(e) => e.stopPropagation()}
+                      title={dateSoon ? `예약일이 ${listDisplay.soonDays}일 안이에요` : undefined}
                     >
                       <InquiryListQuickEditTrigger
                         label="예약일"
@@ -4234,7 +4328,7 @@ export function AdminInquiriesPage() {
                       <InquiryListDepositMark item={item} />
                     </td>
                     <td
-                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${pBorder}`}
+                      className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-100' : ''} ${pBorder}`}
                       title={
                         inquiryListHasCustomerSpecialNotes(item)
                           ? '고객 발주 특이사항 있음'
@@ -4264,7 +4358,11 @@ export function AdminInquiriesPage() {
                         <InspectionProgressBadge summary={item.inspectionSummary} variant="list" />
                       </td>
                     ) : null}
-                    <td className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${pBorder}`} onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-100' : ''} ${pBorder}`}
+                      onClick={(e) => e.stopPropagation()}
+                      title={leaderMissing ? '접수됐는데 팀장이 아직 없어요' : undefined}
+                    >
                       <select
                         value={item.assignments[0]?.teamLeader?.id ?? ''}
                         onChange={(e) => {
@@ -5858,6 +5956,17 @@ export function AdminInquiriesPage() {
         />
       ) : null}
       <InquiryHelpModal open={inquiryHelpOpen} onClose={() => setInquiryHelpOpen(false)} />
+      <InquiryListDisplaySettingsModal
+        open={listDisplayOpen}
+        initial={listDisplay}
+        canEdit={listDisplayCanEdit}
+        brands={listDisplayBrands}
+        regionSuggestions={listRegionSuggestions}
+        hasInspectionModule={hasInspectionModule}
+        saving={listDisplaySaving}
+        onSave={(next) => void handleSaveListDisplay(next)}
+        onClose={() => setListDisplayOpen(false)}
+      />
     </div>
   );
 }
