@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
+import type { ChatHistoryEntry } from '../../../utils/crmChatMessageHistory';
+import { CrmChatHistoryList } from '../inbox/CrmChatHistoryList';
 import { CrmSlideDrawer } from '../layout/CrmSlideDrawer';
 import {
   formatSoomgoInboxCustomerName,
@@ -157,7 +160,12 @@ export function CrmSoomgoAlertDrawer({
   onDismissAll,
   onRefresh,
   refreshing,
+  history = [],
+  onClearHistory,
 }: {
+  /** 고객이 보낸 글 기록(우리가 보낸 글·안내 글 제외) */
+  history?: ChatHistoryEntry[];
+  onClearHistory?: () => void;
   open: boolean;
   onClose: () => void;
   items: CrmSoomgoInboxItem[];
@@ -179,6 +187,8 @@ export function CrmSoomgoAlertDrawer({
       : '숨고 채팅 목록을 연 상태에서 알림을 수집합니다.'
     : '숨고 연동 후 알림을 받을 수 있습니다.';
 
+  const [tab, setTab] = useState<'pending' | 'history'>('pending');
+
   return (
     <CrmSlideDrawer
       open={open}
@@ -189,6 +199,38 @@ export function CrmSoomgoAlertDrawer({
       dockAfterToolNav
     >
       <div className="flex min-h-[min(72vh,640px)] flex-col gap-2">
+        <div role="tablist" aria-label="숨고 알림함 보기" className="flex shrink-0 gap-1">
+          {(
+            [
+              ['pending', `대기 ${pendingCount}`],
+              ['history', `받은 메시지 기록 ${history.length}`],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={tab === k}
+              onClick={() => setTab(k)}
+              className={[
+                'rounded-lg border px-2.5 py-1 text-fluid-2xs font-semibold',
+                tab === k ? 'border-sky-600 bg-sky-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+              ].join(' ')}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === 'history' ? (
+          <CrmChatHistoryList
+            entries={history}
+            openLabel="숨고에서 열기"
+            busy={busy}
+            onOpen={onOpenSoomgoChat}
+            onClear={onClearHistory}
+          />
+        ) : (
+        <>
         <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5">
           <div className="flex items-center gap-1.5 text-fluid-2xs text-slate-600">
             <CrmIconBell className="h-3.5 w-3.5 text-sky-600" />
@@ -252,6 +294,8 @@ export function CrmSoomgoAlertDrawer({
               </tbody>
             </table>
           </div>
+        )}
+        </>
         )}
       </div>
     </CrmSlideDrawer>
