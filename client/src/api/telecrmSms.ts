@@ -1,3 +1,4 @@
+import { shrinkImageForUpload } from '../utils/shrinkImageForUpload';
 const API = '/api/crm';
 
 function authHeaders(token: string): HeadersInit {
@@ -89,7 +90,7 @@ export async function deleteTelecrmSmsTemplate(token: string, id: string, passwo
 
 export async function uploadTelecrmSmsTemplateImage(token: string, file: File): Promise<string> {
   const fd = new FormData();
-  fd.append('image', file);
+  fd.append('image', await shrinkImageForUpload(file));
   const res = await fetch(`${API}/sms-templates/upload-image`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },

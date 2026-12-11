@@ -1,3 +1,4 @@
+import { shrinkImageForUpload } from '../utils/shrinkImageForUpload';
 import type {
   SoomgoMessagePresetDto,
   SoomgoMessageStep,
@@ -307,7 +308,7 @@ export async function updateTelecrmSoomgoCallAutoMessage(
 
 export async function uploadTelecrmSoomgoPresetImage(token: string, file: File): Promise<string> {
   const fd = new FormData();
-  fd.append('image', file);
+  fd.append('image', await shrinkImageForUpload(file));
   const res = await fetch(`${API}/soomgo-message-presets/upload-image`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
