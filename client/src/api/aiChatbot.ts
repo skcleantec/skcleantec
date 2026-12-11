@@ -225,7 +225,8 @@ export type AiBotRoomDetail = {
   meta: string | null;
   step: number;
   humanTakeover: boolean;
-  messages: AiBotTurn[];
+  /** 우리가 보낸 글에는 보낸 사람(by)·방법(how)이 붙는다 — 기록이 없으면 숨고에서 직접 보낸 것 */
+  messages: (AiBotTurn & { by?: string | null; how?: string; at?: string })[];
   lastCustomerAt: string | null;
   lastOurAt: string | null;
   nudges: number;
@@ -259,6 +260,12 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
 }
 
 /** 숨고 창으로 직접 보낸 것(내 문구·사진)을 관제 대화에 적어 둔다 */
-export async function reportAiBotRoomSent(token: string, id: string, texts: string[]): Promise<void> {
-  await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts }) }), '보낸 내용을 적어 두지 못했어요.');
+export async function reportAiBotRoomSent(token: string, id: string, texts: string[], kind: 'phrase' | 'photo' = 'phrase'): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts, kind }) }), '보낸 내용을 적어 두지 못했어요.');
+}
+
+/** CRM 숨고 창으로 보낸 글을 내 이름으로 적어 둔다(관제에서 누가 보냈는지 보이게). 실패해도 조용히 넘어간다 */
+export function logSoomgoSentByMe(token: string | null, chatId: string | null | undefined, texts: string[]): void {
+  if (!token || !chatId || !texts.some((t) => t.trim())) return;
+  void fetch(`${API}/sent-log`, { method: 'POST', headers: auth(token), body: JSON.stringify({ chatId, texts }) }).catch(() => undefined);
 }

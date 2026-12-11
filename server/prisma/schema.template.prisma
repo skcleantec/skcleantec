@@ -374,6 +374,7 @@ model Tenant {
   aiChatbotCompareItems  AiChatbotCompareItem[]
   aiChatbotDrafts        AiChatbotDraft[]
   aiChatbotRooms         AiChatbotRoom[]
+  chatSentLogs           ChatSentLog[]
   telecrmCallNotes    TelecrmCallNote[]
   telecrmWorkEntries  TelecrmWorkEntry[]
   bankDepositDevices BankDepositDevice[]
@@ -6940,6 +6941,25 @@ model AiChatbotDraft {
   @@unique([tenantId, channel, chatId, messageKey])
   @@index([tenantId, status, createdAt])
   @@map("ai_chatbot_drafts")
+}
+
+/// 고객 채팅으로 보낸 글 기록 — 누가(직원·봇) 무엇을 보냈는지 (관제·CRM 표시용)
+model ChatSentLog {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// soomgo · miso · kakao
+  channel   String   @default("soomgo") @db.VarChar(20)
+  chatId    String   @map("chat_id") @db.VarChar(40)
+  userId    String?  @map("user_id")
+  userName  String   @default("") @map("user_name") @db.VarChar(60)
+  /// bot 봇 초안 그대로 · botEdit 봇 초안을 고쳐서 · manual 직접 씀 · form 서식 · phrase 내 문구 · photo 사진 · crm CRM 에서 보냄
+  kind      String   @db.VarChar(12)
+  text      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, channel, chatId, createdAt])
+  @@map("chat_sent_logs")
 }
 
 /// AI 상담봇 관제 — 진행 중인 대화 한 건 (채널의 채팅방 하나)

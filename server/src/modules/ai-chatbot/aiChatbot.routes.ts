@@ -521,6 +521,22 @@ router.post('/practice', async (req, res) => {
   res.json({ ...out, hasPhone: Boolean(customerPhoneFromRaw(req.body?.messages)), model: settings.model });
 });
 
+// ───────────── 보낸 사람 기록 ─────────────
+/** CRM 숨고 창으로 보낸 글을 적어 둔다 — 텔레CRM 을 쓰는 직원 누구나 (자기 이름으로) */
+router.post('/sent-log', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const chatId = String(req.body?.chatId ?? '').trim();
+  const channel = req.body?.channel === 'miso' ? 'miso' : 'soomgo';
+  const texts = (Array.isArray(req.body?.texts) ? (req.body.texts as unknown[]) : []).filter((t): t is string => typeof t === 'string' && Boolean(t.trim())).slice(0, 12);
+  if (!/^\d{1,30}$/.test(chatId) || !texts.length) {
+    res.status(400).json({ error: '적어 둘 내용이 없어요.' });
+    return;
+  }
+  await logSent(tenantId, channel, chatId, userOf(req).userId, texts.map((t) => ({ kind: /^\(사진 \d+장\)$/.test(t) ? ('photo' as const) : ('crm' as const), text: t })));
+  res.json({ ok: true });
+});
+
 // ───────────── 말로 가르치기 ─────────────
 /** 관리자가 말로 시키면 「이렇게 바꿀게요」 목록을 돌려준다. 저장은 화면에서 「적용」을 눌러야 된다. */
 router.post('/teach', async (req, res) => {
@@ -830,9 +846,14 @@ router.post('/drafts/:id/result', async (req, res) => {
     data: ok ? { status: 'SENT', sentAt: new Date(), error: null } : { status: 'FAILED', error: String(req.body?.error ?? '보내지 못했어요.').slice(0, 300) },
   });
   if (ok && r.count > 0) {
-    const d = await prisma.aiChatbotDraft.findFirst({ where: { id: req.params.id, tenantId }, select: { channel: true, chatId: true, finalText: true, forms: true, note: true } });
+    const d = await prisma.aiChatbotDraft.findFirst({ where: { id: req.params.id, tenantId }, select: { channel: true, chatId: true, finalText: true, draftText: true, model: true, decidedById: true, forms: true, note: true } });
     if (d?.note?.includes(END_NOTE)) await prisma.aiChatbotRoom.updateMany({ where: { tenantId, channel: d.channel, chatId: d.chatId, endedAt: null }, data: { endedAt: new Date(), endedReason: 'customer' } });
-    if (d) await appendOurMessages(tenantId, d.channel, d.chatId, [d.finalText ?? '', ...((d.forms as { messages?: string[] }[] | null) ?? []).flatMap((f) => f.messages ?? [])]);
+    if (d) {
+      const formTexts = ((d.forms as { messages?: string[] }[] | null) ?? []).flatMap((f) => f.messages ?? []);
+      await appendOurMessages(tenantId, d.channel, d.chatId, [d.finalText ?? '', ...formTexts]);
+      const kind: SentKind = d.model === 'manual' ? 'manual' : squash(d.finalText ?? '') === squash(d.draftText) ? 'bot' : 'botEdit';
+      await logSent(tenantId, d.channel, d.chatId, d.decidedById, [{ kind, text: d.finalText ?? '' }, ...formTexts.map((t) => ({ kind: 'form' as const, text: t }))]);
+    }
   }
   notifyBot(tenantId, 'rooms');
   res.json({ ok: r.count > 0 });
@@ -841,6 +862,20 @@ router.post('/drafts/:id/result', async (req, res) => {
 // ───────────── 관제: 진행 중인 대화 ─────────────
 const NUDGE_EVERY_MS = 60 * 60 * 1000;
 const END_AFTER_MS = 3 * 60 * 60 * 1000;
+
+type SentKind = 'bot' | 'botEdit' | 'manual' | 'form' | 'phrase' | 'photo' | 'crm';
+const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** 누가 무엇을 보냈는지 적어 둔다(관제·CRM 에서 보낸 사람을 보여 주려고). 실패해도 보내는 일은 막지 않는다 */
+async function logSent(tenantId: string, channel: string, chatId: string, userId: string | null, items: { kind: SentKind; text: string }[]): Promise<void> {
+  const rows = items.filter((x) => x.text && x.text.trim()).slice(0, 20);
+  if (!rows.length) return;
+  try {
+    const u = userId ? await prisma.user.findFirst({ where: { id: userId, tenantId }, select: { name: true } }) : null;
+    await prisma.chatSentLog.createMany({ data: rows.map((x) => ({ tenantId, channel, chatId, userId, userName: (u?.name ?? '').slice(0, 60), kind: x.kind, text: x.text.trim().slice(0, 3000) })) });
+  } catch {
+    /* 기록은 못 해도 넘어간다 */
+  }
+}
 
 async function appendOurMessages(tenantId: string, channel: string, chatId: string, texts: string[]): Promise<void> {
   const room = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId } });
@@ -993,8 +1028,17 @@ router.get('/rooms/:id', async (req, res) => {
     return;
   }
   const drafts = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel: r.channel, chatId: r.chatId }, orderBy: { createdAt: 'desc' }, take: 20, select: DRAFT_SELECT });
+  // 우리가 보낸 글마다 「누가 보냈는지」를 붙인다(적어 둔 기록과 글이 같은 것)
+  const logs = await prisma.chatSentLog.findMany({ where: { tenantId, channel: r.channel, chatId: r.chatId }, orderBy: { createdAt: 'desc' }, take: 200, select: { userName: true, kind: true, text: true, createdAt: true } });
+  const byText = new Map<string, { userName: string; kind: string; at: Date }>();
+  for (const l of logs) if (!byText.has(squash(l.text))) byText.set(squash(l.text), { userName: l.userName, kind: l.kind, at: l.createdAt });
+  const messages = (Array.isArray(r.messages) ? (r.messages as unknown as BotTurn[]) : []).map((m) => {
+    if (m.from !== 'p') return m;
+    const hit = byText.get(squash(m.text));
+    return hit ? { ...m, by: hit.userName || null, how: hit.kind, at: hit.at } : m;
+  });
   res.json({
-    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, step: r.step, humanTakeover: r.humanTakeover, messages: r.messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
+    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, step: r.step, humanTakeover: r.humanTakeover, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
     drafts,
   });
 });
@@ -1017,6 +1061,8 @@ router.post('/rooms/:id/sent', async (req, res) => {
     return;
   }
   await appendOurMessages(tenantId, room.channel, room.chatId, texts);
+  const sentKind: SentKind = req.body?.kind === 'photo' ? 'photo' : 'phrase';
+  await logSent(tenantId, room.channel, room.chatId, userOf(req).userId, texts.map((t) => ({ kind: /^\(사진 \d+장\)$/.test(t) ? ('photo' as const) : sentKind, text: t })));
   notifyBot(tenantId, 'rooms');
   res.json({ ok: true });
 });

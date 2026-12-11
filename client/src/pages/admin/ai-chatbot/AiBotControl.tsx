@@ -250,6 +250,29 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   );
 }
 
+/** 우리가 보낸 글 위에 붙는 한 줄 — 누가, 어떻게 보냈는지 */
+function senderLabel(m: { by?: string | null; how?: string }): string {
+  const who = m.by?.trim() || '직원';
+  switch (m.how) {
+    case 'bot':
+      return `봇 초안 · ${who} 확인`;
+    case 'botEdit':
+      return `봇 초안을 ${who} 님이 고침`;
+    case 'manual':
+      return `${who} · 직접 씀`;
+    case 'form':
+      return `서식 · ${who} 확인`;
+    case 'phrase':
+      return `${who} · 내 문구`;
+    case 'photo':
+      return `${who} · 사진`;
+    case 'crm':
+      return `${who} · CRM에서`;
+    default:
+      return '숨고에서 직접';
+  }
+}
+
 function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: string; ctx: AiBotCtx; runner: AiBotRunner; brandTag: (id: string | null) => { name: string; cls: string } | null; onClose: () => void; onChanged: () => Promise<void> }) {
   const { canEdit } = ctx;
   const [room, setRoom] = useState<AiBotRoomDetail | null>(null);
@@ -296,7 +319,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
     }
   }, [pending?.id, pending?.draftText, touched]);
   /** 숨고 창으로 바로 보낸다(문구 묶음·사진). 봇이 도는 중이면 끝나길 기다렸다 보낸다 */
-  const sendSteps = async (steps: SoomgoMessageStep[], done: string) => {
+  const sendSteps = async (steps: SoomgoMessageStep[], done: string, kind: 'phrase' | 'photo' = 'phrase') => {
     const t = getToken();
     if (!room || !t || busy || !steps.length) return;
     setBusy(true);
@@ -312,6 +335,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
         t,
         room.id,
         steps.map((s) => (s.type === 'text' ? s.text : `(사진 ${s.urls.length}장)`)),
+        kind,
       ).catch(() => undefined);
       toast.success(done);
       await load();
@@ -332,7 +356,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
     try {
       const urls: string[] = [];
       for (const f of list) urls.push(await uploadTelecrmSoomgoPresetImage(t, f));
-      await sendSteps([{ type: 'images', urls, mode: 'bundle' }], `사진 ${urls.length}장을 보냈어요.`);
+      await sendSteps([{ type: 'images', urls, mode: 'bundle' }], `사진 ${urls.length}장을 보냈어요.`, 'photo');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '사진을 올리지 못했어요.');
     }
@@ -403,9 +427,10 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
             </div>
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
               {room.messages.map((m, i) => (
-                <p key={i} className={`max-w-[84%] whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${m.from === 'p' ? 'self-end bg-slate-900 text-white' : 'self-start bg-white text-slate-900'}`}>
-                  {m.text.length > 600 ? `${m.text.slice(0, 600)}…` : m.text}
-                </p>
+                <div key={i} className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
+                  {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m)}</span> : null}
+                  <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${m.from === 'p' ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{m.text.length > 600 ? `${m.text.slice(0, 600)}…` : m.text}</p>
+                </div>
               ))}
               {notes.map((d) => (
                 <p key={d.id} className="self-center rounded-full bg-emerald-100 px-3 py-1 text-fluid-2xs text-emerald-900">

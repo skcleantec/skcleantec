@@ -2137,8 +2137,26 @@ async function uploadImagesInPage(files) {
     btn = best;
   }
   if (!btn) return { ok: false, step: 'send_button', attached: true };
+  // 사진이 실제로 대화에 올라간 것을 보고 나서 끝낸다 — 뒤따르는 글이 사진보다 먼저 가지 않게
+  // (사진 수가 달라지거나 대화 칸이 길어지면 올라간 것 — 그 뒤 잠깐 더 변화가 없을 때까지 기다린다)
+  var scroller = null;
+  var els = document.querySelectorAll('div, section, main, ul');
+  for (var e2 = 0; e2 < els.length; e2++) {
+    var el = els[e2];
+    if (el.scrollHeight > el.clientHeight + 40 && /(auto|scroll)/.test(window.getComputedStyle(el).overflowY) && (!scroller || el.scrollHeight > scroller.scrollHeight)) scroller = el;
+  }
+  var snap = function () { return document.querySelectorAll('img').length + '|' + (scroller ? scroller.scrollHeight : 0); };
+  var before = snap();
   btn.click();
-  return { ok: true };
+  var last = before;
+  var changedAt = 0;
+  for (var w = 0; w < 80; w++) {
+    await wait(250);
+    var now = snap();
+    if (now !== last) { last = now; changedAt = Date.now(); }
+    else if (changedAt && Date.now() - changedAt > 1000) return { ok: true, confirmed: true };
+  }
+  return { ok: true, confirmed: false };
 }
 
 /** 열린 채팅방에 사진을 보낸다 (실제 고객에게 간다) */
