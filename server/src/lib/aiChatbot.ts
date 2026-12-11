@@ -15,6 +15,39 @@ export const AI_CHATBOT_STAGE_LABEL: Record<AiChatbotStage, string> = {
 export const AI_CHATBOT_DEFAULT_DISCLOSURE =
   '안녕하세요, AI 상담도우미 청소비서가 상담을 도와드리고 있어요. 관리자도 같이 내용을 보고 있으니 편하게 말씀해 주세요 😊';
 
+/** 근무 때 봇이 일하는 단계 (끄기는 「쉼」으로 표현) */
+export const AI_CHATBOT_WORK_STAGES = ['draft', 'partial', 'full'] as const;
+export type AiChatbotWorkStage = (typeof AI_CHATBOT_WORK_STAGES)[number];
+export const AI_CHATBOT_WORK_STAGE_SHORT: Record<AiChatbotWorkStage, string> = { draft: '초안만', partial: '쉬운 질문만', full: '자동' };
+
+/** 하루 근무 — on=false 면 쉼 */
+export type AiChatbotDayPlan = { on: boolean; from: string; to: string; stage: AiChatbotWorkStage; memo?: string };
+
+export const AI_CHATBOT_TONES = ['neat', 'warm', 'lively'] as const;
+export type AiChatbotTone = (typeof AI_CHATBOT_TONES)[number];
+export const AI_CHATBOT_TONE_LABEL: Record<AiChatbotTone, string> = { neat: '깔끔하게', warm: '다정하게', lively: '활기차게' };
+
+export const AI_CHATBOT_RULE_KINDS = ['quote', 'handoff', 'forbid'] as const;
+export type AiChatbotRuleKind = (typeof AI_CHATBOT_RULE_KINDS)[number];
+export const AI_CHATBOT_RULE_KIND_LABEL: Record<AiChatbotRuleKind, string> = { quote: '견적 규칙', handoff: '사람에게 넘기기', forbid: '하면 안 되는 말' };
+export type AiChatbotRule = { id: string; kind: AiChatbotRuleKind; title: string; body: string; on: boolean; /** 끌 수 없는 규칙 */ locked?: boolean };
+
+/** 시·도 (받는 지역 고르기) */
+export const AI_CHATBOT_SIDO = ['서울', '경기', '인천', '강원', '충북', '충남', '대전', '세종', '전북', '전남', '광주', '경북', '경남', '대구', '울산', '부산', '제주'] as const;
+
+export const AI_CHATBOT_DEFAULT_AFTER_HOURS = '지금은 상담 시간이 아니에요. 내일 오전에 바로 답드릴게요 🙏';
+
+/** 처음부터 들어 있는 규칙 — 표마왕이 정한 원칙 + 숨고 약관상 꼭 지킬 것 */
+export const AI_CHATBOT_DEFAULT_RULES: AiChatbotRule[] = [
+  { id: 'q-area', kind: 'quote', title: '평수를 다시 확인한 뒤에만 금액을 말하기', body: '고객이 평수를 말해도 공급면적(공급평수)이 맞는지 한 번 더 묻고, 확인된 뒤에 견적 기준의 금액을 안내한다.', on: true },
+  { id: 'q-nofake', kind: 'quote', title: '할인·마감 임박을 지어내지 않기', body: '견적 기준에 없는 할인이나 「오늘만」 같은 말은 하지 않는다.', on: true, locked: true },
+  { id: 'h-nego', kind: 'handoff', title: '가격을 깎아 달라고 하면 사람에게', body: '금액 조율은 답하지 않고 「담당자가 바로 확인해 드릴게요」라고 한 뒤 텔레그램으로 알린다.', on: true },
+  { id: 'h-angry', kind: 'handoff', title: '화가 났거나 불만이면 바로 사람에게', body: '사과 한마디만 하고 더 설명하지 않는다. 텔레그램에 「급함」으로 알린다.', on: true },
+  { id: 'f-offplatform', kind: 'forbid', title: '숨고 밖에서 거래하자는 말 하지 않기', body: '계좌·개인 연락처로 직접 거래를 권하지 않는다.', on: true, locked: true },
+  { id: 'f-human', kind: 'forbid', title: '사람인 척하지 않기', body: '「사람이세요?」라고 물으면 AI 상담도우미라고 답한다.', on: true, locked: true },
+  { id: 'f-repeat', kind: 'forbid', title: '같은 문장을 되풀이해 보내지 않기', body: '고객 메시지에만 답하고, 똑같은 문장을 여러 번 보내지 않는다.', on: true, locked: true },
+];
+
 export type AiChatbotBrandSettings = {
   stage: AiChatbotStage;
   /** 고객 방마다 봇이 처음 답할 때 한 번 붙이는 안내 */
@@ -24,12 +57,34 @@ export type AiChatbotBrandSettings = {
   /** 사람 속도 — 읽고 답하기까지 기다리는 시간(초) */
   replyDelayMinSec: number;
   replyDelayMaxSec: number;
+  tone: AiChatbotTone;
+  /** 답 길이 */
+  replyLength: 'short' | 'detail';
+  /** 매주 기본 근무 — 0 일요일 … 6 토요일 */
+  weekly: AiChatbotDayPlan[];
+  /** 날짜별로 따로 정한 근무 (YYYY-MM-DD) */
+  dates: Record<string, AiChatbotDayPlan>;
+  /** 응대 채널 */
+  channels: { soomgo: boolean; miso: boolean };
+  /** 받는 시·도 / 받지 않는 곳(시·군·구 이름) */
+  regions: { allow: string[]; deny: string[] };
+  rules: AiChatbotRule[];
+  /** 근무 시간 밖 안내 */
+  afterHours: { on: boolean; text: string };
+  /** 텔레그램 알림 */
+  notify: { onDraft: boolean; onHandoff: boolean; onStop: boolean };
 };
 
 export type AiChatbotSettings = {
   /** 브랜드(운영 업체 id) → 설정 */
   brands: Record<string, AiChatbotBrandSettings>;
+  /** 「봇 모두 멈추기」 — 켜져 있으면 어느 브랜드도 답하지 않는다 */
+  paused: boolean;
 };
+
+function defaultWeekly(): AiChatbotDayPlan[] {
+  return [0, 1, 2, 3, 4, 5, 6].map((d) => ({ on: d !== 0, from: d === 6 ? '10:00' : '09:00', to: d === 6 ? '18:00' : '22:00', stage: 'draft' as AiChatbotWorkStage }));
+}
 
 export const DEFAULT_AI_CHATBOT_BRAND: AiChatbotBrandSettings = {
   stage: 'off',
@@ -37,31 +92,138 @@ export const DEFAULT_AI_CHATBOT_BRAND: AiChatbotBrandSettings = {
   quoteAllowed: true,
   replyDelayMinSec: 3,
   replyDelayMaxSec: 15,
+  tone: 'warm',
+  replyLength: 'short',
+  weekly: defaultWeekly(),
+  dates: {},
+  channels: { soomgo: true, miso: false },
+  regions: { allow: ['서울', '경기', '인천'], deny: [] },
+  rules: AI_CHATBOT_DEFAULT_RULES,
+  afterHours: { on: true, text: AI_CHATBOT_DEFAULT_AFTER_HOURS },
+  notify: { onDraft: true, onHandoff: true, onStop: true },
 };
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
 }
+function obj(v: unknown): Record<string, unknown> {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+function hhmm(v: unknown, fallback: string): string {
+  const m = typeof v === 'string' ? v.trim().match(/^(\d{1,2}):(\d{2})$/) : null;
+  if (!m) return fallback;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  if (h > 24 || mi > 59 || (h === 24 && mi > 0)) return fallback;
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+}
+function text(v: unknown, max: number, fallback = ''): string {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : fallback;
+}
+
+export function sanitizeAiChatbotDayPlan(raw: unknown, fallback: AiChatbotDayPlan): AiChatbotDayPlan {
+  const o = obj(raw);
+  const from = hhmm(o.from, fallback.from);
+  let to = hhmm(o.to, fallback.to);
+  if (to <= from) to = fallback.to > from ? fallback.to : '24:00';
+  const stage = (AI_CHATBOT_WORK_STAGES as readonly string[]).includes(String(o.stage)) ? (o.stage as AiChatbotWorkStage) : fallback.stage;
+  const memo = text(o.memo, 60);
+  return { on: typeof o.on === 'boolean' ? o.on : fallback.on, from, to, stage, ...(memo ? { memo } : {}) };
+}
+
+function sanitizeRules(raw: unknown): AiChatbotRule[] {
+  if (!Array.isArray(raw)) return AI_CHATBOT_DEFAULT_RULES.map((r) => ({ ...r }));
+  const out: AiChatbotRule[] = [];
+  const seen = new Set<string>();
+  for (const item of raw.slice(0, 60)) {
+    const o = obj(item);
+    const id = text(o.id, 40).replace(/[^A-Za-z0-9_-]/g, '');
+    const kind = (AI_CHATBOT_RULE_KINDS as readonly string[]).includes(String(o.kind)) ? (o.kind as AiChatbotRuleKind) : null;
+    const title = text(o.title, 80);
+    const body = text(o.body, 600);
+    if (!id || !kind || !title || seen.has(id)) continue;
+    seen.add(id);
+    const base = AI_CHATBOT_DEFAULT_RULES.find((r) => r.id === id);
+    const locked = Boolean(base?.locked);
+    // 끌 수 없는 규칙은 내용도 기본 그대로 둔다
+    out.push(locked && base ? { ...base } : { id, kind, title, body, on: o.on !== false });
+  }
+  // 끌 수 없는 규칙이 빠져 있으면 다시 넣는다
+  for (const r of AI_CHATBOT_DEFAULT_RULES) if (r.locked && !seen.has(r.id)) out.push({ ...r });
+  return out;
+}
 
 export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
-  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const o = obj(raw);
+  const D = DEFAULT_AI_CHATBOT_BRAND;
   const stage = (AI_CHATBOT_STAGES as readonly string[]).includes(String(o.stage)) ? (o.stage as AiChatbotStage) : 'off';
-  const disclosure = typeof o.disclosure === 'string' && o.disclosure.trim() ? o.disclosure.trim().slice(0, 300) : AI_CHATBOT_DEFAULT_DISCLOSURE;
+  const disclosure = text(o.disclosure, 300, AI_CHATBOT_DEFAULT_DISCLOSURE);
   const min = clampInt(o.replyDelayMinSec, 1, 120, 3);
   const max = Math.max(min, clampInt(o.replyDelayMaxSec, 1, 300, 15));
-  return { stage, disclosure, quoteAllowed: o.quoteAllowed !== false, replyDelayMinSec: min, replyDelayMaxSec: max };
+  const weeklyRaw = Array.isArray(o.weekly) ? o.weekly : [];
+  const weekly = D.weekly.map((d, i) => sanitizeAiChatbotDayPlan(weeklyRaw[i], d));
+  const dates: Record<string, AiChatbotDayPlan> = {};
+  for (const [k, v] of Object.entries(obj(o.dates)).slice(0, 400)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    const dow = new Date(`${k}T00:00:00Z`).getUTCDay();
+    if (Number.isNaN(dow)) continue;
+    dates[k] = sanitizeAiChatbotDayPlan(v, weekly[dow]);
+  }
+  const ch = obj(o.channels);
+  const rg = obj(o.regions);
+  const allow = Array.isArray(rg.allow) ? (AI_CHATBOT_SIDO as readonly string[]).filter((s) => (rg.allow as unknown[]).includes(s)) : [...D.regions.allow];
+  const deny = Array.isArray(rg.deny) ? [...new Set((rg.deny as unknown[]).map((x) => text(x, 20)).filter(Boolean))].slice(0, 60) : [];
+  const ah = obj(o.afterHours);
+  const nt = obj(o.notify);
+  return {
+    stage,
+    disclosure,
+    quoteAllowed: o.quoteAllowed !== false,
+    replyDelayMinSec: min,
+    replyDelayMaxSec: max,
+    tone: (AI_CHATBOT_TONES as readonly string[]).includes(String(o.tone)) ? (o.tone as AiChatbotTone) : D.tone,
+    replyLength: o.replyLength === 'detail' ? 'detail' : 'short',
+    weekly,
+    dates,
+    channels: { soomgo: ch.soomgo !== false, miso: ch.miso === true },
+    regions: { allow, deny },
+    rules: sanitizeRules(o.rules),
+    afterHours: { on: ah.on !== false, text: text(ah.text, 200, AI_CHATBOT_DEFAULT_AFTER_HOURS) },
+    notify: { onDraft: nt.onDraft !== false, onHandoff: nt.onHandoff !== false, onStop: nt.onStop !== false },
+  };
 }
 
 export function sanitizeAiChatbotSettings(raw: unknown): AiChatbotSettings {
-  const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const o = obj(raw);
   const brands: Record<string, AiChatbotBrandSettings> = {};
-  if (o.brands && typeof o.brands === 'object') {
-    for (const [id, v] of Object.entries(o.brands as Record<string, unknown>).slice(0, 50)) {
-      if (/^[0-9a-f-]{8,40}$/i.test(id)) brands[id] = sanitizeAiChatbotBrand(v);
-    }
+  for (const [id, v] of Object.entries(obj(o.brands)).slice(0, 50)) {
+    if (/^[0-9a-f-]{8,40}$/i.test(id)) brands[id] = sanitizeAiChatbotBrand(v);
   }
-  return { brands };
+  return { brands, paused: o.paused === true };
+}
+
+/** 그 날짜의 근무 — 따로 정한 날이면 그것, 아니면 요일 기본 */
+export function aiChatbotPlanForDate(b: AiChatbotBrandSettings, ymd: string): { plan: AiChatbotDayPlan; custom: boolean } {
+  const custom = b.dates[ymd];
+  if (custom) return { plan: custom, custom: true };
+  const dow = new Date(`${ymd}T00:00:00Z`).getUTCDay();
+  return { plan: b.weekly[Number.isNaN(dow) ? 0 : dow], custom: false };
+}
+
+/** 지금(한국 시간) 봇이 일하는지 — 꺼짐·멈춤·쉼·시간 밖이면 null, 일하면 그 단계 */
+export function aiChatbotActiveStage(settings: AiChatbotSettings, brandId: string, now: Date = new Date()): AiChatbotWorkStage | null {
+  const b = settings.brands[brandId];
+  if (!b || settings.paused || b.stage === 'off') return null;
+  const kst = new Date(now.getTime() + 9 * 3600 * 1000);
+  const ymd = kst.toISOString().slice(0, 10);
+  const hm = kst.toISOString().slice(11, 16);
+  const { plan } = aiChatbotPlanForDate(b, ymd);
+  if (!plan.on || hm < plan.from || hm >= plan.to) return null;
+  // 브랜드 전체 단계가 그날 단계보다 낮으면 낮은 쪽을 따른다 (전체가 「초안만」이면 달력이 「자동」이어도 초안만)
+  const order: AiChatbotWorkStage[] = ['draft', 'partial', 'full'];
+  const cap = order.indexOf(b.stage as AiChatbotWorkStage);
+  return order[Math.min(cap, order.indexOf(plan.stage))];
 }
 
 /** 학습 자료 종류 */

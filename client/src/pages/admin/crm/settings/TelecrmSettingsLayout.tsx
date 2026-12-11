@@ -72,12 +72,6 @@ export function TelecrmSettingsLayout() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Link
-            to="/admin/ai-chatbot"
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-fluid-sm text-slate-800 hover:bg-slate-50"
-          >
-            AI 상담봇
-          </Link>
           <button
             type="button"
             onClick={() => openTelecrmWindow()}

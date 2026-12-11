@@ -1,0 +1,409 @@
+import { useState, type ReactNode } from 'react';
+import { Button } from '../../../components/ui/Button';
+import { SegmentedControl } from '../../../components/ui/SegmentedControl';
+import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
+import {
+  AI_CHATBOT_DEFAULT_AFTER_HOURS,
+  AI_CHATBOT_DEFAULT_DISCLOSURE,
+  AI_CHATBOT_RULE_KIND_LABEL,
+  AI_CHATBOT_SIDO,
+  AI_CHATBOT_TONE_LABEL,
+  type AiChatbotBrandSettings,
+  type AiChatbotRule,
+  type AiChatbotRuleKind,
+  type AiChatbotTone,
+} from '@shared/aiChatbot';
+import { Modal } from './AiChatbotKnowledge';
+import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
+
+type Key = 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
+const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
+
+/** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
+export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
+  const { brand } = ctx;
+  const [open, setOpen] = useState<Key | null>(null);
+  const ofKind = (k: AiChatbotRuleKind) => brand.rules.filter((r) => r.kind === k);
+  const onCount = (k: AiChatbotRuleKind) => ofKind(k).filter((r) => r.on).length;
+  const firstOn = (k: AiChatbotRuleKind) => ofKind(k).find((r) => r.on)?.title ?? '켜진 규칙이 없어요';
+  const cards: { key: Key; title: string; chip: ReactNode; line1: string; line2: string }[] = [
+    { key: 'hello', title: '처음 인사', chip: <Chip tone="lock">항상 켜짐</Chip>, line1: `「${brand.disclosure}」`, line2: 'AI 가 상담한다는 걸 먼저 알려요' },
+    {
+      key: 'tone',
+      title: '말투',
+      chip: <Chip tone="info">{AI_CHATBOT_TONE_LABEL[brand.tone]}</Chip>,
+      line1: brand.replyLength === 'short' ? '2~3문장으로 짧게' : '자세히 풀어서',
+      line2: `답하는 속도 ${brand.replyDelayMinSec}~${brand.replyDelayMaxSec}초`,
+    },
+    { key: 'quote', title: '견적 규칙', chip: <Chip tone={brand.quoteAllowed ? 'on' : 'warn'}>{brand.quoteAllowed ? `규칙 ${onCount('quote')}개` : '금액 말하지 않음'}</Chip>, line1: firstOn('quote'), line2: brand.quoteAllowed ? '공급면적을 확인한 뒤 금액을 말해요' : '금액은 사람이 안내해요' },
+    { key: 'handoff', title: '사람에게 넘기기', chip: <Chip tone="on">규칙 {onCount('handoff')}개</Chip>, line1: firstOn('handoff'), line2: '넘길 때 텔레그램으로 알려요' },
+    { key: 'forbid', title: '하면 안 되는 말', chip: <Chip tone="lock">규칙 {onCount('forbid')}개</Chip>, line1: firstOn('forbid'), line2: '숨고 약관을 지키는 규칙은 끌 수 없어요' },
+    {
+      key: 'regions',
+      title: '받는 지역',
+      chip: <Chip tone="info">{brand.regions.allow.length ? `${brand.regions.allow.length}곳` : '없음'}</Chip>,
+      line1: brand.regions.allow.join('·') || '받는 지역을 골라 주세요',
+      line2: brand.regions.deny.length ? `받지 않는 곳: ${brand.regions.deny.join('·')}` : '받지 않는 곳 없음',
+    },
+    {
+      key: 'channels',
+      title: '채널',
+      chip: <Chip tone="info">{[brand.channels.soomgo ? '숨고' : '', brand.channels.miso ? '미소' : ''].filter(Boolean).join('·') || '없음'}</Chip>,
+      line1: '봇이 응대할 채팅 채널',
+      line2: '미소는 숨고 다음에 붙여요',
+    },
+    {
+      key: 'notify',
+      title: '텔레그램 알림',
+      chip: <Chip tone="on">{[brand.notify.onDraft, brand.notify.onHandoff, brand.notify.onStop].filter(Boolean).length}가지</Chip>,
+      line1: [brand.notify.onDraft ? '초안이 생기면' : '', brand.notify.onHandoff ? '사람에게 넘길 때' : '', brand.notify.onStop ? '봇이 멈췄을 때' : ''].filter(Boolean).join(' · ') || '알림 없음',
+      line2: '텔레그램 연결은 봇 엔진과 함께 붙여요',
+    },
+    { key: 'afterHours', title: '근무 시간 밖 안내', chip: <Chip tone={brand.afterHours.on ? 'on' : 'lock'}>{brand.afterHours.on ? '켜짐' : '꺼짐'}</Chip>, line1: brand.afterHours.on ? `「${brand.afterHours.text}」` : '시간 밖에는 답하지 않아요', line2: '근무 시간은 「근무 일정」에서 정해요' },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-fluid-xs text-slate-500">카드의 「설정」을 누르면 창이 열려요. 규칙은 평소 말로 적으면 봇이 그대로 따라요.</p>
+      <section aria-label="설정 카드" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map((c) => (
+          <div key={c.key} className={`${CARD} flex min-h-[156px] flex-col gap-2 px-5 py-4`}>
+            <div className="flex items-center gap-2">
+              <h2 className="text-fluid-sm font-bold text-slate-900">{c.title}</h2>
+              {c.chip}
+            </div>
+            <p className="line-clamp-2 text-fluid-xs leading-relaxed text-slate-700">{c.line1}</p>
+            <p className="line-clamp-1 text-fluid-2xs text-slate-500">{c.line2}</p>
+            <div className="mt-auto flex justify-end">
+              <Button onClick={() => setOpen(c.key)}>설정</Button>
+            </div>
+          </div>
+        ))}
+      </section>
+      {open ? <SettingModal key={open} what={open} ctx={ctx} onClose={() => setOpen(null)} /> : null}
+    </div>
+  );
+}
+
+const TITLE: Record<Key, string> = {
+  hello: '처음 인사',
+  tone: '말투',
+  quote: AI_CHATBOT_RULE_KIND_LABEL.quote,
+  handoff: AI_CHATBOT_RULE_KIND_LABEL.handoff,
+  forbid: AI_CHATBOT_RULE_KIND_LABEL.forbid,
+  regions: '받는 지역',
+  channels: '채널',
+  notify: '텔레그램 알림',
+  afterHours: '근무 시간 밖 안내',
+};
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-3">
+      <span className="text-fluid-xs text-slate-500">{label}</span>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClose: () => void }) {
+  const { canEdit, saveBrand } = ctx;
+  const [d, setD] = useState<AiChatbotBrandSettings>(ctx.brand);
+  const [saving, setSaving] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newBody, setNewBody] = useState('');
+  const [denyInput, setDenyInput] = useState('');
+  const [editId, setEditId] = useState<string | null>(null);
+  const isRules = what === 'quote' || what === 'handoff' || what === 'forbid';
+  const delayBad = d.replyDelayMaxSec < d.replyDelayMinSec;
+
+  const save = async () => {
+    setSaving(true);
+    const ok = await saveBrand(d, `${TITLE[what]}을(를) 저장했어요.`);
+    setSaving(false);
+    if (ok) onClose();
+  };
+  const setRule = (id: string, patch: Partial<AiChatbotRule>) => setD((p) => ({ ...p, rules: p.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)) }));
+  const addRule = () => {
+    const title = newTitle.trim();
+    if (!title || !isRules) return;
+    const id = `u${Date.now().toString(36)}`;
+    setD((p) => ({ ...p, rules: [...p.rules, { id, kind: what as AiChatbotRuleKind, title, body: newBody.trim(), on: true }] }));
+    setNewTitle('');
+    setNewBody('');
+  };
+  const addDeny = () => {
+    const v = denyInput.trim();
+    if (!v) return;
+    setD((p) => ({ ...p, regions: { ...p.regions, deny: p.regions.deny.includes(v) ? p.regions.deny : [...p.regions.deny, v] } }));
+    setDenyInput('');
+  };
+
+  let body: ReactNode = null;
+  if (what === 'hello') {
+    body = (
+      <div className="flex flex-col gap-2">
+        <label htmlFor="aibot-hello" className="text-fluid-xs text-slate-500">
+          고객 방마다 봇이 처음 답할 때 한 번 붙여요. AI 가 상담한다는 내용은 꼭 들어가야 해요.
+        </label>
+        <textarea id="aibot-hello" rows={3} maxLength={300} disabled={!canEdit} value={d.disclosure} onChange={(e) => setD((p) => ({ ...p, disclosure: e.target.value }))} className={TEXTAREA} />
+        {d.disclosure.trim() === AI_CHATBOT_DEFAULT_DISCLOSURE ? (
+          <span className="text-fluid-2xs text-slate-500">기본값</span>
+        ) : (
+          <button type="button" disabled={!canEdit} onClick={() => setD((p) => ({ ...p, disclosure: AI_CHATBOT_DEFAULT_DISCLOSURE }))} className="w-fit text-fluid-xs text-blue-700 hover:underline">
+            기본 문구로 되돌리기
+          </button>
+        )}
+        {!/AI/i.test(d.disclosure) ? <span className="text-fluid-xs text-rose-700">「AI」라는 말이 빠졌어요. 사람인 척하면 안 돼요.</span> : null}
+      </div>
+    );
+  } else if (what === 'tone') {
+    body = (
+      <div className="flex flex-col gap-4">
+        <Row label="분위기">
+          <SegmentedControl<AiChatbotTone> ariaLabel="분위기" value={d.tone} onChange={(tone) => setD((p) => ({ ...p, tone }))} options={(['neat', 'warm', 'lively'] as const).map((t) => ({ value: t, label: AI_CHATBOT_TONE_LABEL[t], disabled: !canEdit }))} />
+        </Row>
+        <Row label="답 길이">
+          <SegmentedControl
+            ariaLabel="답 길이"
+            value={d.replyLength}
+            onChange={(replyLength) => setD((p) => ({ ...p, replyLength }))}
+            options={[
+              { value: 'short', label: '2~3문장', disabled: !canEdit },
+              { value: 'detail', label: '자세히', disabled: !canEdit },
+            ]}
+          />
+        </Row>
+        <Row label="답하는 속도">
+          <div className="flex flex-wrap items-center gap-2 text-fluid-sm text-slate-700">
+            <input type="number" min={1} max={120} aria-label="가장 빠를 때(초)" disabled={!canEdit} value={d.replyDelayMinSec} onChange={(e) => setD((p) => ({ ...p, replyDelayMinSec: Number(e.target.value) || 1 }))} className={`${FIELD_INPUT} w-[72px]`} />
+            초 ~
+            <input type="number" min={1} max={300} aria-label="가장 느릴 때(초)" disabled={!canEdit} value={d.replyDelayMaxSec} onChange={(e) => setD((p) => ({ ...p, replyDelayMaxSec: Number(e.target.value) || 1 }))} className={`${FIELD_INPUT} w-[72px]`} />
+            초 사이
+            {delayBad ? <span className="text-fluid-xs text-rose-700">뒤 숫자가 더 커야 해요</span> : null}
+          </div>
+        </Row>
+        <p className="text-fluid-2xs text-slate-500">사람이 읽고 치는 속도처럼 보이게, 이 사이에서 그때그때 다르게 기다렸다가 답해요.</p>
+      </div>
+    );
+  } else if (isRules) {
+    const list = d.rules.filter((r) => r.kind === what);
+    body = (
+      <div className="flex flex-col gap-2.5">
+        {what === 'quote' ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            <span className="text-fluid-sm text-slate-800">봇이 견적 금액을 말해도 돼요</span>
+            <OnOffSwitch checked={d.quoteAllowed} disabled={!canEdit} onChange={(v) => setD((p) => ({ ...p, quoteAllowed: v }))} />
+          </div>
+        ) : null}
+        {list.map((r) => (
+          <div key={r.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            {editId === r.id ? (
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <input type="text" aria-label="규칙 제목" maxLength={80} value={r.title} onChange={(e) => setRule(r.id, { title: e.target.value })} className={`${FIELD_INPUT} w-full bg-white`} />
+                <textarea aria-label="규칙 내용" rows={2} maxLength={600} value={r.body} onChange={(e) => setRule(r.id, { body: e.target.value })} className={`${TEXTAREA} bg-white`} />
+                <div className="flex gap-2">
+                  <Button size="sm" onClick={() => setEditId(null)}>
+                    다 고쳤어요
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => setD((p) => ({ ...p, rules: p.rules.filter((x) => x.id !== r.id) }))}>
+                    지우기
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="text-fluid-sm font-bold text-slate-900">{r.title}</span>
+                <span className="text-fluid-xs leading-relaxed text-slate-700">{r.body}</span>
+              </div>
+            )}
+            {r.locked ? (
+              <Chip tone="lock">끌 수 없음</Chip>
+            ) : (
+              <>
+                {canEdit && editId !== r.id ? (
+                  <button type="button" onClick={() => setEditId(r.id)} className="shrink-0 px-1 text-fluid-xs text-blue-700 hover:underline">
+                    고치기
+                  </button>
+                ) : null}
+                <OnOffSwitch checked={r.on} disabled={!canEdit} showState={false} title={`${r.title} 켜기`} onChange={(v) => setRule(r.id, { on: v })} />
+              </>
+            )}
+          </div>
+        ))}
+        {canEdit ? (
+          <div className="flex flex-col gap-2 rounded-xl bg-blue-50 px-4 py-3">
+            <label htmlFor="aibot-newrule" className="text-fluid-sm font-bold text-slate-900">
+              새 규칙
+            </label>
+            <input id="aibot-newrule" type="text" maxLength={80} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="한 줄 제목 (예: 복층은 사진 먼저 받기)" className={`${FIELD_INPUT} w-full bg-white`} />
+            <textarea aria-label="새 규칙 내용" rows={2} maxLength={600} value={newBody} onChange={(e) => setNewBody(e.target.value)} placeholder="평소 말로 적어 주세요. 예: 복층·테라스가 있으면 금액을 바로 말하지 말고 사진을 먼저 받아 주세요." className={`${TEXTAREA} bg-white`} />
+            <div className="flex justify-end">
+              <Button disabled={!newTitle.trim()} onClick={addRule}>
+                규칙 더하기
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    );
+  } else if (what === 'regions') {
+    body = (
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <span className="text-fluid-xs text-slate-500">받는 시·도 (누르면 켜지고 꺼져요)</span>
+          <div className="flex flex-wrap gap-1.5">
+            {AI_CHATBOT_SIDO.map((s) => {
+              const on = d.regions.allow.includes(s);
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={!canEdit}
+                  onClick={() => setD((p) => ({ ...p, regions: { ...p.regions, allow: on ? p.regions.allow.filter((x) => x !== s) : [...p.regions.allow, s] } }))}
+                  className={`rounded-full px-3 py-1.5 text-fluid-xs ${on ? 'bg-slate-900 text-white' : 'bg-field text-slate-600'}`}
+                >
+                  {s}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="aibot-deny" className="text-fluid-xs text-slate-500">
+            받는 시·도 안에서 받지 않는 곳 (시·군·구 이름)
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {d.regions.deny.map((x) => (
+              <span key={x} className="inline-flex items-center gap-1 rounded-full bg-amber-100 py-1 pl-3 pr-1.5 text-fluid-xs text-amber-900">
+                {x}
+                {canEdit ? (
+                  <button type="button" aria-label={`${x} 빼기`} onClick={() => setD((p) => ({ ...p, regions: { ...p.regions, deny: p.regions.deny.filter((y) => y !== x) } }))} className="inline-flex size-5 items-center justify-center rounded-full hover:bg-amber-200">
+                    ×
+                  </button>
+                ) : null}
+              </span>
+            ))}
+            {d.regions.deny.length === 0 ? <span className="text-fluid-xs text-slate-400">없음</span> : null}
+          </div>
+          {canEdit ? (
+            <div className="flex gap-2">
+              <input
+                id="aibot-deny"
+                type="text"
+                maxLength={20}
+                value={denyInput}
+                onChange={(e) => setDenyInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addDeny();
+                  }
+                }}
+                placeholder="예: 가평군"
+                className={`${FIELD_INPUT} w-[200px]`}
+              />
+              <Button disabled={!denyInput.trim()} onClick={addDeny}>
+                더하기
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <p className="text-fluid-2xs text-slate-500">받지 않는 곳의 문의가 오면 봇이 정중히 안내하고 사람에게 넘겨요.</p>
+      </div>
+    );
+  } else if (what === 'channels') {
+    body = (
+      <div className="flex flex-col gap-2.5">
+        {(
+          [
+            ['soomgo', '숨고', '처음에는 숨고부터 시작해요'],
+            ['miso', '미소', '숨고가 안정된 뒤에 붙여요 (지금 켜도 아직 일하지 않아요)'],
+          ] as const
+        ).map(([k, label, hint]) => (
+          <div key={k} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            <span className="flex flex-col">
+              <span className="text-fluid-sm font-bold text-slate-900">{label}</span>
+              <span className="text-fluid-2xs text-slate-500">{hint}</span>
+            </span>
+            <OnOffSwitch checked={d.channels[k]} disabled={!canEdit} onChange={(v) => setD((p) => ({ ...p, channels: { ...p.channels, [k]: v } }))} />
+          </div>
+        ))}
+      </div>
+    );
+  } else if (what === 'notify') {
+    body = (
+      <div className="flex flex-col gap-2.5">
+        {(
+          [
+            ['onDraft', '초안이 생기면', '봇이 답 초안을 쓰면 바로 알려요'],
+            ['onHandoff', '사람에게 넘길 때', '가격 조율·불만처럼 사람이 답해야 할 때'],
+            ['onStop', '봇이 멈췄을 때', '숨고 로그인이 풀렸거나 오류로 멈추면'],
+          ] as const
+        ).map(([k, label, hint]) => (
+          <div key={k} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            <span className="flex flex-col">
+              <span className="text-fluid-sm font-bold text-slate-900">{label}</span>
+              <span className="text-fluid-2xs text-slate-500">{hint}</span>
+            </span>
+            <OnOffSwitch checked={d.notify[k]} disabled={!canEdit} onChange={(v) => setD((p) => ({ ...p, notify: { ...p.notify, [k]: v } }))} />
+          </div>
+        ))}
+        <p className="text-fluid-2xs text-slate-500">텔레그램 연결은 봇 엔진과 함께 붙여요. 지금은 받을 알림 종류만 정해 둬요.</p>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+          <span className="text-fluid-sm text-slate-800">근무 시간 밖에 온 문의에 안내를 보내요</span>
+          <OnOffSwitch checked={d.afterHours.on} disabled={!canEdit} onChange={(v) => setD((p) => ({ ...p, afterHours: { ...p.afterHours, on: v } }))} />
+        </div>
+        {d.afterHours.on ? (
+          <>
+            <label htmlFor="aibot-after" className="text-fluid-xs text-slate-500">
+              안내 문구 (방마다 하루에 한 번만 보내요)
+            </label>
+            <textarea id="aibot-after" rows={2} maxLength={200} disabled={!canEdit} value={d.afterHours.text} onChange={(e) => setD((p) => ({ ...p, afterHours: { ...p.afterHours, text: e.target.value } }))} className={TEXTAREA} />
+            {d.afterHours.text.trim() !== AI_CHATBOT_DEFAULT_AFTER_HOURS ? (
+              <button type="button" disabled={!canEdit} onClick={() => setD((p) => ({ ...p, afterHours: { ...p.afterHours, text: AI_CHATBOT_DEFAULT_AFTER_HOURS } }))} className="w-fit text-fluid-xs text-blue-700 hover:underline">
+                기본 문구로 되돌리기
+              </button>
+            ) : (
+              <span className="text-fluid-2xs text-slate-500">기본값</span>
+            )}
+          </>
+        ) : null}
+      </div>
+    );
+  }
+
+  const blocked = (what === 'hello' && (!d.disclosure.trim() || !/AI/i.test(d.disclosure))) || (what === 'tone' && delayBad) || (what === 'afterHours' && d.afterHours.on && !d.afterHours.text.trim());
+  return (
+    <Modal
+      narrow={!isRules}
+      title={TITLE[what]}
+      onClose={onClose}
+      footer={
+        canEdit ? (
+          <>
+            <span className="flex-1" />
+            <Button size="lg" onClick={onClose}>
+              닫기
+            </Button>
+            <Button variant="primary" size="lg" disabled={saving || blocked} onClick={save}>
+              저장
+            </Button>
+          </>
+        ) : (
+          <Button size="lg" className="flex-1" onClick={onClose}>
+            닫기
+          </Button>
+        )
+      }
+    >
+      <div className="py-1">{body}</div>
+    </Modal>
+  );
+}

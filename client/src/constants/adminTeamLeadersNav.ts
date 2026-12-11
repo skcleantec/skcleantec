@@ -159,6 +159,11 @@ export const ADMIN_TEAM_LEADERS_NAV_ITEMS: AdminSideNavItem[] = [
     label: '운영 설정',
     children: [
       {
+        to: '/admin/ai-chatbot',
+        label: 'AI 상담봇',
+        title: '숨고·미소 채팅을 응대하는 AI 상담도우미 설정',
+      },
+      {
         to: '/admin/team-leaders/page-settings',
         label: '페이지설정',
         title: '페이지 설정',

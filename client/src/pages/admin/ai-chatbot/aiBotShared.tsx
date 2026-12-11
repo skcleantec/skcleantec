@@ -1,0 +1,143 @@
+import type { ReactNode } from 'react';
+import {
+  AI_CHATBOT_WORK_STAGE_SHORT,
+  DEFAULT_AI_CHATBOT_BRAND,
+  aiChatbotPlanForDate,
+  type AiChatbotBrandSettings,
+  type AiChatbotDayPlan,
+  type AiChatbotSettings,
+} from '@shared/aiChatbot';
+
+/** AI 상담봇 화면들이 함께 쓰는 값 — 고른 브랜드와 저장 */
+export type AiBotCtx = {
+  settings: AiChatbotSettings;
+  brandId: string;
+  brandName: string;
+  brand: AiChatbotBrandSettings;
+  canEdit: boolean;
+  /** 고른 브랜드 설정을 바꿔 저장한다. 성공하면 true */
+  saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string) => Promise<boolean>;
+};
+
+export function brandOf(settings: AiChatbotSettings, brandId: string): AiChatbotBrandSettings {
+  return settings.brands[brandId] ?? DEFAULT_AI_CHATBOT_BRAND;
+}
+
+export const CARD = 'rounded-2xl bg-white shadow-card';
+export const FIELD_INPUT =
+  'h-9 rounded-lg bg-field px-3 text-fluid-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
+
+export function Chip({ tone, children }: { tone: 'on' | 'info' | 'lock' | 'warn'; children: ReactNode }) {
+  const cls = {
+    on: 'bg-emerald-100 text-emerald-900',
+    info: 'bg-blue-100 text-blue-900',
+    lock: 'bg-slate-200 text-slate-700',
+    warn: 'bg-amber-100 text-amber-900',
+  }[tone];
+  return <span className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-fluid-2xs font-bold ${cls}`}>{children}</span>;
+}
+
+/** 한국 시간 기준 오늘 (YYYY-MM-DD) */
+export function todayYmdKst(): string {
+  return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+}
+export function ymd(y: number, m: number, d: number): string {
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+export const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+export function planText(p: AiChatbotDayPlan): string {
+  return p.on ? `${p.from.replace(':00', '')}–${p.to.replace(':00', '')}` : '쉼';
+}
+export function planBarClass(p: AiChatbotDayPlan): string {
+  if (!p.on) return 'bg-slate-200 text-slate-600';
+  return p.stage === 'full' ? 'bg-blue-700 text-white' : p.stage === 'partial' ? 'bg-blue-400 text-white' : 'bg-blue-100 text-blue-900';
+}
+
+/** 달력 — 한 달치 칸. 날짜를 누르면 onPick */
+export function MonthGrid({
+  year,
+  month,
+  brand,
+  selected,
+  onPick,
+  tall,
+}: {
+  year: number;
+  month: number;
+  brand: AiChatbotBrandSettings;
+  selected?: string | null;
+  onPick?: (ymd: string) => void;
+  tall?: boolean;
+}) {
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const today = todayYmdKst();
+  const cells: (number | null)[] = [...Array.from({ length: first }, () => null), ...Array.from({ length: last }, (_, i) => i + 1)];
+  return (
+    <div className="grid grid-cols-7 gap-1.5">
+      {DOW.map((w) => (
+        <span key={w} className="px-1 text-fluid-2xs text-slate-500">
+          {w}
+        </span>
+      ))}
+      {cells.map((d, i) => {
+        if (d == null) return <span key={`b${i}`} />;
+        const key = ymd(year, month, d);
+        const { plan, custom } = aiChatbotPlanForDate(brand, key);
+        const isToday = key === today;
+        const isSel = key === selected;
+        const body = (
+          <>
+            <span className="flex items-center justify-between">
+              <span className={`text-fluid-xs tabular-nums ${isToday ? 'font-bold text-blue-700' : 'text-slate-700'}`}>{d}</span>
+              {custom ? <span aria-label="이 날만 따로 정함" className="size-1.5 rounded-full bg-amber-600" /> : null}
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className={`w-fit rounded-lg px-1.5 py-0.5 text-fluid-2xs tabular-nums ${planBarClass(plan)}`}>
+                {planText(plan)}
+                {plan.on ? <span className="sr-only"> {AI_CHATBOT_WORK_STAGE_SHORT[plan.stage]}</span> : null}
+              </span>
+              {tall ? <span className="truncate text-fluid-2xs text-slate-500">{plan.memo ?? ''}</span> : null}
+            </span>
+          </>
+        );
+        const cls = `flex ${tall ? 'min-h-[96px]' : 'min-h-[68px]'} flex-col justify-between gap-1.5 rounded-xl p-2 text-left ${
+          isSel || isToday ? 'bg-blue-50 ring-2 ring-inset ring-blue-700' : 'bg-slate-50'
+        }`;
+        return onPick ? (
+          <button key={key} type="button" onClick={() => onPick(key)} className={`${cls} hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400`}>
+            {body}
+          </button>
+        ) : (
+          <div key={key} className={cls}>
+            {body}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function StageLegend() {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-fluid-2xs text-slate-600">
+      {(
+        [
+          ['bg-blue-700', '자동'],
+          ['bg-blue-400', '쉬운 질문만'],
+          ['bg-blue-100', '초안만'],
+          ['bg-slate-200', '쉼'],
+        ] as const
+      ).map(([c, t]) => (
+        <span key={t} className="inline-flex items-center gap-1">
+          <span aria-hidden className={`size-2.5 rounded-lg ${c}`} />
+          {t}
+        </span>
+      ))}
+      <span className="inline-flex items-center gap-1">
+        <span aria-hidden className="size-1.5 rounded-full bg-amber-600" />이 날만 따로 정함
+      </span>
+    </div>
+  );
+}
