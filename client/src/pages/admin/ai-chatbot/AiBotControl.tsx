@@ -10,6 +10,7 @@ import {
   fetchAiBotRoom,
   fetchAiBotRooms,
   patchAiBotRoom,
+  reportAiBotRoomSent,
   sayInAiBotRoom,
   type AiBotDraft,
   type AiBotRoomCard,
@@ -20,6 +21,9 @@ import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
 import { CARD, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
+import { PhraseModal } from './AiBotPhrases';
+import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
+import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
 import type { AiBotRunner } from './useAiBotRunner';
 
 
@@ -241,12 +245,12 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
       )}
       <p className="text-fluid-2xs text-slate-500">끝난 대화(우리 업체 고용 · 다른 고수 고용 · 3시간 동안 답 없음 · 고객이 끝내자고 함)는 여기서 사라져요.</p>
 
-      {openId ? <RoomModal id={openId} ctx={ctx} brandTag={brandTag} onClose={() => setOpenId(null)} onChanged={reload} /> : null}
+      {openId ? <RoomModal id={openId} ctx={ctx} runner={runner} brandTag={brandTag} onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
   );
 }
 
-function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx: AiBotCtx; brandTag: (id: string | null) => { name: string; cls: string } | null; onClose: () => void; onChanged: () => Promise<void> }) {
+function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: string; ctx: AiBotCtx; runner: AiBotRunner; brandTag: (id: string | null) => { name: string; cls: string } | null; onClose: () => void; onChanged: () => Promise<void> }) {
   const { canEdit } = ctx;
   const [room, setRoom] = useState<AiBotRoomDetail | null>(null);
   const [drafts, setDrafts] = useState<AiBotDraft[]>([]);
@@ -254,6 +258,9 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [orderFor, setOrderFor] = useState<AiBotDraft | null>(null);
+  const [phraseOpen, setPhraseOpen] = useState(false);
+  const photoRef = useRef<HTMLInputElement | null>(null);
+  const hasExt = Boolean(soomgoExtensionVersion());
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -288,6 +295,48 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
       if (touched) setTouched(false);
     }
   }, [pending?.id, pending?.draftText, touched]);
+  /** 숨고 창으로 바로 보낸다(문구 묶음·사진). 봇이 도는 중이면 끝나길 기다렸다 보낸다 */
+  const sendSteps = async (steps: SoomgoMessageStep[], done: string) => {
+    const t = getToken();
+    if (!room || !t || busy || !steps.length) return;
+    setBusy(true);
+    try {
+      await runner.hold(async () => {
+        const opened = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 45000);
+        if (!opened.ok) throw new Error(opened.error || '숨고 채팅방을 열지 못했어요.');
+        const r = await soomgoExtRequest('sendSteps', { steps, chatId: room.chatId }, 180000);
+        if (!r.ok) throw new Error(r.error || '숨고로 보내지 못했어요.');
+        await soomgoExtRequest('backToList', null, 30000);
+      });
+      await reportAiBotRoomSent(
+        t,
+        room.id,
+        steps.map((s) => (s.type === 'text' ? s.text : `(사진 ${s.urls.length}장)`)),
+      ).catch(() => undefined);
+      toast.success(done);
+      await load();
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '보내지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onPhotos = async (files: FileList | null) => {
+    const t = getToken();
+    const list = Array.from(files ?? []).filter((f) => f.type.startsWith('image/')).slice(0, 10);
+    if (photoRef.current) photoRef.current.value = '';
+    if (!t || !list.length) return;
+    const ok = await confirmDialog({ title: `사진 ${list.length}장을 보낼까요?`, body: `${room?.customerLabel ?? '고객'} 님 숨고 채팅방으로 바로 보내요.`, confirmLabel: '보내기' });
+    if (!ok) return;
+    try {
+      const urls: string[] = [];
+      for (const f of list) urls.push(await uploadTelecrmSoomgoPresetImage(t, f));
+      await sendSteps([{ type: 'images', urls, mode: 'bundle' }], `사진 ${urls.length}장을 보냈어요.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '사진을 올리지 못했어요.');
+    }
+  };
   const openInSoomgo = async () => {
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
@@ -413,6 +462,17 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
                       초안 버리기
                     </Button>
                   ) : null}
+                  {hasExt && room.channel === 'soomgo' ? (
+                    <>
+                      <Button disabled={busy} onClick={() => setPhraseOpen(true)}>
+                        내 문구
+                      </Button>
+                      <Button disabled={busy} onClick={() => photoRef.current?.click()}>
+                        사진
+                      </Button>
+                      <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => void onPhotos(e.target.files)} />
+                    </>
+                  ) : null}
                   <span className="flex-1" />
                   <OnOffSwitch checked={room.humanTakeover} disabled={busy} label="이 방은 내가 맡기" showState={false} onChange={(v) => void run((t) => patchAiBotRoom(t, room.id, { humanTakeover: v }), v ? '이 방은 봇이 초안을 쓰지 않아요.' : '다시 봇이 초안을 써요.')} />
                 </div>
@@ -456,6 +516,22 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
           </aside>
         </div>
       )}
+      {phraseOpen && room ? (
+        <PhraseModal
+          customerName={room.customerLabel}
+          busy={busy}
+          onClose={() => setPhraseOpen(false)}
+          onFill={(t) => {
+            setText(t);
+            setTouched(true);
+            setPhraseOpen(false);
+          }}
+          onSend={async (steps, label) => {
+            setPhraseOpen(false);
+            await sendSteps(steps, `「${label}」을(를) 보냈어요.`);
+          }}
+        />
+      ) : null}
       {orderFor ? (
         <OrderModal
           draft={orderFor}

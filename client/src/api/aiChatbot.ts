@@ -257,3 +257,8 @@ export async function tickAiBotRooms(token: string): Promise<{ ended: number; nu
 export async function teachAiBot(token: string, operatingCompanyId: string, messages: { role: 'user' | 'assistant'; text: string }[]): Promise<{ reply: string; changes: AiChatbotChange[] }> {
   return jsonOrThrow(await fetch(`${API}/teach`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId, messages }) }), '답을 받지 못했어요.');
 }
+
+/** 숨고 창으로 직접 보낸 것(내 문구·사진)을 관제 대화에 적어 둔다 */
+export async function reportAiBotRoomSent(token: string, id: string, texts: string[]): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts }) }), '보낸 내용을 적어 두지 못했어요.');
+}

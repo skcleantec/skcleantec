@@ -11,7 +11,13 @@ const TICK_MS = 45_000;
 const RUN_KEY = 'cb_aibot_run';
 type InboxRow = { chatId?: string; customerName?: string | null; unreadCount?: number; previewKind?: string; messagePreview?: string | null; previewText?: string; capturedAt?: number; hiredMe?: boolean; hiredOther?: boolean; serviceRegion?: string | null };
 
-export type AiBotRunner = { running: boolean; setRunning: (on: boolean) => void; runLog: string };
+export type AiBotRunner = {
+  running: boolean;
+  setRunning: (on: boolean) => void;
+  runLog: string;
+  /** 사람이 숨고 창을 직접 쓰는 동안(문구·사진 보내기) 봇이 끼어들지 않게 한다 */
+  hold: <T>(fn: () => Promise<T>) => Promise<T>;
+};
 
 /** 켜 둔 상태를 이 PC 에 기억한다 — 다른 메뉴에 다녀와도 이어서 돈다 */
 function readRun(brandId: string): number {
@@ -175,5 +181,17 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     return () => window.clearInterval(id);
   }, [running]);
 
-  return { running, setRunning, runLog };
+  const hold = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
+    // 봇이 한 바퀴 도는 중이면 끝날 때까지 기다린다(최대 1분)
+    for (let i = 0; i < 300 && tickingRef.current; i++) await sleep(200);
+    tickingRef.current = true;
+    try {
+      return await fn();
+    } finally {
+      tickingRef.current = false;
+      if (runningRef.current) window.setTimeout(() => void tickRef.current(), 300);
+    }
+  }, []);
+
+  return { running, setRunning, runLog, hold };
 }

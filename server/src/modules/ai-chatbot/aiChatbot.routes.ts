@@ -999,6 +999,28 @@ router.get('/rooms/:id', async (req, res) => {
   });
 });
 
+/** 사람이 숨고 창으로 직접 보낸 것(내 문구·사진)을 대화에 적어 둔다 */
+router.post('/rooms/:id/sent', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId } });
+  const texts = (Array.isArray(req.body?.texts) ? (req.body.texts as unknown[]) : [])
+    .filter((t): t is string => typeof t === 'string' && Boolean(t.trim()))
+    .slice(0, 12)
+    .map((t) => t.trim().slice(0, 3000));
+  if (!room || !texts.length) {
+    res.status(400).json({ error: '적어 둘 내용이 없어요.' });
+    return;
+  }
+  await appendOurMessages(tenantId, room.channel, room.chatId, texts);
+  notifyBot(tenantId, 'rooms');
+  res.json({ ok: true });
+});
+
 /** 내가 맡기 / 봇에게 돌려주기 / 상담 끝내기 */
 router.patch('/rooms/:id', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
