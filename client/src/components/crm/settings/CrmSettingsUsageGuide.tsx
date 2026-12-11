@@ -1,4 +1,5 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { Button } from '../../ui/Button';
 import { fillCrmMessageFields, type CrmMessageFieldsMenu } from './crmMessageFields';
@@ -248,4 +249,178 @@ export function renderCrmMessageFields(text: string): ReactNode {
       </span>
     );
   });
+}
+
+
+function previewParts(steps: SoomgoMessageStep[], menu?: CrmMessageFieldsMenu) {
+  const visible = steps.filter((s) => (s.type === 'text' ? s.text.trim() : s.urls.length > 0));
+  const filled = visible.map((step) => (step.type === 'text' ? fillCrmMessageFields(step.text, menu) : null));
+  const leftover = new Set<string>();
+  for (const t of filled) {
+    if (!t) continue;
+    for (const m of t.matchAll(/\{([^{}]+)\}/g)) leftover.add(m[1]);
+  }
+  return { visible, filled, leftover: [...leftover] };
+}
+
+/**
+ * 「미리보기」 버튼 — 누르면 고객이 받는 모습을 팝업으로 보여 준다.
+ * 편집 화면 아래로 길게 붙어 있던 미리보기를 대신한다. 안 바뀌는 코드가 있으면 버튼 옆에 작게 알려 준다.
+ */
+export function CrmCustomerMessagePreviewButton({
+  steps,
+  channel,
+  menu,
+  className = '',
+}: {
+  steps: SoomgoMessageStep[];
+  channel: 'sms' | 'soomgo';
+  menu?: CrmMessageFieldsMenu;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const { visible, leftover } = previewParts(steps, menu);
+  const empty = visible.length === 0;
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 ${className}`}>
+      {leftover.length > 0 ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="inline-flex h-7 items-center rounded-lg border border-amber-300 bg-amber-50 px-2 text-fluid-2xs font-semibold text-amber-900 hover:bg-amber-100"
+          title="여기서 바뀌지 않는 치환코드가 있어요"
+        >
+          ⚠ 안 바뀌는 코드 {leftover.length}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        disabled={empty}
+        onClick={() => setOpen(true)}
+        title={empty ? '글이나 사진을 넣으면 볼 수 있어요' : '고객이 받는 모습 보기'}
+        className="inline-flex h-7 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-fluid-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        미리보기
+      </button>
+      {open && !empty ? (
+        <CrmCustomerMessagePreviewModal steps={steps} channel={channel} menu={menu} onClose={() => setOpen(false)} />
+      ) : null}
+    </span>
+  );
+}
+
+function CrmCustomerMessagePreviewModal({
+  steps,
+  channel,
+  menu,
+  onClose,
+}: {
+  steps: SoomgoMessageStep[];
+  channel: 'sms' | 'soomgo';
+  menu?: CrmMessageFieldsMenu;
+  onClose: () => void;
+}) {
+  const { visible, filled, leftover } = previewParts(steps, menu);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const isSms = channel === 'sms';
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/45 p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="고객이 받는 모습 미리보기"
+        className="flex max-h-[90vh] w-full max-w-[400px] flex-col overflow-hidden rounded-[1.75rem] border border-slate-200 bg-white shadow-2xl"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-fluid-sm font-semibold text-slate-900">고객이 받는 모습</p>
+            <p className="text-fluid-2xs text-slate-500">
+              {isSms ? '문자' : '숨고 채팅'} 예시 · 치환코드는 예시 값으로 바꿔 보여 줘요
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="닫기"
+            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100"
+          >
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+        <div className={`min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-4 ${isSms ? 'bg-slate-50' : 'bg-[#eef1f6]'}`}>
+          <p className="text-center text-[10px] text-slate-400">{isSms ? '문자 메시지' : '오늘'}</p>
+          {visible.map((step, i) =>
+            step.type === 'text' ? (
+              <div key={i} className="flex items-end justify-end gap-1">
+                <span className="shrink-0 text-[10px] text-slate-400">보냄</span>
+                <div
+                  className={`max-w-[80%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3 py-2 text-fluid-xs leading-relaxed shadow-sm ${
+                    isSms ? 'bg-sky-500 text-white' : 'bg-white text-slate-800 ring-1 ring-slate-200'
+                  }`}
+                >
+                  {renderLeftoverFields(filled[i] ?? '')}
+                </div>
+              </div>
+            ) : (
+              <div key={i} className={`flex justify-end ${step.mode === 'bundle' && step.urls.length > 1 ? '' : ''}`}>
+                <div
+                  className={
+                    step.mode === 'bundle' && step.urls.length > 1
+                      ? 'grid max-w-[80%] grid-cols-2 gap-1'
+                      : 'flex max-w-[80%] flex-col items-end gap-1'
+                  }
+                >
+                  {step.urls.map((url, j) => (
+                    <PreviewImageLarge key={`${url}-${j}`} url={url} />
+                  ))}
+                </div>
+              </div>
+            ),
+          )}
+        </div>
+        {leftover.length > 0 ? (
+          <p className="shrink-0 border-t border-amber-200 bg-amber-50 px-4 py-2 text-fluid-2xs leading-snug text-amber-900">
+            ⚠ {leftover.map((k) => `「{${k}}」`).join(' ')}은(는) 여기서 바뀌지 않는 코드예요. 글자 그대로 나가니 지우거나 「치환코드 보기」에서 맞는 코드를 골라 주세요.
+          </p>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function PreviewImageLarge({ url }: { url: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken || !url) {
+    return (
+      <span className="flex h-28 w-28 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-fluid-2xs text-slate-400">
+        사진
+      </span>
+    );
+  }
+  return (
+    <img
+      src={url}
+      alt=""
+      onError={() => setBroken(true)}
+      className="h-28 w-28 rounded-xl border border-slate-200 bg-white object-cover"
+    />
+  );
 }

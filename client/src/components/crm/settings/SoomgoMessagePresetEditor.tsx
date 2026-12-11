@@ -1,7 +1,7 @@
 import type { SoomgoMessageImageMode, SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { SettingsCard } from './DeletePasswordModal';
 import { crmFieldClass } from '../crmUi';
-import { CrmCustomerMessagePreview } from './CrmSettingsUsageGuide';
+import { CrmCustomerMessagePreviewButton } from './CrmSettingsUsageGuide';
 import { OnOffSwitch } from '../../ui/OnOffSwitch';
 import { CrmMessageFieldsButton } from './CrmMessageFieldsButton';
 import type { CrmMessageFieldsMenu } from './crmMessageFields';
@@ -215,9 +215,11 @@ export function SoomgoMessagePresetEditor({
           >
             + 이미지
           </button>
-          {fieldsMenu ? <CrmMessageFieldsButton menu={fieldsMenu} className="ml-auto" /> : null}
+          <span className="ml-auto inline-flex flex-wrap items-center gap-1.5">
+            {fieldsMenu ? <CrmMessageFieldsButton menu={fieldsMenu} /> : null}
+            <CrmCustomerMessagePreviewButton steps={draft.steps} channel="soomgo" menu={fieldsMenu} />
+          </span>
         </div>
-        <CrmCustomerMessagePreview steps={draft.steps} channel="soomgo" menu={fieldsMenu} />
       </div>
   );
 
