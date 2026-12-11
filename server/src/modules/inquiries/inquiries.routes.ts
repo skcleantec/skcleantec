@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { saveTeamLeaderMemoToInquiry } from '../../lib/inquiryTeamLeaderMemo.js';
 import inquiryListDisplayRoutes from './inquiryListDisplay.routes.js';
 import type { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
@@ -260,6 +261,27 @@ router.use(authMiddleware);
 router.use('/trash', inquiryTrashRoutes);
 router.use(requireStaffPermission('inquiry.view'));
 router.use('/list-display', inquiryListDisplayRoutes);
+
+/** CRM 「팀장 전달 메모」 저장 — 이 접수의 특이사항(관리자·팀장 공유)에 [팀장 전달] 묶음으로 넣는다 */
+router.put('/:id/team-leader-memo', async (req, res) => {
+  const user = (req as unknown as { user: AuthPayload }).user;
+  const tenantId = getTenantIdFromAuth(user);
+  if (!tenantId) {
+    res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+    return;
+  }
+  if (!(await staffHasPermission(user, 'inquiry.edit.basic'))) {
+    res.status(403).json({ error: '접수 수정 권한이 없습니다.' });
+    return;
+  }
+  const memo = typeof req.body?.memo === 'string' ? req.body.memo : '';
+  const ok = await saveTeamLeaderMemoToInquiry(tenantId, req.params.id, memo);
+  if (!ok) {
+    res.status(404).json({ error: '접수를 찾을 수 없어요.' });
+    return;
+  }
+  res.json({ ok: true });
+});
 
 /** 마케터별 이번 달·당일 예약완료·부재·보류·요청 — 서비스접수·부재현황과 동일(KST) */
 router.get('/marketer-overview', async (req, res) => {

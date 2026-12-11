@@ -177,6 +177,11 @@ export function OrderFormCustomerWizard({
     guideTermsSigned: shared.guideTermsSigned,
   });
 
+  // 고객이 빠진 칸을 채우면 빨간 안내를 바로 지운다
+  useEffect(() => {
+    if (!stepInvalid) setStepError(null);
+  }, [stepInvalid]);
+
   const tryNext = () => {
     if (browse) {
       setStepError(null);
@@ -189,6 +194,10 @@ export function OrderFormCustomerWizard({
     }
     if (stepInvalid) {
       setStepError(stepInvalid);
+      // 안내 문구가 화면 아래에 가려지지 않게
+      window.requestAnimationFrame(() =>
+        document.getElementById('order-wizard-step-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+      );
       return;
     }
     if (currentStep.id === 'time' && timeSlotAckOpen) {
@@ -325,7 +334,7 @@ export function OrderFormCustomerWizard({
           </div>
 
           {stepError ? (
-            <p className="mt-4 text-fluid-xs font-medium text-red-700" role="alert">
+            <p id="order-wizard-step-error" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-fluid-xs font-semibold text-red-700" role="alert">
               {stepError}
             </p>
           ) : null}
@@ -353,8 +362,9 @@ export function OrderFormCustomerWizard({
           {currentStep.kind === 'welcome' ? (
             <button
               type="button"
-              className={browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS}
-              disabled={!browse && Boolean(stepInvalid)}
+              className={`${browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS} data-[invalid=true]:opacity-45`}
+              aria-disabled={!browse && Boolean(stepInvalid)}
+              data-invalid={!browse && Boolean(stepInvalid) ? 'true' : undefined}
               onClick={tryNext}
             >
               {shared.order?.extraWorks?.length ? '맞아요, 계속할게요' : '확인'}
@@ -375,7 +385,7 @@ export function OrderFormCustomerWizard({
                   ) : null}
                   <button
                     type="button"
-                    className={browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS}
+                    className={`${browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS} data-[invalid=true]:opacity-45`}
                     disabled={viewOnly || submitting || (!browse && !shared.guideTermsSigned)}
                     onClick={trySubmit}
                   >
@@ -391,7 +401,7 @@ export function OrderFormCustomerWizard({
               ) : currentStep.kind === 'review' ? (
                 <button
                   type="button"
-                  className={browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS}
+                  className={`${browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS} data-[invalid=true]:opacity-45`}
                   onClick={() => {
                     if (!viewOnly && shared.order?.extraWorkNotice === true) setExtraWorkOpen(true);
                     else goNext();
@@ -402,8 +412,9 @@ export function OrderFormCustomerWizard({
               ) : (
                 <button
                   type="button"
-                  className={browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS}
-                  disabled={!browse && !currentStep.skippable && Boolean(stepInvalid)}
+                  className={`${browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS} data-[invalid=true]:opacity-45`}
+                  aria-disabled={!browse && !currentStep.skippable && Boolean(stepInvalid)}
+              data-invalid={!browse && !currentStep.skippable && Boolean(stepInvalid) ? 'true' : undefined}
                   onClick={tryNext}
                 >
                   다음
@@ -413,8 +424,9 @@ export function OrderFormCustomerWizard({
           ) : currentStep.kind === 'choice' ? (
             <button
               type="button"
-              className={browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS}
-              disabled={!browse && Boolean(stepInvalid)}
+              className={`${browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS} data-[invalid=true]:opacity-45`}
+              aria-disabled={!browse && Boolean(stepInvalid)}
+              data-invalid={!browse && Boolean(stepInvalid) ? 'true' : undefined}
               onClick={tryNext}
             >
               다음

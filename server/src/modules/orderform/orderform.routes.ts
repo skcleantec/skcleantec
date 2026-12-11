@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { saveTeamLeaderMemoToInquiry } from '../../lib/inquiryTeamLeaderMemo.js';
 import { randomBytes, randomUUID } from 'crypto';
 import {
   attachReviewPaybackTokensToOrderForms,
@@ -1642,17 +1643,11 @@ router.get('/force-match-candidates', authMiddleware, requireStaffPermission('or
  * `POST /` 는 `POST /:id/delete` 보다 **먼저** 등록해야 루트 경로가 잘못 매칭되지 않습니다. */
 /** CRM 팀장 전달 메모를 접수 「마케터 메모」에 덧붙인다 — 실패해도 발급은 그대로 */
 async function appendTeamLeaderMemoToInquiry(tenantId: string, inquiryId: string, raw: unknown): Promise<void> {
-  const memo = typeof raw === 'string' ? raw.trim().slice(0, 4000) : '';
+  const memo = typeof raw === 'string' ? raw.trim() : '';
   if (!memo) return;
   try {
-    const row = await prisma.inquiry.findFirst({ where: { id: inquiryId, tenantId }, select: { consultationMemo: true } });
-    if (!row) return;
-    const prev = row.consultationMemo?.trim() ?? '';
-    if (prev.includes(memo)) return;
-    await prisma.inquiry.update({
-      where: { id: inquiryId },
-      data: { consultationMemo: prev ? `${prev}\n\n[팀장 전달]\n${memo}` : `[팀장 전달]\n${memo}` },
-    });
+    // 접수 「특이사항(관리자·팀장 공유)」에 [팀장 전달] 묶음으로 — 접수 수정·팀장 화면에 그대로 보인다
+    await saveTeamLeaderMemoToInquiry(tenantId, inquiryId, memo);
   } catch (error) {
     console.error('[orderform] team leader memo save failed', error instanceof Error ? error.message : error);
   }
