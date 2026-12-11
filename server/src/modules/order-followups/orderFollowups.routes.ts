@@ -1053,7 +1053,11 @@ router.post('/', async (req, res) => {
     res.status(400).json({ error: '고객명은 필수입니다.' });
     return;
   }
-  const status = parseStatus(body.status) ?? 'ABSENT';
+  const requestedStatus = parseStatus(body.status) ?? 'ABSENT';
+  /** 전화번호가 하나도 없으면 「요청」「부재」로 골라도 「채팅」으로 저장 — 목록에서 채팅 고객이 구분되게 */
+  const createNoPhone = `${customerPhone}${customerPhone2 ?? ''}`.replace(/\D/g, '').length < 4;
+  const status =
+    createNoPhone && (requestedStatus === 'REQUESTED' || requestedStatus === 'ABSENT') ? 'CHAT' : requestedStatus;
   const memo = typeof body.memo === 'string' ? body.memo.trim() || null : null;
   const nextContactAt = parseNextContact(body.nextContactAt);
   const goldDb = typeof body.goldDb === 'boolean' ? body.goldDb : false;

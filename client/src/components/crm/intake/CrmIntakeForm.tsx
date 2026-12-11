@@ -334,7 +334,7 @@ export function CrmIntakeForm({
   const hasAnyPhone = [contactPhone, safePhone].some((p) => p.replace(/\D/g, '').length >= 4);
   useEffect(() => {
     setKind((prev) => {
-      if (!hasAnyPhone && prev === 'absent') {
+      if (!hasAnyPhone && (prev === 'absent' || prev === 'requested')) {
         autoChatRef.current = true;
         return 'chat';
       }

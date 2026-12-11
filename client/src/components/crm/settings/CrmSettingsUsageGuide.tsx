@@ -364,7 +364,7 @@ function CrmCustomerMessagePreviewModal({
             </svg>
           </button>
         </div>
-        <div className={`min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 py-4 ${isSms ? 'bg-slate-50' : 'bg-[#eef1f6]'}`}>
+        <div className={`min-h-[14rem] flex-1 space-y-2 overflow-y-auto px-3.5 py-4 ${isSms ? 'bg-slate-50' : 'bg-[#eef1f6]'}`}>
           <p className="text-center text-[10px] text-slate-400">{isSms ? '문자 메시지' : '오늘'}</p>
           {visible.map((step, i) =>
             step.type === 'text' ? (
