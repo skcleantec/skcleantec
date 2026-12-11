@@ -734,7 +734,7 @@ function SettingsTab({
                     value={s.replyDelayMinSec}
                     onChange={(e) => patch(b.operatingCompanyId, { replyDelayMinSec: Number(e.target.value) || 1 })}
                     aria-label="가장 짧게"
-                    className={`${FIELD} w-20 text-center tabular-nums`}
+                    className={`${FIELD.replace('w-full ', '')} w-20 text-center tabular-nums`}
                   />
                   ~
                   <input
@@ -744,7 +744,7 @@ function SettingsTab({
                     value={s.replyDelayMaxSec}
                     onChange={(e) => patch(b.operatingCompanyId, { replyDelayMaxSec: Number(e.target.value) || 1 })}
                     aria-label="가장 길게"
-                    className={`${FIELD} w-20 text-center tabular-nums`}
+                    className={`${FIELD.replace('w-full ', '')} w-20 text-center tabular-nums`}
                   />
                   초
                 </div>
