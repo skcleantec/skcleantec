@@ -23,3 +23,16 @@ export async function saveInquiryListDisplay(token: string, settings: InquiryLis
   if (!res.ok) throw new Error(j.error ?? '설정을 저장하지 못했어요.');
   return sanitizeInquiryListDisplay(j.settings);
 }
+
+/** CRM 「팀장 전달 메모」를 접수 특이사항(관리자·팀장 공유)에 바로 저장 */
+export async function saveInquiryTeamLeaderMemo(token: string, inquiryId: string, memo: string): Promise<void> {
+  const res = await fetch(`${API}/inquiries/${encodeURIComponent(inquiryId)}/team-leader-memo`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ memo }),
+  });
+  if (!res.ok) {
+    const j = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(j.error ?? '메모를 저장하지 못했어요.');
+  }
+}

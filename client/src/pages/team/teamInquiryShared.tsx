@@ -670,6 +670,22 @@ export function TeamInquirySpecialNotesListBadge({
 }) {
   const preview = teamInquirySpecialNotesPreview(item);
   if (!preview) return null;
+  // 마케터가 CRM 「팀장 전달 메모」로 남긴 내용이 있으면 눈에 띄게 「특이사항 확인」
+  const hasLeaderMemo = `${item.specialNotes ?? ''}\n${item.consultationMemo ?? ''}`.includes('[팀장 전달]');
+  if (hasLeaderMemo) {
+    return (
+      <span
+        className={`inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-bold leading-none text-amber-900 ring-1 ring-amber-300 ${className}`}
+        title={preview}
+        aria-label="특이사항 확인 — 마케터 전달 메모 있음"
+      >
+        <svg aria-hidden viewBox="0 0 16 16" className="h-3 w-3" fill="currentColor">
+          <path d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13Zm-.75 3.25h1.5v4.5h-1.5v-4.5Zm0 5.75h1.5V12h-1.5v-1.5Z" />
+        </svg>
+        특이사항 확인
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-100 text-[11px] font-bold leading-none text-violet-800 ring-1 ring-violet-300/80 ${className}`}

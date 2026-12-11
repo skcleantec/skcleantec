@@ -1,6 +1,7 @@
 import { toast } from '../../../components/ui/Toast';
 import { setChatConsultDone } from '../../../api/chatConsultDone';
 import { CrmLeaderMemoPad } from '../../../components/crm/memo/CrmLeaderMemoPad';
+import { saveInquiryTeamLeaderMemo } from '../../../api/inquiryListDisplay';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { canAccessAdminPath } from '@shared/marketerPermissionNav';
@@ -2917,6 +2918,16 @@ export function CrmPage() {
     [leaderMemoKey],
   );
 
+  /** 팀장 전달 메모 저장 — 접수가 있으면 그 접수 특이사항에 바로, 없으면 발주서 발급 때 들어간다 */
+  const handleLeaderMemoSave = useCallback(async () => {
+    handleLeaderMemoChange(leaderMemo);
+    const inquiryId = crmContext.inquiryId;
+    if (!inquiryId) return;
+    const t = getToken();
+    if (!t) throw new Error('로그인이 필요해요.');
+    await saveInquiryTeamLeaderMemo(t, inquiryId, leaderMemo);
+  }, [crmContext.inquiryId, handleLeaderMemoChange, leaderMemo]);
+
   const handleStartFreshQuote = useCallback(async () => {
     resetQuotePricingState();
     await startFreshQuote();
@@ -4027,7 +4038,13 @@ export function CrmPage() {
                 onContextChange={setCrmContext}
                 formResetKey={formResetKey}
                 leaderMemoSlot={
-                  <CrmLeaderMemoPad value={leaderMemo} onChange={handleLeaderMemoChange} saved={Boolean(leaderMemoKey)} />
+                  <CrmLeaderMemoPad
+                    key={leaderMemoKey || 'none'}
+                    value={leaderMemo}
+                    onChange={handleLeaderMemoChange}
+                    onSave={handleLeaderMemoSave}
+                    hasInquiry={Boolean(crmContext.inquiryId)}
+                  />
                 }
                 quotePayload={telecrmQuotePayloadHasContent(quotePayload) ? quotePayload : null}
                 soomgoImportBanner={soomgoImportBanner}
