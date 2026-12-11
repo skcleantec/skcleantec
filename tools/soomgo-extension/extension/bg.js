@@ -878,11 +878,12 @@ function listLoadMoreInPage() {
   return links.length;
 }
 /** 채팅 목록의 방들을 읽는다(알림 감시 도구와 따로 — 화면을 새로 열어도 항상 된다) */
-function learnRowsInPage() {
+function learnRowsInPage(max) {
   var out = [];
   var seen = {};
   var as = document.querySelectorAll('a[href*="/pro/chats/"]');
   for (var i = 0; i < as.length; i++) {
+    if (max && out.length >= max) break;
     var a = as[i];
     var m = (a.getAttribute('href') || '').match(/\/pro\/chats\/(\d+)/);
     if (!m || seen[m[1]]) continue;
@@ -913,6 +914,21 @@ function learnRowsInPage() {
       var rm = lines[k2].match(/([가-힣]+(?:시|도)\s[가-힣0-9\s]+)$/);
       if (rm && lines[k2].length < 50 && lines[k2] !== name) { region = rm[1].trim(); break; }
     }
+    // 마지막 말 한 줄(이름·서비스 줄·시각·금액·숫자를 뺀 첫 줄)
+    var preview = null;
+    for (var k3 = 0; k3 < lines.length; k3++) {
+      var ln = lines[k3];
+      if (ln === name) continue;
+      if (/^(내 고용|다른 고수를 고용함)$/.test(ln)) continue;
+      if (/[•·]/.test(ln) && /(청소|이사|입주|견적|원 부터)/.test(ln)) {
+        if (!region && /청소|이사|입주/.test(ln)) region = ln.split(/[•·]/).pop().trim() || null;
+        continue;
+      }
+      if (/^(오전|오후)\s?\d|^어제$|^\d{1,2}월\s?\d|^\d{4}\.|^\d+(분|시간|일) 전$|^방금/.test(ln)) continue;
+      if (/^총\s?[\d,]+원/.test(ln) || /^\d{1,3}\+?$/.test(ln)) continue;
+      preview = ln;
+      break;
+    }
     out.push({
       chatId: m[1],
       customerName: name,
@@ -920,6 +936,7 @@ function learnRowsInPage() {
       hiredMe: txt.indexOf('내 고용') >= 0,
       hiredOther: txt.indexOf('다른 고수를 고용함') >= 0,
       region: region,
+      preview: preview,
     });
   }
   return out;
@@ -2131,7 +2148,8 @@ async function sendImages(args) {
 
 // ───────────── 새 채팅 알림·안심번호 통화 감지 (ChatListWatcher · CallModalManager) ─────────────
 // 숨고 창 안에서 목록 글자만 읽는다(클릭·입력 없음). CRM 이 상태를 물을 때마다 모아 둔 것을 가져온다.
-const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0 };
+const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null };
+let emitSeq = 0; // 새 말이 잡힐 때마다 오른다
 async function wLoad() {
   if (W.loaded) return;
   const v = await chrome.storage.session.get('chatWatch');
@@ -2256,7 +2274,9 @@ async function onPageChatSignal(senderTab) {
     pageChatTimer = null;
     try {
       const t = await chrome.tabs.get(mine);
+      const before = emitSeq;
       await pollWatchers(t);
+      if (emitSeq === before) return; // 화면만 바뀌고 새 말은 없다
       const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
       for (const c of crmTabs) chrome.tabs.sendMessage(c.id, { kind: 'event', event: { type: 'chat' } }).catch(() => {});
     } catch {
@@ -2265,10 +2285,62 @@ async function onPageChatSignal(senderTab) {
   }, 400);
 }
 
+/** 숨고 목록이 바뀌는 순간 신호를 띄운다(감시 도구가 못 읽는 화면에서도 바로 알기) */
+function watchListChangesInPage() {
+  if (window.__cbListObs || !document.body) return true;
+  var t = null;
+  window.__cbListObs = new MutationObserver(function () {
+    if (t) return;
+    t = setTimeout(function () {
+      t = null;
+      try {
+        window.postMessage({ __cbSoomgoPage: 'chat' }, location.origin);
+      } catch (e) {
+        /* 못 띄워도 물어볼 때 가져간다 */
+      }
+    }, 700);
+  });
+  window.__cbListObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return true;
+}
+/** 직접 읽은 목록에서 「새 말이 온 방」을 골라 쌓는다. 처음 읽을 때는 기준만 잡는다(전부터 쌓인 것은 건드리지 않는다) */
+function fbApply(rows) {
+  const first = !W.fb;
+  const sig = W.fb || {};
+  const now = Date.now();
+  rows.forEach((r, idx) => {
+    const chatId = String(r.chatId || '');
+    if (!chatId) return;
+    const preview = String(r.preview || '').trim();
+    const hired = r.hiredMe ? 'm' : r.hiredOther ? 'o' : '';
+    const unread = Number(r.unreadCount || 0);
+    const s = `${preview}|${unread}|${hired}`;
+    const prev = sig[chatId];
+    sig[chatId] = s;
+    if (first || prev === s) return;
+    if (prev === undefined && idx > 4) return; // 스크롤로 새로 보인 옛 방
+    const hiredChanged = Boolean(hired) && (prev === undefined ? false : !prev.endsWith(`|${hired}`));
+    const kind = /견적을 읽었어요/.test(preview) ? 'quote_read' : /채팅방을 나갔습니다|채팅방을 나갔어요/.test(preview) ? 'left' : 'message';
+    if (!hiredChanged && (unread < 1 || kind !== 'message')) return;
+    const alert = wRow(
+      { chatId, customerName: r.customerName, hiredMe: r.hiredMe, hiredOther: r.hiredOther, serviceRegion: r.region, previewText: preview, messagePreview: preview, parseQuality: 'list', previewKind: kind, unreadCount: unread, capturedAt: now },
+      true,
+    );
+    W.store.push(alert);
+    W.pending.push(alert);
+    emitSeq++;
+  });
+  const keys = Object.keys(sig);
+  if (keys.length > 3000) for (const k of keys.slice(0, keys.length - 2000)) delete sig[k];
+  W.fb = sig;
+  W.snapshot = rows.map((r) => wRow({ ...r, serviceRegion: r.region, previewText: r.preview, messagePreview: r.preview, previewKind: 'message' }, false));
+}
+
 async function pollWatchers(tab) {
   await wLoad();
   const mode = pageMode(tab.url);
   try {
+    if (mode === 'chat_list' || mode === 'chat_room') await runSafe(tab.id, watchListChangesInPage);
     if (mode === 'chat_list' || mode === 'chat_room') {
       const installed = await runSafe(tab.id, function () {
         return !!(window.__soomgoBridgeChatListWatch && window.__soomgoBridgeChatListWatch.installed);
@@ -2286,6 +2358,7 @@ async function pollWatchers(tab) {
         const alert = wRow(item, true);
         W.store.push(alert);
         W.pending.push(alert);
+        emitSeq++;
       }
       if (W.store.length > 200) W.store = W.store.slice(-200);
       if (W.pending.length > 50) W.pending = W.pending.slice(-50);
@@ -2293,7 +2366,12 @@ async function pollWatchers(tab) {
       for (const k of Object.keys(W.dedupe)) if (W.dedupe[k] < cut) delete W.dedupe[k];
       if (mode === 'chat_list') {
         const snap = await runSafe(tab.id, SG.chatListSnapshot);
-        if (Array.isArray(snap)) W.snapshot = snap.filter((r) => r && r.chatId).map((r) => wRow(r, false));
+        if (Array.isArray(snap) && snap.length) W.snapshot = snap.filter((r) => r && r.chatId).map((r) => wRow(r, false));
+        else {
+          // 감시 도구가 이 화면 모양(좁은 숨고 창)을 못 읽을 때 — 목록을 직접 읽어 달라진 줄을 찾는다
+          const rows = await runSafe(tab.id, learnRowsInPage, [40]);
+          if (Array.isArray(rows) && rows.length) fbApply(rows);
+        }
       }
     }
     if (mode === 'chat_room') {
