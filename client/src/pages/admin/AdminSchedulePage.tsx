@@ -71,6 +71,13 @@ import { ScheduleQuickPasteModal } from '../../components/schedule/ScheduleQuick
 import { ScheduleOrderIssueModal } from '../../components/schedule/ScheduleOrderIssueModal';
 import { Z_ABOVE_MOBILE_FLOATING_MENU } from '../../components/layout/MobileFloatingMenuButton';
 import { OperatingCompanyBadge } from '../../components/admin/OperatingCompanyBadge';
+import {
+  ScheduleListDisplayContext,
+  useLoadScheduleListDisplay,
+  useScheduleListDisplay,
+} from '../../components/admin/schedule/ScheduleListDisplayContext';
+import { matchInquiryRegionRule } from '@shared/inquiryListDisplay';
+import { amountTextClass, regionRowBgStrong, regionTextClass } from '../../utils/inquiryListHighlight';
 import { TenantInquiryShareBadge } from '../../components/admin/TenantInquiryShareBadge';
 import { InquiryDbMarketplaceBadge } from '../../components/admin/InquiryDbMarketplaceBadge';
 import {
@@ -500,6 +507,13 @@ function ScheduleDayListItem({
     item.happyCallCompletedAt,
     hasAssignment
   );
+  /** 서비스접수 목록 보기 설정 — 「스케쥴에도 적용」을 켰을 때만 */
+  const listDisplay = useScheduleListDisplay();
+  const regionRule = listDisplay ? matchInquiryRegionRule(item.address, listDisplay.settings.regionRules) : null;
+  const regionCardBg = regionRowBgStrong(regionRule);
+  const amountRule = listDisplay?.settings.amountRule;
+  const itemTotalWon = item.serviceTotalAmount ?? null;
+  const amountHot = amountRule != null && amountRule.minWon > 0 && itemTotalWon != null && itemTotalWon >= amountRule.minWon;
   const leaderSingleSlotAssignment =
     !isAllDay &&
     scheduleItemHasLeaderWithSingleSlotAssignmentOnDay(
@@ -526,7 +540,7 @@ function ScheduleDayListItem({
           : ''
       } ${isCancelled ? SCHEDULE_LIST_CARD_CANCELLED : ''}${
         isCoordUnconfirmed ? ` ${SCHEDULE_LIST_CARD_COORD_PULSE}` : ''
-      }`}
+      } ${regionCardBg}`}
     >
       <div className="shrink-0 self-center flex flex-col items-center gap-0.5">
         <span
@@ -563,8 +577,15 @@ function ScheduleDayListItem({
                   tone={item.internalCustomerTone}
                   viewerRole={viewerRole}
                   className="shrink-0 max-w-full"
-                  nameClassName="truncate font-bold text-slate-900"
+                  nameClassName={`truncate font-bold ${
+                    amountHot && amountRule ? amountTextClass(amountRule.color, true) : 'text-slate-900'
+                  }`}
                 />
+                {amountHot ? (
+                  <span className="shrink-0" title={`총 ${itemTotalWon!.toLocaleString('ko-KR')}원`} aria-label="큰 금액">
+                    💰
+                  </span>
+                ) : null}
                 <PropertyTypeSticker
                   propertyType={item.propertyType}
                   isOneRoom={isOneRoomItem}
@@ -591,7 +612,11 @@ function ScheduleDayListItem({
               ) : null}
             </span>
             {item.operatingCompany ? (
-              <OperatingCompanyBadge company={item.operatingCompany} className="shrink-0" />
+              <OperatingCompanyBadge
+                company={item.operatingCompany}
+                className="shrink-0"
+                vividColorKey={listDisplay ? listDisplay.brandColor(item.operatingCompany.id) : null}
+              />
             ) : null}
             {item.tenantShare ? (
               <TenantInquiryShareBadge share={item.tenantShare} compact className="shrink-0" />
@@ -693,7 +718,9 @@ function ScheduleDayListItem({
           onClick={onPick}
           className="text-left w-full text-fluid-xs text-slate-500 leading-snug truncate hover:brightness-[0.98] font-normal"
         >
-          <span className="text-slate-800 font-semibold">{shortSiGuFromAddress(item.address)}</span>
+          <span className={`font-semibold ${regionRule ? regionTextClass(regionRule) || 'text-slate-800' : 'text-slate-800'}`}>
+            {shortSiGuFromAddress(item.address)}
+          </span>
           {(() => {
             const areaStr = formatInquiryListAreaOrServiceLabel(
               {
@@ -860,6 +887,7 @@ function hasScheduleClosure(s: ScheduleStatsByDate | undefined): boolean {
 
 export function AdminSchedulePage() {
   const token = getToken();
+  const scheduleListDisplay = useLoadScheduleListDisplay(token);
   const { enabled: skOpsUi, oneRoomLabel } = useSkCleantecOpsUi();
   const navigate = useNavigate();
   const location = useLocation();
@@ -1754,6 +1782,7 @@ export function AdminSchedulePage() {
   };
 
   return (
+    <ScheduleListDisplayContext.Provider value={scheduleListDisplay}>
     <div className="flex flex-col gap-2 lg:gap-5 min-w-0">
       <StaffWorkflowGuideBar surface="schedule" />
       <div className="flex flex-col gap-1 lg:flex-row lg:items-end lg:justify-between lg:gap-4">
@@ -4184,5 +4213,6 @@ export function AdminSchedulePage() {
 
       <ScheduleHelpModal open={scheduleHelpOpen} onClose={() => setScheduleHelpOpen(false)} />
     </div>
+    </ScheduleListDisplayContext.Provider>
   );
 }

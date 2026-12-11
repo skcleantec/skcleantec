@@ -81,3 +81,21 @@ export function sourceChipClass(color: InquiryHighlightColor | null | undefined)
 export function amountTextClass(color: InquiryHighlightColor, bold: boolean): string {
   return `${TEXT[color]} ${bold ? 'font-bold' : ''}`;
 }
+
+/** 스케쥴 카드처럼 배경이 이미 칠해진 곳 — 지역 「줄 전체」 배경을 우선 적용 */
+const ROW_BG_STRONG: Record<InquiryHighlightColor, string> = {
+  red: '!bg-red-50',
+  orange: '!bg-orange-50',
+  amber: '!bg-amber-50',
+  green: '!bg-green-50',
+  teal: '!bg-teal-50',
+  blue: '!bg-blue-50',
+  indigo: '!bg-indigo-50',
+  purple: '!bg-purple-50',
+  pink: '!bg-pink-50',
+  slate: '!bg-slate-100',
+};
+export function regionRowBgStrong(rule: InquiryRegionRule | null): string {
+  if (!rule || rule.scope !== 'row' || !rule.bgColor) return '';
+  return ROW_BG_STRONG[rule.bgColor];
+}

@@ -576,6 +576,21 @@ export function InquiryListDisplaySettingsModal({
         </fieldset>
         </div>
 
+        <label className="flex shrink-0 cursor-pointer items-start gap-2 border-t border-slate-200 bg-slate-50 px-3 py-2">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 accent-slate-900"
+            checked={draft.applyToSchedule}
+            disabled={!canEdit}
+            onChange={(e) => setDraft((d) => ({ ...d, applyToSchedule: e.target.checked }))}
+          />
+          <span className="min-w-0">
+            <span className="block text-fluid-xs font-semibold text-slate-900">스케쥴 목록에도 반영</span>
+            <span className="block text-[11px] leading-snug text-slate-500">
+              브랜드 색 · 지역 강조 · 큰 금액 표시를 스케쥴 메뉴의 날짜별 목록에도 똑같이 보여 줘요.
+            </span>
+          </span>
+        </label>
         <footer className="flex shrink-0 gap-2 border-t border-slate-200 px-3 py-2.5">
           <button
             type="button"
