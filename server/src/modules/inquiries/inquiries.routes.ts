@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import inquiryListDisplayRoutes from './inquiryListDisplay.routes.js';
 import type { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { compareUserPasswordHash } from '../../lib/userPassword.js';
@@ -258,6 +259,7 @@ const marketerOverviewCache = new ShortTtlCache<Awaited<ReturnType<typeof buildM
 router.use(authMiddleware);
 router.use('/trash', inquiryTrashRoutes);
 router.use(requireStaffPermission('inquiry.view'));
+router.use('/list-display', inquiryListDisplayRoutes);
 
 /** 마케터별 이번 달·당일 예약완료·부재·보류·요청 — 서비스접수·부재현황과 동일(KST) */
 router.get('/marketer-overview', async (req, res) => {
