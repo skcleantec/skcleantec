@@ -435,3 +435,16 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
   }, 1500);
   void load();
 })();
+
+// 숨고 목록에 새 말이 잡히면(감시 도구가 화면에 띄운 신호) 확장에 바로 넘긴다 — 청소비서 AI 상담봇이 곧바로 알게
+(() => {
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || e.origin !== location.origin) return;
+    if (!e.data || e.data.__cbSoomgoPage !== 'chat') return;
+    try {
+      if (chrome.runtime && chrome.runtime.id) chrome.runtime.sendMessage({ kind: 'pageChat' }).catch(() => {});
+    } catch {
+      /* 확장이 새로 설치되는 중이면 넘어간다 */
+    }
+  });
+})();

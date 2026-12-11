@@ -1840,6 +1840,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   // 숨고 전화 아이콘에서 직접 「전화상담 요청하기」를 눌렀을 때 — 표시만 남긴다
+  if (msg && msg.kind === 'pageChat') {
+    void onPageChatSignal(sender.tab);
+    return false;
+  }
   if (msg && msg.kind === 'phoneMark') {
     (async () => {
       const mine = await sess('soomgoTabId');
@@ -2221,6 +2225,46 @@ function throttleChatScanInPage() {
   return true;
 }
 
+/**
+ * 숨고 목록에 새 말이 잡히는 순간 알린다 — 감시 도구가 사건을 쌓을 때 화면에 신호를 띄우고,
+ * 숨고 화면에 심어 둔 다리(brand-bar.js)가 그 신호를 확장에 넘긴다. (기다렸다 묻는 대신 바로 알기)
+ */
+function hookChatEventsInPage() {
+  var w = window.__soomgoBridgeChatListWatch;
+  if (!w || !w.events || w.__cbPushHooked) return true;
+  var orig = w.events.push;
+  w.events.push = function () {
+    var r = orig.apply(this, arguments);
+    try {
+      window.postMessage({ __cbSoomgoPage: 'chat' }, location.origin);
+    } catch (e) {
+      /* 신호를 못 띄워도 예전처럼 물어볼 때 가져간다 */
+    }
+    return r;
+  };
+  w.__cbPushHooked = true;
+  return true;
+}
+
+let pageChatTimer = null;
+/** 숨고 화면이 「새 말이 왔다」고 알리면 — 사건을 거둬 두고 청소비서 화면들에 바로 알린다 */
+async function onPageChatSignal(senderTab) {
+  const mine = await sess('soomgoTabId');
+  if (!senderTab || senderTab.id !== mine) return;
+  if (pageChatTimer) return; // 한꺼번에 여러 줄이 바뀌어도 한 번만
+  pageChatTimer = setTimeout(async () => {
+    pageChatTimer = null;
+    try {
+      const t = await chrome.tabs.get(mine);
+      await pollWatchers(t);
+      const crmTabs = await chrome.tabs.query({ url: CRM_MATCH });
+      for (const c of crmTabs) chrome.tabs.sendMessage(c.id, { kind: 'event', event: { type: 'chat' } }).catch(() => {});
+    } catch {
+      /* 창이 닫혔으면 넘어간다 */
+    }
+  }, 400);
+}
+
 async function pollWatchers(tab) {
   await wLoad();
   const mode = pageMode(tab.url);
@@ -2231,6 +2275,7 @@ async function pollWatchers(tab) {
       });
       if (!installed) await runSafe(tab.id, SG.installChatWatcher);
       await runSafe(tab.id, throttleChatScanInPage);
+      await runSafe(tab.id, hookChatEventsInPage);
       if (!installed || W.idsDirty) {
         await runSafe(tab.id, SG.setWatchChatIds, [W.watchIds]);
         W.idsDirty = false;

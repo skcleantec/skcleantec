@@ -25,9 +25,11 @@ import { aiChatbotActiveStage } from '@shared/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
 import { CARD, type AiBotCtx } from './aiBotShared';
+import { useAiBotLive } from './useAiBotLive';
 
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
-const TICK_MS = 20_000;
+// 평소에는 서버·확장이 알려 줄 때 바로 움직인다. 아래 주기는 알림을 놓쳤을 때를 위한 것
+const TICK_MS = 45_000;
 type InboxRow = { chatId?: string; customerName?: string | null; unreadCount?: number; previewKind?: string; messagePreview?: string | null; previewText?: string; capturedAt?: number; hiredMe?: boolean; hiredOther?: boolean; serviceRegion?: string | null };
 
 const STATE: Record<AiBotRoomState, { label: string; dot: string; chip: string }> = {
@@ -63,7 +65,7 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
  * 「이 PC에서 봇 돌리기」를 켠 PC 가 숨고 창에서 새 고객 말을 읽어 올리고, 보내기로 한 글을 대신 보낸다.
  */
 export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; onPending?: (n: number) => void }) {
-  const { brandId, brandName, settings, brand, canEdit } = ctx;
+  const { brandId, brandName, settings, canEdit } = ctx;
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
@@ -75,6 +77,7 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
   const seenRef = useRef<Set<string>>(new Set());
   const startedRef = useRef(0);
   const tickingRef = useRef(false);
+  const againRef = useRef(false);
 
   const brandTag = useCallback(
     (id: string | null) => {
@@ -100,15 +103,20 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
 
   useEffect(() => {
     void reload();
-    const id = window.setInterval(() => void reload(), 10_000);
+    const id = window.setInterval(() => void reload(), 30_000);
     return () => window.clearInterval(id);
   }, [reload]);
 
   /** 한 바퀴 — 보낼 글 하나 보내고, 새 고객 말이 온 방 하나를 읽어 올리고, 답 없는 방을 살핀다 */
   const tick = useCallback(async () => {
     const t = getToken();
-    if (!t || tickingRef.current) return;
+    if (!t) return;
+    if (tickingRef.current) {
+      againRef.current = true; // 도는 중에 새 알림이 오면 끝나자마자 한 바퀴 더
+      return;
+    }
     tickingRef.current = true;
+    againRef.current = false;
     try {
       const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[] };
       if (!st.window) return setRunLog('숨고 창이 없어요. 「숨고 창 열기」를 눌러 주세요.');
@@ -123,7 +131,8 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
         try {
           const opened = await soomgoExtRequest('openRoom', { chatId: job.chatId }, 40000);
           if (!opened.ok) throw new Error(opened.error || '채팅방을 열지 못했어요.');
-          await sleep((brand.replyDelayMinSec + Math.random() * Math.max(0, brand.replyDelayMaxSec - brand.replyDelayMinSec)) * 1000);
+          // 사람이 「보내기」를 누른 글은 바로 보낸다(사람 속도로 기다리는 것은 봇이 스스로 보낼 때만)
+          await sleep(500);
           if (job.disclosure) {
             const d = await soomgoExtRequest('sendText', { chatId: job.chatId, text: job.disclosure }, 40000);
             if (!d.ok) throw new Error(d.error || '안내를 보내지 못했어요.');
@@ -146,6 +155,7 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
         }
         await soomgoExtRequest('backToList', null, 30000);
         await reload();
+        againRef.current = true; // 보낼 글이 더 있을 수 있다
         return setRunLog('한 건 보냈어요.');
       }
 
@@ -178,6 +188,7 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
           messages,
         });
         await reload();
+        againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
         return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
       }
 
@@ -191,8 +202,23 @@ export function AiBotControl({ ctx, brands, onPending }: { ctx: AiBotCtx; brands
       setRunLog(e instanceof Error ? e.message : '잠깐 문제가 있었어요. 다음 바퀴에 다시 해요.');
     } finally {
       tickingRef.current = false;
+      if (againRef.current && runningRef.current) window.setTimeout(() => void tickRef.current(), 300);
     }
-  }, [brandId, brand.replyDelayMinSec, brand.replyDelayMaxSec, settings, reload]);
+  }, [brandId, settings, reload]);
+  const tickRef = useRef(tick);
+  tickRef.current = tick;
+  const runningRef = useRef(running);
+  runningRef.current = running;
+
+  // 실시간: 서버가 바뀌었다고 알리면 바로 다시 그리고, 보낼 글·새 고객 말이면 봇도 바로 움직인다
+  const liveTimer = useRef(0);
+  useAiBotLive((what) => {
+    if (what !== 'chat') {
+      window.clearTimeout(liveTimer.current);
+      liveTimer.current = window.setTimeout(() => void reload(), 150);
+    }
+    if (runningRef.current && (what === 'outbox' || what === 'chat')) void tickRef.current();
+  });
 
   useEffect(() => {
     if (!running) return;
@@ -370,9 +396,12 @@ function RoomModal({ id, ctx, brandTag, onClose, onChanged }: { id: string; ctx:
   }, [id]);
   useEffect(() => {
     void load();
-    const i = window.setInterval(() => void load(), 8000);
+    const i = window.setInterval(() => void load(), 30_000);
     return () => window.clearInterval(i);
   }, [load]);
+  useAiBotLive((what) => {
+    if (what !== 'chat') void load();
+  });
 
   const pending = drafts.find((d) => d.status === 'PENDING') ?? null;
   const sending = drafts.some((d) => d.status === 'APPROVED');

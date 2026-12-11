@@ -1,0 +1,67 @@
+import { useEffect, useRef } from 'react';
+import { devDirectWsOrigin } from '../../../api/apiPrefix';
+import { getToken } from '../../../stores/auth';
+
+function wsUrl(token: string): string {
+  const base = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+  const origin = base ? base.replace(/\/$/, '') : devDirectWsOrigin() || `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+  return `${origin}/ws?token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * AI 상담봇 실시간 — 서버가 「대화·초안이 바뀌었다(rooms)」「보낼 글이 생겼다(outbox)」고 알리면 바로 부른다.
+ * 숨고 연동 확장이 「새 고객 말이 왔다(chat)」고 알릴 때도 부른다. 연결이 끊기면 다시 붙는다.
+ */
+export function useAiBotLive(onEvent: (what: 'rooms' | 'outbox' | 'chat') => void): void {
+  const cb = useRef(onEvent);
+  cb.current = onEvent;
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let retry = 0;
+    let timer = 0;
+    const connect = () => {
+      const token = getToken();
+      if (closed || !token) return;
+      try {
+        ws = new WebSocket(wsUrl(token));
+      } catch {
+        return;
+      }
+      ws.onopen = () => {
+        retry = 0;
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const d = JSON.parse(String(ev.data)) as { type?: string; what?: string };
+          if (d.type === 'aibot:changed' && (d.what === 'rooms' || d.what === 'outbox')) cb.current(d.what);
+        } catch {
+          /* 다른 알림은 넘어간다 */
+        }
+      };
+      ws.onclose = (ev) => {
+        // 인증 거부(4001·4002)면 다시 붙지 않는다 — 로그인은 다른 곳이 처리한다
+        if (closed || ev.code === 4001 || ev.code === 4002) return;
+        retry = Math.min(retry + 1, 6);
+        timer = window.setTimeout(connect, 1000 * 2 ** retry);
+      };
+    };
+    connect();
+    const onExt = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return;
+      const d = e.data as { __cbSoomgo?: string; event?: { type?: string } } | null;
+      if (d && d.__cbSoomgo === 'event' && d.event?.type === 'chat') cb.current('chat');
+    };
+    window.addEventListener('message', onExt);
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+      window.removeEventListener('message', onExt);
+      try {
+        ws?.close();
+      } catch {
+        /* 이미 닫힘 */
+      }
+    };
+  }, []);
+}

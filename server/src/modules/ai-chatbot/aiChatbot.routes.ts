@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
+import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { createHash } from 'node:crypto';
 import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones } from '../../lib/aiChatbot.js';
@@ -20,6 +21,11 @@ import {
  */
 const router = Router();
 const KEY = 'aiChatbot';
+
+/** 관제 화면·봇을 돌리는 PC 에 「바뀌었다」고 바로 알린다 (rooms 대화·초안 · outbox 보낼 글) */
+function notifyBot(tenantId: string, what: 'rooms' | 'outbox'): void {
+  broadcastJsonToStaff({ type: 'aibot:changed', what }, tenantId);
+}
 const MAX_BODY = 600_000;
 
 async function isAdmin(user: AuthPayload): Promise<boolean> {
@@ -676,6 +682,7 @@ router.post('/drafts/:id/decide', async (req, res) => {
     res.status(409).json({ error: '이미 다른 곳에서 처리한 초안이에요.' });
     return;
   }
+  notifyBot(tenantId, action === 'send' ? 'outbox' : 'rooms');
   res.json({ ok: true });
 });
 
@@ -710,6 +717,7 @@ router.post('/drafts/:id/result', async (req, res) => {
     if (d?.note?.includes(END_NOTE)) await prisma.aiChatbotRoom.updateMany({ where: { tenantId, channel: d.channel, chatId: d.chatId, endedAt: null }, data: { endedAt: new Date(), endedReason: 'customer' } });
     if (d) await appendOurMessages(tenantId, d.channel, d.chatId, [d.finalText ?? '', ...((d.forms as { messages?: string[] }[] | null) ?? []).flatMap((f) => f.messages ?? [])]);
   }
+  notifyBot(tenantId, 'rooms');
   res.json({ ok: r.count > 0 });
 });
 
@@ -775,6 +783,7 @@ router.post('/rooms/sync', async (req, res) => {
     draft = await makeDraft({ tenantId, brandId, chatId, rawMessages: req.body?.messages, customerName: rawName || null });
     if ('item' in draft && draft.step > room.step) await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { step: draft.step } });
   }
+  notifyBot(tenantId, 'rooms');
   res.json({ roomId: room.id, ended, draft: !draft ? null : 'item' in draft ? 'created' : 'skipped' in draft ? draft.skipped : draft.error });
 });
 
@@ -815,6 +824,7 @@ router.post('/rooms/tick', async (req, res) => {
       }
     }
   }
+  if (ended || nudged) notifyBot(tenantId, 'rooms');
   res.json({ ended, nudged });
 });
 
@@ -892,6 +902,7 @@ router.patch('/rooms/:id', async (req, res) => {
   if (takeover === true || end) {
     await prisma.aiChatbotDraft.updateMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'crm', decidedAt: new Date() } });
   }
+  notifyBot(tenantId, 'rooms');
   res.json({ ok: true });
 });
 
@@ -930,6 +941,7 @@ router.post('/rooms/:id/say', async (req, res) => {
       decidedAt: new Date(),
     },
   });
+  notifyBot(tenantId, 'outbox');
   res.json({ ok: true });
 });
 
