@@ -80,7 +80,49 @@ function formsBlock(brand: AiChatbotBrandSettings): string {
 }
 
 /** 봇에게 주는 지침 — 브랜드 설정·규칙·학습 자료 */
-export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number }): string {
+const DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
+const wonKo = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+
+/** 관리자가 정한 견적 금액·추가 금액·페이백 */
+function pricingBlock(brand: AiChatbotBrandSettings): string {
+  const p = brand.pricing;
+  const lines: string[] = [];
+  if (p.rows.length) {
+    lines.push('- 아래 금액표는 관리자가 직접 정한 것이다. 업체 자료의 금액과 다르면 이 표를 따른다.');
+    for (const r of p.rows) lines.push(`  · ${r.label}: ${wonKo(r.price)}`);
+  }
+  const extras = p.extras.filter((x) => x.on);
+  if (extras.length) {
+    lines.push('- 아래에 해당하면 기본 금액에 더한다(음수면 뺀다). 해당하는 것을 모두 더해 한 금액으로 안내하고, 무엇 때문에 더해졌는지 짧게 알린다.');
+    for (const x of extras) lines.push(`  · ${x.when}: ${x.amount >= 0 ? '+' : '−'}${wonKo(Math.abs(x.amount))}`);
+  }
+  if (p.payback > 0) lines.push(`- 페이백: ${wonKo(p.payback)}${p.paybackWhen ? ` (${p.paybackWhen})` : ''}. 페이백은 이 금액으로만 안내한다.`);
+  if (p.memo) lines.push(`- 계산할 때 지킬 것: ${p.memo}`);
+  return lines.join('\n');
+}
+
+/** 날짜별 예약 받기 — 오늘부터 앞으로의 것만 */
+function bookingBlock(brand: AiChatbotBrandSettings, todayYmd: string): string {
+  const rows = Object.entries(brand.booking)
+    .filter(([ymd]) => ymd >= todayYmd)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .slice(0, 90);
+  if (!rows.length) return '';
+  const dow = (ymd: string) => DOW_KO[new Date(`${ymd}T00:00:00Z`).getUTCDay()] ?? '';
+  return [
+    '## 예약을 받을 수 없는 날 (관리자가 정함)',
+    '- 고객이 원하는 청소 날짜가 아래에 있으면 그대로 따른다. 여기 없는 날은 「일정 확인 후 안내」로 답한다(된다고 확정하지 않는다).',
+    ...rows.map(([ymd, v]) =>
+      v.state === 'closed'
+        ? `  · ${ymd}(${dow(ymd)}): 마감 — 이 날은 예약이 다 찼다고 안내하고 다른 날짜를 여쭌다.${v.condition ? ` (${v.condition})` : ''}`
+        : `  · ${ymd}(${dow(ymd)}): 조건부 — 「${v.condition}」에 맞는 집만 받는다. 맞지 않으면 이 날은 어렵다고 안내하고 다른 날짜를 여쭌다.`,
+    ),
+  ].join('\n');
+}
+
+export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number; now?: Date }): string {
+  const kstNow = new Date((args.now ?? new Date()).getTime() + 9 * 3600 * 1000);
+  const todayYmd = kstNow.toISOString().slice(0, 10);
   const { brandName, brand } = args;
   const budget = args.budgetChars ?? 28_000;
   const rules = brand.rules.filter((r) => r.on);
@@ -114,6 +156,7 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '## 견적',
     brand.quoteAllowed ? rule('quote') : '- 금액은 말하지 않는다. 금액을 물으면 담당자가 안내한다고 답한다.',
     brand.quoteAllowed ? '- 금액을 말할 때는 「말씀해 주신 내용 기준이라 현장 상황에 따라 달라질 수 있어요」라는 뜻의 한마디를 꼭 덧붙인다.' : '',
+    brand.quoteAllowed ? pricingBlock(brand) : '',
     '',
     '## 사람에게 넘겨야 할 때',
     rule('handoff'),
@@ -140,6 +183,11 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '',
     '## 정해진 서식',
     formsBlock(brand),
+    '',
+    `오늘은 ${todayYmd}(${DOW_KO[kstNow.getUTCDay()]})이다.`,
+    bookingBlock(brand, todayYmd),
+    '',
+    brand.notes.length ? ['## 관리자가 가르친 것 (꼭 따른다)', ...brand.notes.map((n) => `- ${n.text}`)].join('\n') : '',
     '',
     `## 받는 지역: ${brand.regions.allow.join('·') || '(없음)'}${brand.regions.deny.length ? ` (받지 않는 곳: ${brand.regions.deny.join('·')})` : ''}`,
     '',

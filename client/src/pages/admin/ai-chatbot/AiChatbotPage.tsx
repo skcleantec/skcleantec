@@ -15,6 +15,7 @@ import { AiBotRules } from './AiBotRules';
 import { AiBotCompare } from './AiBotCompare';
 import { AiBotControl } from './AiBotControl';
 import { useAiBotRunner } from './useAiBotRunner';
+import { AiBotTeach } from './AiBotTeach';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
@@ -265,6 +266,7 @@ export function AiChatbotPage() {
           </div>
         )}
       </div>
+      {canEdit && brandId && !loading && !loadError ? <AiBotTeach ctx={ctx} /> : null}
     </div>
   );
 }

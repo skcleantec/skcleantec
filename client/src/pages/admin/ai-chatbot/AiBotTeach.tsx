@@ -1,0 +1,178 @@
+import { useEffect, useRef, useState } from 'react';
+import { getToken } from '../../../stores/auth';
+import { Button } from '../../../components/ui/Button';
+import { applyAiChatbotChanges, describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
+import { teachAiBot } from '../../../api/aiChatbot';
+import type { AiBotCtx } from './aiBotShared';
+
+type Msg = { role: 'user' | 'assistant'; text: string; changes?: AiChatbotChange[]; state?: 'applied' | 'skipped' };
+
+const HINTS = ['공급 35평 아파트는 38만 원으로 해 줘', '이번 주 토요일은 예약 마감이야', '페이백은 2만 원, 별점 5점 리뷰 남기면', '베란다 확장형이면 3만 원 더 받아'];
+
+/**
+ * 말로 가르치기 — 화면 아래에 늘 떠 있는 단추. 열어서 말로 시키면 「이렇게 바꿀게요」를 보여 주고,
+ * 「적용」을 눌러야 저장된다.
+ */
+export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
+  const { brand, brandId, brandName, saveBrand } = ctx;
+  const [open, setOpen] = useState(false);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    if (open) endRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [open, msgs.length, busy]);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+  // 브랜드를 바꾸면 대화를 새로 시작한다(다른 브랜드 설정에 잘못 적용하지 않게)
+  useEffect(() => {
+    setMsgs([]);
+    setError('');
+  }, [brandId]);
+
+  const send = async (raw?: string) => {
+    const body = (raw ?? text).trim();
+    const t = getToken();
+    if (!body || !t || busy) return;
+    const next: Msg[] = [...msgs, { role: 'user', text: body }];
+    setMsgs(next);
+    setText('');
+    setError('');
+    setBusy(true);
+    try {
+      const r = await teachAiBot(
+        t,
+        brandId,
+        next.map((m) => ({ role: m.role, text: m.state === 'applied' ? `${m.text}\n(적용함)` : m.state === 'skipped' ? `${m.text}\n(적용하지 않음)` : m.text })),
+      );
+      setMsgs([...next, { role: 'assistant', text: r.reply || (r.changes.length ? '이렇게 바꿀게요.' : '무엇을 바꿀지 알려 주세요.'), ...(r.changes.length ? { changes: r.changes } : {}) }]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '답을 받지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decide = async (i: number, apply: boolean) => {
+    const m = msgs[i];
+    if (!m?.changes || m.state || busy) return;
+    if (apply) {
+      setBusy(true);
+      const ok = await saveBrand(applyAiChatbotChanges(brand, m.changes), `${brandName} 설정에 적용했어요.`);
+      setBusy(false);
+      if (!ok) return;
+    }
+    setMsgs((p) => p.map((x, j) => (j === i ? { ...x, state: apply ? 'applied' : 'skipped' } : x)));
+  };
+
+  return (
+    <>
+      {open ? (
+        <section
+          aria-label="말로 가르치기"
+          className="fixed z-[700] flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
+          style={{
+            right: 'max(16px, env(safe-area-inset-right, 0px))',
+            bottom: 'calc(max(16px, env(safe-area-inset-bottom, 0px)) + 60px)',
+            width: 'min(420px, calc(100vw - 32px))',
+            height: 'min(620px, calc(100dvh - 140px))',
+          }}
+        >
+          <header className="flex items-center gap-2 bg-slate-900 px-4 py-3 text-white">
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="text-fluid-sm font-bold">말로 가르치기</span>
+              <span className="truncate text-fluid-2xs text-slate-300">{brandName} 봇 · 적용을 눌러야 저장돼요</span>
+            </div>
+            <button type="button" aria-label="닫기" onClick={() => setOpen(false)} className="rounded-lg px-2 py-1 text-fluid-sm text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+              닫기
+            </button>
+          </header>
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto bg-canvas p-3">
+            {msgs.length === 0 ? (
+              <div className="flex flex-col gap-2 py-2">
+                <p className="text-fluid-xs leading-relaxed text-slate-600">가르칠 것, 뺄 것, 금액, 마감 날짜를 평소 말로 적어 주세요. 무엇을 바꿀지 보여 드리고, 「적용」을 누르면 저장돼요.</p>
+                {HINTS.map((h) => (
+                  <button key={h} type="button" disabled={busy} onClick={() => void send(h)} className="rounded-xl bg-white px-3 py-2 text-left text-fluid-xs text-slate-800 shadow-card hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
+                    {h}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {msgs.map((m, i) => (
+              <div key={i} className={`flex max-w-[92%] flex-col gap-2 ${m.role === 'user' ? 'self-end' : 'self-start'}`}>
+                <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${m.role === 'user' ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{m.text}</p>
+                {m.changes ? (
+                  <div className="flex flex-col gap-2 rounded-xl bg-amber-50 px-3 py-2.5 ring-1 ring-inset ring-amber-300">
+                    <span className="text-fluid-2xs font-bold text-amber-900">이렇게 바꿀게요</span>
+                    <ul className="flex flex-col gap-1">
+                      {m.changes.map((c, j) => (
+                        <li key={j} className="text-fluid-xs leading-relaxed text-slate-900">
+                          · {describeAiChatbotChange(c, brand)}
+                        </li>
+                      ))}
+                    </ul>
+                    {m.state ? (
+                      <span className={`text-fluid-2xs font-bold ${m.state === 'applied' ? 'text-emerald-800' : 'text-slate-500'}`}>{m.state === 'applied' ? '적용했어요' : '적용하지 않았어요'}</span>
+                    ) : (
+                      <div className="flex gap-2">
+                        <Button variant="primary" size="sm" disabled={busy} onClick={() => void decide(i, true)}>
+                          적용
+                        </Button>
+                        <Button size="sm" disabled={busy} onClick={() => void decide(i, false)}>
+                          적용 안 함
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+            {busy ? <p className="self-start rounded-xl bg-white px-3 py-2 text-fluid-xs text-slate-500">생각하는 중…</p> : null}
+            {error ? (
+              <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-fluid-xs text-rose-700">
+                {error}
+              </p>
+            ) : null}
+            <div ref={endRef} />
+          </div>
+          <div className="flex items-end gap-2 bg-white p-3">
+            <textarea
+              ref={inputRef}
+              rows={2}
+              maxLength={2000}
+              aria-label="시킬 말"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              placeholder="예: 22평 미만은 주말에 안 받아"
+              className="min-w-0 flex-1 resize-none rounded-lg bg-field px-3 py-2 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300"
+            />
+            <Button variant="primary" disabled={busy || !text.trim()} onClick={() => void send()}>
+              보내기
+            </Button>
+          </div>
+        </section>
+      ) : null}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="fixed z-[700] flex h-12 items-center gap-2 rounded-full bg-slate-900 px-5 text-fluid-sm font-bold text-white shadow-2xl hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
+        style={{ right: 'max(16px, env(safe-area-inset-right, 0px))', bottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }}
+      >
+        <span aria-hidden className="size-2 rounded-full bg-emerald-400" />
+        {open ? '접기' : '말로 가르치기'}
+      </button>
+    </>
+  );
+}

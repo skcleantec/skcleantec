@@ -1,5 +1,6 @@
 import {
   sanitizeAiChatbotSettings,
+  type AiChatbotChange,
   type AiChatbotDocKind,
   type AiChatbotSettings,
 } from '@shared/aiChatbot';
@@ -250,4 +251,9 @@ export async function syncAiBotRoom(
 }
 export async function tickAiBotRooms(token: string): Promise<{ ended: number; nudged: number }> {
   return jsonOrThrow(await fetch(`${API}/rooms/tick`, { method: 'POST', headers: auth(token) }), '대화 상태를 갱신하지 못했어요.');
+}
+
+/** 말로 가르치기 — AI 의 답과 「이렇게 바꿀게요」 목록 (저장은 화면에서 적용을 눌러야 된다) */
+export async function teachAiBot(token: string, operatingCompanyId: string, messages: { role: 'user' | 'assistant'; text: string }[]): Promise<{ reply: string; changes: AiChatbotChange[] }> {
+  return jsonOrThrow(await fetch(`${API}/teach`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId, messages }) }), '답을 받지 못했어요.');
 }

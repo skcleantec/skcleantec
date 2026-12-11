@@ -6,8 +6,8 @@ import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { createHash } from 'node:crypto';
-import { buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
-import { DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones } from '../../lib/aiChatbot.js';
+import { anthropicKey, buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -519,6 +519,108 @@ router.post('/practice', async (req, res) => {
     return;
   }
   res.json({ ...out, hasPhone: Boolean(customerPhoneFromRaw(req.body?.messages)), model: settings.model });
+});
+
+// ───────────── 말로 가르치기 ─────────────
+/** 관리자가 말로 시키면 「이렇게 바꿀게요」 목록을 돌려준다. 저장은 화면에서 「적용」을 눌러야 된다. */
+router.post('/teach', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const brandId = typeof req.body?.operatingCompanyId === 'string' && req.body.operatingCompanyId ? req.body.operatingCompanyId : null;
+  const msgs: { role: 'user' | 'assistant'; content: string }[] = [];
+  for (const m of (Array.isArray(req.body?.messages) ? req.body.messages : []).slice(-20)) {
+    const role = m?.role === 'assistant' ? 'assistant' : m?.role === 'user' ? 'user' : null;
+    const content = typeof m?.text === 'string' ? maskPhones(m.text).trim().slice(0, 4000) : '';
+    if (!role || !content) continue;
+    const last = msgs[msgs.length - 1];
+    if (last && last.role === role) last.content += `\n${content}`;
+    else msgs.push({ role, content });
+  }
+  while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+  if (!msgs.length || msgs[msgs.length - 1].role !== 'user') {
+    res.status(400).json({ error: '시킬 말을 적어 주세요.' });
+    return;
+  }
+  const { settings, brand } = await loadBotSetup(tenantId, brandId);
+  const kst = new Date(Date.now() + 9 * 3600 * 1000);
+  const today = kst.toISOString().slice(0, 10);
+  const dow = ['일', '월', '화', '수', '목', '금', '토'][kst.getUTCDay()];
+  const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+  const now = [
+    '### 규칙 (id · 종류 · 켜짐 · 제목 — 내용)',
+    ...brand.rules.map((r) => `- ${r.id} · ${r.kind} · ${r.on ? '켜짐' : '꺼짐'}${r.locked ? ' · 끌 수 없음' : ''} · ${r.title} — ${r.body}`),
+    '### 견적 금액표',
+    ...(brand.pricing.rows.length ? brand.pricing.rows.map((r) => `- ${r.label}: ${won(r.price)}`) : ['(없음)']),
+    '### 추가 금액 (id · 조건 · 금액)',
+    ...(brand.pricing.extras.length ? brand.pricing.extras.map((x) => `- ${x.id} · ${x.when} · ${x.amount >= 0 ? '+' : '-'}${won(Math.abs(x.amount))}`) : ['(없음)']),
+    `### 페이백: ${brand.pricing.payback > 0 ? `${won(brand.pricing.payback)}${brand.pricing.paybackWhen ? ` (${brand.pricing.paybackWhen})` : ''}` : '(안내하지 않음)'}`,
+    `### 계산 메모: ${brand.pricing.memo || '(없음)'}`,
+    '### 날짜별 예약 받기',
+    ...(Object.entries(brand.booking).filter(([d]) => d >= today).length
+      ? Object.entries(brand.booking)
+          .filter(([d]) => d >= today)
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([d, v]) => `- ${d}: ${v.state === 'closed' ? '마감' : `조건부 — ${v.condition}`}`)
+      : ['(따로 정한 날 없음)']),
+    '### 기억하고 있는 것 (id · 내용)',
+    ...(brand.notes.length ? brand.notes.map((n) => `- ${n.id} · ${n.text}`) : ['(없음)']),
+    `### 서식 이름: ${brand.forms.map((f) => f.name).join(', ') || '(없음)'}`,
+  ].join('\n');
+  const system = [
+    '너는 청소 업체의 AI 상담봇 「청소비서」의 설정을 관리자의 말을 듣고 고쳐 주는 도우미다. 관리자는 개발자가 아니다. 쉬운 한국어로 짧게 답한다(코딩 용어 금지).',
+    `오늘은 ${today}(${dow})이다. 「이번 주 토요일」「20일」 같은 말은 날짜(YYYY-MM-DD)로 바꿔서 쓴다. 해가 없으면 오늘 이후의 가장 가까운 날짜로 본다.`,
+    '',
+    '## 하는 일',
+    '- 관리자가 「이런 거 학습해」「이런 말은 빼 줘」「35평은 38만 원으로」「20일은 마감」처럼 말하면, 지금 설정을 보고 무엇을 어떻게 바꿀지 정한다.',
+    '- 답은 두 부분이다. 먼저 관리자에게 할 말(무엇을 바꿀지 한두 문장). 바꿀 것이 있으면 마지막에 `[변경]` 한 줄을 쓰고, 그 다음 줄에 JSON 배열 하나만 쓴다. 바꿀 것이 없으면 `[변경]` 을 쓰지 않는다.',
+    '- 실제 저장은 관리자가 화면에서 「적용」을 눌러야 된다. 그러니 「바꿨어요」가 아니라 「이렇게 바꿀게요. 적용을 눌러 주세요」라고 말한다.',
+    '- 말이 애매하면(금액·날짜·조건이 빠졌으면) 바꾸지 말고 한 가지만 되묻는다.',
+    '- 숫자는 원 단위 정수로 쓴다(35만 원 → 350000).',
+    '- 끌 수 없는 규칙은 바꾸거나 뺄 수 없다고 알려 준다.',
+    '- 설정으로 표현할 수 없는 부탁(화면을 고쳐 달라, 새 기능 등)은 여기서는 못 한다고 말한다.',
+    '',
+    '## 쓸 수 있는 변경 (JSON 배열의 원소)',
+    '- {"op":"rule_add","kind":"quote|handoff|forbid","title":"짧은 제목","body":"봇이 따를 내용"}  (quote 견적 규칙, handoff 사람에게 넘기기, forbid 하면 안 되는 말)',
+    '- {"op":"rule_update","id":"규칙 id","title":"…","body":"…","on":true|false}  (바꿀 것만 적는다)',
+    '- {"op":"rule_remove","id":"규칙 id"}',
+    '- {"op":"price_set","label":"공급 35평 아파트","price":350000}  (같은 label 이 있으면 금액을 바꾼다 — label 은 금액표에 있는 글자 그대로)',
+    '- {"op":"price_remove","label":"…"}',
+    '- {"op":"extra_add","when":"베란다 확장형이면","amount":30000}  (빼는 금액은 음수)',
+    '- {"op":"extra_remove","id":"추가 금액 id"}',
+    '- {"op":"payback_set","amount":20000,"when":"청소 후 별점 5점 리뷰를 남기면"}  (0 이면 페이백을 안내하지 않는다)',
+    '- {"op":"pricing_memo","text":"계산할 때 지킬 것 전체 글"}',
+    '- {"op":"booking_set","ymd":"YYYY-MM-DD","state":"closed|limited|open","condition":"원룸만 가능"}  (closed 마감, limited 조건에 맞는 집만, open 다시 받기)',
+    '- {"op":"note_add","text":"봇이 기억하고 따를 것 한 가지"}  (위 항목들로 표현하기 어려운 가르침)',
+    '- {"op":"note_remove","id":"기억 id"}',
+    '',
+    '## 지금 설정',
+    now,
+  ].join('\n');
+  const model = anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model;
+  const ans = await callBotModel({ model, system, messages: msgs, maxTokens: 2500 });
+  if (ans.error || !ans.text) {
+    res.status(502).json({ error: `답을 받지 못했어요 — ${ans.error ?? '빈 답'}` });
+    return;
+  }
+  const cut = ans.text.indexOf('[변경]');
+  let changes: unknown = [];
+  if (cut >= 0) {
+    const tail = ans.text.slice(cut + 4);
+    const a = tail.indexOf('[');
+    const b = tail.lastIndexOf(']');
+    if (a >= 0 && b > a) {
+      try {
+        changes = JSON.parse(tail.slice(a, b + 1));
+      } catch {
+        changes = [];
+      }
+    }
+  }
+  res.json({ reply: (cut >= 0 ? ans.text.slice(0, cut) : ans.text).trim(), changes: sanitizeAiChatbotChanges(changes) });
 });
 
 // ───────────── 초안함 ─────────────

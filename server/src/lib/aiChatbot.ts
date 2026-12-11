@@ -52,6 +52,24 @@ export const AI_CHATBOT_DEFAULT_RULES: AiChatbotRule[] = [
 /** 정해진 서식 — 봇이 고쳐 쓰지 않고 그대로 보내는 글 (견적 안내·예약금 입금 방법·발주서 안내 등) */
 export type AiChatbotForm = { id: string; name: string; /** 언제 보내는지 (봇이 읽고 판단) */ when: string; /** 보낼 글. 한 줄에 --- 만 쓰면 거기서 메시지를 나눈다 */ body: string; on: boolean };
 
+/** 견적 금액표 한 줄 (예: 「공급 35평 아파트」 350,000원) */
+export type AiChatbotPriceRow = { id: string; label: string; price: number };
+/** 이런 때는 얼마를 더한다(빼려면 음수) */
+export type AiChatbotExtra = { id: string; when: string; amount: number; on: boolean };
+export type AiChatbotPricing = {
+  /** 리뷰 페이백 금액(0 이면 안내하지 않음)과 조건 */
+  payback: number;
+  paybackWhen: string;
+  rows: AiChatbotPriceRow[];
+  extras: AiChatbotExtra[];
+  /** 계산할 때 지킬 것(자유롭게) */
+  memo: string;
+};
+/** 그 날짜 예약 받기 — closed 마감, limited 조건에 맞는 집만 */
+export type AiChatbotBooking = { state: 'closed' | 'limited'; condition: string };
+/** 관리자가 말로 가르친 것 */
+export type AiChatbotNote = { id: string; text: string };
+
 export type AiChatbotBrandSettings = {
   stage: AiChatbotStage;
   /** 고객 방마다 봇이 처음 답할 때 한 번 붙이는 안내 */
@@ -80,6 +98,12 @@ export type AiChatbotBrandSettings = {
   afterHours: { on: boolean; text: string };
   /** 텔레그램 알림 */
   notify: { onDraft: boolean; onHandoff: boolean; onStop: boolean };
+  /** 견적 금액·페이백·추가 금액 */
+  pricing: AiChatbotPricing;
+  /** 날짜별 예약 받기 (YYYY-MM-DD) — 없는 날은 평소대로 받는다 */
+  booking: Record<string, AiChatbotBooking>;
+  /** 말로 가르친 것 */
+  notes: AiChatbotNote[];
 };
 
 export type AiChatbotSettings = {
@@ -111,6 +135,9 @@ export const DEFAULT_AI_CHATBOT_BRAND: AiChatbotBrandSettings = {
   rules: AI_CHATBOT_DEFAULT_RULES,
   afterHours: { on: true, text: AI_CHATBOT_DEFAULT_AFTER_HOURS },
   notify: { onDraft: true, onHandoff: true, onStop: true },
+  pricing: { payback: 0, paybackWhen: '', rows: [], extras: [], memo: '' },
+  booking: {},
+  notes: [],
 };
 
 function clampInt(v: unknown, min: number, max: number, fallback: number): number {
@@ -197,6 +224,52 @@ export function splitAiChatbotFormBody(body: string): string[] {
     .slice(0, 6);
 }
 
+function cleanId(v: unknown): string {
+  return text(v, 40).replace(/[^A-Za-z0-9_-]/g, '');
+}
+export function sanitizeAiChatbotPricing(raw: unknown): AiChatbotPricing {
+  const o = obj(raw);
+  const rows: AiChatbotPriceRow[] = [];
+  for (const item of (Array.isArray(o.rows) ? o.rows : []).slice(0, 80)) {
+    const r = obj(item);
+    const id = cleanId(r.id);
+    const label = text(r.label, 60);
+    if (!id || !label || rows.some((x) => x.id === id || x.label === label)) continue;
+    rows.push({ id, label, price: clampInt(r.price, 0, 100_000_000, 0) });
+  }
+  const extras: AiChatbotExtra[] = [];
+  for (const item of (Array.isArray(o.extras) ? o.extras : []).slice(0, 80)) {
+    const r = obj(item);
+    const id = cleanId(r.id);
+    const when = text(r.when, 200);
+    if (!id || !when || extras.some((x) => x.id === id)) continue;
+    extras.push({ id, when, amount: clampInt(r.amount, -100_000_000, 100_000_000, 0), on: r.on !== false });
+  }
+  return { payback: clampInt(o.payback, 0, 10_000_000, 0), paybackWhen: text(o.paybackWhen, 200), rows, extras, memo: typeof o.memo === 'string' ? o.memo.trim().slice(0, 2000) : '' };
+}
+function sanitizeBooking(raw: unknown): Record<string, AiChatbotBooking> {
+  const out: Record<string, AiChatbotBooking> = {};
+  for (const [k, v] of Object.entries(obj(raw)).slice(0, 400)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) continue;
+    const o = obj(v);
+    const condition = text(o.condition, 200);
+    if (o.state === 'closed') out[k] = { state: 'closed', condition };
+    else if (o.state === 'limited' && condition) out[k] = { state: 'limited', condition };
+  }
+  return out;
+}
+function sanitizeNotes(raw: unknown): AiChatbotNote[] {
+  const out: AiChatbotNote[] = [];
+  for (const item of (Array.isArray(raw) ? raw : []).slice(0, 100)) {
+    const o = obj(item);
+    const id = cleanId(o.id);
+    const t = typeof o.text === 'string' ? o.text.trim().slice(0, 600) : '';
+    if (!id || !t || out.some((x) => x.id === id)) continue;
+    out.push({ id, text: t });
+  }
+  return out;
+}
+
 export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
   const o = obj(raw);
   const D = DEFAULT_AI_CHATBOT_BRAND;
@@ -236,6 +309,9 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
     rules: sanitizeRules(o.rules),
     afterHours: { on: ah.on !== false, text: text(ah.text, 200, AI_CHATBOT_DEFAULT_AFTER_HOURS) },
     notify: { onDraft: nt.onDraft !== false, onHandoff: nt.onHandoff !== false, onStop: nt.onStop !== false },
+    pricing: sanitizeAiChatbotPricing(o.pricing),
+    booking: sanitizeBooking(o.booking),
+    notes: sanitizeNotes(o.notes),
   };
 }
 
@@ -270,6 +346,128 @@ export function aiChatbotActiveStage(settings: AiChatbotSettings, brandId: strin
   const order: AiChatbotWorkStage[] = ['draft', 'partial', 'full'];
   const cap = order.indexOf(b.stage as AiChatbotWorkStage);
   return order[Math.min(cap, order.indexOf(plan.stage))];
+}
+
+/** 말로 가르치기 — AI 가 내놓는 「이렇게 바꿀게요」 한 건 */
+export type AiChatbotChange =
+  | { op: 'rule_add'; kind: AiChatbotRuleKind; title: string; body: string }
+  | { op: 'rule_update'; id: string; title?: string; body?: string; on?: boolean }
+  | { op: 'rule_remove'; id: string }
+  | { op: 'payback_set'; amount: number; when?: string }
+  | { op: 'price_set'; label: string; price: number }
+  | { op: 'price_remove'; label: string }
+  | { op: 'extra_add'; when: string; amount: number }
+  | { op: 'extra_remove'; id: string }
+  | { op: 'pricing_memo'; text: string }
+  | { op: 'booking_set'; ymd: string; state: 'open' | 'closed' | 'limited'; condition?: string }
+  | { op: 'note_add'; text: string }
+  | { op: 'note_remove'; id: string };
+
+const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+
+/** AI 가 준 변경 목록을 걸러 낸다(모르는 것·빈 것은 버린다) */
+export function sanitizeAiChatbotChanges(raw: unknown): AiChatbotChange[] {
+  const out: AiChatbotChange[] = [];
+  for (const item of (Array.isArray(raw) ? raw : []).slice(0, 20)) {
+    const o = obj(item);
+    const op = String(o.op ?? '');
+    const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
+    if (op === 'rule_add') {
+      const kind = (AI_CHATBOT_RULE_KINDS as readonly string[]).includes(String(o.kind)) ? (o.kind as AiChatbotRuleKind) : null;
+      const title = text(o.title, 80);
+      if (kind && title) out.push({ op, kind, title, body: text(o.body, 600) });
+    } else if (op === 'rule_update') {
+      const id = cleanId(o.id);
+      if (id) out.push({ op, id, ...(text(o.title, 80) ? { title: text(o.title, 80) } : {}), ...(text(o.body, 600) ? { body: text(o.body, 600) } : {}), ...(typeof o.on === 'boolean' ? { on: o.on } : {}) });
+    } else if (op === 'rule_remove' || op === 'extra_remove' || op === 'note_remove') {
+      const id = cleanId(o.id);
+      if (id) out.push({ op, id });
+    } else if (op === 'payback_set') {
+      const amount = num(o.amount);
+      if (amount != null && amount >= 0) out.push({ op, amount, ...(text(o.when, 200) ? { when: text(o.when, 200) } : {}) });
+    } else if (op === 'price_set') {
+      const label = text(o.label, 60);
+      const price = num(o.price);
+      if (label && price != null && price >= 0) out.push({ op, label, price });
+    } else if (op === 'price_remove') {
+      const label = text(o.label, 60);
+      if (label) out.push({ op, label });
+    } else if (op === 'extra_add') {
+      const when = text(o.when, 200);
+      const amount = num(o.amount);
+      if (when && amount != null) out.push({ op, when, amount });
+    } else if (op === 'pricing_memo') {
+      out.push({ op, text: typeof o.text === 'string' ? o.text.trim().slice(0, 2000) : '' });
+    } else if (op === 'booking_set') {
+      const ymd = String(o.ymd ?? '');
+      const state = o.state === 'closed' || o.state === 'limited' || o.state === 'open' ? o.state : null;
+      const condition = text(o.condition, 200);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ymd) && state && (state !== 'limited' || condition)) out.push({ op, ymd, state, ...(condition ? { condition } : {}) });
+    } else if (op === 'note_add') {
+      const t = typeof o.text === 'string' ? o.text.trim().slice(0, 600) : '';
+      if (t) out.push({ op, text: t });
+    }
+  }
+  return out;
+}
+
+/** 변경 한 건을 사람이 읽는 한 줄로 */
+export function describeAiChatbotChange(c: AiChatbotChange, b: AiChatbotBrandSettings): string {
+  const ruleTitle = (id: string) => b.rules.find((r) => r.id === id)?.title ?? '(없는 규칙)';
+  switch (c.op) {
+    case 'rule_add':
+      return `규칙 추가 (${AI_CHATBOT_RULE_KIND_LABEL[c.kind]}): ${c.title}${c.body ? ` — ${c.body}` : ''}`;
+    case 'rule_update':
+      return `규칙 고치기 「${ruleTitle(c.id)}」${c.on === false ? ' → 끄기' : c.on === true ? ' → 켜기' : ''}${c.title ? ` → ${c.title}` : ''}${c.body ? ` — ${c.body}` : ''}`;
+    case 'rule_remove':
+      return `규칙 빼기: ${ruleTitle(c.id)}`;
+    case 'payback_set':
+      return c.amount > 0 ? `페이백 ${won(c.amount)}${c.when ? ` (${c.when})` : ''}` : '페이백 안내하지 않기';
+    case 'price_set':
+      return `견적 금액: ${c.label} → ${won(c.price)}`;
+    case 'price_remove':
+      return `견적 금액에서 빼기: ${c.label}`;
+    case 'extra_add':
+      return `추가 금액: ${c.when} → ${c.amount >= 0 ? '+' : '−'}${won(Math.abs(c.amount))}`;
+    case 'extra_remove':
+      return `추가 금액 빼기: ${b.pricing.extras.find((x) => x.id === c.id)?.when ?? '(없는 항목)'}`;
+    case 'pricing_memo':
+      return `계산 메모 바꾸기: ${c.text || '(비움)'}`;
+    case 'booking_set':
+      return `${c.ymd} 예약: ${c.state === 'closed' ? '마감' : c.state === 'limited' ? `조건부 — ${c.condition}` : '다시 받기'}`;
+    case 'note_add':
+      return `기억하기: ${c.text}`;
+    case 'note_remove':
+      return `기억에서 빼기: ${b.notes.find((n) => n.id === c.id)?.text ?? '(없는 항목)'}`;
+  }
+}
+
+/** 변경을 설정에 적용한다(끌 수 없는 규칙은 건드리지 않는다) */
+export function applyAiChatbotChanges(brand: AiChatbotBrandSettings, changes: AiChatbotChange[]): AiChatbotBrandSettings {
+  let b: AiChatbotBrandSettings = { ...brand, rules: [...brand.rules], pricing: { ...brand.pricing, rows: [...brand.pricing.rows], extras: [...brand.pricing.extras] }, booking: { ...brand.booking }, notes: [...brand.notes] };
+  let n = 0;
+  const newId = (p: string) => `${p}${Date.now().toString(36)}${(n++).toString(36)}`;
+  const isLocked = (id: string) => Boolean(AI_CHATBOT_DEFAULT_RULES.find((r) => r.id === id)?.locked);
+  for (const c of changes) {
+    if (c.op === 'rule_add') b.rules.push({ id: newId('u'), kind: c.kind, title: c.title, body: c.body, on: true });
+    else if (c.op === 'rule_update' && !isLocked(c.id)) b.rules = b.rules.map((r) => (r.id === c.id ? { ...r, ...(c.title ? { title: c.title } : {}), ...(c.body ? { body: c.body } : {}), ...(typeof c.on === 'boolean' ? { on: c.on } : {}) } : r));
+    else if (c.op === 'rule_remove' && !isLocked(c.id)) b.rules = b.rules.filter((r) => r.id !== c.id);
+    else if (c.op === 'payback_set') b.pricing = { ...b.pricing, payback: c.amount, ...(c.when !== undefined ? { paybackWhen: c.when } : {}) };
+    else if (c.op === 'price_set') {
+      const hit = b.pricing.rows.some((r) => r.label === c.label);
+      b.pricing.rows = hit ? b.pricing.rows.map((r) => (r.label === c.label ? { ...r, price: c.price } : r)) : [...b.pricing.rows, { id: newId('p'), label: c.label, price: c.price }];
+    } else if (c.op === 'price_remove') b.pricing.rows = b.pricing.rows.filter((r) => r.label !== c.label);
+    else if (c.op === 'extra_add') b.pricing.extras.push({ id: newId('x'), when: c.when, amount: c.amount, on: true });
+    else if (c.op === 'extra_remove') b.pricing.extras = b.pricing.extras.filter((x) => x.id !== c.id);
+    else if (c.op === 'pricing_memo') b.pricing = { ...b.pricing, memo: c.text };
+    else if (c.op === 'booking_set') {
+      if (c.state === 'open') delete b.booking[c.ymd];
+      else b.booking[c.ymd] = { state: c.state, condition: c.condition ?? '' };
+    } else if (c.op === 'note_add') b.notes.push({ id: newId('n'), text: c.text });
+    else if (c.op === 'note_remove') b.notes = b.notes.filter((x) => x.id !== c.id);
+  }
+  b = sanitizeAiChatbotBrand(b);
+  return b;
 }
 
 /** 학습 자료 종류 */

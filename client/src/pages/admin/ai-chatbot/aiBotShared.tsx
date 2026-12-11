@@ -100,6 +100,11 @@ export function MonthGrid({
                 {planText(plan)}
                 {plan.on ? <span className="sr-only"> {AI_CHATBOT_WORK_STAGE_SHORT[plan.stage]}</span> : null}
               </span>
+              {brand.booking[key] ? (
+                <span className={`w-fit max-w-full truncate rounded-lg px-1.5 py-0.5 text-fluid-2xs font-bold ${brand.booking[key].state === 'closed' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-900'}`}>
+                  {brand.booking[key].state === 'closed' ? '예약 마감' : tall ? brand.booking[key].condition : '조건부'}
+                </span>
+              ) : null}
               {tall ? <span className="truncate text-fluid-2xs text-slate-500">{plan.memo ?? ''}</span> : null}
             </span>
           </>

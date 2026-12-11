@@ -79,6 +79,18 @@ function DayPlanModal({ ctx, target, canEdit, onClose }: { ctx: AiBotCtx; target
   const isCustom = target.kind === 'date' && (cur as { custom: boolean }).custom;
   const [plan, setPlan] = useState<AiChatbotDayPlan>(initial);
   const [scope, setScope] = useState<'date' | 'weekly'>(target.kind);
+  const bookNow = target.kind === 'date' ? brand.booking[target.ymd] : undefined;
+  const [book, setBook] = useState<'open' | 'limited' | 'closed'>(bookNow?.state ?? 'open');
+  const [bookCond, setBookCond] = useState(bookNow?.condition ?? '');
+  const bookBad = target.kind === 'date' && book === 'limited' && !bookCond.trim();
+  /** 이 날 예약 받기를 반영한 표 */
+  const bookingNext = () => {
+    const booking = { ...brand.booking };
+    if (target.kind !== 'date') return booking;
+    if (book === 'open') delete booking[target.ymd];
+    else booking[target.ymd] = { state: book, condition: bookCond.trim() };
+    return booking;
+  };
   const [saving, setSaving] = useState(false);
   const title = target.kind === 'weekly' ? `매주 ${DOW[dow]}요일 근무` : `${Number(target.ymd.slice(5, 7))}월 ${Number(target.ymd.slice(8))}일 (${DOW[dow]}) 근무`;
   const timeBad = plan.on && plan.to <= plan.from;
@@ -97,9 +109,13 @@ function DayPlanModal({ ctx, target, canEdit, onClose }: { ctx: AiBotCtx; target
       // 그 요일 기본을 바꾸면, 이 날짜에 따로 정해 둔 것은 지운다(같은 값이 두 번 남지 않게)
       const dates = { ...brand.dates };
       if (target.kind === 'date') delete dates[target.ymd];
-      void run({ ...brand, weekly, dates }, `매주 ${DOW[dow]}요일 근무를 바꿨어요.`);
+      void run({ ...brand, weekly, dates, booking: bookingNext() }, `매주 ${DOW[dow]}요일 근무를 바꿨어요.`);
     } else if (target.kind === 'date') {
-      void run({ ...brand, dates: { ...brand.dates, [target.ymd]: clean } }, '이 날 근무를 저장했어요.');
+      // 근무가 기본과 같으면 따로 정한 날로 남기지 않는다(예약 받기만 바꾼 경우)
+      const dates = { ...brand.dates };
+      if (sameAsBase) delete dates[target.ymd];
+      else dates[target.ymd] = clean;
+      void run({ ...brand, dates, booking: bookingNext() }, '이 날 설정을 저장했어요.');
     }
   };
   const onReset = () => {
@@ -126,7 +142,7 @@ function DayPlanModal({ ctx, target, canEdit, onClose }: { ctx: AiBotCtx; target
             <Button size="lg" onClick={onClose}>
               닫기
             </Button>
-            <Button variant="primary" size="lg" disabled={saving || timeBad} onClick={onSave}>
+            <Button variant="primary" size="lg" disabled={saving || timeBad || bookBad} onClick={onSave}>
               저장
             </Button>
           </>
@@ -187,6 +203,26 @@ function DayPlanModal({ ctx, target, canEdit, onClose }: { ctx: AiBotCtx; target
                 메모
               </label>
               <input id="aibot-memo" type="text" maxLength={60} disabled={!canEdit} value={plan.memo ?? ''} onChange={(e) => setPlan((p) => ({ ...p, memo: e.target.value }))} placeholder="예: 일찍 마감" className={`${FIELD_INPUT} w-full max-w-[320px]`} />
+              <span className="text-fluid-xs text-slate-500">예약 받기</span>
+              <div className="flex flex-col gap-2">
+                <SegmentedControl
+                  className="justify-self-start"
+                  ariaLabel="이 날 예약 받기"
+                  value={book}
+                  onChange={(v) => setBook(v as 'open' | 'limited' | 'closed')}
+                  options={[
+                    { value: 'open', label: '받음', disabled: !canEdit },
+                    { value: 'limited', label: '조건부', disabled: !canEdit },
+                    { value: 'closed', label: '마감', disabled: !canEdit },
+                  ]}
+                />
+                {book === 'limited' ? (
+                  <input type="text" aria-label="받는 조건" maxLength={200} disabled={!canEdit} value={bookCond} onChange={(e) => setBookCond(e.target.value)} placeholder="예: 원룸만 가능 / 22평 이상만 가능" className={`${FIELD_INPUT} w-full max-w-[320px]`} />
+                ) : null}
+                <span className="text-fluid-2xs leading-relaxed text-slate-500">
+                  {book === 'closed' ? '고객이 이 날 청소를 원하면 봇이 「예약이 다 찼다」고 하고 다른 날을 여쭤요.' : book === 'limited' ? '조건에 맞는 집만 받는다고 봇이 안내해요.' : '평소대로 받아요.'}
+                </span>
+              </div>
               <span className="text-fluid-xs text-slate-500">적용</span>
               <div role="radiogroup" aria-label="적용 범위" className="flex flex-col gap-2 text-fluid-sm text-slate-800">
                 <label className="flex items-center gap-2">

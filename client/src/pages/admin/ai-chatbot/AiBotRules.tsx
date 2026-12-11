@@ -17,7 +17,7 @@ import {
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
 
-type Key = 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
+type Key = 'pricing' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
 const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
 /** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
@@ -27,7 +27,27 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
   const ofKind = (k: AiChatbotRuleKind) => brand.rules.filter((r) => r.kind === k);
   const onCount = (k: AiChatbotRuleKind) => ofKind(k).filter((r) => r.on).length;
   const firstOn = (k: AiChatbotRuleKind) => ofKind(k).find((r) => r.on)?.title ?? '켜진 규칙이 없어요';
+  const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+  const pr = brand.pricing;
   const cards: { key: Key; title: string; chip: ReactNode; line1: string; line2: string }[] = [
+    {
+      key: 'pricing',
+      title: '견적 금액·페이백',
+      chip: <Chip tone={pr.rows.length ? 'on' : 'lock'}>{pr.rows.length ? `금액 ${pr.rows.length}줄` : '금액표 없음'}</Chip>,
+      line1:
+        pr.rows
+          .slice(0, 3)
+          .map((r) => `${r.label} ${won(r.price)}`)
+          .join(' · ') || '평수별 금액을 넣어 두면 봇이 이 금액으로 안내해요',
+      line2: `${pr.payback > 0 ? `페이백 ${won(pr.payback)}` : '페이백 안내 안 함'} · 추가 금액 ${pr.extras.filter((x) => x.on).length}가지`,
+    },
+    {
+      key: 'notes',
+      title: '가르친 것',
+      chip: <Chip tone={brand.notes.length ? 'on' : 'lock'}>{brand.notes.length}개</Chip>,
+      line1: brand.notes[brand.notes.length - 1]?.text ?? '화면 아래 「말로 가르치기」로 가르친 내용이 여기 모여요',
+      line2: '봇이 꼭 따르는 내용이에요',
+    },
     {
       key: 'forms',
       title: '정해진 서식',
@@ -49,7 +69,7 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
       line1: brand.replyLength === 'short' ? '2~3문장으로 짧게' : '자세히 풀어서',
       line2: `답하는 속도 ${brand.replyDelayMinSec}~${brand.replyDelayMaxSec}초`,
     },
-    { key: 'quote', title: '견적 규칙', chip: <Chip tone={brand.quoteAllowed ? 'on' : 'warn'}>{brand.quoteAllowed ? `규칙 ${onCount('quote')}개` : '금액 말하지 않음'}</Chip>, line1: firstOn('quote'), line2: brand.quoteAllowed ? '공급면적을 확인한 뒤 금액을 말해요' : '금액은 사람이 안내해요' },
+    { key: 'quote', title: '견적 규칙', chip: <Chip tone={brand.quoteAllowed ? 'on' : 'warn'}>{brand.quoteAllowed ? `규칙 ${onCount('quote')}개` : '금액 말하지 않음'}</Chip>, line1: firstOn('quote'), line2: brand.quoteAllowed ? '금액은 「견적 금액·페이백」 표를 따라요' : '금액은 사람이 안내해요' },
     { key: 'handoff', title: '사람에게 넘기기', chip: <Chip tone="on">규칙 {onCount('handoff')}개</Chip>, line1: firstOn('handoff'), line2: '넘길 때 텔레그램으로 알려요' },
     { key: 'forbid', title: '하면 안 되는 말', chip: <Chip tone="lock">규칙 {onCount('forbid')}개</Chip>, line1: firstOn('forbid'), line2: '숨고 약관을 지키는 규칙은 끌 수 없어요' },
     {
@@ -100,6 +120,8 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
 }
 
 const TITLE: Record<Key, string> = {
+  pricing: '견적 금액·페이백',
+  notes: '가르친 것',
   forms: '정해진 서식',
   hello: 'AI 안내 문구',
   tone: '말투',
@@ -131,7 +153,12 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
   const [editId, setEditId] = useState<string | null>(null);
   const [formEdit, setFormEdit] = useState<AiChatbotForm | null>(null);
   const isRules = what === 'quote' || what === 'handoff' || what === 'forbid';
-  const wide = isRules || what === 'forms';
+  const wide = isRules || what === 'forms' || what === 'pricing' || what === 'notes';
+  const [newLabel, setNewLabel] = useState('');
+  const [newPrice, setNewPrice] = useState('');
+  const [newWhen, setNewWhen] = useState('');
+  const [newAmount, setNewAmount] = useState('');
+  const [newNote, setNewNote] = useState('');
   const delayBad = d.replyDelayMaxSec < d.replyDelayMinSec;
 
   const save = async () => {
@@ -157,7 +184,135 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
   };
 
   let body: ReactNode = null;
-  if (what === 'forms') {
+  if (what === 'pricing') {
+    const P = d.pricing;
+    const setP = (patch: Partial<typeof P>) => setD((p) => ({ ...p, pricing: { ...p.pricing, ...patch } }));
+    const digits = (v: string) => v.replace(/[^0-9]/g, '').slice(0, 9);
+    const fmt = (n: number) => (n ? n.toLocaleString('ko-KR') : '');
+    const addRow = () => {
+      const label = newLabel.trim();
+      if (!label || P.rows.some((r) => r.label === label)) return;
+      setP({ rows: [...P.rows, { id: `p${Date.now().toString(36)}`, label, price: Number(digits(newPrice)) || 0 }] });
+      setNewLabel('');
+      setNewPrice('');
+    };
+    const addExtra = () => {
+      const when = newWhen.trim();
+      const neg = newAmount.trim().startsWith('-');
+      const amt = Number(digits(newAmount)) || 0;
+      if (!when || !amt) return;
+      setP({ extras: [...P.extras, { id: `x${Date.now().toString(36)}`, when, amount: neg ? -amt : amt, on: true }] });
+      setNewWhen('');
+      setNewAmount('');
+    };
+    const HEAD = 'text-fluid-sm font-bold text-slate-900';
+    const DEL = 'shrink-0 rounded-lg px-2 py-1 text-fluid-xs text-slate-500 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400';
+    body = (
+      <div className="flex flex-col gap-5">
+        <p className="text-fluid-xs leading-relaxed text-slate-500">여기 넣은 금액이 학습 자료의 금액보다 먼저예요. 봇은 이 금액표로 견적을 말하고, 해당하는 추가 금액을 더해 안내해요.</p>
+        <div className="flex flex-col gap-2">
+          <h3 className={HEAD}>금액표</h3>
+          {P.rows.map((r) => (
+            <div key={r.id} className="flex items-center gap-2">
+              <input type="text" aria-label="항목" maxLength={60} disabled={!canEdit} value={r.label} onChange={(e) => setP({ rows: P.rows.map((x) => (x.id === r.id ? { ...x, label: e.target.value } : x)) })} className={`${FIELD_INPUT} min-w-0 flex-1`} />
+              <input type="text" inputMode="numeric" aria-label={`${r.label} 금액`} disabled={!canEdit} value={fmt(r.price)} onChange={(e) => setP({ rows: P.rows.map((x) => (x.id === r.id ? { ...x, price: Number(digits(e.target.value)) || 0 } : x)) })} className={`${FIELD_INPUT} w-[128px] text-right`} />
+              <span className="text-fluid-xs text-slate-500">원</span>
+              {canEdit ? (
+                <button type="button" aria-label={`${r.label} 지우기`} onClick={() => setP({ rows: P.rows.filter((x) => x.id !== r.id) })} className={DEL}>
+                  지우기
+                </button>
+              ) : null}
+            </div>
+          ))}
+          {canEdit ? (
+            <div className="flex items-center gap-2">
+              <input type="text" aria-label="새 항목" maxLength={60} value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="예: 공급 35평 아파트" className={`${FIELD_INPUT} min-w-0 flex-1`} />
+              <input type="text" inputMode="numeric" aria-label="새 금액" value={newPrice ? Number(digits(newPrice)).toLocaleString('ko-KR') : ''} onChange={(e) => setNewPrice(digits(e.target.value))} placeholder="350,000" className={`${FIELD_INPUT} w-[128px] text-right`} />
+              <span className="text-fluid-xs text-slate-500">원</span>
+              <Button disabled={!newLabel.trim() || P.rows.some((r) => r.label === newLabel.trim())} onClick={addRow}>
+                넣기
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-2">
+          <h3 className={HEAD}>이럴 때는 더 받기</h3>
+          <p className="text-fluid-2xs text-slate-500">조건을 평소 말로 적어 주세요. 깎아 주는 금액은 앞에 − 를 붙여요.</p>
+          {P.extras.map((x) => (
+            <div key={x.id} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+              <OnOffSwitch checked={x.on} disabled={!canEdit} showState={false} label={x.when} onChange={(v) => setP({ extras: P.extras.map((y) => (y.id === x.id ? { ...y, on: v } : y)) })} />
+              <span className="flex-1" />
+              <span className="shrink-0 text-fluid-sm font-bold tabular-nums text-slate-900">
+                {x.amount >= 0 ? '+' : '−'}
+                {Math.abs(x.amount).toLocaleString('ko-KR')}원
+              </span>
+              {canEdit ? (
+                <button type="button" aria-label={`${x.when} 지우기`} onClick={() => setP({ extras: P.extras.filter((y) => y.id !== x.id) })} className={DEL}>
+                  지우기
+                </button>
+              ) : null}
+            </div>
+          ))}
+          {canEdit ? (
+            <div className="flex items-center gap-2">
+              <input type="text" aria-label="조건" maxLength={200} value={newWhen} onChange={(e) => setNewWhen(e.target.value)} placeholder="예: 베란다 확장형이면" className={`${FIELD_INPUT} min-w-0 flex-1`} />
+              <input type="text" aria-label="더할 금액" maxLength={12} value={newAmount} onChange={(e) => setNewAmount(e.target.value.replace(/[^0-9,-]/g, ''))} placeholder="30,000" className={`${FIELD_INPUT} w-[128px] text-right`} />
+              <span className="text-fluid-xs text-slate-500">원</span>
+              <Button disabled={!newWhen.trim() || !digits(newAmount)} onClick={addExtra}>
+                넣기
+              </Button>
+            </div>
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-2">
+          <h3 className={HEAD}>페이백</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="text" inputMode="numeric" aria-label="페이백 금액" disabled={!canEdit} value={fmt(P.payback)} onChange={(e) => setP({ payback: Number(digits(e.target.value)) || 0 })} placeholder="0" className={`${FIELD_INPUT} w-[128px] text-right`} />
+            <span className="text-fluid-xs text-slate-500">원</span>
+            <input type="text" aria-label="페이백 조건" maxLength={200} disabled={!canEdit} value={P.paybackWhen} onChange={(e) => setP({ paybackWhen: e.target.value })} placeholder="예: 청소 후 별점 5점 리뷰를 남기면" className={`${FIELD_INPUT} min-w-[220px] flex-1`} />
+          </div>
+          <p className="text-fluid-2xs text-slate-500">0원이면 페이백을 안내하지 않아요.</p>
+        </div>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="aibot-price-memo" className={HEAD}>
+            계산할 때 지킬 것
+          </label>
+          <textarea id="aibot-price-memo" rows={4} maxLength={2000} disabled={!canEdit} value={P.memo} onChange={(e) => setP({ memo: e.target.value })} placeholder="예: 표에 없는 평수는 가까운 위 평수 금액으로 안내한다. 40평이 넘으면 금액을 말하지 않고 담당자에게 넘긴다." className={TEXTAREA} />
+        </div>
+      </div>
+    );
+  } else if (what === 'notes') {
+    body = (
+      <div className="flex flex-col gap-2.5">
+        <p className="text-fluid-xs leading-relaxed text-slate-500">봇이 꼭 따르는 내용이에요. 화면 아래 「말로 가르치기」에서 말로 넣거나 뺄 수도 있어요.</p>
+        {d.notes.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 가르친 것이 없어요.</p> : null}
+        {d.notes.map((n) => (
+          <div key={n.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            <span className="min-w-0 flex-1 whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-900">{n.text}</span>
+            {canEdit ? (
+              <button type="button" onClick={() => setD((p) => ({ ...p, notes: p.notes.filter((x) => x.id !== n.id) }))} className="shrink-0 rounded-lg px-2 py-1 text-fluid-xs text-slate-500 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
+                지우기
+              </button>
+            ) : null}
+          </div>
+        ))}
+        {canEdit ? (
+          <div className="flex items-end gap-2">
+            <textarea aria-label="새로 가르칠 것" rows={2} maxLength={600} value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="예: 반려동물이 있는 집은 털 제거 추가 작업이 있다고 먼저 알린다" className={TEXTAREA} />
+            <Button
+              disabled={!newNote.trim()}
+              onClick={() => {
+                setD((p) => ({ ...p, notes: [...p.notes, { id: `n${Date.now().toString(36)}`, text: newNote.trim() }] }));
+                setNewNote('');
+              }}
+            >
+              넣기
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    );
+  } else if (what === 'forms') {
     const setForm = (id: string, patch: Partial<AiChatbotForm>) => setD((p) => ({ ...p, forms: p.forms.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
     body = formEdit ? (
       <div className="flex flex-col gap-3">
