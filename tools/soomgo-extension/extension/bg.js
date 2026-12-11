@@ -426,13 +426,14 @@ async function snapshotStorage(tabId) {
     return { v: 2, ls: ls, jsCookies: document.cookie || '' };
   });
 }
-async function restoreStorage(tabId, data) {
-  return runSafe(tabId, function (d) {
+async function restoreStorage(tabId, data, opts) {
+  return runSafe(tabId, function (d, keepCookies) {
     function names() {
       return (document.cookie || '').split(';').map(function (c) { return c.split('=')[0].trim(); }).filter(Boolean);
     }
     var past = 'expires=Thu, 01 Jan 1970 00:00:00 GMT';
-    names().forEach(function (n) {
+    var before = keepCookies ? names() : [];
+    if (!keepCookies) names().forEach(function (n) {
       document.cookie = n + '=; ' + past + '; path=/';
       document.cookie = n + '=; ' + past + '; path=/; domain=.soomgo.com';
       document.cookie = n + '=; ' + past + '; path=/; domain=soomgo.com';
@@ -449,11 +450,60 @@ async function restoreStorage(tabId, data) {
       d.jsCookies.split(';').forEach(function (pair) {
         var t = pair.trim();
         if (!t) return;
-        document.cookie = t + '; path=/; domain=.soomgo.com; max-age=31536000; secure; samesite=lax';
+        var n = t.split('=')[0].trim();
+        // 확장 쿠키 기능으로 이미 넣은 것은 건너뛴다 — 같은 이름이 두 개 생기면 숨고 로그인·로그아웃이 꼬인다
+        if (keepCookies && before.indexOf(n) >= 0) return;
+        // 숨고는 로그인 쿠키를 soomgo.com 에만 둔다(도메인 전체 X) — 같은 방식으로 넣어야 숨고 로그아웃으로 지워진다
+        document.cookie = t + '; path=/; max-age=31536000; secure; samesite=lax';
       });
     }
     return { left: names().length, hasAuth: names().indexOf('authToken') >= 0 };
-  }, [data || {}]);
+  }, [data || {}, Boolean(opts && opts.keepCookies)]);
+}
+
+/**
+ * 예전 버전이 숨고 로그인 쿠키를 도메인 전체(.soomgo.com)에 다시 써서 같은 이름이 두 개 생긴 것을 정리한다.
+ * 두 개면 숨고가 쓰는 soomgo.com 쪽만 남기고, 로그인 쿠키(authToken·current_usertype)가 도메인 쪽에만 있으면 soomgo.com 쪽으로 옮긴다.
+ * — 그대로 두면 숨고에서 로그아웃해도 안 풀리고, 다른 계정으로 로그인해도 예전 계정으로 돌아간다.
+ */
+const LOGIN_COOKIE_RE = /^(authToken|current_usertype_\d+)$/;
+async function normalizeSoomgoCookies() {
+  const list = await chrome.cookies.getAll({ domain: 'soomgo.com' }).catch(() => []);
+  const byName = new Map();
+  for (const c of list) {
+    const k = `${c.name}|${c.path}`;
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k).push(c);
+  }
+  let fixed = 0;
+  for (const group of byName.values()) {
+    const host = group.find((c) => c.hostOnly && c.domain === 'soomgo.com');
+    const wide = group.filter((c) => !c.hostOnly && c.domain === '.soomgo.com');
+    if (!wide.length) continue;
+    if (host) {
+      for (const c of wide) {
+        // www.soomgo.com 주소로 지우면 도메인 전체(.soomgo.com) 쪽만 지워진다(soomgo.com 전용 쿠키는 거기서 안 보임)
+        await chrome.cookies.remove({ url: 'https://www.soomgo.com' + (c.path || '/'), name: c.name, storeId: c.storeId }).catch(() => null);
+      }
+      const left = await chrome.cookies.getAll({ domain: 'soomgo.com', name: host.name }).catch(() => []);
+      if (!left.some((c) => c.hostOnly)) {
+        await chrome.cookies
+          .set({ url: 'https://soomgo.com' + (host.path || '/'), name: host.name, value: host.value, path: host.path, secure: host.secure, httpOnly: host.httpOnly, sameSite: host.sameSite, ...(host.expirationDate ? { expirationDate: host.expirationDate } : {}) })
+          .catch(() => null);
+      }
+      fixed += 1;
+      continue;
+    }
+    if (LOGIN_COOKIE_RE.test(group[0].name)) {
+      const c = wide[0];
+      await chrome.cookies.remove({ url: 'https://www.soomgo.com' + (c.path || '/'), name: c.name, storeId: c.storeId }).catch(() => null);
+      await chrome.cookies
+        .set({ url: 'https://soomgo.com' + (c.path || '/'), name: c.name, value: c.value, path: c.path, secure: true, sameSite: c.sameSite, ...(c.expirationDate ? { expirationDate: c.expirationDate } : {}) })
+        .catch(() => null);
+      fixed += 1;
+    }
+  }
+  return fixed;
 }
 
 async function saveSessionFor(key, tab) {
@@ -677,8 +727,10 @@ async function useBrand(args) {
     const saved = (v.brandSessions || {})[key] || null;
     await logoutSoomgo(tab.id);
     if (saved) {
-      await restoreStorage(tab.id, saved.storage);
+      // 쿠키는 원래 모양(soomgo.com/도메인 전체) 그대로 먼저 넣고, 확장 쿠키 기능으로 안 보이던 것만 페이지에서 채운다
       await restoreCookies(saved.cookies);
+      await restoreStorage(tab.id, saved.storage, { keepCookies: true });
+      await normalizeSoomgoCookies();
       await navigate(tab.id, CHAT_LIST_URL, 1200);
     }
   } else if (name && cur?.name !== name) {
@@ -1732,7 +1784,16 @@ if (!chrome.runtime.getManifest().update_url) {
 }
 
 // 새 버전으로 바뀌면 이미 열려 있는 CRM 화면에 다리를 다시 심는다 (CRM 새로고침 없이 이어서 쓰게)
+chrome.runtime.onStartup.addListener(() => void normalizeSoomgoCookies());
+// 숨고 화면이 열릴 때마다 겹친 로그인 쿠키를 정리 (로그인·로그아웃 직후 포함)
+let normalizeTimer = null;
+chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
+  if (info.status !== 'complete' || !/^https:\/\/([a-z0-9-]+\.)?soomgo\.com\//.test(tab?.url || '')) return;
+  if (normalizeTimer) clearTimeout(normalizeTimer);
+  normalizeTimer = setTimeout(() => void normalizeSoomgoCookies(), 300);
+});
 chrome.runtime.onInstalled.addListener(async () => {
+  void normalizeSoomgoCookies();
   await chrome.storage.local.remove('soomgoUpdate');
   const v = await chrome.storage.local.get(['reloadTabsAfterUpdate', 'reloadSoomgoAfterUpdate']);
   const reloadAll = v.reloadTabsAfterUpdate && Date.now() - v.reloadTabsAfterUpdate < 60000;

@@ -1,6 +1,21 @@
 // 숨고 창 맨 위 줄 — 지금 어느 브랜드 숨고인지 색으로 크게 보여 준다(타나클린·SK클린텍 헷갈리지 않게).
 // 새 버전은 저절로 바뀐다(숨고 창만 새로 읽힘). 오른쪽 「새로고침」을 누르면 확장·숨고 창·CRM 이 함께 새로 읽힌다.
 // 숨고 연동 확장이 띄운 숨고 창에서만 보인다. 숨고에 아무것도 보내지 않는다.
+// 같은 이름 숨고 쿠키가 두 개면(예전 버전이 도메인 전체에 다시 쓴 것) 도메인 전체 쪽만 지운다 — 숨고 로그인·로그아웃이 꼬이지 않게.
+// 숨고 쪽(soomgo.com 전용) 쿠키는 남으므로 로그인은 그대로 유지된다. 모든 숨고 화면에서 한 번 돈다.
+(() => {
+  try {
+    const names = (document.cookie || '').split(';').map((c) => c.split('=')[0].trim()).filter(Boolean);
+    const seen = new Set();
+    const dup = new Set();
+    for (const n of names) (seen.has(n) ? dup : seen).add(n);
+    for (const n of dup) {
+      document.cookie = n + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; domain=.soomgo.com';
+    }
+  } catch (e) {
+    /* 무시 */
+  }
+})();
 (() => {
   if (window.__cbSoomgoBrandBar) return;
   window.__cbSoomgoBrandBar = true;
