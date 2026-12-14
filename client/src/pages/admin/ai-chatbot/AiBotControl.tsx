@@ -284,6 +284,9 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
   const [busy, setBusy] = useState(false);
   const [orderFor, setOrderFor] = useState<AiBotDraft | null>(null);
   const [phraseOpen, setPhraseOpen] = useState(false);
+  const [schedOpen, setSchedOpen] = useState(false);
+  const [schedDate, setSchedDate] = useState('');
+  const [schedTime, setSchedTime] = useState('09:00');
   const photoRef = useRef<HTMLInputElement | null>(null);
   const hasExt = Boolean(soomgoExtensionVersion());
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -379,10 +382,37 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
         await soomgoExtRequest('backToList', null, 30000);
       });
       await reportAiBotRoomSent(t, room.id, ['(숨고 고용 요청을 보냈어요)'], 'action').catch(() => undefined);
-      toast.success('고용 요청을 보냈어요.');
+      toast.success('고용 요청을 보냈어요. 이어서 서비스 일정을 등록할 수 있어요.');
       await load();
+      setSchedOpen(true); // 숨고도 고용 요청 뒤에 일정을 묻는다
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '고용 요청을 보내지 못했어요.');
+      await soomgoExtRequest('backToList', null, 30000).catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** 숨고 「일정 등록」 — 시작 날짜·시간. 등록해 두면 시작 시간에 고용이 자동 확정된다 */
+  const registerSchedule = async () => {
+    const t = getToken();
+    if (!room || !t || busy || !schedDate || !schedTime) return;
+    setBusy(true);
+    try {
+      let registered = '';
+      await runner.hold(async () => {
+        const opened = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 45000);
+        if (!opened.ok) throw new Error(opened.error || '숨고 채팅방을 열지 못했어요.');
+        const r = await soomgoExtRequest('registerSchedule', { chatId: room.chatId, ymd: schedDate, time: schedTime }, 60000);
+        if (!r.ok) throw new Error(r.error || '일정을 등록하지 못했어요.');
+        registered = typeof r.registered === 'string' ? r.registered : `${schedDate} ${schedTime}`;
+        await soomgoExtRequest('backToList', null, 30000);
+      });
+      await reportAiBotRoomSent(t, room.id, [`(숨고 일정 등록: ${registered})`], 'action').catch(() => undefined);
+      toast.success(`일정을 등록했어요 — ${registered}`);
+      setSchedOpen(false);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '일정을 등록하지 못했어요.');
       await soomgoExtRequest('backToList', null, 30000).catch(() => undefined);
     } finally {
       setBusy(false);
@@ -449,9 +479,14 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
               {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
                 <>
                   {canEdit ? (
-                    <Button size="sm" disabled={busy} onClick={() => void hireRequest()}>
-                      고용 요청
-                    </Button>
+                    <>
+                      <Button size="sm" disabled={busy} onClick={() => void hireRequest()}>
+                        고용 요청
+                      </Button>
+                      <Button size="sm" disabled={busy} onClick={() => setSchedOpen(true)}>
+                        일정 등록
+                      </Button>
+                    </>
                   ) : null}
                   <Button size="sm" onClick={() => void openInSoomgo()}>
                     숨고 채팅방 열기
@@ -575,6 +610,37 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
           </aside>
         </div>
       )}
+      {schedOpen && room ? (
+        <Modal
+          narrow
+          title="숨고 일정 등록"
+          onClose={() => setSchedOpen(false)}
+          footer={
+            <>
+              <Button disabled={busy} onClick={() => setSchedOpen(false)}>
+                닫기
+              </Button>
+              <Button variant="primary" disabled={busy || !schedDate || !schedTime} onClick={() => void registerSchedule()}>
+                {busy ? '등록하는 중…' : '일정 등록'}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-4 py-1">
+            <p className="text-fluid-xs leading-relaxed text-slate-600">{room.customerLabel} 님과 정한 서비스 시작 날짜와 시간을 넣어 주세요. 숨고에 등록해 두면 시작 시간에 고용이 자동 확정되고, 고객에게도 일정이 보여요.</p>
+            <div className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-x-4 gap-y-3">
+              <label htmlFor="aibot-sched-date" className="text-fluid-xs text-slate-500">
+                시작 날짜
+              </label>
+              <input id="aibot-sched-date" type="date" value={schedDate} min={new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)} onChange={(e) => setSchedDate(e.target.value)} className="h-10 w-full max-w-[220px] rounded-lg bg-field px-3 text-fluid-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300" />
+              <label htmlFor="aibot-sched-time" className="text-fluid-xs text-slate-500">
+                시작 시간
+              </label>
+              <input id="aibot-sched-time" type="time" value={schedTime} onChange={(e) => setSchedTime(e.target.value)} className="h-10 w-full max-w-[220px] rounded-lg bg-field px-3 text-fluid-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300" />
+            </div>
+          </div>
+        </Modal>
+      ) : null}
       {phraseOpen && room ? (
         <PhraseModal
           customerName={room.customerLabel}

@@ -1513,6 +1513,167 @@ async function hireRequestInPage() {
   return { ok: true };
 }
 
+/** 열린 채팅방에서 숨고 「일정 등록」을 한다 — 시작 날짜·시간 (실제 고객에게 알림이 간다) */
+async function registerSchedule(args) {
+  await requireRightAccount();
+  const tab = await requireTab();
+  const cur = chatIdFromUrl(tab.url);
+  if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
+  if (!args || String(args.chatId || '') !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
+  const ymd = String(args.ymd || '');
+  const time = String(args.time || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || !/^\d{2}:\d{2}$/.test(time)) throw codeErr('BAD_ARGS', '날짜와 시간을 다시 확인해 주세요.');
+  await dismissOverlays(tab.id, 1);
+  const r = await run(tab.id, registerScheduleInPage, [ymd, time]);
+  if (!r || !r.ok) {
+    const why = {
+      no_button: '이 채팅방에는 「일정 등록」 단추가 없어요(이미 일정이 등록된 방일 수 있어요).',
+      no_sheet: '일정 등록 창이 뜨지 않았어요.',
+      no_calendar: '날짜 고르는 창이 뜨지 않았어요.',
+      month: '그 달로 넘기지 못했어요.',
+      no_day: '그 날짜를 고를 수 없어요(지난 날짜일 수 있어요).',
+      no_time: '시간 고르는 창이 뜨지 않았어요.',
+      time_item: '그 시간을 고를 수 없어요.',
+      verify: `고른 값이 달라요(${(r && r.got) || '확인 못 함'}). 등록하지 않았어요.`,
+      still_open: '일정 등록을 눌렀는데 등록되지 않았어요. 숨고 창에서 확인해 주세요.',
+    }[r && r.step] || '일정을 등록하지 못했어요.';
+    throw codeErr('REGISTER_SCHEDULE', why);
+  }
+  return { ok: true, registered: r.got };
+}
+async function registerScheduleInPage(ymd, time) {
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  function visible(el) {
+    var r = el.getBoundingClientRect();
+    var st = window.getComputedStyle(el);
+    return r.width > 6 && r.height > 6 && st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  function txt(el) { return (el.innerText || '').replace(/\s+/g, ' ').trim(); }
+  function byText(t, scope) {
+    var list = (scope || document).querySelectorAll('button, [role="button"]');
+    for (var i = 0; i < list.length; i++) if (visible(list[i]) && txt(list[i]) === t) return list[i];
+    return null;
+  }
+  function topModal() {
+    var ms = document.querySelectorAll('.modal-container');
+    var out = null;
+    for (var i = 0; i < ms.length; i++) if (visible(ms[i])) out = ms[i];
+    return out;
+  }
+  function rows() {
+    var list = document.querySelectorAll('button.field-row');
+    var out = [];
+    for (var i = 0; i < list.length; i++) if (visible(list[i])) out.push(list[i]);
+    return out;
+  }
+  async function until(fn, tries) {
+    for (var i = 0; i < (tries || 20); i++) {
+      var v = fn();
+      if (v) return v;
+      await wait(250);
+    }
+    return null;
+  }
+  var Y = Number(ymd.slice(0, 4)), M = Number(ymd.slice(5, 7)), D = Number(ymd.slice(8, 10));
+  var hh = Number(time.slice(0, 2)), mm = time.slice(3, 5);
+  var ampm = hh < 12 ? '오전' : '오후';
+  var h12 = hh % 12 === 0 ? 12 : hh % 12;
+
+  // 1) 일정 등록 창
+  var sheetOpen = function () { var r = rows(); return r.length >= 2 ? r : null; };
+  if (!sheetOpen()) {
+    var open = byText('일정 등록');
+    if (!open) return { ok: false, step: 'no_button' };
+    open.click();
+  }
+  var rs = await until(sheetOpen, 20);
+  if (!rs) return { ok: false, step: 'no_sheet' };
+
+  // 2) 날짜
+  rs[0].click();
+  var cal = await until(function () { var m = topModal(); return m && m.querySelector('.date-cell') ? m : null; }, 20);
+  if (!cal) return { ok: false, step: 'no_calendar' };
+  await wait(400);
+  var header = function () { var m = (cal.innerText || '').match(/(\d{4})년\s*(\d{1,2})월/); return m ? Number(m[1]) * 12 + Number(m[2]) : null; };
+  var target = Y * 12 + M;
+  for (var n = 0; n < 30; n++) {
+    var curM = header();
+    if (curM === null) return { ok: false, step: 'month' };
+    if (curM === target) break;
+    var navs = cal.querySelectorAll('button.nav-btn');
+    if (navs.length < 2) return { ok: false, step: 'month' };
+    (curM < target ? navs[navs.length - 1] : navs[0]).click();
+    await wait(450);
+  }
+  if (header() !== target) return { ok: false, step: 'month' };
+  await wait(300);
+  var box = cal.getBoundingClientRect();
+  var all = cal.querySelectorAll('.date-cell');
+  var inView = [];
+  for (var c = 0; c < all.length; c++) {
+    var cr = all[c].getBoundingClientRect();
+    if (cr.width > 0 && cr.left >= box.left - 2 && cr.right <= box.right + 2) inView.push(all[c]);
+  }
+  var labels = inView.map(function (x) { return txt(x); });
+  var first = labels.indexOf('1');
+  var nextFirst = first < 0 ? -1 : labels.indexOf('1', first + 1);
+  var pick = -1;
+  for (var d = 0; d < labels.length; d++) if (labels[d] === String(D) && d >= first && (nextFirst < 0 || d < nextFirst)) { pick = d; break; }
+  if (first < 0 || pick < 0) return { ok: false, step: 'no_day' };
+  inView[pick].click();
+  await wait(500);
+  var ok1 = byText('확인', cal);
+  if (!ok1 || ok1.disabled) return { ok: false, step: 'no_day' };
+  ok1.click();
+
+  // 3) 시간 (날짜를 고르면 시간 창이 이어서 뜬다. 안 뜨면 직접 연다)
+  var wheelsOf = function () { var m = topModal(); var w = m ? m.querySelectorAll('.wheel') : []; return w.length >= 3 ? w : null; };
+  var wheels = await until(wheelsOf, 10);
+  if (!wheels) {
+    var r2 = rows();
+    if (r2.length >= 2) r2[1].click();
+    wheels = await until(wheelsOf, 16);
+  }
+  if (!wheels) return { ok: false, step: 'no_time' };
+  await wait(500);
+  var wants = [ampm, h12 + '시', mm + '분'];
+  for (var w = 0; w < 3; w++) {
+    var items = wheels[w].querySelectorAll('button.wheel-item');
+    var hit = null;
+    for (var it = 0; it < items.length; it++) if (txt(items[it]) === wants[w]) { hit = items[it]; break; }
+    if (!hit) return { ok: false, step: 'time_item' };
+    hit.click();
+    await wait(900);
+  }
+  var ok2 = byText('확인', topModal());
+  if (!ok2) return { ok: false, step: 'no_time' };
+  ok2.click();
+
+  // 4) 고른 값이 맞는지 보고 등록
+  var want1 = Y + '.' + ('0' + M).slice(-2) + '.' + ('0' + D).slice(-2);
+  var want2 = ampm + ' ' + h12 + ':' + mm;
+  var got = '';
+  var good = await until(function () {
+    var r3 = rows();
+    if (r3.length < 2) return null;
+    got = txt(r3[0]) + ' / ' + txt(r3[1]);
+    return txt(r3[0]).indexOf(want1) >= 0 && txt(r3[1]).indexOf(want2) >= 0 ? true : null;
+  }, 12);
+  if (!good) {
+    var cl = byText('닫기');
+    if (cl) cl.click();
+    return { ok: false, step: 'verify', got: got };
+  }
+  var submit = null;
+  var subs = document.querySelectorAll('button.submit-btn');
+  for (var sb = 0; sb < subs.length; sb++) if (visible(subs[sb]) && txt(subs[sb]) === '일정 등록') submit = subs[sb];
+  if (!submit || submit.disabled) return { ok: false, step: 'still_open', got: got };
+  submit.click();
+  var closed = await until(function () { return rows().length < 2 ? true : null; }, 28);
+  if (!closed) return { ok: false, step: 'still_open', got: got };
+  return { ok: true, got: want1 + ' ' + want2 };
+}
+
 /** 채팅방 화면에 보이는 단추·링크의 이름과 위치(위·가운데·아래)를 모은다. 읽기만 한다 */
 function probeRoomInPage() {
   var out = [];
@@ -1788,6 +1949,8 @@ async function handle(msg) {
       return extract(a);
     case 'hireRequest':
       return hireRequest(a);
+    case 'registerSchedule':
+      return registerSchedule(a);
     case 'probeRoom': {
       // 열린 채팅방의 단추 이름만 읽는다(아무것도 누르지 않는다) — 관제에 어떤 기능을 넣을지 정하려고
       const tab = await requireTab();
