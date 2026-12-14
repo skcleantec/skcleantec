@@ -350,3 +350,33 @@ export async function chatTelecrmAiQuoteRule(
   });
   return parseJson<TelecrmAiQuoteChatReply>(res);
 }
+
+/** 접수란 보조 체크 칸 (AI 견적 규칙이 보는 체크) */
+export async function fetchTelecrmAiQuoteCheckFields(token: string) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/check-fields`, { headers: { Authorization: `Bearer ${token}` } });
+  return parseJson<{ items: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteCheckFieldDto[] }>(res);
+}
+
+export async function addTelecrmAiQuoteCheckField(token: string, label: string) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/check-fields`, { method: 'POST', headers: jsonHeaders(token), body: JSON.stringify({ label }) });
+  return parseJson<{ item: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteCheckFieldDto }>(res);
+}
+
+export async function removeTelecrmAiQuoteCheckField(token: string, id: string) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/check-fields/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+  return parseJson<{ ok: true }>(res);
+}
+
+/** 대화에서 정한 바꾸기(규칙 고치기·끄기·지우기, 기준표·복층 금액, 체크 칸)를 적용 */
+export async function applyTelecrmAiQuoteEdits(
+  token: string,
+  edits: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteEdit[],
+  operatingCompanyId?: string | null,
+) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/chat/apply${brandQs(operatingCompanyId)}`, {
+    method: 'POST',
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ edits }),
+  });
+  return parseJson<{ applied: string[]; failed: string[]; status: TelecrmAiQuoteModelStatus }>(res);
+}

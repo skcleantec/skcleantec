@@ -47,6 +47,8 @@ import { useCollaborationMarketerOptions } from '../../../hooks/useCollaboration
 import { useAdminStaffSession } from '../../../hooks/useAdminStaffSession';
 import { useCrmPropertyChoiceOptions } from './useCrmPropertyChoiceOptions';
 import type { TelecrmPropertyChoiceOption } from '@shared/telecrmQuoteCrewLearning';
+import { telecrmMemoHasCheck, toggleTelecrmMemoCheck } from '@shared/telecrmQuoteCrewLearning';
+import { fetchTelecrmAiQuoteCheckFields } from '../../../api/telecrmQuoteCrewLearning';
 
 /** 저장값이 지금 선택지에 없으면(예전 글) 그 글을 그대로 보여 줌 — 영문 코드는 「이전 선택」으로 */
 function choiceListWithCurrent(
@@ -187,6 +189,22 @@ export function CrmIntakeForm({
   const [buildingType, setBuildingType] = useState('');
   const [isOneRoom, setIsOneRoom] = useState(false);
   const [oneRoomLoft, setOneRoomLoft] = useState<boolean | null>(null);
+  /** AI 견적 보조 체크 칸(설정에서 말로 만든 것) — 창으로 돌아올 때마다 다시 읽어 새 칸이 바로 보이게 */
+  const [quoteCheckFields, setQuoteCheckFields] = useState<string[]>([]);
+  useEffect(() => {
+    const load = () => {
+      const t = getToken();
+      if (!t) return;
+      void fetchTelecrmAiQuoteCheckFields(t)
+        .then((r) => setQuoteCheckFields(r.items.filter((f) => f.isActive).map((f) => f.label)))
+        .catch(() => {
+          /* 체크 칸 없이도 접수는 가능 */
+        });
+    };
+    load();
+    window.addEventListener('focus', load);
+    return () => window.removeEventListener('focus', load);
+  }, []);
   const [oneRoomSlidingPartition, setOneRoomSlidingPartition] = useState<boolean | null>(null);
   const [structureBalconyNonExpanded, setStructureBalconyNonExpanded] = useState<boolean | null>(null);
   const [structurePartitionWall, setStructurePartitionWall] = useState<boolean | null>(null);
@@ -883,6 +901,23 @@ export function CrmIntakeForm({
                 야외 테라스
               </label>
             </div>
+            {quoteCheckFields.length > 0 ? (
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1" title="체크하면 요청 메모에 표시가 들어가고, AI 견적이 그에 맞춰 계산해요">
+                <span className="text-fluid-2xs font-semibold text-slate-500">견적 체크</span>
+                {quoteCheckFields.map((label) => (
+                  <label key={label} className="inline-flex items-center gap-1 text-fluid-2xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={telecrmMemoHasCheck(requestMemo, label)}
+                      onChange={(e) => setRequestMemo((prev) => toggleTelecrmMemoCheck(prev, label, e.target.checked))}
+                      disabled={saving}
+                      className="border-slate-300"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            ) : null}
           </div>
           {kind !== 'received' ? (
             <label className="block">
