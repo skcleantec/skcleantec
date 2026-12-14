@@ -152,7 +152,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         const r = await syncAiBotRoom(t, {
           operatingCompanyId: brandId,
           chatId: row.chatId,
-          customerName: data.customerName ?? row.customerName ?? null,
+          // 목록에서 읽은 이름이 먼저 — 방 안 제목은 좁은 창에서 메뉴 글자가 잡힐 때가 있다
+          customerName: row.customerName?.trim() || (data.customerName && !/견적요청|고수찾기|둘러보기/.test(data.customerName) ? data.customerName : null),
           meta: row.serviceRegion ?? null,
           hiredMe: Boolean(row.hiredMe),
           hiredOther: Boolean(row.hiredOther || data.hiredOther),
