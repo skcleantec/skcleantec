@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { checkAiBotRooms, claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -41,10 +41,30 @@ function saveRequestTries(map: Record<string, number>) {
 const RUN_KEY = 'cb_aibot_run';
 type InboxRow = { chatId?: string; customerName?: string | null; unreadCount?: number; previewKind?: string; messagePreview?: string | null; previewText?: string; capturedAt?: number; hiredMe?: boolean; hiredOther?: boolean; serviceRegion?: string | null };
 
+/** 수집이 제대로 되고 있는지 — 관제 화면에 그대로 보여 준다 */
+export type AiBotHealth = {
+  /** 마지막으로 살핀 시각 */
+  at: number;
+  /** ok 정상 · room 숨고 창이 방 안에 있어 목록을 못 본다 · closed 창이 닫혀 다시 여는 중 · login 로그인 안 됨 · brand 다른 계정 */
+  state: 'ok' | 'room' | 'closed' | 'login' | 'brand';
+  /** 숨고 목록에서 견준 방 수 / 그중 관제에 있는 방 수 / 마지막 말이 달랐던 방 수 */
+  listCount: number;
+  known: number;
+  stale: number;
+  /** 켠 뒤 지금까지: 새 말을 읽어 올린 횟수 / 달라서 다시 읽은 횟수 */
+  collected: number;
+  healed: number;
+  /** 마지막으로 대화를 올린 시각 */
+  lastSyncAt: number;
+  /** 목록을 못 본 채로 지난 시간(분) */
+  blindMin: number;
+};
+
 export type AiBotRunner = {
   running: boolean;
   setRunning: (on: boolean) => void;
   runLog: string;
+  health: AiBotHealth | null;
   /** 사람이 숨고 창을 직접 쓰는 동안(문구·사진 보내기) 봇이 끼어들지 않게 한다 */
   hold: <T>(fn: () => Promise<T>) => Promise<T>;
 };
@@ -74,6 +94,17 @@ function writeRun(brandId: string, at: number): void {
 export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): AiBotRunner {
   const [running, setRun] = useState(() => readRun(brandId) > 0);
   const [runLog, setRunLog] = useState('');
+  const [health, setHealth] = useState<AiBotHealth | null>(null);
+  const statsRef = useRef({ collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0 });
+  /** 달라서 다시 읽은 방 — 같은 방을 계속 다시 읽지 않게(10분에 한 번) */
+  const healRef = useRef<Map<string, number>>(new Map());
+  /** 다시 읽어도 계속 「다르다」고 나오는 방(목록 글이 견줄 수 없는 모양) — 두 번 해 보고 6시간 쉰다 */
+  const healCountRef = useRef<Map<string, number>>(new Map());
+  const report = (state: AiBotHealth['state']) => {
+    const st = statsRef.current;
+    const since = st.lastListAt || startedRef.current || Date.now();
+    setHealth({ at: Date.now(), state, listCount: st.listCount, known: st.known, stale: st.stale, collected: st.collected, healed: st.healed, lastSyncAt: st.lastSyncAt, blindMin: state === 'ok' ? 0 : Math.floor((Date.now() - since) / 60000) });
+  };
   const seenRef = useRef<Map<string, number>>(new Map());
   const startedRef = useRef(readRun(brandId));
   const tickingRef = useRef(false);
@@ -90,6 +121,10 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       writeRun(brandId, at);
       setRun(on);
       if (!on) setRunLog('');
+      if (!on) setHealth(null);
+      statsRef.current = { collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0 };
+      healRef.current = new Map();
+      healCountRef.current = new Map();
     },
     [brandId],
   );
@@ -114,10 +149,29 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     tickingRef.current = true;
     againRef.current = false;
     try {
-      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[] };
-      if (!st.window) return setRunLog('숨고 창이 없어요. 「숨고 창 열기」를 눌러 주세요.');
-      if (!st.loggedIn) return setRunLog('숨고 창에 로그인되어 있지 않아요.');
-      if (st.brand?.key !== brandId) return setRunLog(`숨고 창이 ${st.brand?.name ?? '다른 브랜드'} 계정이에요. 위에서 그 브랜드를 고르거나 숨고 계정을 바꿔 주세요.`);
+      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; page?: string | null; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[]; chatListSnapshot?: InboxRow[] };
+      if (!st.window) {
+        // 숨고 창이 닫혔으면 바로 다시 연다(봇이 켜져 있는 동안은 늘 떠 있어야 새 말을 읽는다) — 30초에 한 번만
+        report('closed');
+        if (Date.now() - statsRef.current.lastReopenAt > 30_000) {
+          statsRef.current.lastReopenAt = Date.now();
+          setRunLog('숨고 창이 닫혀 있어 다시 여는 중…');
+          await soomgoExtRequest('place', { bounds: { left: 0, top: 0, width: 560, height: 920 } }, 25000).catch(() => undefined);
+          againRef.current = true;
+          return;
+        }
+        return setRunLog('숨고 창을 다시 열지 못했어요. 「숨고 창 열기」를 눌러 주세요.');
+      }
+      if (!st.loggedIn) {
+        report('login');
+        return setRunLog('숨고 창에 로그인되어 있지 않아요.');
+      }
+      if (st.brand?.key !== brandId) {
+        report('brand');
+        return setRunLog(`숨고 창이 ${st.brand?.name ?? '다른 브랜드'} 계정이에요. 위에서 그 브랜드를 고르거나 숨고 계정을 바꿔 주세요.`);
+      }
+      const onList = st.page === 'chat_list';
+      if (onList) statsRef.current.lastListAt = Date.now();
 
       // 1) 보내기로 한 글
       const out = await fetchAiBotOutbox(t, brandId);
@@ -196,15 +250,62 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
           messages,
           ...(requestInfo ? { requestInfo } : {}),
         });
+        statsRef.current.collected++;
+        statsRef.current.lastSyncAt = Date.now();
+        report(onList ? 'ok' : 'room');
         againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
         return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
       }
+
+      // 2.5) 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말을 견줘, 다른 방은 다시 읽어 맞춘다
+      //      (상담사가 먼저 읽어 「안 읽음」이 사라진 방, 우리가 답한 뒤 올라오지 않은 방)
+      if (onList) {
+        const list = (st.chatListSnapshot ?? []).filter((r) => r.chatId).slice(0, 40);
+        if (list.length) {
+          const chk = await checkAiBotRooms(t, list.map((r) => ({ chatId: String(r.chatId), preview: String(r.previewText ?? r.messagePreview ?? '') }))).catch(() => null);
+          if (chk) {
+            statsRef.current.listCount = chk.checked;
+            statsRef.current.known = chk.known;
+            statsRef.current.stale = chk.stale.length;
+            const now = Date.now();
+            const target = chk.stale.find((id) => now - (healRef.current.get(id) ?? 0) > ((healCountRef.current.get(id) ?? 0) >= 2 ? 6 * 3600_000 : 10 * 60_000));
+            if (target) {
+              healRef.current.set(target, now);
+              healCountRef.current.set(target, (healCountRef.current.get(target) ?? 0) + 1);
+              setRunLog('관제와 다른 방을 다시 읽는 중…');
+              const row = list.find((r) => String(r.chatId) === target);
+              const tr = await soomgoExtRequest('learnReadTranscript', { chatId: target }, 90000);
+              await soomgoExtRequest('backToList', null, 30000);
+              if (tr.ok) {
+                const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
+                const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+                await syncAiBotRoom(t, {
+                  operatingCompanyId: brandId,
+                  chatId: target,
+                  customerName: row?.customerName?.trim() || (data.customerName && !/견적요청|고수찾기|둘러보기/.test(data.customerName) ? data.customerName : null),
+                  meta: row?.serviceRegion ?? null,
+                  hiredMe: Boolean(row?.hiredMe),
+                  hiredOther: Boolean(row?.hiredOther || data.hiredOther),
+                  messages,
+                });
+                statsRef.current.healed++;
+                statsRef.current.lastSyncAt = Date.now();
+                statsRef.current.stale = Math.max(0, chk.stale.length - 1);
+              }
+              report('ok');
+              againRef.current = chk.stale.length > 1;
+              return setRunLog('관제와 달랐던 방을 다시 읽어 맞췄어요.');
+            }
+          }
+        }
+      }
+      report(onList ? 'ok' : 'room');
 
       // 3) 답 없는 방 살피기 (1·2시간에 한 번 여쭙기, 3시간이면 끝내기)
       if (aiChatbotActiveStage(settings, brandId)) {
         await tickAiBotRooms(t);
       }
-      setRunLog('새 고객 말을 기다리는 중…');
+      setRunLog(onList ? '새 고객 말을 기다리는 중…' : '숨고 창이 채팅방 안에 있어요. 목록으로 돌아오면 다른 방의 새 말을 읽어요.');
     } catch (e) {
       setRunLog(e instanceof Error ? e.message : '잠깐 문제가 있었어요. 다음 바퀴에 다시 해요.');
     } finally {
@@ -260,5 +361,5 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     }
   }, []);
 
-  return { running, setRunning, runLog, hold };
+  return { running, setRunning, runLog, health, hold };
 }

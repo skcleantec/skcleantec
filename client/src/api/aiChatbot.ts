@@ -330,3 +330,8 @@ export async function observeAiBotRoom(
   if (!res.ok) throw new Error(`${res.status} 대화를 올리지 못했어요.`);
   return (await res.json()) as { roomId: string | null; ended: string | null; draft: string | null };
 }
+
+/** 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말이 다른 방 */
+export async function checkAiBotRooms(token: string, rows: { chatId: string; preview: string }[]): Promise<{ checked: number; known: number; stale: string[] }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/check`, { method: 'POST', headers: auth(token), body: JSON.stringify({ rows }) }), '수집 상태를 확인하지 못했어요.');
+}

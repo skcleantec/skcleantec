@@ -1238,6 +1238,46 @@ function roomState(room: { humanTakeover: boolean; lastOurAt: Date | null; lastC
 }
 
 /** 봇을 돌리는 PC 가 방의 대화를 올린다 → 방을 갱신하고, 답할 차례면 초안을 쓴다 */
+/**
+ * 수집 점검 — 숨고 채팅 목록에 보이는 「마지막 말」과 관제에 저장된 마지막 말을 견줘, 다른 방을 알려 준다.
+ * (상담사가 먼저 읽어 「안 읽음」이 사라진 방, 우리가 답한 뒤 올라오지 않은 방을 찾아 다시 읽게 하려는 것)
+ */
+router.post('/rooms/check', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const raw = Array.isArray(req.body?.rows) ? (req.body.rows as unknown[]).slice(0, 60) : [];
+  const rows = raw
+    .map((x) => {
+      const o = (x ?? {}) as { chatId?: unknown; preview?: unknown };
+      return { chatId: String(o.chatId ?? '').trim(), preview: typeof o.preview === 'string' ? o.preview : '' };
+    })
+    .filter((r) => /^\d{1,30}$/.test(r.chatId));
+  if (!rows.length) {
+    res.json({ checked: 0, known: 0, stale: [] });
+    return;
+  }
+  const rooms = await prisma.aiChatbotRoom.findMany({
+    where: { tenantId, channel: 'soomgo', chatId: { in: rows.map((r) => r.chatId) }, endedAt: null },
+    select: { chatId: true, messages: true },
+  });
+  const byId = new Map(rooms.map((r) => [r.chatId, r]));
+  const flat = (t: string) => t.replace(/\s+/g, '').replace(/…$/, '');
+  const stale: string[] = [];
+  let known = 0;
+  for (const row of rows) {
+    const room = byId.get(row.chatId);
+    if (!room) continue;
+    known++;
+    const p = flat(row.preview);
+    // 사진·견적·고용 안내처럼 글이 아닌 줄, 너무 짧은 줄은 견줄 수 없다
+    if (p.length < 4 || /^(사진|이미지|동영상|파일)|견적을|고용|채팅방을나갔/.test(p)) continue;
+    const head = p.slice(0, 16);
+    const last = displayTurns(room.messages, 80).slice(-4).map((m) => flat(m.text));
+    if (!last.some((t) => t.includes(head) || (t.length >= 4 && p.includes(t.slice(0, 16))))) stale.push(row.chatId);
+  }
+  res.json({ checked: rows.length, known, stale });
+});
+
 /** 같은 방을 두 곳(봇 돌리는 창·상담 창)에서 동시에 올려도 초안이 두 번 써지지 않게 — 방마다 차례로 처리한다 */
 const roomSyncQueue = new Map<string, Promise<unknown>>();
 function inRoomOrder<T>(key: string, job: () => Promise<T>): Promise<T> {

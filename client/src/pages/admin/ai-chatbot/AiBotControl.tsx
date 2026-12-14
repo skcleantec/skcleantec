@@ -24,7 +24,7 @@ import { useAiBotLive } from './useAiBotLive';
 import { PhraseModal } from './AiBotPhrases';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
-import type { AiBotRunner } from './useAiBotRunner';
+import type { AiBotHealth, AiBotRunner } from './useAiBotRunner';
 
 
 const STATE: Record<AiBotRoomState, { label: string; dot: string; chip: string }> = {
@@ -61,7 +61,7 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
  */
 export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; runner: AiBotRunner; onPending?: (n: number) => void }) {
   const { brandName, canEdit } = ctx;
-  const { running, setRunning, runLog } = runner;
+  const { running, setRunning, runLog, health } = runner;
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
@@ -160,6 +160,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
           )
         ) : null}
       </div>
+
+      {running && health ? <HealthBar health={health} onBackToList={() => void soomgoExtRequest('backToList', null, 30000)} /> : null}
 
       <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {counts.map(([k, label, dot]) => (
@@ -672,5 +674,39 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
         />
       ) : null}
     </Modal>
+  );
+}
+
+function hm(ms: number): string {
+  return ms ? new Date(ms).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
+}
+/** 수집 상태 — 새 말을 제대로 읽어 오고 있는지 한 줄로 보여 준다 */
+function HealthBar({ health, onBackToList }: { health: AiBotHealth; onBackToList: () => void }) {
+  const ok = health.state === 'ok' && health.stale === 0;
+  const tone = ok ? 'bg-emerald-50 text-emerald-900 ring-emerald-200' : health.state === 'ok' ? 'bg-amber-50 text-amber-900 ring-amber-300' : 'bg-rose-50 text-rose-900 ring-rose-300';
+  const head =
+    health.state === 'closed'
+      ? '숨고 창이 닫혀 있어요 — 다시 여는 중이에요'
+      : health.state === 'login'
+        ? '숨고에 로그인되어 있지 않아 읽지 못하고 있어요'
+        : health.state === 'brand'
+          ? '숨고 창이 다른 브랜드 계정이라 읽지 못하고 있어요'
+          : health.state === 'room'
+            ? `숨고 창이 채팅방 안에 있어 다른 방의 새 말을 못 보고 있어요${health.blindMin ? ` (${health.blindMin}분째)` : ''}`
+            : health.stale > 0
+              ? `관제와 다른 방 ${health.stale}개 — 다시 읽어 맞추는 중이에요`
+              : '수집 정상';
+  return (
+    <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-fluid-xs ring-1 ring-inset ${tone}`}>
+      <span className="font-bold">{head}</span>
+      <span className="tabular-nums">
+        마지막 점검 {hm(health.at)} · 숨고 목록 {health.listCount}개 가운데 관제에 있는 방 {health.known}개 견줌 · 새 말 읽음 {health.collected}번 · 달라서 다시 읽음 {health.healed}번 · 마지막으로 올린 때 {hm(health.lastSyncAt)}
+      </span>
+      {health.state === 'room' ? (
+        <Button size="sm" onClick={onBackToList}>
+          목록으로 돌리기
+        </Button>
+      ) : null}
+    </div>
   );
 }
