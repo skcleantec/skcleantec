@@ -92,6 +92,12 @@ const KIND_OPTIONS: { value: CrmIntakeKind; label: string; hint: string }[] = [
   { value: 'received', label: INQUIRY_STATUS_LABELS.RECEIVED, hint: '예약완료 접수' },
 ];
 
+/**
+ * 예약금 대기·입금 완료·예약완료는 발주서를 발급하는 과정에서 저절로 생기는 상태라 고르는 단추에서 뺀다.
+ * (이미 그 상태로 불러온 건만 지금 상태로 보여 준다)
+ */
+const HIDDEN_KINDS: ReadonlySet<CrmIntakeKind> = new Set<CrmIntakeKind>(['deposit', 'reserved', 'received']);
+
 export type CrmIntakeSavedMeta = {
   /** true — 「저장」: 접수란·견적 초기화 (「저장 후 계속」은 false) */
   freshStart?: boolean;
@@ -641,7 +647,7 @@ export function CrmIntakeForm({
       <fieldset>
         <legend className="mb-1 text-fluid-2xs font-semibold text-slate-700">처리 구분</legend>
         <div className="flex flex-wrap gap-1">
-          {KIND_OPTIONS.map((opt) => (
+          {KIND_OPTIONS.filter((opt) => !HIDDEN_KINDS.has(opt.value) || kind === opt.value).map((opt) => (
             <button
               key={opt.value}
               type="button"

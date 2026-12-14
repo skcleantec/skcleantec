@@ -1,4 +1,4 @@
-import { CRM_LAYOUT_MIN_WIDTH, readSoomgoSplitScreenBounds } from './crmSoomgoSplitLayout';
+import { readSoomgoSplitScreenBounds } from './crmSoomgoSplitLayout';
 
 /** 레거시 named target — `window.open('', name)` 시 data:, 창이 생김. 이름 지정 오픈 금지 */
 const LEGACY_TELECRM_POPUP_NAME = 'sk-telecrm';
@@ -98,7 +98,8 @@ export function openTelecrmWindow(): boolean {
 
   const url = buildTelecrmPopupUrl();
   const { availLeft, availTop, availWidth, availHeight } = readSoomgoSplitScreenBounds();
-  const width = Math.max(CRM_LAYOUT_MIN_WIDTH, availWidth);
+  // 화면보다 큰 창을 열지 않는다(노트북에서 아래·오른쪽이 잘림)
+  const width = availWidth;
   const features = `width=${width},height=${availHeight},left=${availLeft},top=${availTop},scrollbars=yes,resizable=yes`;
 
   openingTelecrm = true;

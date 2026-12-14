@@ -301,14 +301,15 @@ function statusToneClass(status: OrderFollowupStatus): string {
             : 'bg-gray-100 text-gray-800 border border-gray-200';
 }
 
+/** 칸이 좁아져도 줄바꿈하지 않고 칸 폭 안에서 줄어든다(글자는 말줄임) */
 const STATUS_BADGE_BASE =
-  'inline-flex items-center rounded-md px-2 py-0.5 text-[12px] sm:text-fluid-2xs font-semibold tabular-nums';
+  'inline-flex max-w-full min-w-0 items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-fluid-2xs font-semibold leading-tight tabular-nums';
 
 function StatusBadge({ status }: { status: OrderFollowupStatus }) {
   return (
     <span className={`${STATUS_BADGE_BASE} ${statusToneClass(status)}`}>
       <FollowupStatusIcon status={status} />
-      {ORDER_FOLLOWUP_STATUS_LABEL[status]}
+      <span className="min-w-0 truncate">{ORDER_FOLLOWUP_STATUS_LABEL[status]}</span>
     </span>
   );
 }
@@ -330,7 +331,7 @@ function StatusBadgeWithMemo({
   }
   const preview = memo.length > 140 ? `${memo.slice(0, 140)}…` : memo;
   return (
-    <span className="relative group inline-flex">
+    <span className="relative group inline-flex max-w-full min-w-0">
       <button
         type="button"
         onClick={() => onOpenMemo(row)}
@@ -341,7 +342,7 @@ function StatusBadgeWithMemo({
         )} cursor-pointer pr-1.5 ring-offset-1 hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400`}
       >
         <FollowupStatusIcon status={row.status} />
-        <span>{ORDER_FOLLOWUP_STATUS_LABEL[row.status]}</span>
+        <span className="min-w-0 truncate">{ORDER_FOLLOWUP_STATUS_LABEL[row.status]}</span>
         <svg
           className="ml-0.5 h-3 w-3 opacity-70"
           viewBox="0 0 24 24"
@@ -826,34 +827,32 @@ export function AdminOrderFormFollowupPanel({
     () =>
       [
         { value: '' as const, label: '전체' },
-        { value: 'REQUESTED' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED },
+        // CRM 「처리 구분」과 같은 순서
         { value: 'ABSENT' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT },
         { value: 'ON_HOLD' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
+        { value: 'REQUESTED' as const, label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED },
         { value: 'CHAT' as const, label: `💬 ${ORDER_FOLLOWUP_STATUS_LABEL.CHAT}` },
         { value: 'CONSULT_DONE' as const, label: `✓ ${ORDER_FOLLOWUP_STATUS_LABEL.CONSULT_DONE}` },
       ] as const,
     []
   );
 
-  /** 부재·보류 편집: 부재/보류 유지 + 재연락 성공 시 입금 흐름(접수 자동 생성·연결은 서버 처리) */
-  const editStatusOptions = useMemo(
-    () =>
-      (
-        [
-          'REQUESTED',
-          'CHAT',
-          'ABSENT',
-          'ON_HOLD',
-          'DEPOSIT_PENDING',
-          'RESERVED',
-          'CONSULT_DONE',
-        ] as const satisfies readonly OrderFollowupStatus[]
-      ).map((value) => ({
-        value,
-        label: ORDER_FOLLOWUP_STATUS_LABEL[value],
-      })),
-    []
-  );
+  /**
+   * 부재·보류 편집에서 고르는 상태 — CRM 「처리 구분」과 같은 항목·순서.
+   * 예약금 대기·입금 완료는 발주서를 발급하는 과정에서 저절로 바뀌므로 고르는 목록에서 뺐다
+   * (이미 그 상태인 건은 지금 상태로만 보여 준다).
+   */
+  const editStatusOptions = useMemo(() => {
+    const base = (['ABSENT', 'ON_HOLD', 'REQUESTED', 'CHAT', 'CONSULT_DONE'] as const satisfies readonly OrderFollowupStatus[]).map((value) => ({
+      value: value as OrderFollowupStatus,
+      label: ORDER_FOLLOWUP_STATUS_LABEL[value],
+    }));
+    const cur = edit?.status;
+    if (cur && cur !== 'FULFILLED' && !base.some((o) => o.value === cur)) {
+      return [{ value: cur, label: ORDER_FOLLOWUP_STATUS_LABEL[cur] }, ...base];
+    }
+    return base;
+  }, [edit?.status]);
 
   const unlinkInquiryFromEdit = async () => {
     if (!edit) return;
@@ -1573,8 +1572,7 @@ export function AdminOrderFormFollowupPanel({
                   </select>
                   {edit.status !== 'FULFILLED' ? (
                     <p className="mt-1 text-fluid-2xs text-gray-500 leading-snug">
-                      「예약금 대기」는 접수 목록의 입금대기로, 「입금 완료」는 입금완료로 넘깁니다. 접수가 아직 없으면
-                      저장 시 자동으로 만들어 연결됩니다.
+                      예약금 대기·입금 완료는 발주서를 발급하면 저절로 바뀌어요.
                     </p>
                   ) : null}
                 </div>
