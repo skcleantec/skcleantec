@@ -1449,7 +1449,7 @@ router.get('/rooms/:id', async (req, res) => {
     return hit ? { ...m, by: hit.userName || null, how: hit.kind, at: hit.at } : m;
   });
   res.json({
-    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, step: r.step, humanTakeover: r.humanTakeover, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
+    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, step: r.step, humanTakeover: r.humanTakeover, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
     drafts,
   });
 });

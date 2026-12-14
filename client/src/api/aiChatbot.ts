@@ -233,6 +233,8 @@ export type AiBotRoomDetail = {
   chatId: string;
   customerLabel: string;
   meta: string | null;
+  /** 고객이 견적 요청서에 적은 내용(평수·날짜·요청 사항) — 아직 못 읽었으면 null */
+  requestInfo: string | null;
   step: number;
   humanTakeover: boolean;
   /** 우리가 보낸 글에는 보낸 사람(by)·방법(how)이 붙는다 — 기록이 없으면 숨고에서 직접 보낸 것 */

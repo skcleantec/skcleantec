@@ -8,9 +8,9 @@ import { useAiBotLive } from './useAiBotLive';
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 // 평소에는 서버·확장이 알려 줄 때 바로 움직인다. 아래 주기는 알림을 놓쳤을 때를 위한 것
 const TICK_MS = 45_000;
-type AiBotRequestInfo = { pyeong?: number | string | null; region?: string | null; preferredDate?: string | null; serviceType?: string | null; memo?: string | null };
+export type AiBotRequestInfo = { pyeong?: number | string | null; region?: string | null; preferredDate?: string | null; serviceType?: string | null; memo?: string | null };
 /** 요청서 내용을 봇에게 알려 줄 글로 */
-function requestInfoText(r: AiBotRequestInfo | null | undefined): string {
+export function requestInfoText(r: AiBotRequestInfo | null | undefined): string {
   if (!r) return '';
   const lines: string[] = [];
   if (r.serviceType) lines.push(`서비스: ${r.serviceType}`);

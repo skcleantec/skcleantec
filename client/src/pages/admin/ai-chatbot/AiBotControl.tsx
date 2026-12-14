@@ -16,6 +16,8 @@ import {
   type AiBotRoomCard,
   type AiBotRoomDetail,
   type AiBotRoomState,
+  syncAiBotRoom,
+  type AiBotTurn,
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
@@ -24,7 +26,7 @@ import { useAiBotLive } from './useAiBotLive';
 import { PhraseModal } from './AiBotPhrases';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
-import type { AiBotHealth, AiBotRunner } from './useAiBotRunner';
+import { requestInfoText, type AiBotHealth, type AiBotRequestInfo, type AiBotRunner } from './useAiBotRunner';
 
 
 const STATE: Record<AiBotRoomState, { label: string; dot: string; chip: string }> = {
@@ -421,6 +423,32 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
       setBusy(false);
     }
   };
+  /** 숨고에서 이 고객의 요청서(평수·날짜·요청 사항)를 읽어 온다 — 봇이 도는 중이면 끝나길 기다렸다 읽는다 */
+  const [reqBusy, setReqBusy] = useState(false);
+  const loadRequest = async () => {
+    const t = getToken();
+    if (!room || !t || reqBusy || !room.operatingCompanyId) return;
+    setReqBusy(true);
+    try {
+      const got = await runner.hold(async () => {
+        const tr = await soomgoExtRequest('learnReadTranscript', { chatId: room.chatId, withRequest: true }, 90000);
+        await soomgoExtRequest('backToList', null, 30000);
+        return tr;
+      });
+      if (!got.ok) throw new Error(got.error || '숨고에서 읽지 못했어요.');
+      const data = got as unknown as { hiredOther?: boolean; messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
+      const info = requestInfoText(data.request);
+      if (!info) throw new Error('이 방에서는 요청서를 찾지 못했어요. 「숨고 채팅방 열기」로 직접 확인해 주세요.');
+      const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+      await syncAiBotRoom(t, { operatingCompanyId: room.operatingCompanyId, chatId: room.chatId, customerName: null, hiredOther: Boolean(data.hiredOther), messages, requestInfo: info });
+      await load();
+      toast.success('요청서를 불러왔어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '요청서를 불러오지 못했어요.');
+    } finally {
+      setReqBusy(false);
+    }
+  };
   const openInSoomgo = async () => {
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
@@ -579,6 +607,21 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
           </div>
 
           <aside aria-label="상담 요약" className="flex min-w-0 flex-[2] flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-fluid-sm font-bold text-slate-900">고객 요청서</h3>
+                {canEdit && hasExt ? (
+                  <Button size="sm" disabled={reqBusy} onClick={() => void loadRequest()}>
+                    {reqBusy ? '읽는 중…' : room.requestInfo ? '다시 불러오기' : '숨고에서 불러오기'}
+                  </Button>
+                ) : null}
+              </div>
+              {room.requestInfo ? (
+                <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-canvas px-3 py-2 text-fluid-xs leading-relaxed text-slate-800">{room.requestInfo}</p>
+              ) : (
+                <p className="text-fluid-xs leading-relaxed text-slate-500">아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.</p>
+              )}
+            </div>
             <div className="flex flex-col gap-2.5">
               <h3 className="text-fluid-sm font-bold text-slate-900">진행 단계</h3>
               {STEPS.map((name, i) => (
