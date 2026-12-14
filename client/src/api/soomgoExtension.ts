@@ -165,9 +165,9 @@ function placeArgs(body: Record<string, unknown> | null): { bounds: Record<strin
   return {
     bounds: {
       left,
-      top: screen.availTop ?? 0,
+      top: screen.soomgoTop ?? screen.availTop ?? 0,
       width: screen.soomgoWidth ?? 480,
-      height: screen.availHeight ?? 900,
+      height: screen.soomgoHeight ?? screen.availHeight ?? 900,
     },
   };
 }

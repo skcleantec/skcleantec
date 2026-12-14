@@ -107,8 +107,9 @@ export function CrmShell({
       {topBar}
       <div className="box-border flex min-h-0 min-w-0 flex-1 gap-3 p-3">
         {toolNav}
-        <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(232px,24fr)_minmax(0,48fr)_minmax(0,28fr)] gap-3">
-          <div className="flex h-full min-h-0 min-w-0 flex-col">{left}</div>
+        {/* 넓은 창: 3단. 노트북에서 숨고 창과 나란히 둬 좁아지면: 왼쪽 접수 + 오른쪽 위아래(스크립트·가격 안내) 2단 */}
+        <div className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-[minmax(220px,36fr)_minmax(0,64fr)] grid-rows-[minmax(0,56fr)_minmax(0,44fr)] gap-3 lg:grid-cols-[minmax(232px,24fr)_minmax(0,48fr)_minmax(0,28fr)] lg:grid-rows-1">
+          <div className="row-span-2 flex h-full min-h-0 min-w-0 flex-col lg:row-span-1">{left}</div>
           <div className="flex h-full min-h-0 min-w-0 flex-col">{center}</div>
           <div className="flex h-full min-h-0 min-w-0 flex-col">{right}</div>
         </div>

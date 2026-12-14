@@ -621,7 +621,8 @@ export function CrmPricingPanel({
       className={compact ? 'min-h-0' : undefined}
       headerAction={contactHistoryAction}
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* 화면이 낮아 안내·합계 칸만으로도 꽉 차면 칸 전체가 스크롤된다(예전에는 아래가 잘린 채 스크롤이 안 됐다) */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
         {latestSentQuote ? <CrmQuoteSentBanner quote={latestSentQuote} /> : null}
         {pendingQuote && onLoadPendingQuote && onDismissPendingQuote && onStartFreshQuote ? (
           <CrmQuoteRestoreBanner
@@ -704,7 +705,7 @@ export function CrmPricingPanel({
           </div>
         ) : null}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 py-1.5">
+        <div className="min-h-[7rem] flex-1 overflow-y-auto px-2 py-1.5">
           {loading ? (
             <p className="text-fluid-2xs text-slate-500">불러오는 중…</p>
           ) : error ? (
