@@ -1027,12 +1027,32 @@ async function readTranscriptForLearning(args) {
   }
   const messages = (await runSafe(tab.id, transcriptInPage)) || [];
   const header = await runSafe(tab.id, SG.getHeaderName);
+  const hiredOther = Boolean(await runSafe(tab.id, hiredOtherInPage));
+  // 요청서(고객이 견적 요청 때 적은 평수·날짜 등)도 같이 읽는다 — 봇이 이미 적힌 것을 다시 묻지 않게
+  let request = null;
+  if (args?.withRequest) {
+    try {
+      const rq = (await extractCustomerRequest(tab.id)) || {};
+      const memo = SGP.buildMemo(rq) || '';
+      request = {
+        pyeong: rq.pyeong || null,
+        region: rq.region || null,
+        preferredDate: rq.preferredDate || null,
+        serviceType: rq.serviceType || null,
+        memo: memo && !SGP.isBoilerplate(memo) && !SGP.isSidebarNavMemo(memo) && !SGP.isChatScrapeMemo(memo) ? memo.slice(0, 1500) : null,
+      };
+      if (!request.pyeong && !request.region && !request.preferredDate && !request.memo) request = null;
+    } catch (e) {
+      request = null;
+    }
+  }
   return {
     ok: true,
     chatId,
     customerName: typeof header === 'string' && header.trim() ? header.trim() : null,
-    hiredOther: Boolean(await runSafe(tab.id, hiredOtherInPage)),
+    hiredOther,
     messages,
+    request,
   };
 }
 

@@ -254,7 +254,7 @@ export async function sayInAiBotRoom(token: string, id: string, text: string): P
 }
 export async function syncAiBotRoom(
   token: string,
-  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[] },
+  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[]; requestInfo?: string },
 ): Promise<{ roomId: string | null; ended: string | null; draft: string | null }> {
   return jsonOrThrow(await fetch(`${API}/rooms/sync`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '대화를 올리지 못했어요.');
 }

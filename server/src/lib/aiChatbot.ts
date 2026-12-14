@@ -41,7 +41,8 @@ export const AI_CHATBOT_DEFAULT_AFTER_HOURS = '지금은 상담 시간이 아니
 
 /** 처음부터 들어 있는 규칙 — 표마왕이 정한 원칙 + 숨고 약관상 꼭 지킬 것 */
 export const AI_CHATBOT_DEFAULT_RULES: AiChatbotRule[] = [
-  { id: 'q-area', kind: 'quote', title: '평수를 들으면 되묻지 않고 공급평수 기준 금액 안내하기', body: '고객이 평수를 말하면 공급평수가 맞는지 되묻지 않는다. 그 평수를 공급평수로 보고 견적 기준의 금액을 바로 안내하면서, 「공급평수 기준 금액이라 실제 공급평수가 다르면 금액이 달라질 수 있어요」라고 꼭 알린다.', on: true },
+  { id: 'q-area', kind: 'quote', title: '평수는 요청서에 있으면 묻지 않고 바로 간단 견적 주기', body: '요청서나 대화에 평수가 있으면 다시 묻지 않는다. 그 평수를 공급평수로 보고 「○○평 기준」이라고 밝히며 견적 기준의 금액을 바로 안내하고, 「공급평수 기준 금액이라 실제 공급평수가 다르면 금액이 달라질 수 있어요」라고 꼭 알린다. 평수를 어디에서도 알 수 없을 때만 평수를 여쭌다.', on: true },
+  { id: 'q-extras', kind: 'quote', title: '간단 견적과 함께 추가 요금이 생길 만한 것을 한 번에 미리 여쭙기', body: '처음 금액을 안내할 때 같은 답장에서 추가 요금이 생길 수 있는 사항을 한 번에 모아 여쭌다: 심한 곰팡이나 시트지·스티커 제거가 있는지, 리모델링(인테리어)을 했다면 준공 청소는 받으셨는지, 공사 분진이 남아 있는지. 「당일에 별도 추가 요금이 생기지 않도록 미리 확인드리는 거예요」라고 이유를 꼭 말한다. 고객이 이미 답한 항목은 다시 묻지 않고, 같은 질문을 되풀이하지 않는다.', on: true },
   { id: 'q-nofake', kind: 'quote', title: '할인·마감 임박을 지어내지 않기', body: '견적 기준에 없는 할인이나 「오늘만」 같은 말은 하지 않는다.', on: true, locked: true },
   { id: 'h-nego', kind: 'handoff', title: '가격을 깎아 달라고 하면 사람에게', body: '금액 조율은 답하지 않고 「담당자가 바로 확인해 드릴게요」라고 한 뒤 텔레그램으로 알린다.', on: true },
   { id: 'h-angry', kind: 'handoff', title: '화가 났거나 불만이면 바로 사람에게', body: '사과 한마디만 하고 더 설명하지 않는다. 텔레그램에 「급함」으로 알린다.', on: true },
@@ -94,6 +95,8 @@ export type AiChatbotBrandSettings = {
   /** 받는 시·도 / 받지 않는 곳(시·군·구 이름) */
   regions: { allow: string[]; deny: string[] };
   rules: AiChatbotRule[];
+  /** 기본 규칙 묶음 번호 — 나중에 생긴 기본 규칙을 예전 저장분에 한 번만 넣어 주려고 */
+  rulesVer?: number;
   /** 근무 시간 밖 안내 */
   afterHours: { on: boolean; text: string };
   /** 텔레그램 알림 */
@@ -186,7 +189,7 @@ function sanitizeRules(raw: unknown): AiChatbotRule[] {
     const base = AI_CHATBOT_DEFAULT_RULES.find((r) => r.id === id);
     const locked = Boolean(base?.locked);
     // 예전 기본 문구(평수를 한 번 더 묻기)로 저장돼 있으면 새 기본 문구로 바꾼다 — 직접 고친 문구는 그대로 둔다
-    if (id === 'q-area' && base && body.startsWith('고객이 평수를 말해도 공급면적(공급평수)이 맞는지 한 번 더 묻고')) {
+    if (id === 'q-area' && base && (body.startsWith('고객이 평수를 말해도 공급면적(공급평수)이 맞는지 한 번 더 묻고') || body.startsWith('고객이 평수를 말하면 공급평수가 맞는지 되묻지 않는다. 그 평수를 공급평수로 보고 견적 기준의 금액을 바로 안내하면서'))) {
       out.push({ ...base, on: o.on !== false });
       continue;
     }
@@ -196,6 +199,17 @@ function sanitizeRules(raw: unknown): AiChatbotRule[] {
   // 끌 수 없는 규칙이 빠져 있으면 다시 넣는다
   for (const r of AI_CHATBOT_DEFAULT_RULES) if (r.locked && !seen.has(r.id)) out.push({ ...r });
   return out;
+}
+
+/** 지금 기본 규칙 묶음 번호 — 2: 「추가 요금 미리 여쭙기」(q-extras) */
+export const AI_CHATBOT_RULES_VER = 2;
+function rulesWithNewDefaults(rules: AiChatbotRule[], ver: number): { rules: AiChatbotRule[]; rulesVer: number } {
+  if (ver < 2 && !rules.some((r) => r.id === 'q-extras')) {
+    const add = AI_CHATBOT_DEFAULT_RULES.find((r) => r.id === 'q-extras');
+    const at = rules.findIndex((r) => r.id === 'q-area');
+    if (add) rules = at >= 0 ? [...rules.slice(0, at + 1), { ...add }, ...rules.slice(at + 1)] : [{ ...add }, ...rules];
+  }
+  return { rules, rulesVer: AI_CHATBOT_RULES_VER };
 }
 
 function sanitizeForms(raw: unknown): AiChatbotForm[] {
@@ -306,7 +320,7 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
     dates,
     channels: { soomgo: ch.soomgo !== false, miso: ch.miso === true },
     regions: { allow, deny },
-    rules: sanitizeRules(o.rules),
+    ...rulesWithNewDefaults(sanitizeRules(o.rules), Array.isArray(o.rules) ? clampInt(o.rulesVer, 1, 99, 1) : AI_CHATBOT_RULES_VER),
     afterHours: { on: ah.on !== false, text: text(ah.text, 200, AI_CHATBOT_DEFAULT_AFTER_HOURS) },
     notify: { onDraft: nt.onDraft !== false, onHandoff: nt.onHandoff !== false, onStop: nt.onStop !== false },
     pricing: sanitizeAiChatbotPricing(o.pricing),

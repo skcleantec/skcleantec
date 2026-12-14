@@ -752,7 +752,14 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     .digest('hex');
   const dup = await prisma.aiChatbotDraft.findFirst({ where: { tenantId, channel: 'soomgo', chatId, messageKey }, select: { id: true } });
   if (dup) return { skipped: 'duplicate' };
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, brand, context, customerMessage, systemNote });
+  // 고객이 요청서에 적은 내용 — 이미 적힌 것(평수 등)을 다시 묻지 않게 알려 준다(이름·연락처는 가린다)
+  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel: 'soomgo', chatId }, select: { requestInfo: true } });
+  let reqInfo = maskPhones(roomInfo?.requestInfo ?? '').trim();
+  if (nameToHide.length >= 2) reqInfo = reqInfo.split(nameToHide).join('○○');
+  const systemWithRequest = reqInfo
+    ? `${system}\n\n## 이 고객이 견적 요청서에 이미 적은 내용\n${reqInfo}\n- 위에 적힌 것은 고객이 이미 알려 준 것이다. 다시 묻지 않고 그대로 쓴다. 평수가 적혀 있으면 「요청서에 적어 주신 ○○평 기준으로」라고 하며 바로 금액을 안내한다.`
+    : `${system}\n\n## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest, brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { text, handoffReason, forms, order, note, end } = out;
   if (!text && !forms.length) return { error: '답을 쓰지 못했어요 — 빈 답' };
@@ -1149,6 +1156,7 @@ router.post('/rooms/sync', async (req, res) => {
     customerLabel: rawName || existing?.customerLabel || '고객',
     meta: typeof req.body?.meta === 'string' && req.body.meta.trim() ? req.body.meta.trim().slice(0, 120) : (existing?.meta ?? null),
     messages: masked as unknown as Prisma.InputJsonValue,
+    ...(typeof req.body?.requestInfo === 'string' && req.body.requestInfo.trim() ? { requestInfo: req.body.requestInfo.trim().slice(0, 1900) } : {}),
     ...(newCustomer ? { lastCustomerAt: now, nudges: 0 } : {}),
     ...(lastFrom === 'p' && !existing?.lastOurAt ? { lastOurAt: now } : {}),
     // 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다

@@ -6985,6 +6985,8 @@ model AiChatbotRoom {
   customerLabel      String    @default("고객") @map("customer_label") @db.VarChar(40)
   /// 지역·평수 같은 한 줄
   meta               String?   @db.VarChar(120)
+  /// 고객이 요청서에 적은 내용(평수·날짜 등) — 봇이 다시 묻지 않게 초안 쓸 때 알려 준다
+  requestInfo        String?   @map("request_info") @db.VarChar(2000)
   /// 최근 대화 [{from, text}] — 이름·전화번호를 가린 것
   messages           Json
   /// 0 견적 · 1 예약 · 2 입금 · 3 발주서

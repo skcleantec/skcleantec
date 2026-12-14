@@ -8,6 +8,36 @@ import { useAiBotLive } from './useAiBotLive';
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 // 평소에는 서버·확장이 알려 줄 때 바로 움직인다. 아래 주기는 알림을 놓쳤을 때를 위한 것
 const TICK_MS = 45_000;
+type AiBotRequestInfo = { pyeong?: number | string | null; region?: string | null; preferredDate?: string | null; serviceType?: string | null; memo?: string | null };
+/** 요청서 내용을 봇에게 알려 줄 글로 */
+function requestInfoText(r: AiBotRequestInfo | null | undefined): string {
+  if (!r) return '';
+  const lines: string[] = [];
+  if (r.serviceType) lines.push(`서비스: ${r.serviceType}`);
+  if (r.pyeong) lines.push(`평수: ${r.pyeong}평`);
+  if (r.region) lines.push(`지역: ${r.region}`);
+  if (r.preferredDate) lines.push(`희망 날짜: ${r.preferredDate}`);
+  if (r.memo) lines.push(`요청서 내용:\n${r.memo}`);
+  return lines.join('\n').slice(0, 1900);
+}
+const REQ_KEY = 'cb_aibot_req';
+function requestTries(): Record<string, number> {
+  try {
+    const v = JSON.parse(localStorage.getItem(REQ_KEY) || '{}') as Record<string, number>;
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+function saveRequestTries(map: Record<string, number>) {
+  try {
+    const keys = Object.keys(map);
+    const keep = keys.length > 400 ? Object.fromEntries(keys.slice(-300).map((k) => [k, map[k]])) : map;
+    localStorage.setItem(REQ_KEY, JSON.stringify(keep));
+  } catch {
+    /* 저장 못 해도 동작에는 지장 없다 */
+  }
+}
 const RUN_KEY = 'cb_aibot_run';
 type InboxRow = { chatId?: string; customerName?: string | null; unreadCount?: number; previewKind?: string; messagePreview?: string | null; previewText?: string; capturedAt?: number; hiredMe?: boolean; hiredOther?: boolean; serviceRegion?: string | null };
 
@@ -143,10 +173,15 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         // 같은 방에 쌓인 알림은 한 번 읽으면 모두 처리된 것으로 본다
         seenRef.current.set(row.chatId, Math.max(...(st.chatInbox ?? []).filter((x) => x.chatId === row.chatId).map((x) => x.capturedAt ?? 0), Date.now()));
         setRunLog('새 고객 말을 읽는 중…');
-        const tr = await soomgoExtRequest('learnReadTranscript', { chatId: row.chatId }, 60000);
+        // 요청서(평수·날짜 등)는 방마다 처음 한 번만 읽는다(두 번까지 시도)
+        const reqTries = requestTries();
+        const withRequest = (reqTries[row.chatId] ?? 0) < 2;
+        const tr = await soomgoExtRequest('learnReadTranscript', { chatId: row.chatId, withRequest }, 90000);
         await soomgoExtRequest('backToList', null, 30000);
         if (!tr.ok) return setRunLog(tr.error || '대화를 읽지 못했어요.');
-        const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
+        const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
+        const requestInfo = withRequest ? requestInfoText(data.request) : '';
+        if (withRequest) saveRequestTries({ ...reqTries, [row.chatId]: requestInfo ? 2 : (reqTries[row.chatId] ?? 0) + 1 });
         const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
         // 봇은 근무 시간에만 초안을 쓴다 — 시간 밖에도 대화는 올려 둔다(관제에 보이게)
         const r = await syncAiBotRoom(t, {
@@ -158,6 +193,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
           hiredMe: Boolean(row.hiredMe),
           hiredOther: Boolean(row.hiredOther || data.hiredOther),
           messages,
+          ...(requestInfo ? { requestInfo } : {}),
         });
         againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
         return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
