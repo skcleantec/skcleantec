@@ -320,3 +320,13 @@ export type AiBotLearnLog = { id: string; userName: string | null; source: strin
 export async function fetchAiBotLearnLog(token: string, operatingCompanyId: string): Promise<{ items: AiBotLearnLog[] }> {
   return jsonOrThrow(await fetch(`${API}/learn-log?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '학습 기록을 불러오지 못했어요.');
 }
+
+/** 상담 창에서 열려 있는 방의 대화를 관제로 올린다(읽기만 — CRM 을 쓰는 직원 누구나) */
+export async function observeAiBotRoom(
+  token: string,
+  body: { operatingCompanyId: string; chatId: string; customerName: string | null; hiredOther?: boolean; messages: AiBotTurn[] },
+): Promise<{ roomId: string | null; ended: string | null; draft: string | null }> {
+  const res = await fetch(`${API}/rooms/observe`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`${res.status} 대화를 올리지 못했어요.`);
+  return (await res.json()) as { roomId: string | null; ended: string | null; draft: string | null };
+}

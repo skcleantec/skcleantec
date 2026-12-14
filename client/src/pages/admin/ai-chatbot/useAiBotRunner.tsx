@@ -171,7 +171,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       const row = fresh[0];
       if (row?.chatId) {
         // 같은 방에 쌓인 알림은 한 번 읽으면 모두 처리된 것으로 본다
-        seenRef.current.set(row.chatId, Math.max(...(st.chatInbox ?? []).filter((x) => x.chatId === row.chatId).map((x) => x.capturedAt ?? 0), Date.now()));
+        // (읽는 동안 새로 온 말은 이보다 늦게 잡히므로 다음 바퀴에 다시 읽는다)
+        seenRef.current.set(row.chatId, Math.max(row.capturedAt ?? 0, ...(st.chatInbox ?? []).filter((x) => x.chatId === row.chatId).map((x) => x.capturedAt ?? 0)));
         setRunLog('새 고객 말을 읽는 중…');
         // 요청서(평수·날짜 등)는 방마다 처음 한 번만 읽는다(두 번까지 시도)
         const reqTries = requestTries();

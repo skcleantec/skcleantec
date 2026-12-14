@@ -15,6 +15,7 @@ import { AiBotRules } from './AiBotRules';
 import { AiBotCompare } from './AiBotCompare';
 import { AiBotControl } from './AiBotControl';
 import { useAiBotRunner } from './useAiBotRunner';
+import { useAiBotPassiveSync } from './useAiBotPassiveSync';
 import { AiBotTeach } from './AiBotTeach';
 import { AiBotLearned } from './AiBotLearned';
 import { AiBotHistory } from './AiBotHistory';
@@ -131,6 +132,8 @@ export function AiChatbotPage() {
   const brand = brandOf(settings, brandId);
   // 봇 돌리기는 메뉴 전체에서 살아 있다 — 다른 화면(근무 일정·응대 규칙 등)을 봐도 멈추지 않는다
   const runner = useAiBotRunner(brandId, settings);
+  // 상담사가 숨고 창에서 열어 둔 방의 대화도 관제로 올린다(읽기만)
+  useAiBotPassiveSync();
   const brandName = brands.find((b) => b.operatingCompanyId === brandId)?.displayName ?? '브랜드';
   const ctx: AiBotCtx = useMemo(
     () => ({

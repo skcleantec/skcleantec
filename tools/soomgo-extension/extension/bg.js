@@ -1992,6 +1992,8 @@ async function handle(msg) {
       return listRoomsForLearning(a);
     case 'learnReadTranscript':
       return readTranscriptForLearning(a);
+    case 'readOpenTranscript':
+      return readOpenTranscript();
     case 'selfReload':
       // 폴더판(압축해제) 확장: 디스크의 새 파일로 다시 읽는다
       setTimeout(() => chrome.runtime.reload(), 300);
@@ -2487,7 +2489,7 @@ async function sendImages(args) {
 
 // ───────────── 새 채팅 알림·안심번호 통화 감지 (ChatListWatcher · CallModalManager) ─────────────
 // 숨고 창 안에서 목록 글자만 읽는다(클릭·입력 없음). CRM 이 상태를 물을 때마다 모아 둔 것을 가져온다.
-const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null };
+const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null, room: null };
 let emitSeq = 0; // 새 말이 잡힐 때마다 오른다
 async function wLoad() {
   if (W.loaded) return;
@@ -2552,6 +2554,7 @@ async function watchState() {
     chatAlerts: W.pending,
     chatAlertCount: W.pending.length,
     chatInbox: W.store.slice().reverse(),
+    openRoom: W.room || null,
     chatListSnapshot: W.snapshot,
     watchedChatIds: W.watchIds,
     pendingCallPhone: W.call ? W.call.phone : null,
@@ -2642,6 +2645,34 @@ function watchListChangesInPage() {
   window.__cbListObs.observe(document.body, { childList: true, subtree: true, characterData: true });
   return true;
 }
+/** 열려 있는 방의 대화 모양 — 줄 수와 마지막 줄 글(달라지면 새 말이 온 것) */
+function roomSigInPage() {
+  var ul = document.querySelector('.chat-messages ul');
+  if (!ul) return '';
+  var n = ul.children.length;
+  if (!n) return '';
+  var last = ul.children[n - 1];
+  var txt = String((last && (last.innerText || last.textContent)) || '').replace(/\s+/g, ' ').trim();
+  return n + '|' + txt.slice(-120);
+}
+/** 지금 열려 있는 방의 대화를 그대로 읽는다 — 화면을 옮기지 않는다(상담사가 쓰는 중이어도 방해하지 않게) */
+async function readOpenTranscript() {
+  const tab = await requireTab();
+  const chatId = chatIdFromUrl(tab.url);
+  if (!chatId) return { ok: false, error: '열려 있는 채팅방이 없어요.' };
+  const messages = (await runSafe(tab.id, transcriptInPage)) || [];
+  const header = await runSafe(tab.id, SG.getHeaderName);
+  const after = await chrome.tabs.get(tab.id).catch(() => null);
+  // 읽는 사이 다른 방으로 옮겼으면 버린다(다른 방 대화가 섞이지 않게)
+  if (!after || chatIdFromUrl(after.url) !== chatId) return { ok: false, error: '읽는 사이 방이 바뀌었어요.' };
+  return {
+    ok: true,
+    chatId,
+    customerName: typeof header === 'string' && header.trim() ? header.trim() : null,
+    hiredOther: Boolean(await runSafe(tab.id, hiredOtherInPage)),
+    messages,
+  };
+}
 /** 직접 읽은 목록에서 「새 말이 온 방」을 골라 쌓는다. 처음 읽을 때는 기준만 잡는다(전부터 쌓인 것은 건드리지 않는다) */
 function fbApply(rows) {
   const first = !W.fb;
@@ -2714,6 +2745,15 @@ async function pollWatchers(tab) {
       }
     }
     if (mode === 'chat_room') {
+      // 지금 열려 있는 방의 대화가 달라졌는지(새 말·방 바꿈) — 상담사가 보고 있는 방은 「안 읽음」이 없어 목록으로는 못 잡는다
+      const openId = chatIdFromUrl(tab.url);
+      const roomSig = await runSafe(tab.id, roomSigInPage);
+      if (openId && typeof roomSig === 'string' && roomSig) {
+        if (!W.room || W.room.chatId !== openId || W.room.sig !== roomSig) {
+          W.room = { chatId: openId, sig: roomSig, at: Date.now() };
+          emitSeq++;
+        }
+      }
       await runSafe(tab.id, SG.installCallWatcher);
       const pc = await runSafe(tab.id, function () { return window.__soomgoBridgePendingCall || null; });
       if (pc && pc.phone && Number(pc.at) > (W.ackedCallAt || 0) && (!W.call || W.call.at !== pc.at)) {

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
@@ -1238,6 +1238,18 @@ function roomState(room: { humanTakeover: boolean; lastOurAt: Date | null; lastC
 }
 
 /** 봇을 돌리는 PC 가 방의 대화를 올린다 → 방을 갱신하고, 답할 차례면 초안을 쓴다 */
+/** 같은 방을 두 곳(봇 돌리는 창·상담 창)에서 동시에 올려도 초안이 두 번 써지지 않게 — 방마다 차례로 처리한다 */
+const roomSyncQueue = new Map<string, Promise<unknown>>();
+function inRoomOrder<T>(key: string, job: () => Promise<T>): Promise<T> {
+  const prev = roomSyncQueue.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(job);
+  roomSyncQueue.set(key, next);
+  void next.catch(() => undefined).finally(() => {
+    if (roomSyncQueue.get(key) === next) roomSyncQueue.delete(key);
+  });
+  return next;
+}
+
 router.post('/rooms/sync', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
@@ -1245,6 +1257,20 @@ router.post('/rooms/sync', async (req, res) => {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
+  await inRoomOrder(`${tenantId}:${String(req.body?.chatId ?? '')}`, () => syncRoom(req, res, tenantId));
+});
+
+/**
+ * 상담 창에서 지금 열려 있는 숨고 방의 대화를 그대로 올린다 — 상담사가 보고 있는 방은 「안 읽음」 표시가 없어
+ * 봇 돌리기가 놓치기 때문에, CRM 을 쓰는 직원 누구의 화면에서든 올릴 수 있게 한다(화면을 옮기지 않고 읽기만 한다).
+ */
+router.post('/rooms/observe', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  await inRoomOrder(`${tenantId}:${String(req.body?.chatId ?? '')}`, () => syncRoom(req, res, tenantId));
+});
+
+async function syncRoom(req: Request, res: Response, tenantId: string): Promise<void> {
   const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId : '';
   const chatId = String(req.body?.chatId ?? '').trim();
   if (!brandId || !/^\d{1,30}$/.test(chatId)) {
@@ -1285,7 +1311,7 @@ router.post('/rooms/sync', async (req, res) => {
   }
   notifyBot(tenantId, 'rooms');
   res.json({ roomId: room.id, ended, draft: !draft ? null : 'item' in draft ? 'created' : 'skipped' in draft ? draft.skipped : draft.error });
-});
+}
 
 /** 한 바퀴마다: 답 없는 방에 한 번씩 여쭙는 초안을 쓰고(1·2시간), 3시간이면 끝낸다 */
 router.post('/rooms/tick', async (req, res) => {

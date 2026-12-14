@@ -180,6 +180,7 @@ import {
 } from '../../../utils/crmSoomgoInboxRules';
 import { arrangeSoomgoBridgeLayout, setSoomgoTransport } from '../../../api/soomgoBridge';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
+import { useAiBotPassiveSync } from '../ai-chatbot/useAiBotPassiveSync';
 import { lookupSoomgoCustomers } from '../../../api/soomgoCustomers';
 import { useCrmWorkBrand } from '../../../hooks/useCrmWorkBrand';
 import { CrmWorkBrandBar } from '../../../components/crm/workBrand/CrmWorkBrandBar';
@@ -239,6 +240,8 @@ function parseMisoRoomCount(raw: string | null | undefined): string {
 
 export function CrmPage() {
   const [searchParams] = useSearchParams();
+  // AI 상담봇을 쓰는 업체: 상담사가 숨고 창에서 열어 둔 방의 대화를 관제로 올린다(읽기만, 쓰지 않는 업체는 서버가 거절하면 멈춘다)
+  useAiBotPassiveSync(searchParams.get('mobile') !== '1');
   const isPopup = searchParams.get('popup') === '1';
   /** www.cbiseo.com/crm 으로 들어온 CRM 전용 창 — 관리자로 나가는 버튼 대신 스케줄을 새 창으로 */
   const isStandalone = searchParams.get('standalone') === '1';
