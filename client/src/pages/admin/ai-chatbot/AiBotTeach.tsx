@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { applyAiChatbotChanges, describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
 import { teachAiBot } from '../../../api/aiChatbot';
 import type { AiBotCtx } from './aiBotShared';
+import fabIcon from '../../../assets/ai-teach-fab.webp';
 
 type Msg = { role: 'user' | 'assistant'; text: string; changes?: AiChatbotChange[]; state?: 'applied' | 'skipped' };
 
@@ -80,9 +81,9 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
           className="fixed z-[700] flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
           style={{
             right: 'max(16px, env(safe-area-inset-right, 0px))',
-            bottom: 'calc(max(16px, env(safe-area-inset-bottom, 0px)) + 60px)',
+            bottom: 'calc(max(20px, env(safe-area-inset-bottom, 0px)) + 78px)',
             width: 'min(420px, calc(100vw - 32px))',
-            height: 'min(620px, calc(100dvh - 140px))',
+            height: 'min(620px, calc(100dvh - 170px))',
           }}
         >
           <header className="flex items-center gap-2 bg-slate-900 px-4 py-3 text-white">
@@ -168,13 +169,20 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
       <button
         type="button"
         aria-expanded={open}
+        aria-label={open ? '말로 가르치기 접기' : '말로 가르치기 열기'}
         onClick={() => setOpen((v) => !v)}
-        className="fixed z-[700] flex h-12 items-center gap-2 rounded-full bg-slate-900 px-5 text-fluid-sm font-bold text-white shadow-2xl hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
-        style={{ right: 'max(16px, env(safe-area-inset-right, 0px))', bottom: 'max(16px, env(safe-area-inset-bottom, 0px))' }}
+        className="ai-fab z-[700]"
+        style={{ right: 'max(20px, env(safe-area-inset-right, 0px))', bottom: 'max(20px, env(safe-area-inset-bottom, 0px))' }}
       >
-        <span aria-hidden className="size-2 rounded-full bg-emerald-400" />
-        {open ? '접기' : '말로 가르치기'}
+        <img src={fabIcon} alt="" />
       </button>
+      <span
+        aria-hidden
+        className="ai-fab-tip z-[700] rounded-xl bg-white px-3 py-1.5 text-fluid-xs font-bold text-slate-900 shadow-card ring-1 ring-slate-200"
+        style={{ right: 'calc(max(20px, env(safe-area-inset-right, 0px)) + 76px)', bottom: 'calc(max(20px, env(safe-area-inset-bottom, 0px)) + 16px)' }}
+      >
+        {open ? '접기' : '말로 가르치기'}
+      </span>
     </>
   );
 }
