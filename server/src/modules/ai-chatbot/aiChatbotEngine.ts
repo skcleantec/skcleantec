@@ -10,7 +10,7 @@ export type BotTurn = { from: 'c' | 'p' | 's'; text: string; /** 화면 표시�
 export type BotKnowledge = { kind: string; title: string; body: string };
 /** 관리자가 초안을 보고 「좋아요」 또는 고쳐 준 답 — 봇이 따라 배우는 본보기 */
 export type BotExample = { customer: string; answer: string; avoid?: string | null; note?: string | null; /** 상담사가 실제로 보낸 답에서 자동으로 배운 것(관리자가 확인한 것은 아님) */ auto?: boolean };
-export type BotAnswer = { text: string; ms: number; inTok: number; outTok: number; error?: string };
+export type BotAnswer = { text: string; ms: number; inTok: number; outTok: number; error?: string; /** 몫이 모자라 답이 중간에 끊겼다 */ cut?: boolean };
 
 /** 저장된 채팅 기록 글(「고객 (오전 9:10): …」)을 대화 순서로 되돌린다 */
 export function parseChatLog(body: string): BotTurn[] {
@@ -295,10 +295,14 @@ export function providerOf(model: string): 'anthropic' | 'openai' {
 
 /** 모델을 부른다. 답이 비어 오면(생각하는 데 몫을 다 쓴 경우) 몫을 늘려 한 번 더 부른다 */
 export async function callBotModel(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number }): Promise<BotAnswer> {
-  const first = await callBotModelOnce({ ...args, maxTokens: args.maxTokens ?? 1500 });
-  if (first.error || first.text) return first;
-  const second = await callBotModelOnce({ ...args, maxTokens: (args.maxTokens ?? 1500) * 3 });
+  const budget = args.maxTokens ?? 2500;
+  const first = await callBotModelOnce({ ...args, maxTokens: budget });
+  // 답이 비었거나 중간에 끊겼으면(생각하는 데 몫을 많이 쓴 경우) 몫을 늘려 한 번 더 쓴다
+  if (first.error || (first.text && !first.cut)) return first;
+  const second = await callBotModelOnce({ ...args, maxTokens: budget * 3 });
   const merged = { ...second, ms: first.ms + second.ms, inTok: first.inTok + second.inTok, outTok: first.outTok + second.outTok };
+  // 다시 써도 안 되면, 끊긴 답이라도 처음 것을 쓴다(사람이 보고 고칠 수 있게)
+  if (!merged.text && !merged.error && first.text) return { ...first, ms: merged.ms };
   return merged.text || merged.error ? merged : { ...merged, error: '모델이 빈 답을 돌려줬어요.' };
 }
 
@@ -319,7 +323,7 @@ async function callBotModelOnce(args: { model: string; system: string; messages:
       if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };
       const content = Array.isArray(r.json.content) ? (r.json.content as { type?: string; text?: string }[]) : [];
       const usage = (r.json.usage ?? {}) as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
-      return { text: content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim(), ms, inTok: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), outTok: usage.output_tokens ?? 0 };
+      return { text: content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim(), ms, inTok: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), outTok: usage.output_tokens ?? 0, cut: r.json.stop_reason === 'max_tokens' };
     }
     const key = openAiKey();
     if (!key) return { text: '', ms: 0, inTok: 0, outTok: 0, error: 'GPT 키가 없어요.' };
@@ -331,9 +335,9 @@ async function callBotModelOnce(args: { model: string; system: string; messages:
     }
     const ms = Date.now() - started;
     if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };
-    const choice = (Array.isArray(r.json.choices) ? r.json.choices[0] : null) as { message?: { content?: string } } | null;
+    const choice = (Array.isArray(r.json.choices) ? r.json.choices[0] : null) as { message?: { content?: string }; finish_reason?: string } | null;
     const usage = (r.json.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
-    return { text: (choice?.message?.content ?? '').trim(), ms, inTok: usage.prompt_tokens ?? 0, outTok: usage.completion_tokens ?? 0 };
+    return { text: (choice?.message?.content ?? '').trim(), ms, inTok: usage.prompt_tokens ?? 0, outTok: usage.completion_tokens ?? 0, cut: choice?.finish_reason === 'length' };
   } catch (e) {
     const aborted = e instanceof Error && e.name === 'AbortError';
     return { text: '', ms: Date.now() - started, inTok: 0, outTok: 0, error: aborted ? '시간이 너무 오래 걸려 멈췄어요.' : '모델에 연결하지 못했어요.' };
