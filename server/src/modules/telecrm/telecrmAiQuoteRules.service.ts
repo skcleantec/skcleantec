@@ -284,7 +284,7 @@ export async function chatTelecrmAiQuoteRule(
   const baseRefs = baseRows.filter((r) => r.id).slice(0, 40).map((r, i) => ({ ref: `B${i + 1}`, row: r }));
   const fieldLabels = checkFields.filter((f) => f.isActive).map((f) => f.label);
   const stateText = [
-    'CURRENT STATE (what already exists — refer to items by their ref):',
+    'CURRENT STATE (what already exists — use the ref only inside the JSON "ref" field; NEVER write refs like R1 or B2 in the Korean reply, name the item in words instead):',
     `learned rules: ${ruleRefs.length ? ruleRefs.map(({ ref, row }) => `${ref} [${row.isActive ? 'on' : 'off'}] ${row.summary} = ${JSON.stringify({ condition: row.spec.condition, action: row.spec.action })}`).join(' | ') : '(none)'}.`,
     `base price table: ${baseRefs.length ? baseRefs.map(({ ref, row }) => `${ref} ${row.label} (${row.condition}) ${row.amountWon}원${row.isActive ? '' : ' [off]'}`).join(' | ') : '(none)'}.`,
     `복층 추가금: ${loftWon}원.`,

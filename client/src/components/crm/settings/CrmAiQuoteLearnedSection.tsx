@@ -270,7 +270,11 @@ function LearnedRow({
             {item.title}
             {item.off ? <span className="ml-1.5 rounded-full bg-slate-200 px-1.5 py-0.5 text-fluid-2xs font-semibold text-slate-600">꺼짐</span> : null}
           </p>
-          {item.detail ? <p className="break-words text-fluid-2xs text-slate-500">{item.detail}</p> : null}
+          {item.detail ? (
+            <p className={`break-words text-fluid-2xs text-slate-500 ${open ? '' : 'line-clamp-2'}`} title={item.detail}>
+              {item.detail}
+            </p>
+          ) : null}
           {history[0] ? (
             <p className="text-fluid-2xs text-slate-500">
               마지막으로 바뀜 {fmtWhen(history[0].log.createdAt)} · {history[0].log.userName ?? '—'} · 바뀐 기록 {history.length}번
