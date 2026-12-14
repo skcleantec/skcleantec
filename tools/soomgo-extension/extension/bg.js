@@ -124,6 +124,19 @@ async function placeWindow(args) {
   const focused = Boolean(args?.focus);
   const tab = await findSoomgoTab();
   if (tab) {
+    // 「지금 보고 있는 화면으로」 — 숨고 창이 다른 가상 데스크톱에 있으면 앞으로 올려도 안 보인다.
+    // 크롬은 창을 다른 데스크톱으로 옮길 수 없어서, 숨고 화면을 지금 화면에 새로 여는 창으로 옮겨 담는다(로그인·보던 방은 그대로).
+    if (args?.here) {
+      try {
+        const old = await chrome.windows.get(tab.windowId);
+        const keep = bounds.width ? bounds : { left: old.left, top: old.top, width: old.width, height: old.height };
+        const w = await chrome.windows.create({ tabId: tab.id, type: 'popup', focused: true, ...keep });
+        await chrome.storage.session.set({ soomgoTabId: tab.id, soomgoWindowId: w.id });
+        return { ok: true, created: false, moved: true };
+      } catch (e) {
+        /* 옮기지 못하면 예전처럼 앞으로만 올린다 */
+      }
+    }
     await chrome.windows.update(tab.windowId, { ...bounds, state: 'normal', focused });
     return { ok: true, created: false };
   }

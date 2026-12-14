@@ -107,7 +107,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
   const openSoomgo = async () => {
     const st = (await soomgoExtRequest('status', null, 10000)) as { window?: boolean };
-    const r = await soomgoExtRequest('place', st.window ? { focus: true } : { bounds: { left: 0, top: 0, width: 560, height: 920 }, focus: true }, 25000);
+    // here: 숨고 창이 다른 가상 데스크톱에 있어도 지금 보고 있는 화면으로 가져온다
+    const r = await soomgoExtRequest('place', st.window ? { focus: true, here: true } : { bounds: { left: 0, top: 0, width: 560, height: 920 }, focus: true }, 25000);
     if (!r.ok) toast.error(r.error || '숨고 창을 열지 못했어요.');
   };
 
@@ -422,7 +423,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
     if (!r.ok) return void toast.error(r.error || '숨고 채팅방을 열지 못했어요.');
-    await soomgoExtRequest('place', { focus: true }, 25000);
+    await soomgoExtRequest('place', { focus: true, here: true }, 25000);
   };
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' });
