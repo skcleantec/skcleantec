@@ -349,9 +349,10 @@ export function CrmQuoteLearningHintBanner({
             <button
               type="button"
               onClick={onOpenLearningSettings}
-              className="ml-auto shrink-0 text-slate-500 underline hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
+              title="AI 견적이 지금 배운 내용(가격·추가·설명 정리표와 히스토리)을 보고 고쳐요"
+              className="ml-auto shrink-0 rounded-lg border border-slate-300 bg-white px-2 py-1 font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
             >
-              학습 현황
+              배운 내용 보기
             </button>
           ) : null}
         </div>
