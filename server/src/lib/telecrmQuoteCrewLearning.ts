@@ -1,7 +1,6 @@
 /**
  * @generated-sync from shared/telecrmQuoteCrewLearning.ts — 서버 rootDir 한계로 동기 복사본.
  */
-
 export type TelecrmQuoteCrewLearningReadiness = 'insufficient' | 'basic' | 'good' | 'strong';
 
 export type TelecrmQuoteCrewLearningConfidence = 'none' | 'low' | 'medium' | 'high';
@@ -279,7 +278,95 @@ export type TelecrmAiQuoteRuleCondition = {
   isOneRoom?: boolean | null;
   /** 건물 유형 화면 이름 (아파트·오피스텔·빌라(연립) 등) */
   propertyType?: string | null;
+  /** 요청 내용·통화 메모에 이 단어 가운데 하나라도 있으면 (예: 곰팡이, 시트지) */
+  keywords?: string[] | null;
+  /** 접수란 보조 체크 칸 이름 — 적힌 칸이 모두 체크돼 있으면 (예: 확장형 베란다) */
+  checks?: string[] | null;
 };
+
+/** 접수란 보조 체크 칸 (AI 견적 규칙이 보는 체크) */
+export type TelecrmAiQuoteCheckFieldDto = { id: string; label: string; isActive: boolean; sortOrder: number };
+
+/** 체크 칸 이름 다듬기 — 괄호·줄바꿈을 빼고 30자까지 */
+export function cleanTelecrmAiQuoteCheckLabel(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\[\]\n\r]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 30);
+}
+
+function squashMemo(text: string): string {
+  return text.replace(/\s+/g, '').toLowerCase();
+}
+
+/** 체크하면 메모에 들어가는 표시 */
+export function telecrmAiQuoteCheckTag(label: string): string {
+  return `[${cleanTelecrmAiQuoteCheckLabel(label)}]`;
+}
+
+/** 메모에 그 체크 표시가 있는지 (띄어쓰기 무시) */
+export function telecrmMemoHasCheck(memo: string | null | undefined, label: string): boolean {
+  const tag = squashMemo(telecrmAiQuoteCheckTag(label));
+  return tag.length > 2 && squashMemo(String(memo ?? '')).includes(tag);
+}
+
+/** 체크를 켜고 끌 때 메모 글 — 켜면 맨 아래 줄에 표시를 붙이고, 끄면 그 표시만 지운다 */
+export function toggleTelecrmMemoCheck(memo: string | null | undefined, label: string, on: boolean): string {
+  const tag = telecrmAiQuoteCheckTag(label);
+  const want = squashMemo(tag);
+  const kept = String(memo ?? '')
+    .split('\n')
+    .map((line) => {
+      if (!squashMemo(line).includes(want)) return line;
+      // 같은 줄의 다른 표시는 남긴다
+      const rest = (line.match(/\[[^\]\n]{1,30}\]/g) ?? []).filter((t) => squashMemo(t) !== want);
+      const plain = line.replace(/\[[^\]\n]{1,30}\]/g, '').trim();
+      return [plain, ...rest].filter(Boolean).join(' ');
+    })
+    .filter((line, i, arr) => line.trim() !== '' || (i > 0 && arr[i - 1].trim() !== ''));
+  let out = kept.join('\n').replace(/\n+$/, '');
+  if (!on) return out;
+  const lines = out ? out.split('\n') : [];
+  const last = lines[lines.length - 1] ?? '';
+  // 표시만 모인 줄이 맨 아래에 있으면 거기에 이어 붙인다
+  if (last && /^(\[[^\]\n]{1,30}\]\s*)+$/.test(last.trim())) lines[lines.length - 1] = `${last.trim()} ${tag}`;
+  else lines.push(tag);
+  out = lines.join('\n');
+  return out;
+}
+
+const KW_NEGATIVE_AFTER = /^.{0,8}?(없|아니|아님|안\s*함|안\s*했|안\s*하|해당\s*없|[xX×]\b)/;
+const KW_ANSWER_NO = /^(아니|아뇨|아님|없|no\b|x$|×|해당\s*없)/i;
+const KW_ANSWER_YES = /^(네|예|맞|있|yes\b|o$|했|함|필요)/i;
+const KW_QUESTION = /[?？]|나요|인가요|입니까|여부|있으신가요|선택/;
+
+/**
+ * 요청 내용·메모에 그 단어가 「있다」는 뜻으로 적혀 있는지.
+ * 숨고 요청 메모는 「질문 줄 + 답 줄」이라, 질문에만 단어가 있고 답이 「아니요」면 없는 것으로 본다. 「곰팡이 없음」도 없는 것.
+ */
+export function telecrmMemoHasKeyword(memo: string | null | undefined, keyword: string): boolean {
+  const kw = squashMemo(keyword);
+  if (kw.length < 2) return false;
+  const lines = String(memo ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const flat = squashMemo(lines[i]);
+    const at = flat.indexOf(kw);
+    if (at < 0) continue;
+    if (KW_NEGATIVE_AFTER.test(flat.slice(at + kw.length))) continue;
+    if (KW_QUESTION.test(lines[i])) {
+      const sameLine = lines[i].split(/[?？:：]/).slice(1).join(' ').trim();
+      const answer = sameLine || lines[i + 1] || '';
+      if (KW_ANSWER_YES.test(answer) && !KW_ANSWER_NO.test(answer)) return true;
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
 
 /** min: 이 금액보다 낮으면 올림 / max: 높으면 내림 / add: 더하기(빼기는 음수) / set: 이 금액으로 / perPyeong: 평수 × 금액 */
 export type TelecrmAiQuoteRuleActionKind = 'min' | 'max' | 'add' | 'set' | 'perPyeong';
@@ -337,7 +424,7 @@ export type TelecrmAiQuoteRuleDraft = {
  */
 export type TelecrmAiQuoteChatReply =
   | { type: 'ask'; reply: string; choices: string[] }
-  | { type: 'rules'; reply: string; rules: TelecrmAiQuoteRuleDraft[] }
+  | { type: 'rules'; reply: string; rules: TelecrmAiQuoteRuleDraft[]; /** 이 규칙을 배우면 접수란에 새로 생기는 체크 칸 */ newFields?: string[] }
   | {
       type: 'areaRules';
       reply: string;
@@ -361,4 +448,15 @@ export type TelecrmAiQuoteChatReply =
         examples: string[];
       }[];
     }
+  | { type: 'edits'; reply: string; edits: TelecrmAiQuoteEdit[]; rules: TelecrmAiQuoteRuleDraft[]; newFields?: string[] }
   | { type: 'unsupported'; reply: string };
+
+/** 대화로 고치는 것 하나 — describe 는 화면에 보일 한 줄 */
+export type TelecrmAiQuoteEdit =
+  | { op: 'rule_update'; ruleId: string; spec: TelecrmAiQuoteRuleSpec; describe: string }
+  | { op: 'rule_toggle'; ruleId: string; on: boolean; describe: string }
+  | { op: 'rule_delete'; ruleId: string; describe: string }
+  | { op: 'base_set'; rowId: string; amountWon: number; describe: string }
+  | { op: 'loft_set'; amountWon: number; describe: string }
+  | { op: 'field_add'; label: string; describe: string }
+  | { op: 'field_remove'; label: string; describe: string };

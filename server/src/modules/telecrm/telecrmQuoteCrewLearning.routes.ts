@@ -23,7 +23,10 @@ import {
 } from './telecrmAiQuoteBase.service.js';
 import { DEFAULT_LOFT_SURCHARGE_WON } from './telecrmAiQuoteLoft.js';
 import { getTelecrmAiQuoteLoftAmount, saveTelecrmAiQuoteLoftAmount } from './telecrmAiQuoteLoft.store.js';
+import { addTelecrmAiQuoteCheckField, listTelecrmAiQuoteCheckFields, removeTelecrmAiQuoteCheckField } from './telecrmAiQuoteCheckFields.store.js';
 import {
+  applyTelecrmAiQuoteEdits,
+  ensureTelecrmAiQuoteCheckFields,
   buildTelecrmAiQuoteRuleExamples,
   chatTelecrmAiQuoteRule,
   getTelecrmAiQuoteStatus,
@@ -180,6 +183,8 @@ router.post('/ai-quote/rules', requireStaffPermission('crm.settings'), async (re
       return;
     }
     const me = await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null);
+    // 규칙이 보는 체크 칸이 접수란에 없으면 같이 만든다
+    await ensureTelecrmAiQuoteCheckFields(tenantId, spec);
     const rule = await createTelecrmAiQuoteRule(tenantId, {
       text,
       spec,
@@ -231,6 +236,57 @@ router.delete('/ai-quote/rules/:id', requireStaffPermission('crm.settings'), asy
   } catch (e) {
     console.error('[telecrm-ai-quote] rule delete failed', e instanceof Error ? e.message : e);
     res.status(500).json({ error: '규칙을 지우지 못했어요.' });
+  }
+});
+
+/** 대화에서 정한 바꾸기(규칙 고치기·끄기·지우기, 기준표·복층 금액, 체크 칸)를 적용 */
+router.post('/ai-quote/chat/apply', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    const result = await applyTelecrmAiQuoteEdits(tenantId, brandOf(req), (req.body as { edits?: unknown } | undefined)?.edits);
+    res.json({ ...result, status: await getTelecrmAiQuoteStatus(tenantId, brandOf(req)) });
+  } catch (e) {
+    console.error('[telecrm-ai-quote] chat apply failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '바꾸지 못했어요. 다시 눌러 주세요.' });
+  }
+});
+
+/** 접수란 보조 체크 칸 */
+router.get('/ai-quote/check-fields', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  res.json({ items: await listTelecrmAiQuoteCheckFields(tenantId) });
+});
+
+router.post('/ai-quote/check-fields', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    const out = await addTelecrmAiQuoteCheckField(tenantId, String((req.body as { label?: unknown } | undefined)?.label ?? ''));
+    if (typeof out === 'string') {
+      res.status(400).json({ error: out });
+      return;
+    }
+    res.status(201).json({ item: out });
+  } catch (e) {
+    console.error('[telecrm-ai-quote] check field add failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '체크 칸을 만들지 못했어요.' });
+  }
+});
+
+router.delete('/ai-quote/check-fields/:id', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    if (!(await removeTelecrmAiQuoteCheckField(tenantId, String(req.params.id)))) {
+      res.status(404).json({ error: '체크 칸을 찾을 수 없어요.' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[telecrm-ai-quote] check field remove failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '체크 칸을 지우지 못했어요.' });
   }
 });
 

@@ -2,13 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   TelecrmAiQuote,
   TelecrmAiQuoteChatReply,
+  TelecrmAiQuoteCheckFieldDto,
   TelecrmAiQuoteModelStatus,
   TelecrmAiQuoteRuleDto,
   TelecrmAiQuoteRuleExample,
 } from '@shared/telecrmQuoteCrewLearning';
+import { telecrmAiQuoteCheckTag } from '@shared/telecrmQuoteCrewLearning';
 import { getToken } from '../../../stores/auth';
 import type { TelecrmAreaRuleDto } from '@shared/telecrmAreaResolve';
 import {
+  addTelecrmAiQuoteCheckField,
+  applyTelecrmAiQuoteEdits,
+  fetchTelecrmAiQuoteCheckFields,
+  removeTelecrmAiQuoteCheckField,
   chatTelecrmAiQuoteRule,
   deleteTelecrmAiQuoteRule,
   deleteTelecrmAreaRule,
@@ -56,7 +62,7 @@ type ChatTurn = {
 
 const GREETING: ChatTurn = {
   role: 'ai',
-  text: '가격 기준이나 면적 기준을 말해 주세요. 애매하면 되물어볼게요.\n예) 방 3개 화장실 2개 집은 최소 25만원\n예) 아파트 고객이 22평이라고 하면 전용이에요',
+  text: '가격 기준이나 면적 기준을 편하게 말해 주세요. 애매하면 되물어볼게요.\n예) 방 3개 화장실 2개 집은 최소 25만원\n예) 확장형 베란다 체크하면 2만원 더 (접수란에 체크 칸이 생겨요)\n예) 요청서에 곰팡이나 시트지가 있으면 3만원 추가\n예) 아까 넣은 오피스텔 규칙 꺼 줘 · 복층 추가금 5만원으로 바꿔 줘',
 };
 
 function ExampleList({ examples, afterOnly = false }: { examples: TelecrmAiQuoteRuleExample[]; afterOnly?: boolean }) {
@@ -103,18 +109,22 @@ export function CrmAiQuoteRulesSection() {
   /** 대화 — 사람 말·AI 답 (AI 답에는 되묻기 선택지·규칙 초안·배운 결과가 붙음) */
   const [thread, setThread] = useState<ChatTurn[]>([GREETING]);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
-  const [ask, setAsk] = useState({ pyeong: '', rooms: '', baths: '', balc: '', type: '', oneRoom: false });
+  const [ask, setAsk] = useState({ pyeong: '', rooms: '', baths: '', balc: '', type: '', oneRoom: false, memo: '', checks: [] as string[] });
+  const [checkFields, setCheckFields] = useState<TelecrmAiQuoteCheckFieldDto[]>([]);
+  const [newField, setNewField] = useState('');
   const [answer, setAnswer] = useState<TelecrmAiQuote | null | undefined>(undefined);
 
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [s, r, area, loft] = await Promise.all([
+      const [s, r, area, loft, fields] = await Promise.all([
         fetchTelecrmAiQuoteStatus(token, activeOperatingCompanyId),
         fetchTelecrmAiQuoteRules(token),
         fetchTelecrmAreaRules(token, activeOperatingCompanyId),
         fetchTelecrmAiQuoteLoft(token, activeOperatingCompanyId),
+        fetchTelecrmAiQuoteCheckFields(token),
       ]);
+      setCheckFields(fields.items);
       setStatus(s);
       setRules(r.items);
       setAreaRules(area.items);
@@ -153,6 +163,73 @@ export function CrmAiQuoteRulesSection() {
     }
   };
 
+  /** 대화에서 정한 바꾸기(고치기·끄기·지우기·금액·체크 칸)를 적용하고, 같이 온 새 규칙도 배운다 */
+  const applyEdits = async (turnIndex: number) => {
+    const turn = thread[turnIndex];
+    if (!token || !turn?.reply || turn.reply.type !== 'edits' || turn.saved) return;
+    const reply = turn.reply;
+    const sourceText = thread.filter((t) => t.role === 'user').map((t) => t.text).join(' / ').slice(0, 1800);
+    setBusy(true);
+    try {
+      const res = reply.edits.length ? await applyTelecrmAiQuoteEdits(token, reply.edits, activeOperatingCompanyId) : { applied: [], failed: [] };
+      const done = [...res.applied];
+      const failed = [...res.failed];
+      for (const draft of reply.rules) {
+        try {
+          const saved = await saveTelecrmAiQuoteRule(token, { text: sourceText, spec: draft.spec, operatingCompanyId: activeOperatingCompanyId });
+          done.push(`새 규칙: 「${saved.rule.summary}」`);
+        } catch (e) {
+          failed.push(`새 규칙 「${draft.spec.summary}」 — ${e instanceof Error ? e.message : '저장하지 못했어요'}`);
+        }
+      }
+      await load();
+      setThread((prev) => [
+        ...prev.map((t, i) => (i === turnIndex ? { ...t, saved: true } : t)),
+        {
+          role: 'ai',
+          text: [done.length ? `✓ 바꿨어요 — 다음 견적부터 적용돼요.\n${done.map((d) => `· ${d}`).join('\n')}` : '', failed.length ? `바꾸지 못한 것:\n${failed.map((d) => `· ${d}`).join('\n')}` : ''].filter(Boolean).join('\n\n') || '바꾼 것이 없어요.',
+        },
+      ]);
+      if (done.length) toast.success('바꿨어요! 다음 견적부터 바로 적용돼요.');
+      else toast.error('바꾸지 못했어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addField = async () => {
+    const label = newField.trim();
+    if (!token || !label) return;
+    try {
+      const res = await addTelecrmAiQuoteCheckField(token, label);
+      setCheckFields((prev) => (prev.some((f) => f.id === res.item.id) ? prev : [...prev, res.item]));
+      setNewField('');
+      toast.success(`접수란에 「${res.item.label}」 체크 칸을 만들었어요.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '체크 칸을 만들지 못했어요.');
+    }
+  };
+
+  const removeField = async (field: TelecrmAiQuoteCheckFieldDto) => {
+    if (!token) return;
+    const used = rules.filter((r) => (r.spec.condition.checks ?? []).some((l) => l.replace(/\s+/g, '') === field.label.replace(/\s+/g, '')));
+    const ok = await confirmDialog({
+      title: `「${field.label}」 체크 칸을 없앨까요?`,
+      body: used.length ? `이 칸을 보는 규칙이 ${used.length}개 있어요. 칸을 없애면 그 규칙은 더 이상 적용되지 않아요.` : '접수란에서 이 체크 칸이 사라져요.',
+      confirmLabel: '없애기',
+    });
+    if (!ok) return;
+    try {
+      await removeTelecrmAiQuoteCheckField(token, field.id);
+      setCheckFields((prev) => prev.filter((f) => f.id !== field.id));
+      toast.success('체크 칸을 없앴어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '없애지 못했어요.');
+    }
+  };
+
   const learn = async (turnIndex: number) => {
     const turn = thread[turnIndex];
     if (!token || !turn?.reply || turn.reply.type !== 'rules' || turn.saved) return;
@@ -175,6 +252,10 @@ export function CrmAiQuoteRulesSection() {
       }
       if (lastStatus) setStatus(lastStatus);
       setRules((prev) => [...prev, ...savedRules]);
+      // 규칙과 함께 접수란 체크 칸이 새로 생겼을 수 있다
+      void fetchTelecrmAiQuoteCheckFields(token)
+        .then((r) => setCheckFields(r.items))
+        .catch(() => undefined);
       setThread((prev) => [
         ...prev.map((t, i) => (i === turnIndex ? { ...t, saved: true } : t)),
         {
@@ -294,6 +375,7 @@ export function CrmAiQuoteRulesSection() {
         bathroomCount: n(ask.baths),
         balconyCount: n(ask.balc),
         isOneRoom: ask.oneRoom,
+        memoText: [ask.memo.trim(), ...ask.checks.map((l) => telecrmAiQuoteCheckTag(l))].filter(Boolean).join('\n') || null,
         propertyType: ask.type || null,
         operatingCompanyId: activeOperatingCompanyId,
       });
@@ -412,12 +494,47 @@ export function CrmAiQuoteRulesSection() {
                           ) : null}
                         </div>
                       ))}
+                      {turn.reply.newFields?.length ? (
+                        <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-900">
+                          배우면 접수란에 체크 칸 「{turn.reply.newFields.join('」, 「')}」이(가) 새로 생겨요. 상담사가 체크하면 이 규칙이 적용돼요.
+                        </p>
+                      ) : null}
                       {turn.saved ? (
                         <p className="text-fluid-2xs font-semibold text-emerald-700">✓ 배운 규칙이에요</p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
                           <Button size="sm" variant="primary" disabled={busy} onClick={() => void learn(i)}>
                             {turn.reply.rules.length > 1 ? `${turn.reply.rules.length}개 다 배우기` : '이대로 배우기'}
+                          </Button>
+                          <span className="self-center text-fluid-2xs text-slate-500">다르면 아래에 고칠 점을 말해 주세요</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                  {turn.reply?.type === 'edits' ? (
+                    <div className="mt-1.5 space-y-1.5">
+                      <ul className="space-y-1 rounded-lg border border-amber-200 bg-white px-2.5 py-1.5">
+                        {turn.reply.edits.map((e, k) => (
+                          <li key={k} className="text-slate-800">
+                            · {e.describe}
+                          </li>
+                        ))}
+                        {turn.reply.rules.map((draft, k) => (
+                          <li key={`r${k}`} className="text-slate-800">
+                            · 새 규칙: 「{draft.spec.summary}」
+                            {draft.examples.length > 0 ? <ExampleList examples={draft.examples} /> : null}
+                          </li>
+                        ))}
+                      </ul>
+                      {turn.reply.newFields?.length ? (
+                        <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-900">접수란에 체크 칸 「{turn.reply.newFields.join('」, 「')}」이(가) 새로 생겨요.</p>
+                      ) : null}
+                      {turn.saved ? (
+                        <p className="text-fluid-2xs font-semibold text-emerald-700">✓ 바꾼 내용이에요</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button size="sm" variant="primary" disabled={busy} onClick={() => void applyEdits(i)}>
+                            이대로 바꾸기
                           </Button>
                           <span className="self-center text-fluid-2xs text-slate-500">다르면 아래에 고칠 점을 말해 주세요</span>
                         </div>
@@ -481,6 +598,40 @@ export function CrmAiQuoteRulesSection() {
             ))}
           </ul>
         )}
+      </div>
+
+      <div>
+        <p className="mb-1 text-fluid-xs font-semibold text-slate-800">접수란 견적 체크 칸</p>
+        <p className="mb-1.5 text-fluid-2xs text-slate-500">
+          여기 있는 이름이 CRM 접수란에 체크 칸으로 보여요. 상담사가 체크하면 그 칸을 보는 규칙의 금액이 더해져요. 위 대화에서 「○○ 체크하면 얼마 더」라고 말해도 만들어져요.
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {checkFields.map((f) => {
+            const amounts = rules.filter((r) => r.isActive && (r.spec.condition.checks ?? []).some((l) => l.replace(/\s+/g, '') === f.label.replace(/\s+/g, '')));
+            return (
+              <span key={f.id} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 py-0.5 pl-2.5 pr-1 text-fluid-xs text-slate-800">
+                {f.label}
+                <span className="text-fluid-2xs text-slate-500">{amounts.length ? `규칙 ${amounts.length}개` : '규칙 없음'}</span>
+                <button type="button" aria-label={`${f.label} 없애기`} className="h-5 w-5 rounded-full text-slate-400 hover:bg-slate-200 hover:text-rose-600" onClick={() => void removeField(f)}>
+                  ×
+                </button>
+              </span>
+            );
+          })}
+          <input
+            value={newField}
+            onChange={(e) => setNewField(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) void addField();
+            }}
+            maxLength={30}
+            placeholder="새 체크 칸 이름"
+            className="h-8 w-36 rounded-lg border border-slate-300 px-2 text-fluid-xs"
+          />
+          <Button size="sm" disabled={!newField.trim()} onClick={() => void addField()}>
+            칸 만들기
+          </Button>
+        </div>
       </div>
 
       <div>
@@ -549,6 +700,23 @@ export function CrmAiQuoteRulesSection() {
             </select>
           </label>
           <OnOffSwitch checked={ask.oneRoom} onChange={(next) => setAsk({ ...ask, oneRoom: next })} label="원룸" showState={false} />
+          <label className="w-40">
+            메모에 적힌 말
+            <input className={`${crmFieldClass} h-8 !py-1`} placeholder="예) 곰팡이 심함" value={ask.memo} onChange={(e) => setAsk({ ...ask, memo: e.target.value })} />
+          </label>
+          {checkFields
+            .filter((f) => f.isActive)
+            .map((f) => (
+              <label key={f.id} className="inline-flex h-8 items-center gap-1 text-slate-700">
+                <input
+                  type="checkbox"
+                  className="border-slate-300"
+                  checked={ask.checks.includes(f.label)}
+                  onChange={(e) => setAsk({ ...ask, checks: e.target.checked ? [...ask.checks, f.label] : ask.checks.filter((l) => l !== f.label) })}
+                />
+                {f.label}
+              </label>
+            ))}
           <Button size="sm" variant="primary" onClick={() => void askQuote()}>
             계산
           </Button>

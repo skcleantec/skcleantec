@@ -100,7 +100,7 @@ export async function createTelecrmAiQuoteRule(
 export async function updateTelecrmAiQuoteRule(
   tenantId: string,
   id: string,
-  patch: { isActive?: boolean; sortOrder?: number },
+  patch: { isActive?: boolean; sortOrder?: number; spec?: TelecrmAiQuoteRuleSpec },
 ): Promise<TelecrmAiQuoteRuleDto | null> {
   const found = await prisma.telecrmAiQuoteRule.findFirst({ where: { id, tenantId }, select: { id: true } });
   if (!found) return null;
@@ -109,6 +109,7 @@ export async function updateTelecrmAiQuoteRule(
     data: {
       ...(typeof patch.isActive === 'boolean' ? { isActive: patch.isActive } : {}),
       ...(typeof patch.sortOrder === 'number' && Number.isFinite(patch.sortOrder) ? { sortOrder: Math.round(patch.sortOrder) } : {}),
+      ...(patch.spec ? { spec: patch.spec as unknown as Prisma.InputJsonValue, summary: patch.spec.summary.trim().slice(0, 200) || '규칙' } : {}),
     },
   });
   invalidateTelecrmAiQuoteRules(tenantId);

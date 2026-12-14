@@ -11,6 +11,7 @@ import type {
   TelecrmAiQuotePart,
   TelecrmAiQuoteRuleSpec,
 } from '../../lib/telecrmQuoteCrewLearning.js';
+import { telecrmMemoHasCheck, telecrmMemoHasKeyword } from '../../lib/telecrmQuoteCrewLearning.js';
 import { loadActiveTelecrmAiQuoteRuleSpecs } from './telecrmAiQuoteRules.store.js';
 import {
   loadTelecrmPropertyChoiceResolver,
@@ -426,6 +427,9 @@ function ruleMatches(
   if (c.balconyCount != null && input.balconyCount !== c.balconyCount) return false;
   if (c.isOneRoom != null && Boolean(input.isOneRoom) !== c.isOneRoom) return false;
   if (c.propertyType && normLabel(c.propertyType) !== normLabel(typeLabel)) return false;
+  // 요청 내용·메모의 단어(하나라도) / 접수란 보조 체크(모두)
+  if (Array.isArray(c.keywords) && c.keywords.length > 0 && !c.keywords.some((k) => telecrmMemoHasKeyword(input.memoText, k))) return false;
+  if (Array.isArray(c.checks) && c.checks.length > 0 && !c.checks.every((k) => telecrmMemoHasCheck(input.memoText, k))) return false;
   return true;
 }
 

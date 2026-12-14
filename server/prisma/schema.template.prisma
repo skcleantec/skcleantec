@@ -5802,6 +5802,19 @@ model TelecrmConsultationQuote {
 }
 
 /// 텔레CRM AI 견적 — 사장님·상담사가 말로 넣은 가격 규칙 (AI가 조건·적용으로 바꿔 저장)
+/// AI 견적 보조 체크 칸 — 접수란에 보이는 체크(예: 확장형 베란다). 체크하면 요청 메모에 「[이름]」이 들어가고, 규칙이 그 표시를 본다
+model TelecrmAiQuoteCheckField {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  label     String   @db.VarChar(30)
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, label])
+  @@map("telecrm_ai_quote_check_fields")
+}
+
 model TelecrmAiQuoteRule {
   id            String   @id @default(uuid())
   tenantId      String   @map("tenant_id")
