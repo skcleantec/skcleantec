@@ -112,6 +112,25 @@ export function OrderFormGuideAgreeModal(props: {
   const canSign =
     !loading && scrolledToEnd && allSectionsChecked && partnerChecked && accuracyChecked;
 
+  /** 아직 체크하지 않은 필수 항목(위에서부터) */
+  const missingIds = [
+    ...(partnerChecked ? [] : ['order-guide-partner']),
+    ...sections.map((_, i) => (sectionChecked[i] ? null : `order-guide-section-${i}`)).filter((x): x is string => x != null),
+    ...(accuracyChecked ? [] : ['order-guide-accuracy']),
+  ];
+  const firstMissingId = missingIds[0] ?? null;
+  /** 잠긴 서명칸을 누르면 — 빠진 첫 항목으로 데려가 눈에 띄게 한다 */
+  const goToMissing = useCallback(() => {
+    // 서명칸까지 내려왔으면 끝까지 읽은 것으로 본다
+    setScrolledToEnd(true);
+    if (!firstMissingId) return;
+    const box = document.getElementById(firstMissingId)?.closest('label');
+    if (!box) return;
+    box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    box.classList.add('ring-2', 'ring-red-500', 'bg-red-50');
+    window.setTimeout(() => box.classList.remove('ring-2', 'ring-red-500', 'bg-red-50'), 2500);
+  }, [firstMissingId]);
+
   useEffect(() => {
     if (!open || loading) return;
     setScrolledToEnd(false);
@@ -254,6 +273,8 @@ export function OrderFormGuideAgreeModal(props: {
               ) : (
                 <OrderFormGuideSignatureBlock
                   disabled={!canSign}
+                  missingCount={missingIds.length}
+                  onLockedPress={goToMissing}
                   onSigned={({ signaturePng, typedName: signedName }) => {
                     setPendingSign({ signaturePng, typedName: signedName });
                   }}
@@ -277,9 +298,9 @@ export function OrderFormGuideAgreeModal(props: {
             <p className="text-center text-fluid-2xs leading-snug text-gray-500">
               {canSign
                 ? '성함을 직접 적은 뒤 아래에 서명하고 「서명으로 동의」를 눌러 주세요.'
-                : !scrolledToEnd
-                  ? '맨 아래까지 스크롤한 뒤, 모든 필수 항목에 체크해 주세요.'
-                  : '모든 필수 항목에 체크하면 성함과 서명을 남길 수 있습니다.'}
+                : missingIds.length > 0
+                  ? `필수 항목 ${missingIds.length}개를 더 체크하면 서명할 수 있습니다.`
+                  : '맨 아래까지 내려 성함과 서명을 남겨 주세요.'}
             </p>
           )}
         </div>

@@ -28,6 +28,9 @@ export type SignaturePadProps = {
   clearButtonLabel?: string;
   /** 바깥에서 저장을 부를 때 — 저장에 성공하면 true */
   actionRef?: MutableRefObject<SignaturePadActions | null>;
+  /** 아직 서명할 수 없는 상태 — 칸은 그대로 보이고, 누르면 그리는 대신 onLockedPress 를 부른다 */
+  locked?: boolean;
+  onLockedPress?: () => void;
 };
 
 export type SignaturePadActions = {
@@ -48,6 +51,8 @@ export function SignaturePad({
   hideSaveButton = false,
   clearButtonLabel = '지우기',
   actionRef,
+  locked = false,
+  onLockedPress,
 }: SignaturePadProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawingRef = useRef(false);
@@ -68,16 +73,46 @@ export function SignaturePad({
     lastPtRef.current = null;
   }, []);
 
+  /** 칸 크기가 바뀌어도(휴대폰을 돌림·화면 폭 변화) 그린 서명을 지우지 않고 새 크기에 맞춰 옮긴다 */
+  const resizeKeepingInk = useCallback(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.floor(c.clientWidth * dpr);
+    const h = Math.floor(c.clientHeight * dpr);
+    if (!w || !h || (c.width === w && c.height === h)) return;
+    const drawn = sketchEventsRef.current;
+    let copy: HTMLCanvasElement | null = null;
+    if (drawn > 0 && c.width > 0 && c.height > 0) {
+      copy = document.createElement('canvas');
+      copy.width = c.width;
+      copy.height = c.height;
+      copy.getContext('2d')?.drawImage(c, 0, 0);
+    }
+    setupCanvasSizing();
+    if (!copy) return;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    // 비율을 지키며 가운데에 옮긴다
+    const cw = c.clientWidth;
+    const ch = c.clientHeight;
+    const scale = Math.min(cw / copy.width, ch / copy.height);
+    const dw = copy.width * scale;
+    const dh = copy.height * scale;
+    ctx.drawImage(copy, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+    sketchEventsRef.current = drawn;
+  }, [setupCanvasSizing]);
+
   useEffect(() => {
     const c = canvasRef.current;
     if (!c) return;
     const ro = new ResizeObserver(() => {
-      setupCanvasSizing();
+      resizeKeepingInk();
     });
     ro.observe(c);
     setupCanvasSizing();
     return () => ro.disconnect();
-  }, [setupCanvasSizing]);
+  }, [setupCanvasSizing, resizeKeepingInk]);
 
   const clearCanvas = () => {
     setupCanvasSizing();
@@ -87,6 +122,10 @@ export function SignaturePad({
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (disabled || busy || saving) return;
+    if (locked) {
+      onLockedPress?.();
+      return;
+    }
     const c = canvasRef.current;
     const ctx = c?.getContext('2d');
     if (!c || !ctx) return;
@@ -138,6 +177,10 @@ export function SignaturePad({
 
   const saveAsPng = async (): Promise<boolean> => {
     if (disabled || busy || saving) return false;
+    if (locked) {
+      onLockedPress?.();
+      return false;
+    }
     if (sketchEventsRef.current < minStrokePoints) {
       setPadErr(hideSaveButton ? '칸 안에 서명을 그려 주세요.' : '서명을 충분히 그린 뒤 다시 저장해 주세요.');
       return false;

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { normalizeGuideTypedName } from '@shared/orderFormConsents';
 import { SignaturePad } from '../e-contract/SignaturePad';
 import { LineMdIcon } from '../ui/LineMdIcon';
@@ -20,9 +20,14 @@ export function OrderFormGuideSignatureBlock(props: {
   typedName?: string | null;
   agreedAt?: string | null;
   viewOnly?: boolean;
+  /** 아직 체크하지 않은 필수 항목 수 */
+  missingCount?: number;
+  /** 잠긴 서명칸·안내를 눌렀을 때 — 빠진 항목으로 데려간다 */
+  onLockedPress?: () => void;
 }) {
-  const { disabled, onSigned, existingUrl, typedName, agreedAt, viewOnly = false } = props;
+  const { disabled, onSigned, existingUrl, typedName, agreedAt, viewOnly = false, missingCount = 0, onLockedPress } = props;
   const [nameDraft, setNameDraft] = useState('');
+  const nameRef = useRef<HTMLInputElement>(null);
 
   if (viewOnly) {
     return (
@@ -36,7 +41,6 @@ export function OrderFormGuideSignatureBlock(props: {
   }
 
   const validName = normalizeGuideTypedName(nameDraft);
-  const padLocked = disabled || !validName;
 
   return (
     <section className="mt-8 space-y-3 rounded-xl border border-slate-200 bg-white px-3 py-3 shadow-sm">
@@ -50,6 +54,7 @@ export function OrderFormGuideSignatureBlock(props: {
       <label className="block space-y-1.5">
         <span className="text-fluid-2xs font-medium text-slate-700">고객작성 성함</span>
         <input
+          ref={nameRef}
           type="text"
           value={nameDraft}
           onChange={(e) => setNameDraft(e.target.value)}
@@ -61,19 +66,27 @@ export function OrderFormGuideSignatureBlock(props: {
         />
       </label>
       {disabled ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-fluid-2xs font-medium text-amber-950">
-          먼저 각 항목을 체크하고 안내를 맨 아래까지 내려 주세요.
-        </p>
+        <button
+          type="button"
+          onClick={() => onLockedPress?.()}
+          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-fluid-xs font-semibold text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <span>
+            {missingCount > 0 ? `아직 체크하지 않은 필수 항목이 ${missingCount}개 있어요.` : '안내를 확인하는 중이에요.'}
+          </span>
+          <span className="shrink-0 underline">빠진 항목 보기</span>
+        </button>
       ) : !validName ? (
         <p className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-fluid-2xs font-medium text-slate-700">
-          성함을 두 글자 이상 적으면 아래에 서명할 수 있습니다.
+          성함(두 글자 이상)과 서명을 남겨 주세요. 순서는 상관없습니다.
         </p>
       ) : null}
       <div>
         <p className="mb-1.5 text-fluid-2xs font-medium text-slate-700">서명</p>
         <SignaturePad
-          disabled={padLocked}
-          minStrokePoints={8}
+          locked={disabled}
+          onLockedPress={onLockedPress}
+          minStrokePoints={3}
           saveButtonLabel="서명으로 동의"
           hint="손가락·펜·마우스로 박스 안에 서명을 그려 주세요."
           canvasHeightClass="h-36 sm:h-44"
@@ -85,7 +98,8 @@ export function OrderFormGuideSignatureBlock(props: {
             }
             const name = normalizeGuideTypedName(nameDraft);
             if (!name) {
-              throw new Error('성함을 두 글자 이상 적어 주세요.');
+              nameRef.current?.focus();
+              throw new Error('위 칸에 성함을 두 글자 이상 적어 주세요.');
             }
             onSigned({ signaturePng: png, typedName: name });
           }}
