@@ -821,7 +821,13 @@ function transcriptInPage() {
       if (tm) { time = tm[1]; continue; }
       lines.push(ln);
     }
-    var imgs = li.querySelectorAll('.image-grid-section img, .group-message img, img.chat-image').length;
+    var imgEls = li.querySelectorAll('.image-grid-section img, .group-message img, img.chat-image');
+    var imgs = imgEls.length;
+    var imgUrls = [];
+    for (var q = 0; q < imgEls.length && imgUrls.length < 10; q++) {
+      var su = imgEls[q].currentSrc || imgEls[q].src || imgEls[q].getAttribute('data-src') || '';
+      if (/^https:\/\//.test(su) && su.length <= 600 && imgUrls.indexOf(su) < 0) imgUrls.push(su);
+    }
     var isSystem = !right && (!!li.querySelector('[class*="system-"]') || /^(숨고 알리미|거래가 성사됐다면|고객이 견적을|고객에게 고용을|고용이 완료|숨고페이|안전결제|리뷰를 요청)/.test(lines[0] || ''));
     var isQuote = li.classList.contains('is-quote-msg');
     var text = lines.join('\n');
@@ -829,7 +835,9 @@ function transcriptInPage() {
     else if (imgs) text += '\n[사진 ' + imgs + '장]';
     if (isQuote) text = '[견적서] ' + text;
     if (!text) continue;
-    out.push({ from: isSystem ? 's' : right ? 'p' : 'c', text: text.slice(0, 3000), time: time });
+    var item = { from: isSystem ? 's' : right ? 'p' : 'c', text: text.slice(0, 3000), time: time };
+    if (imgUrls.length) item.images = imgUrls;
+    out.push(item);
   }
   return out;
 }

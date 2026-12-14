@@ -148,3 +148,23 @@ export function StageLegend() {
     </div>
   );
 }
+
+/** 대화 한 줄 — 글과 사진. 사진이 있으면 「[사진 N장]」 글 대신 작은 그림을 보여 준다(누르면 크게) */
+export function TurnBubble({ text, images, mine, clip = 800 }: { text: string; images?: string[]; mine: boolean; clip?: number }) {
+  const pics = images ?? [];
+  const body = (pics.length ? text.replace(/\n?\[사진 \d+장\]$/, '') : text).trim();
+  return (
+    <>
+      {body ? <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${mine ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{body.length > clip ? `${body.slice(0, clip)}…` : body}</p> : null}
+      {pics.length ? (
+        <div className={`grid max-w-[16rem] gap-1 ${pics.length === 1 ? 'grid-cols-1' : pics.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+          {pics.map((u, i) => (
+            <a key={i} href={u} target="_blank" rel="noreferrer noopener" title="크게 보기" className="block overflow-hidden rounded-lg bg-slate-200">
+              <img src={u} alt={`사진 ${i + 1}`} loading="lazy" referrerPolicy="no-referrer" className={`w-full object-cover ${pics.length === 1 ? 'max-h-48' : 'aspect-square'}`} />
+            </a>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}

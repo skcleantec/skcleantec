@@ -445,10 +445,23 @@ function displayTurns(raw: unknown, max = 60): BotTurn[] {
   if (!Array.isArray(raw)) return [];
   const out: BotTurn[] = [];
   for (const x of raw.slice(-max)) {
-    const o = (x ?? {}) as { from?: unknown; text?: unknown };
+    const o = (x ?? {}) as { from?: unknown; text?: unknown; images?: unknown };
     const from = o.from === 'c' || o.from === 'p' ? o.from : null;
     const text = typeof o.text === 'string' ? o.text.slice(0, 3000) : '';
-    if (from && text.trim()) out.push({ from, text });
+    if (!from || !text.trim()) continue;
+    const images = turnImages(o.images);
+    out.push(images.length ? { from, text, images } : { from, text });
+  }
+  return out;
+}
+
+/** 대화에 실린 사진 주소 — 화면에 보여 주기만 한다(AI 에게는 보내지 않는다) */
+function turnImages(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const u of raw) {
+    if (typeof u === 'string' && u.length <= 600 && /^https:\/\/[a-z0-9.-]+\//i.test(u) && !/[\s"'<>]/.test(u)) out.push(u);
+    if (out.length >= 10) break;
   }
   return out;
 }
@@ -1019,14 +1032,14 @@ router.get('/history/rooms/:id', async (req, res) => {
     if (idx < 0) loose.push(d);
     else anchored.set(idx, [...(anchored.get(idx) ?? []), d]);
   }
-  type Row = { kind: 'c' | 'p'; text: string; by?: string | null; how?: string } | { kind: 'draft'; draft: (typeof drafts)[number] };
+  type Row = { kind: 'c' | 'p'; text: string; images?: string[]; by?: string | null; how?: string } | { kind: 'draft'; draft: (typeof drafts)[number] };
   const timeline: Row[] = [];
   msgs.forEach((m, i) => {
     if (m.from === 'p') {
       const hit = byText.get(squash(m.text));
-      timeline.push({ kind: 'p', text: m.text, ...(hit ? { by: hit.userName || null, how: hit.kind } : {}) });
+      timeline.push({ kind: 'p', text: m.text, ...(m.images ? { images: m.images } : {}), ...(hit ? { by: hit.userName || null, how: hit.kind } : {}) });
     } else if (m.from === 'c') {
-      timeline.push({ kind: 'c', text: m.text });
+      timeline.push({ kind: 'c', text: m.text, ...(m.images ? { images: m.images } : {}) });
     }
     for (const d of anchored.get(i) ?? []) timeline.push({ kind: 'draft', draft: d });
   });

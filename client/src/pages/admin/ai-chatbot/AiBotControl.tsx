@@ -19,7 +19,7 @@ import {
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
-import { CARD, type AiBotCtx } from './aiBotShared';
+import { CARD, TurnBubble, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { PhraseModal } from './AiBotPhrases';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
@@ -498,7 +498,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
               {room.messages.map((m, i) => (
                 <div key={i} className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
                   {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m)}</span> : null}
-                  <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${m.from === 'p' ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{m.text.length > 600 ? `${m.text.slice(0, 600)}…` : m.text}</p>
+                  <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} />
                 </div>
               ))}
               {notes.map((d) => (

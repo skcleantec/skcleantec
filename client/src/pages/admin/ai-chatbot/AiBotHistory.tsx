@@ -4,7 +4,7 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { toast } from '../../../components/ui/Toast';
 import { fetchAiBotHistoryRoom, fetchAiBotHistoryRooms, reviewAiBotDraft, type AiBotDraft, type AiBotHistoryRoom, type AiBotHistoryRow } from '../../../api/aiChatbot';
-import { CARD, type AiBotCtx } from './aiBotShared';
+import { CARD, TurnBubble, type AiBotCtx } from './aiBotShared';
 import { Tag } from './AiBotControl';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -168,7 +168,7 @@ export function AiBotHistory({ ctx }: { ctx: AiBotCtx }) {
                     ) : (
                       <div key={i} className={`flex max-w-[80%] flex-col gap-0.5 ${row.kind === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
                         {row.kind === 'p' ? <span className={`text-fluid-2xs ${row.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>실제로 보낸 답 · {senderLabel(row)}</span> : null}
-                        <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${row.kind === 'p' ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{row.text.length > 800 ? `${row.text.slice(0, 800)}…` : row.text}</p>
+                        <TurnBubble text={row.text} images={row.images} mine={row.kind === 'p'} />
                       </div>
                     ),
                   )

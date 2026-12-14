@@ -148,7 +148,7 @@ export async function voteAiCompareItem(token: string, id: string, pick: 'first'
 }
 
 // ───────────── 연습 대화 · 초안함 ─────────────
-export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string };
+export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string; images?: string[] };
 /** 답과 함께 나가는 정해진 서식 */
 export type AiBotFormOut = { name: string; messages: string[] };
 /** 봇이 대화에서 모은 발주서 내용 — 사람이 확인한 뒤 발급한다 */
@@ -300,7 +300,7 @@ export type AiBotHistoryRoom = {
   reviewed: number;
   lastDraftAt: string | null;
 };
-export type AiBotHistoryRow = { kind: 'c' | 'p'; text: string; by?: string | null; how?: string } | { kind: 'draft'; draft: AiBotDraft };
+export type AiBotHistoryRow = { kind: 'c' | 'p'; text: string; images?: string[]; by?: string | null; how?: string } | { kind: 'draft'; draft: AiBotDraft };
 export async function fetchAiBotHistoryRooms(token: string, operatingCompanyId: string): Promise<{ items: AiBotHistoryRoom[] }> {
   return jsonOrThrow(await fetch(`${API}/history/rooms?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '대화 기록을 불러오지 못했어요.');
 }
