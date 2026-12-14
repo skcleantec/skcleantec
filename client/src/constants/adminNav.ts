@@ -19,6 +19,7 @@ export type AdminNavId =
   | 'advertising'
   | 'messages'
   | 'ai-chatbot'
+  | 'crm-settings'
   | 'my-ledger';
 
 export type AdminNavContext = {
@@ -48,6 +49,10 @@ export function canShowAdminNavItem(id: AdminNavId, ctx: AdminNavContext | boole
   if (d.adminOnly && !isAdmin && role !== 'ADMIN') return false;
 
   // AI 상담봇: 텔레CRM 을 쓰면서 플랫폼이 켜 준 업체의 관리자만 (기능 목록을 받기 전에는 숨긴다)
+  // 텔레CRM 설정(AI 견적 학습 등): 텔레CRM 을 쓰는 업체의 관리자만 — 마케터는 CRM 창의 「설정」으로 들어간다
+  if (id === 'crm-settings') {
+    return Boolean(enabledModules && hasFeature(enabledModules, 'mod_telecrm'));
+  }
   if (id === 'ai-chatbot') {
     return Boolean(enabledModules && hasFeature(enabledModules, 'mod_telecrm') && hasFeature(enabledModules, 'mod_ai_chatbot'));
   }
@@ -92,6 +97,8 @@ export const ADMIN_NAV_DEF: Record<
   advertising: { to: '/admin/advertising', label: '광고비' },
   messages: { to: '/admin/messages', label: '메시지' },
   /** 텔레CRM + 플랫폼에서 켠 업체의 관리자만 */
+  /** 텔레CRM 을 쓰는 업체의 관리자만 */
+  'crm-settings': { to: '/admin/crm/settings/quote-learning', label: 'CRM 설정', adminOnly: true },
   'ai-chatbot': { to: '/admin/ai-chatbot', label: 'AI 상담봇', adminOnly: true },
 };
 
@@ -107,6 +114,7 @@ export const DEFAULT_ADMIN_NAV_ORDER: AdminNavId[] = [
   'team-leaders',
   'advertising',
   'messages',
+  'crm-settings',
   'ai-chatbot',
 ];
 
