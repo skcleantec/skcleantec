@@ -190,13 +190,16 @@ function DraftCard({ draft, canEdit, onChanged }: { draft: AiBotDraft; canEdit: 
   const [busy, setBusy] = useState(false);
   const formNames = (draft.forms ?? []).map((f) => f.name).filter(Boolean);
 
-  const send = async (verdict: 'good' | 'fixed' | 'clear') => {
+  // 상담사가 실제로 보낸 답(봇 초안 대신 직접 답함 / 초안을 고쳐서 보냄)은 평가하지 않아도 봇이 자동으로 배운다
+  const humanAnswer = draft.status === 'PASSED' ? (draft.humanReply ?? '') : draft.status === 'SENT' && draft.finalText && draft.finalText.trim() !== draft.draftText.trim() ? draft.finalText : '';
+  const autoLearned = !draft.review && humanAnswer.replace(/\[(사진|견적서)[^\]]*\]/g, '').trim().length >= 15;
+  const send = async (verdict: 'good' | 'fixed' | 'clear' | 'skip') => {
     const t = getToken();
     if (!t || busy) return;
     setBusy(true);
     try {
       await reviewAiBotDraft(t, draft.id, verdict, verdict === 'fixed' ? text.trim() : undefined, verdict === 'fixed' ? note.trim() : undefined);
-      toast.success(verdict === 'good' ? '좋은 답으로 배웠어요.' : verdict === 'fixed' ? '고친 답으로 배웠어요.' : '평가를 지웠어요.');
+      toast.success(verdict === 'good' ? '좋은 답으로 배웠어요.' : verdict === 'fixed' ? '고친 답으로 배웠어요.' : verdict === 'skip' ? '이 답은 배우지 않아요.' : '평가를 지웠어요.');
       setEditing(false);
       onChanged();
     } catch (e) {
@@ -220,6 +223,8 @@ function DraftCard({ draft, canEdit, onChanged }: { draft: AiBotDraft; canEdit: 
         <span className="flex-1" />
         {draft.review === 'good' ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-fluid-2xs font-bold text-emerald-800">좋아요로 배움</span> : null}
         {draft.review === 'fixed' ? <span className="rounded-full bg-blue-100 px-2 py-0.5 text-fluid-2xs font-bold text-blue-800">고쳐서 배움</span> : null}
+        {draft.review === 'skip' ? <span className="rounded-full bg-slate-200 px-2 py-0.5 text-fluid-2xs font-bold text-slate-700">배우지 않음</span> : null}
+        {autoLearned ? <span className="rounded-full bg-violet-100 px-2 py-0.5 text-fluid-2xs font-bold text-violet-800">상담사 답으로 자동 배움</span> : null}
       </div>
       <p className={`whitespace-pre-wrap text-fluid-xs leading-relaxed ${draft.review === 'fixed' ? 'text-slate-500 line-through decoration-slate-300' : 'text-slate-900'}`}>{draft.draftText || '(글 없이 서식만 보냄)'}</p>
       {formNames.length ? <p className="text-fluid-2xs text-slate-600">같이 보낼 서식: {formNames.join(', ')}</p> : null}
@@ -268,9 +273,14 @@ function DraftCard({ draft, canEdit, onChanged }: { draft: AiBotDraft; canEdit: 
           <Button size="sm" disabled={busy} onClick={startEdit}>
             {draft.review === 'fixed' ? '다시 고치기' : '고쳐 주기'}
           </Button>
+          {autoLearned ? (
+            <Button size="sm" disabled={busy} onClick={() => void send('skip')}>
+              이 답은 배우지 않기
+            </Button>
+          ) : null}
           {draft.review ? (
             <Button size="sm" disabled={busy} onClick={() => void send('clear')}>
-              평가 지우기
+              {draft.review === 'skip' ? '다시 배우게 하기' : '평가 지우기'}
             </Button>
           ) : null}
         </div>

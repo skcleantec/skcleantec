@@ -180,7 +180,7 @@ export type AiBotDraft = {
   /** 이 고객 말에 사람이 실제로 보낸 답 */
   humanReply?: string | null;
   /** 초안 평가 — good 이대로 좋음 · fixed 고쳐 줌 */
-  review?: 'good' | 'fixed' | null;
+  review?: 'good' | 'fixed' | 'skip' | null;
   reviewText?: string | null;
   reviewNote?: string | null;
   reviewedAt?: string | null;
@@ -308,6 +308,6 @@ export async function fetchAiBotHistoryRoom(token: string, id: string): Promise<
   return jsonOrThrow(await fetch(`${API}/history/rooms/${id}`, { headers: auth(token) }), '대화를 불러오지 못했어요.');
 }
 /** 초안 평가 — 평가한 답은 봇이 본보기로 배운다 */
-export async function reviewAiBotDraft(token: string, id: string, verdict: 'good' | 'fixed' | 'clear', text?: string, note?: string): Promise<void> {
+export async function reviewAiBotDraft(token: string, id: string, verdict: 'good' | 'fixed' | 'clear' | 'skip', text?: string, note?: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/drafts/${id}/review`, { method: 'POST', headers: auth(token), body: JSON.stringify({ verdict, text, note }) }), '평가를 남기지 못했어요.');
 }

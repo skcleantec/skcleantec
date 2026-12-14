@@ -426,6 +426,30 @@ async function loadBotSetup(tenantId: string, brandId: string | null) {
         : { customer: d.customerMessage, answer: d.draftText },
     )
     .filter((e) => e.customer.trim() && e.answer.trim() && !e.customer.startsWith('(고객 답 없음'));
+  // 상담사가 실제로 보낸 답 — 자동으로 배운다. 봇 초안 대신 직접 답한 것(PASSED)과, 초안을 고쳐서 보낸 것(SENT). 「배우지 않기」(skip)는 뺀다
+  const human = await prisma.aiChatbotDraft.findMany({
+    where: {
+      tenantId,
+      review: null,
+      status: { in: ['PASSED', 'SENT'] },
+      ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}),
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 80,
+    select: { status: true, customerMessage: true, draftText: true, finalText: true, humanReply: true },
+  });
+  const seenAuto = new Set<string>();
+  for (const d of human) {
+    const answer = (d.status === 'PASSED' ? d.humanReply : d.finalText && d.finalText.trim() !== d.draftText.trim() ? d.finalText : '') ?? '';
+    // 사진·서식만 보낸 것, 너무 짧은 맞장구는 본보기로 쓰지 않는다
+    const plain = answer.replace(/\[(사진|견적서)[^\]]*\]/g, '').trim();
+    if (plain.length < 15 || !d.customerMessage.trim() || d.customerMessage.startsWith('(고객 답 없음')) continue;
+    const key = squash(plain).slice(0, 80);
+    if (seenAuto.has(key)) continue;
+    seenAuto.add(key);
+    examples.push({ customer: d.customerMessage, answer: plain, auto: true });
+    if (seenAuto.size >= 30) break;
+  }
   return { settings, brand, system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge, examples }) };
 }
 function cleanTurns(raw: unknown, max = 80): BotTurn[] {
@@ -1067,7 +1091,8 @@ router.post('/drafts/:id/review', async (req, res) => {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
-  const verdict = req.body?.verdict === 'good' || req.body?.verdict === 'fixed' || req.body?.verdict === 'clear' ? (req.body.verdict as 'good' | 'fixed' | 'clear') : null;
+  // skip: 상담사가 실제로 보낸 답이지만 봇이 따라 배우지 않게 한다
+  const verdict = ['good', 'fixed', 'clear', 'skip'].includes(String(req.body?.verdict)) ? (req.body.verdict as 'good' | 'fixed' | 'clear' | 'skip') : null;
   const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 4000) : '';
   const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
   if (!verdict || (verdict === 'fixed' && !text)) {
