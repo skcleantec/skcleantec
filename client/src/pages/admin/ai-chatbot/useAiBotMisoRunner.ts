@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
-import { isMisoWebExtensionReady, misoWebBackToList, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebTranscript } from '../../../api/misoWeb';
+import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebTranscript } from '../../../api/misoWeb';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
@@ -17,6 +17,11 @@ function onlyIds(): Set<string> | null {
   } catch {
     return null;
   }
+}
+
+function canRead(v: string | null): boolean {
+  const [a = 0, b = 0, c = 0] = (v ?? '').split('.').map((n) => parseInt(n, 10) || 0);
+  return a > 0 || b > 8 || (b === 8 && c >= 15);
 }
 
 function turnsOf(tr: MisoWebTranscript): AiBotTurn[] {
@@ -73,6 +78,8 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
     againRef.current = false;
     try {
       if (!isMisoWebExtensionReady()) return setLog('미소 연동 프로그램이 없어요.');
+      // 대화 읽기는 0.8.15 부터 — 옛 버전이면 방을 건드리지 않는다
+      if (!canRead(misoWebExtensionVersion())) return setLog('미소 연동 프로그램을 최신으로 올려야 해요(0.8.15 이상).');
       const st = await misoWebStatus();
       if (!st.ok) return setLog('미소 창이 닫혀 있어요. CRM에서 「미소 연동」으로 열어 주세요.');
       if (!st.loggedIn) return setLog('미소 창에 로그인되어 있지 않아요.');
