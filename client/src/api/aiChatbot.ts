@@ -337,3 +337,8 @@ export async function observeAiBotRoom(
 export async function checkAiBotRooms(token: string, rows: { chatId: string; preview: string }[]): Promise<{ checked: number; known: number; stale: string[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/check`, { method: 'POST', headers: auth(token), body: JSON.stringify({ rows }) }), '수집 상태를 확인하지 못했어요.');
 }
+
+/** 초안 다시 쓰기 — 지금 설정(방금 가르친 것 포함)으로 같은 고객 말에 초안을 새로 쓴다. 고객에게는 나가지 않는다 */
+export async function redraftAiBotRoom(token: string, id: string): Promise<{ item: AiBotDraft; previous: string | null }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/${id}/redraft`, { method: 'POST', headers: auth(token) }), '초안을 다시 쓰지 못했어요.');
+}

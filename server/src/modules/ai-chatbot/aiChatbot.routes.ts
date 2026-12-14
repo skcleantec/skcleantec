@@ -824,11 +824,11 @@ type MakeDraftResult = { item: unknown; step: number; end: boolean } | { skipped
  * 방의 대화로 초안을 쓴다. 같은 고객 말에는 한 번만.
  * nudgeHours 가 있으면 「고객이 답이 없다」는 시스템 알림으로 한마디 여쭙는 초안을 쓴다(마지막 말이 우리일 때).
  */
-async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number }): Promise<MakeDraftResult> {
+async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean }): Promise<MakeDraftResult> {
   const { tenantId, brandId, chatId } = args;
   const { settings, brand, system } = await loadBotSetup(tenantId, brandId);
   // 꺼짐·멈춤·쉬는 시간이면 쓰지 않는다
-  if (!aiChatbotActiveStage(settings, brandId) || !brand.channels.soomgo) return { skipped: 'off' };
+  if (!args.force && (!aiChatbotActiveStage(settings, brandId) || !brand.channels.soomgo)) return { skipped: 'off' };
   const nameToHide = (args.customerName ?? '').trim();
   // AI 에게 보내는 대화에서는 연락처(cleanTurns)와 고객 이름을 가린다
   const turns = cleanTurns(args.rawMessages).map((t) => (nameToHide.length >= 2 ? { from: t.from, text: t.text.split(nameToHide).join('○○') } : t));
@@ -860,7 +860,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     customerMessage = scene.customerMessage;
   }
   const messageKey = createHash('sha256')
-    .update(`${args.nudgeHours ? `nudge${args.nudgeHours}|` : ''}${context.length}|${customerMessage}`)
+    .update(`${args.nudgeHours ? `nudge${args.nudgeHours}|` : ''}${args.force ? `re${Date.now()}|` : ''}${context.length}|${customerMessage}`)
     .digest('hex');
   const dup = await prisma.aiChatbotDraft.findFirst({ where: { tenantId, channel: 'soomgo', chatId, messageKey }, select: { id: true } });
   if (dup) return { skipped: 'duplicate' };
@@ -1506,6 +1506,45 @@ router.patch('/rooms/:id', async (req, res) => {
 });
 
 /** 직접 답하기 — 봇을 돌리는 PC 가 대신 보낸다 */
+/**
+ * 초안 다시 쓰기 — 방금 가르친 것·바꾼 규칙이 반영됐는지 보려고, 같은 고객 말에 지금 설정으로 초안을 새로 쓴다.
+ * 기다리던 초안은 버린 것으로 두고(기록에는 남는다) 새 초안을 만든다. 고객에게는 아무것도 나가지 않는다.
+ */
+router.post('/rooms/:id/redraft', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const user = userOf(req);
+  if (!(await isAdmin(user))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId } });
+  if (!room || !room.operatingCompanyId) {
+    res.status(404).json({ error: '대화를 찾을 수 없어요.' });
+    return;
+  }
+  const talk = displayTurns(room.messages, 80);
+  if (!talk.length || talk[talk.length - 1].from !== 'c') {
+    res.status(400).json({ error: '고객 말이 마지막일 때만 초안을 다시 쓸 수 있어요. (우리가 이미 답한 방이에요)' });
+    return;
+  }
+  await inRoomOrder(`${tenantId}:${room.chatId}`, async () => {
+    const old = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, select: { id: true, draftText: true } });
+    const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, force: true });
+    if (!('item' in r)) {
+      res.status(502).json({ error: 'error' in r ? r.error : '초안을 다시 쓰지 못했어요.' });
+      return;
+    }
+    // 새 초안이 써진 뒤에만 예전 초안을 치운다(다시 쓰기에 실패하면 예전 초안이 그대로 남게)
+    if (old.length) {
+      await prisma.aiChatbotDraft.updateMany({ where: { id: { in: old.map((d) => d.id) }, tenantId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'redraft', decidedById: user.userId ?? null, decidedAt: new Date() } });
+    }
+    if (r.step > room.step) await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { step: r.step } });
+    notifyBot(tenantId, 'rooms');
+    res.json({ item: r.item, previous: old[0]?.draftText ?? null });
+  });
+});
+
 router.post('/rooms/:id/say', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;

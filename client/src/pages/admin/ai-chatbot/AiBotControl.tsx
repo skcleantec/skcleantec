@@ -16,6 +16,7 @@ import {
   type AiBotRoomCard,
   type AiBotRoomDetail,
   type AiBotRoomState,
+  redraftAiBotRoom,
   syncAiBotRoom,
   type AiBotTurn,
 } from '../../../api/aiChatbot';
@@ -318,6 +319,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
 
   const pending = drafts.find((d) => d.status === 'PENDING') ?? null;
   const sending = drafts.some((d) => d.status === 'APPROVED' || (d.status as string) === 'SENDING');
+  const lastIsCustomer = Boolean(room && room.messages.length && room.messages[room.messages.length - 1].from === 'c');
   // 초안이 새로 오면 입력칸에 채운다(사람이 고치는 중이면 건드리지 않는다)
   const textRef = useRef(text);
   textRef.current = text;
@@ -449,6 +451,26 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
       setReqBusy(false);
     }
   };
+  /** 초안 다시 쓰기 — 가르친 것이 반영됐는지 보려고 지금 설정으로 새로 쓴다. 바로 전 초안은 아래에 견줘 볼 수 있게 남긴다 */
+  const [redrafting, setRedrafting] = useState(false);
+  const [prevDraft, setPrevDraft] = useState<string | null>(null);
+  const redraft = async () => {
+    const t = getToken();
+    if (!t || !room || redrafting) return;
+    setRedrafting(true);
+    try {
+      const r = await redraftAiBotRoom(t, room.id);
+      setPrevDraft(r.previous);
+      setTouched(false);
+      await load();
+      await onChanged();
+      toast.success('지금 설정으로 초안을 다시 썼어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '초안을 다시 쓰지 못했어요.');
+    } finally {
+      setRedrafting(false);
+    }
+  };
   const openInSoomgo = async () => {
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
@@ -560,6 +582,12 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
                   placeholder="고객에게 보낼 글"
                   className={`w-full resize-none rounded-lg px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 ${pending ? 'bg-amber-50 ring-1 ring-inset ring-amber-500' : 'bg-field'}`}
                 />
+                {prevDraft ? (
+                  <details className="rounded-xl bg-canvas px-3 py-2 text-fluid-xs text-slate-700">
+                    <summary className="cursor-pointer font-bold text-slate-700">다시 쓰기 전 초안 보기 (견줘 보기)</summary>
+                    <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-slate-600">{prevDraft}</p>
+                  </details>
+                ) : null}
                 {(pending?.forms ?? []).map((f) => (
                   <p key={f.name} className="rounded-xl bg-blue-50 px-3 py-2 text-fluid-xs text-slate-800">
                     <span className="font-bold text-blue-900">이어서 보낼 서식 「{f.name}」</span>
@@ -586,6 +614,11 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
                       }
                     >
                       초안 버리기
+                    </Button>
+                  ) : null}
+                  {lastIsCustomer ? (
+                    <Button disabled={busy || redrafting} title="방금 가르친 것·바꾼 규칙으로 초안을 새로 써요. 고객에게는 나가지 않아요." onClick={() => void redraft()}>
+                      {redrafting ? '다시 쓰는 중…' : pending ? '초안 다시 쓰기' : '초안 쓰기'}
                     </Button>
                   ) : null}
                   {hasExt && room.channel === 'soomgo' ? (
