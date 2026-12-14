@@ -24,6 +24,17 @@ export const ORDER_FOLLOWUP_STATUS_LABEL: Record<OrderFollowupStatus, string> = 
   CONSULT_DONE: '상담완료',
 };
 
+/** 사람이 직접 고르는 상태 — CRM 「처리 구분」과 같은 항목·순서 + 마무리 상태 */
+export const ORDER_FOLLOWUP_MANUAL_STATUS_OPTIONS: { value: OrderFollowupStatus; label: string }[] = [
+  { value: 'ABSENT', label: ORDER_FOLLOWUP_STATUS_LABEL.ABSENT },
+  { value: 'ON_HOLD', label: ORDER_FOLLOWUP_STATUS_LABEL.ON_HOLD },
+  { value: 'REQUESTED', label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED },
+  { value: 'CHAT', label: ORDER_FOLLOWUP_STATUS_LABEL.CHAT },
+  { value: 'CONSULT_DONE', label: ORDER_FOLLOWUP_STATUS_LABEL.CONSULT_DONE },
+  { value: 'FULFILLED', label: ORDER_FOLLOWUP_STATUS_LABEL.FULFILLED },
+  { value: 'OTHER_COMPANY_HIRED', label: ORDER_FOLLOWUP_STATUS_LABEL.OTHER_COMPANY_HIRED },
+];
+
 export const ORDER_FOLLOWUP_STATUS_OPTIONS: { value: OrderFollowupStatus; label: string }[] = [
   { value: 'REQUESTED', label: ORDER_FOLLOWUP_STATUS_LABEL.REQUESTED },
   { value: 'CHAT', label: ORDER_FOLLOWUP_STATUS_LABEL.CHAT },

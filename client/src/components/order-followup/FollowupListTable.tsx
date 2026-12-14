@@ -45,12 +45,12 @@ export function FollowupListTable({
           <col style={{ width: '12%' }} />
           <col style={{ width: '10%' }} />
           <col style={{ width: '8%' }} />
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '7%' }} />
+          <col style={{ width: '10%' }} />
+          <col style={{ width: '6%' }} />
           <col style={{ width: '8%' }} />
           <col style={{ width: '9%' }} />
           <col style={{ width: '9%' }} />
-          <col style={{ width: '29%' }} />
+          <col style={{ width: '28%' }} />
         </colgroup>
         <thead>
           <tr className="border-b border-slate-200/60 bg-slate-50/80">

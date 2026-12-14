@@ -11,7 +11,8 @@ import {
 import { getUsers } from '../../../api/users';
 import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
 import {
-  ORDER_FOLLOWUP_STATUS_OPTIONS,
+  ORDER_FOLLOWUP_MANUAL_STATUS_OPTIONS,
+  ORDER_FOLLOWUP_STATUS_LABEL as FOLLOWUP_LABEL_FOR_SELECT,
   type OrderFollowupStatus,
 } from '../../../constants/orderFollowupStatus';
 import { FollowupListFilters } from '../../order-followup/FollowupListFilters';
@@ -556,7 +557,11 @@ export function FollowupInlinePanel({
                 }
                 className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-fluid-sm"
               >
-                {ORDER_FOLLOWUP_STATUS_OPTIONS.map((opt) => (
+                {/* 예약금 대기·입금 완료는 발주서 과정에서 저절로 바뀌는 상태 — 이미 그 상태인 건만 보여 준다 */}
+                {ORDER_FOLLOWUP_MANUAL_STATUS_OPTIONS.some((opt) => opt.value === draft.status) ? null : (
+                  <option value={draft.status}>{FOLLOWUP_LABEL_FOR_SELECT[draft.status]}</option>
+                )}
+                {ORDER_FOLLOWUP_MANUAL_STATUS_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>

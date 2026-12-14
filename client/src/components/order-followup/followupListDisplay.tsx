@@ -36,8 +36,9 @@ function statusToneClass(status: OrderFollowupStatus): string {
             : 'bg-gray-100 text-gray-800 border border-gray-200';
 }
 
+/** 칸이 좁아져도 줄바꿈하지 않고 칸 폭 안에서 줄어든다(글자는 말줄임) */
 const STATUS_BADGE_BASE =
-  'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums';
+  'inline-flex max-w-full min-w-0 items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-fluid-2xs font-semibold leading-tight tabular-nums';
 
 /** 채팅·상담완료는 아이콘을 붙여 한눈에 구분 */
 export function FollowupStatusIcon({ status }: { status: OrderFollowupStatus }) {
@@ -62,7 +63,7 @@ export function FollowupStatusBadge({ status }: { status: OrderFollowupStatus })
   return (
     <span className={`${STATUS_BADGE_BASE} ${statusToneClass(status)}`}>
       <FollowupStatusIcon status={status} />
-      {ORDER_FOLLOWUP_STATUS_LABEL[status] ?? status}
+      <span className="min-w-0 truncate">{ORDER_FOLLOWUP_STATUS_LABEL[status] ?? status}</span>
     </span>
   );
 }
@@ -80,7 +81,7 @@ export function FollowupStatusBadgeWithMemo({
   }
   const preview = memo.length > 140 ? `${memo.slice(0, 140)}…` : memo;
   return (
-    <span className="relative group inline-flex">
+    <span className="relative group inline-flex max-w-full min-w-0">
       <button
         type="button"
         onClick={(e) => {
@@ -93,9 +94,9 @@ export function FollowupStatusBadgeWithMemo({
         )} cursor-pointer pr-1.5 ring-offset-1 hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400`}
       >
         <FollowupStatusIcon status={row.status} />
-        <span>{ORDER_FOLLOWUP_STATUS_LABEL[row.status]}</span>
+        <span className="min-w-0 truncate">{ORDER_FOLLOWUP_STATUS_LABEL[row.status]}</span>
         <svg
-          className="ml-0.5 h-3 w-3 opacity-70"
+          className="ml-0.5 h-3 w-3 shrink-0 opacity-70"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
