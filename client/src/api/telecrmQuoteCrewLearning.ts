@@ -127,7 +127,7 @@ export async function parseTelecrmAiQuoteRule(token: string, text: string, opera
 
 export async function saveTelecrmAiQuoteRule(
   token: string,
-  input: { text: string; spec: TelecrmAiQuoteRuleSpec; operatingCompanyId?: string | null },
+  input: { text: string; spec: TelecrmAiQuoteRuleSpec; operatingCompanyId?: string | null; /** 학습 기록에 남길 출처 (없으면 「말로 가르치기」) */ learnSource?: string },
 ) {
   const res = await fetch(`${API}/quote-learning/ai-quote/rules`, {
     method: 'POST',
@@ -372,11 +372,24 @@ export async function applyTelecrmAiQuoteEdits(
   token: string,
   edits: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteEdit[],
   operatingCompanyId?: string | null,
+  learn?: { learnSource?: string; instruction?: string },
 ) {
   const res = await fetch(`${API}/quote-learning/ai-quote/chat/apply${brandQs(operatingCompanyId)}`, {
     method: 'POST',
     headers: jsonHeaders(token),
-    body: JSON.stringify({ edits }),
+    body: JSON.stringify({ edits, ...(learn ?? {}) }),
   });
   return parseJson<{ applied: string[]; failed: string[]; status: TelecrmAiQuoteModelStatus }>(res);
+}
+
+/** 학습 기록 — 가르칠 때마다 무엇이 어떻게 바뀌었는지 */
+export async function fetchTelecrmAiQuoteLearnLog(token: string) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/learn-log`, { headers: { Authorization: `Bearer ${token}` } });
+  return parseJson<{ items: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteLearnLogDto[] }>(res);
+}
+
+/** AI 견적 학습 내용이 바뀌었을 때 같은 화면의 다른 카드도 다시 읽게 하는 신호 */
+export const TELECRM_AI_QUOTE_CHANGED_EVENT = 'cb:ai-quote-learn-changed';
+export function notifyTelecrmAiQuoteChanged(): void {
+  window.dispatchEvent(new Event(TELECRM_AI_QUOTE_CHANGED_EVENT));
 }

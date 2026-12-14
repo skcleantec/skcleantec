@@ -5815,6 +5815,23 @@ model TelecrmAiQuoteCheckField {
   @@map("telecrm_ai_quote_check_fields")
 }
 
+/// AI 견적 학습 기록 — 가르칠 때마다 무엇이 어떻게 바뀌었는지 (가격·추가·설명)
+model TelecrmAiQuoteLearnLog {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  operatingCompanyId String?  @map("operating_company_id")
+  userId             String?  @map("user_id")
+  userName           String?  @map("user_name") @db.VarChar(120)
+  source             String   @default("설정 화면") @db.VarChar(30)
+  instruction        String?  @db.Text
+  /// [{part: price|extra|explain, key, text}]
+  lines              Json
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@map("telecrm_ai_quote_learn_logs")
+}
+
 model TelecrmAiQuoteRule {
   id            String   @id @default(uuid())
   tenantId      String   @map("tenant_id")

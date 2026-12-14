@@ -4,7 +4,8 @@
  */
 import { prisma } from '../../lib/prisma.js';
 import { cleanTelecrmAiQuoteCheckLabel, telecrmAiQuoteCheckTag } from '../../lib/telecrmQuoteCrewLearning.js';
-import type { TelecrmAiQuoteEdit } from '../../lib/telecrmQuoteCrewLearning.js';
+import { telecrmAiQuoteRulePart } from '../../lib/telecrmQuoteCrewLearning.js';
+import type { TelecrmAiQuoteEdit, TelecrmAiQuoteLearnLine } from '../../lib/telecrmQuoteCrewLearning.js';
 import { listTelecrmAiQuoteBaseRowDtos, updateTelecrmAiQuoteBaseRow } from './telecrmAiQuoteBase.service.js';
 import { addTelecrmAiQuoteCheckField, listTelecrmAiQuoteCheckFields, removeTelecrmAiQuoteCheckField } from './telecrmAiQuoteCheckFields.store.js';
 import { DEFAULT_LOFT_SURCHARGE_WON } from './telecrmAiQuoteLoft.js';
@@ -488,9 +489,20 @@ export async function applyTelecrmAiQuoteEdits(
   tenantId: string,
   operatingCompanyId: string | null,
   rawEdits: unknown,
-): Promise<{ applied: string[]; failed: string[] }> {
+): Promise<{ applied: string[]; failed: string[]; lines: TelecrmAiQuoteLearnLine[] }> {
   const applied: string[] = [];
   const failed: string[] = [];
+  const lines: TelecrmAiQuoteLearnLine[] = [];
+  const before = await listTelecrmAiQuoteRules(tenantId).catch(() => []);
+  const partOfRule = (id: string): 'price' | 'extra' => {
+    const r = before.find((x) => x.id === id);
+    return r ? telecrmAiQuoteRulePart(r.spec) : 'extra';
+  };
+  /** 적용된 것을 학습 기록 줄로 */
+  const ok = (describe: string, part: TelecrmAiQuoteLearnLine['part'], key: string) => {
+    applied.push(describe);
+    lines.push({ part, key, text: describe });
+  };
   const resolver = await loadTelecrmPropertyChoiceResolver(tenantId);
   const labels = resolver.options.propertyTypes.map((o) => o.label).filter(Boolean);
   for (const raw of (Array.isArray(rawEdits) ? rawEdits : []).slice(0, 12)) {
@@ -507,19 +519,19 @@ export async function applyTelecrmAiQuoteEdits(
         if (!row) failed.push(`${describe} — 규칙을 찾지 못했어요`);
         else {
           await ensureTelecrmAiQuoteCheckFields(tenantId, spec);
-          applied.push(describe);
+          ok(describe, telecrmAiQuoteRulePart(spec), `rule:${String(e.ruleId)}`);
         }
       } else if (e.op === 'rule_toggle') {
         const row = await updateTelecrmAiQuoteRule(tenantId, String(e.ruleId ?? ''), { isActive: e.on === true });
-        if (row) applied.push(describe);
+        if (row) ok(describe, partOfRule(row.id), `rule:${row.id}`);
         else failed.push(`${describe} — 규칙을 찾지 못했어요`);
       } else if (e.op === 'rule_delete') {
-        if (await deleteTelecrmAiQuoteRule(tenantId, String(e.ruleId ?? ''))) applied.push(describe);
+        if (await deleteTelecrmAiQuoteRule(tenantId, String(e.ruleId ?? ''))) ok(describe, partOfRule(String(e.ruleId)), `rule:${String(e.ruleId)}`);
         else failed.push(`${describe} — 규칙을 찾지 못했어요`);
       } else if (e.op === 'base_set') {
         const amountWon = Math.round(Number(e.amountWon));
         if (!Number.isFinite(amountWon) || amountWon <= 0 || amountWon > 10_000_000) failed.push(`${describe} — 금액을 확인해 주세요`);
-        else if (await updateTelecrmAiQuoteBaseRow(tenantId, String(e.rowId ?? ''), { amountWon })) applied.push(describe);
+        else if (await updateTelecrmAiQuoteBaseRow(tenantId, String(e.rowId ?? ''), { amountWon })) ok(describe, 'price', `base:${String(e.rowId)}`);
         else failed.push(`${describe} — 기준표 줄을 찾지 못했어요`);
       } else if (e.op === 'loft_set') {
         const amountWon = Math.round(Number(e.amountWon));
@@ -527,14 +539,14 @@ export async function applyTelecrmAiQuoteEdits(
         else if (!Number.isFinite(amountWon) || amountWon < 0 || amountWon > 2_000_000) failed.push(`${describe} — 금액을 확인해 주세요`);
         else {
           await saveTelecrmAiQuoteLoftAmount(tenantId, operatingCompanyId, amountWon);
-          applied.push(describe);
+          ok(describe, 'extra', 'loft');
         }
       } else if (e.op === 'field_add') {
         const res = await addTelecrmAiQuoteCheckField(tenantId, String(e.label ?? ''));
         if (typeof res === 'string') failed.push(`${describe} — ${res}`);
-        else applied.push(describe);
+        else ok(describe, 'extra', `field:${res.label.replace(/\s+/g, '')}`);
       } else if (e.op === 'field_remove') {
-        if (await removeTelecrmAiQuoteCheckField(tenantId, String(e.label ?? ''))) applied.push(describe);
+        if (await removeTelecrmAiQuoteCheckField(tenantId, String(e.label ?? ''))) ok(describe, 'extra', `field:${cleanTelecrmAiQuoteCheckLabel(e.label).replace(/\s+/g, '')}`);
         else failed.push(`${describe} — 그 체크 칸을 찾지 못했어요`);
       } else {
         failed.push(`${describe} — 알 수 없는 바꾸기`);
@@ -544,7 +556,7 @@ export async function applyTelecrmAiQuoteEdits(
       failed.push(`${describe} — 저장하지 못했어요`);
     }
   }
-  return { applied, failed };
+  return { applied, failed, lines };
 }
 
 export async function getTelecrmAiQuoteStatus(
