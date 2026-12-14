@@ -6926,7 +6926,7 @@ model AiChatbotDraft {
   /// 사람에게 넘겨야 하는 이유(없으면 null)
   handoffReason      String?   @map("handoff_reason") @db.VarChar(200)
   model              String    @db.VarChar(80)
-  /// PENDING 확인 기다림 · APPROVED 보내기로 함 · SENT 보냄 · DISMISSED 버림 · FAILED 보내기 실패
+  /// PENDING 확인 기다림 · APPROVED 보내기로 함 · SENDING 보내는 중 · SENT 보냄 · DISMISSED 버림 · FAILED 보내기 실패 · PASSED 사람이 직접 답함(기록만)
   status             String    @default("PENDING") @db.VarChar(12)
   /// 실제로 보낼(보낸) 글 — 고쳐서 보내면 초안과 다르다
   finalText          String?   @map("final_text") @db.Text
@@ -6936,10 +6936,21 @@ model AiChatbotDraft {
   decidedAt          DateTime? @map("decided_at")
   sentAt             DateTime? @map("sent_at")
   error              String?   @db.VarChar(300)
+  /// 이 고객 말에 사람이 실제로 보낸 답(봇 초안과 견줘 보려고)
+  humanReply         String?   @map("human_reply") @db.Text
+  /// 초안을 보고 남긴 평가 — good 이대로 좋음 · fixed 고쳐 줌 (봇이 본보기로 배운다)
+  review             String?   @db.VarChar(8)
+  /// 고쳐 준 답
+  reviewText         String?   @map("review_text") @db.Text
+  /// 왜 고쳤는지
+  reviewNote         String?   @map("review_note") @db.VarChar(300)
+  reviewedById       String?   @map("reviewed_by_id")
+  reviewedAt         DateTime? @map("reviewed_at")
   createdAt          DateTime  @default(now()) @map("created_at")
 
   @@unique([tenantId, channel, chatId, messageKey])
   @@index([tenantId, status, createdAt])
+  @@index([tenantId, reviewedAt])
   @@map("ai_chatbot_drafts")
 }
 

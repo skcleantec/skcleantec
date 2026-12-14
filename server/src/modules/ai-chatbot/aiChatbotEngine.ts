@@ -8,6 +8,8 @@ import { AI_CHATBOT_TONE_LABEL, splitAiChatbotFormBody, type AiChatbotBrandSetti
 
 export type BotTurn = { from: 'c' | 'p' | 's'; text: string };
 export type BotKnowledge = { kind: string; title: string; body: string };
+/** 관리자가 초안을 보고 「좋아요」 또는 고쳐 준 답 — 봇이 따라 배우는 본보기 */
+export type BotExample = { customer: string; answer: string; avoid?: string | null; note?: string | null };
 export type BotAnswer = { text: string; ms: number; inTok: number; outTok: number; error?: string };
 
 /** 저장된 채팅 기록 글(「고객 (오전 9:10): …」)을 대화 순서로 되돌린다 */
@@ -120,7 +122,33 @@ function bookingBlock(brand: AiChatbotBrandSettings, todayYmd: string): string {
   ].join('\n');
 }
 
-export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number; now?: Date }): string {
+/** 본보기 묶음 — 새것부터, 정해진 글자 수 안에서만 */
+function examplesBlock(examples: BotExample[] | undefined, budget = 6000): string {
+  if (!examples?.length) return '';
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const lines: string[] = [];
+  let used = 0;
+  let n = 0;
+  for (const e of examples) {
+    const part = [
+      `### 본보기 ${n + 1}`,
+      `고객: ${cut(e.customer.trim(), 300)}`,
+      `좋은 답: ${cut(e.answer.trim(), 700)}`,
+      e.avoid?.trim() ? `(이렇게 쓰지 않는다: ${cut(e.avoid.trim(), 300)})` : '',
+      e.note?.trim() ? `(고친 이유: ${cut(e.note.trim(), 200)})` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    if (used + part.length > budget) break;
+    used += part.length;
+    lines.push(part);
+    n++;
+  }
+  if (!lines.length) return '';
+  return ['## 관리자가 직접 확인한 답 (가장 믿을 만한 본보기 — 비슷한 상황이면 이 내용·말투를 따르고, 「이렇게 쓰지 않는다」는 되풀이하지 않는다)', ...lines].join('\n\n');
+}
+
+export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number; now?: Date; examples?: BotExample[] }): string {
   const kstNow = new Date((args.now ?? new Date()).getTime() + 9 * 3600 * 1000);
   const todayYmd = kstNow.toISOString().slice(0, 10);
   const { brandName, brand } = args;
@@ -188,6 +216,8 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     bookingBlock(brand, todayYmd),
     '',
     brand.notes.length ? ['## 관리자가 가르친 것 (꼭 따른다)', ...brand.notes.map((n) => `- ${n.text}`)].join('\n') : '',
+    '',
+    examplesBlock(args.examples),
     '',
     `## 받는 지역: ${brand.regions.allow.join('·') || '(없음)'}${brand.regions.deny.length ? ` (받지 않는 곳: ${brand.regions.deny.join('·')})` : ''}`,
     '',

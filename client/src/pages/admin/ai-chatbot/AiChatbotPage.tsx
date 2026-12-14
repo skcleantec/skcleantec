@@ -16,6 +16,7 @@ import { AiBotCompare } from './AiBotCompare';
 import { AiBotControl } from './AiBotControl';
 import { useAiBotRunner } from './useAiBotRunner';
 import { AiBotTeach } from './AiBotTeach';
+import { AiBotHistory } from './AiBotHistory';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
@@ -46,7 +47,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
   {
     group: '분석',
     items: [
-      { view: 'logs', label: '대화 기록', soon: '봇이 응대한 대화를 다시 봐요. 봇이 일하기 시작하면 쌓여요.' },
+      { view: 'logs', label: '대화 기록' },
       { view: 'results', label: '성과', soon: '문의 수·예약으로 이어진 비율을 봐요. 봇이 일하기 시작하면 쌓여요.' },
     ],
   },
@@ -248,6 +249,8 @@ export function AiChatbotPage() {
           <AiBotRules ctx={ctx} />
         ) : view === 'control' ? (
           <AiBotControl ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
+        ) : view === 'logs' ? (
+          <AiBotHistory ctx={ctx} />
         ) : view === 'practice' ? (
           <AiBotPractice ctx={ctx} />
         ) : view === 'compare' ? (

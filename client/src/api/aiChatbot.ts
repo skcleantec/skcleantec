@@ -170,12 +170,20 @@ export type AiBotDraft = {
   action: { type: 'orderform'; fields: AiBotOrderFields } | null;
   handoffReason: string | null;
   model: string;
-  status: 'PENDING' | 'APPROVED' | 'SENT' | 'DISMISSED' | 'FAILED';
+  /** PASSED = 사람이 직접 답해서 기록만 남은 초안 */
+  status: 'PENDING' | 'APPROVED' | 'SENDING' | 'SENT' | 'DISMISSED' | 'FAILED' | 'PASSED';
   finalText: string | null;
   decidedVia: string | null;
   decidedAt: string | null;
   sentAt: string | null;
   error: string | null;
+  /** 이 고객 말에 사람이 실제로 보낸 답 */
+  humanReply?: string | null;
+  /** 초안 평가 — good 이대로 좋음 · fixed 고쳐 줌 */
+  review?: 'good' | 'fixed' | null;
+  reviewText?: string | null;
+  reviewNote?: string | null;
+  reviewedAt?: string | null;
   createdAt: string;
 };
 export async function fetchAiBotDrafts(token: string, tab: 'pending' | 'done' | 'dismissed'): Promise<{ items: AiBotDraft[]; pending: number; canEdit: boolean }> {
@@ -274,4 +282,32 @@ export function logSoomgoSentByMe(token: string | null, chatId: string | null | 
 export async function claimAiBotDraft(token: string, id: string): Promise<boolean> {
   const r = await jsonOrThrow<{ ok: boolean }>(await fetch(`${API}/drafts/${id}/claim`, { method: 'POST', headers: auth(token) }), '보낼 글을 잡지 못했어요.');
   return r.ok;
+}
+
+// ───────────── 대화 기록 ─────────────
+export type AiBotHistoryRoom = {
+  id: string;
+  channel: string;
+  chatId: string;
+  operatingCompanyId: string | null;
+  customerLabel: string;
+  meta: string | null;
+  ended: boolean;
+  endedReason: string | null;
+  lastText: string;
+  /** 봇 초안 수 · 그중 평가한 수 */
+  drafts: number;
+  reviewed: number;
+  lastDraftAt: string | null;
+};
+export type AiBotHistoryRow = { kind: 'c' | 'p'; text: string; by?: string | null; how?: string } | { kind: 'draft'; draft: AiBotDraft };
+export async function fetchAiBotHistoryRooms(token: string, operatingCompanyId: string): Promise<{ items: AiBotHistoryRoom[] }> {
+  return jsonOrThrow(await fetch(`${API}/history/rooms?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '대화 기록을 불러오지 못했어요.');
+}
+export async function fetchAiBotHistoryRoom(token: string, id: string): Promise<{ room: Pick<AiBotHistoryRoom, 'id' | 'channel' | 'chatId' | 'operatingCompanyId' | 'customerLabel' | 'meta' | 'ended' | 'endedReason'>; timeline: AiBotHistoryRow[]; canEdit: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/history/rooms/${id}`, { headers: auth(token) }), '대화를 불러오지 못했어요.');
+}
+/** 초안 평가 — 평가한 답은 봇이 본보기로 배운다 */
+export async function reviewAiBotDraft(token: string, id: string, verdict: 'good' | 'fixed' | 'clear', text?: string, note?: string): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/drafts/${id}/review`, { method: 'POST', headers: auth(token), body: JSON.stringify({ verdict, text, note }) }), '평가를 남기지 못했어요.');
 }
