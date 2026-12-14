@@ -117,6 +117,20 @@ export function misoWebOpenRoom(customerId: string) {
   return misoWebRequest<{ room: MisoWebRoom }>('openRoom', { customerId }, 25000);
 }
 
+export type MisoWebTranscript = {
+  room: MisoWebRoom;
+  visible: boolean;
+  hiredOther: boolean;
+  contract: boolean;
+  messages: { id: string; at: number; from: 'c' | 'p' | 's'; text: string }[];
+};
+/** 지금 열려 있는 방의 대화 읽기(방을 옮기지 않는다) — 확장 0.8.15~ */
+export function misoWebTranscript(customerId?: string) {
+  return misoWebRequest<MisoWebTranscript>('transcript', customerId ? { customerId } : null, 15000);
+}
+export function misoWebListSnapshot() {
+  return misoWebRequest<{ rows: MisoWebListRowLite[] }>('listSnapshot', null, 8000);
+}
 export async function misoWebExtract(): Promise<MisoExtractPayload> {
   const res = await misoWebRequest<MisoExtractPayload>('extract', null, 15000);
   if (!res.ok) return { ok: false, code: res.code, error: res.error ?? '미소 정보 가져오기에 실패했습니다.' };

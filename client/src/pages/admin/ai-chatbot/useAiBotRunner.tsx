@@ -74,6 +74,8 @@ export type AiBotRunner = {
   setRunning: (on: boolean) => void;
   runLog: string;
   health: AiBotHealth | null;
+  /** 미소 연동이 지금 하는 일(미소 채널을 켠 브랜드만) */
+  misoLog?: string;
   /** 사람이 숨고 창을 직접 쓰는 동안(문구·사진 보내기) 봇이 끼어들지 않게 한다 */
   hold: <T>(fn: () => Promise<T>) => Promise<T>;
 };

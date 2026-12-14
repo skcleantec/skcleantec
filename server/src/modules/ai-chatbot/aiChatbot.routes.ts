@@ -824,11 +824,15 @@ type MakeDraftResult = { item: unknown; step: number; end: boolean } | { skipped
  * 방의 대화로 초안을 쓴다. 같은 고객 말에는 한 번만.
  * nudgeHours 가 있으면 「고객이 답이 없다」는 시스템 알림으로 한마디 여쭙는 초안을 쓴다(마지막 말이 우리일 때).
  */
-async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean }): Promise<MakeDraftResult> {
+async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean; /** soomgo(기본) · miso */ channel?: string }): Promise<MakeDraftResult> {
   const { tenantId, brandId, chatId } = args;
-  const { settings, brand, system } = await loadBotSetup(tenantId, brandId);
+  const channel = args.channel === 'miso' ? 'miso' : 'soomgo';
+  const setup = await loadBotSetup(tenantId, brandId);
+  const { settings, brand } = setup;
+  // 미소 방이면 지침의 채널 이름만 바꾼다(규칙·금액·자료는 같다)
+  const system = channel === 'miso' ? setup.system.replace('의 숨고 채팅 상담을 돕는', '의 미소 채팅 상담을 돕는') : setup.system;
   // 꺼짐·멈춤·쉬는 시간이면 쓰지 않는다
-  if (!args.force && (!aiChatbotActiveStage(settings, brandId) || !brand.channels.soomgo)) return { skipped: 'off' };
+  if (!args.force && (!aiChatbotActiveStage(settings, brandId) || !brand.channels[channel])) return { skipped: 'off' };
   const nameToHide = (args.customerName ?? '').trim();
   // AI 에게 보내는 대화에서는 연락처(cleanTurns)와 고객 이름을 가린다
   const turns = cleanTurns(args.rawMessages).map((t) => (nameToHide.length >= 2 ? { from: t.from, text: t.text.split(nameToHide).join('○○') } : t));
@@ -862,10 +866,10 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   const messageKey = createHash('sha256')
     .update(`${args.nudgeHours ? `nudge${args.nudgeHours}|` : ''}${args.force ? `re${Date.now()}|` : ''}${context.length}|${customerMessage}`)
     .digest('hex');
-  const dup = await prisma.aiChatbotDraft.findFirst({ where: { tenantId, channel: 'soomgo', chatId, messageKey }, select: { id: true } });
+  const dup = await prisma.aiChatbotDraft.findFirst({ where: { tenantId, channel, chatId, messageKey }, select: { id: true } });
   if (dup) return { skipped: 'duplicate' };
   // 고객이 요청서에 적은 내용 — 이미 적힌 것(평수 등)을 다시 묻지 않게 알려 준다(이름·연락처는 가린다)
-  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel: 'soomgo', chatId }, select: { requestInfo: true } });
+  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { requestInfo: true } });
   let reqInfo = maskPhones(roomInfo?.requestInfo ?? '').trim();
   if (nameToHide.length >= 2) reqInfo = reqInfo.split(nameToHide).join('○○');
   const systemWithRequest = reqInfo
@@ -877,14 +881,14 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   if (!text && !forms.length) return { error: '답을 쓰지 못했어요 — 빈 답' };
   const phone = customerPhoneFromRaw(args.rawMessages);
   // 이 방에서 봇 답이 나간 적이 없으면 「AI 가 상담해요」 안내를 먼저 보낸다(켜 둔 경우만)
-  const sentBefore = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: 'soomgo', chatId, status: 'SENT' } });
+  const sentBefore = await prisma.aiChatbotDraft.count({ where: { tenantId, channel, chatId, status: 'SENT' } });
   const rawName = (args.customerName ?? '').trim();
   try {
     const item = await prisma.aiChatbotDraft.create({
       data: {
         tenantId,
         operatingCompanyId: brandId,
-        channel: 'soomgo',
+        channel,
         chatId,
         customerLabel: rawName || '고객',
         customerMessage: args.nudgeHours ? `(고객 답 없음 ${args.nudgeHours}시간)` : customerMessage,
@@ -987,7 +991,7 @@ router.get('/drafts/outbox', async (req, res) => {
   // 보내다 멈춘 글(5분 넘게 「보내는 중」)은 실패로 돌린다 — 다시 보낼지는 사람이 정한다(두 번 나가지 않게)
   await prisma.aiChatbotDraft.updateMany({ where: { tenantId, status: 'SENDING', sentAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } }, data: { status: 'FAILED', error: '보내다 멈췄어요. 숨고 채팅방에서 나갔는지 확인해 주세요.' } });
   const items = await prisma.aiChatbotDraft.findMany({
-    where: { tenantId, status: 'APPROVED', channel: 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
+    where: { tenantId, status: 'APPROVED', channel: req.query.channel === 'miso' ? 'miso' : 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
     orderBy: { decidedAt: 'asc' },
     take: 5,
     select: { id: true, chatId: true, finalText: true, disclosure: true, forms: true },
@@ -1041,8 +1045,8 @@ function asDraftText(text: string, rawName: string): string {
 }
 
 /** 확인 기다리던 초안 가운데, 그 고객 말에 사람이 이미 답한 것은 PASSED(기록만)로 넘긴다 */
-async function passAnsweredDrafts(tenantId: string, chatId: string, rawMessages: unknown, rawName: string): Promise<void> {
-  const pend = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel: 'soomgo', chatId, status: 'PENDING' }, select: { id: true, customerMessage: true } });
+async function passAnsweredDrafts(tenantId: string, chatId: string, rawMessages: unknown, rawName: string, channel = 'soomgo'): Promise<void> {
+  const pend = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel, chatId, status: 'PENDING' }, select: { id: true, customerMessage: true } });
   if (!pend.length) return;
   const talk = displayTurns(rawMessages, 80);
   for (const d of pend) {
@@ -1257,7 +1261,7 @@ router.post('/rooms/check', async (req, res) => {
     return;
   }
   const rooms = await prisma.aiChatbotRoom.findMany({
-    where: { tenantId, channel: 'soomgo', chatId: { in: rows.map((r) => r.chatId) }, endedAt: null },
+    where: { tenantId, channel: req.body?.channel === 'miso' ? 'miso' : 'soomgo', chatId: { in: rows.map((r) => r.chatId) }, endedAt: null },
     select: { chatId: true, messages: true },
   });
   const byId = new Map(rooms.map((r) => [r.chatId, r]));
@@ -1297,7 +1301,7 @@ router.post('/rooms/sync', async (req, res) => {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
-  await inRoomOrder(`${tenantId}:${String(req.body?.chatId ?? '')}`, () => syncRoom(req, res, tenantId));
+  await inRoomOrder(`${tenantId}:${req.body?.channel === 'miso' ? 'miso' : 'soomgo'}:${String(req.body?.chatId ?? '')}`, () => syncRoom(req, res, tenantId));
 });
 
 /**
@@ -1307,7 +1311,7 @@ router.post('/rooms/sync', async (req, res) => {
 router.post('/rooms/observe', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
-  await inRoomOrder(`${tenantId}:${String(req.body?.chatId ?? '')}`, () => syncRoom(req, res, tenantId));
+  await inRoomOrder(`${tenantId}:${req.body?.channel === 'miso' ? 'miso' : 'soomgo'}:${String(req.body?.chatId ?? '')}`, () => syncRoom(req, res, tenantId));
 });
 
 async function syncRoom(req: Request, res: Response, tenantId: string): Promise<void> {
@@ -1317,11 +1321,12 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
     res.status(400).json({ error: '브랜드와 채팅방을 확인하지 못했어요.' });
     return;
   }
+  const channel = req.body?.channel === 'miso' ? 'miso' : 'soomgo';
   const rawName = typeof req.body?.customerName === 'string' ? req.body.customerName.trim().slice(0, 40) : '';
   const masked = displayTurns(req.body?.messages, 60);
   const lastFrom = masked.length ? masked[masked.length - 1].from : null;
   const now = new Date();
-  const existing = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel: 'soomgo', chatId } });
+  const existing = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId } });
   const prevCount = existing && Array.isArray(existing.messages) ? (existing.messages as unknown[]).length : 0;
   const newCustomer = lastFrom === 'c' && (!existing || masked.length !== prevCount);
   const ended = req.body?.hiredMe === true ? 'hired_me' : req.body?.hiredOther === true ? 'hired_other' : null;
@@ -1341,12 +1346,12 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
     // 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다
     ...(ended ? { endedAt: existing?.endedAt ?? now, endedReason: ended } : newCustomer ? { endedAt: null, endedReason: null } : {}),
   };
-  const room = existing ? await prisma.aiChatbotRoom.update({ where: { id: existing.id }, data }) : await prisma.aiChatbotRoom.create({ data: { tenantId, channel: 'soomgo', chatId, ...data } });
+  const room = existing ? await prisma.aiChatbotRoom.update({ where: { id: existing.id }, data }) : await prisma.aiChatbotRoom.create({ data: { tenantId, channel, chatId, ...data } });
   // 사람이 이미 직접 답한 고객 말의 초안은 「기록만」으로 넘긴다(확인 기다림에 쌓이지 않게) — 실제로 보낸 답도 같이 적어 둔다
-  await passAnsweredDrafts(tenantId, chatId, req.body?.messages, rawName);
+  await passAnsweredDrafts(tenantId, chatId, req.body?.messages, rawName, channel);
   let draft: MakeDraftResult | null = null;
   if (!ended && !room.humanTakeover && lastFrom === 'c') {
-    draft = await makeDraft({ tenantId, brandId, chatId, rawMessages: req.body?.messages, customerName: rawName || null });
+    draft = await makeDraft({ tenantId, brandId, chatId, rawMessages: req.body?.messages, customerName: rawName || null, channel });
     if ('item' in draft && draft.step > room.step) await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { step: draft.step } });
   }
   notifyBot(tenantId, 'rooms');
@@ -1382,7 +1387,7 @@ router.post('/rooms/tick', async (req, res) => {
     if (due > room.nudges && nudged < 2 && room.operatingCompanyId) {
       const pending = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: { in: ['PENDING', 'APPROVED'] } } });
       if (pending) continue;
-      const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, nudgeHours: due });
+      const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, nudgeHours: due, channel: room.channel });
       // 근무 시간 밖이면(skipped: off) 횟수를 올리지 않는다 — 근무 시간에 다시 본다
       if ('item' in r || ('skipped' in r && r.skipped === 'duplicate')) {
         await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { nudges: due } });
@@ -1528,9 +1533,9 @@ router.post('/rooms/:id/redraft', async (req, res) => {
     res.status(400).json({ error: '고객 말이 마지막일 때만 초안을 다시 쓸 수 있어요. (우리가 이미 답한 방이에요)' });
     return;
   }
-  await inRoomOrder(`${tenantId}:${room.chatId}`, async () => {
+  await inRoomOrder(`${tenantId}:${room.channel === 'miso' ? 'miso' : 'soomgo'}:${room.chatId}`, async () => {
     const old = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, select: { id: true, draftText: true } });
-    const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, force: true });
+    const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, force: true, channel: room.channel });
     if (!('item' in r)) {
       res.status(502).json({ error: 'error' in r ? r.error : '초안을 다시 쓰지 못했어요.' });
       return;

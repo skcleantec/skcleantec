@@ -826,6 +826,43 @@
   }
 
   // 방에서 목록 화면으로 (좁은 화면 「← 목록」과 같음)
+  // ── 대화 읽기 (AI 상담봇용): 지금 열린 방의 글을 위에서부터 순서대로 ──
+  // 방을 옮기지 않고 화면에 올라와 있는 글만 읽는다. customerId 를 주면 그 방이 열려 있을 때만 읽는다.
+  function transcript(args) {
+    if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
+    const room = currentRoom();
+    if (!room) return { ok: false, code: 'NO_ROOM', error: '미소 창에 열린 채팅방이 없습니다.' };
+    const want = String(args?.customerId || '').replace(/\D/g, '');
+    if (want && room.customerId !== want) return { ok: false, code: 'ROOM_MISMATCH', error: '미소 창에 열린 방이 다른 고객입니다.' };
+    const conv = document.querySelector('.sendbird-conversation');
+    const messages = [];
+    for (const el of conv.querySelectorAll('.sendbird-msg-hoc')) {
+      const id = el.getAttribute('data-sb-message-id') || '';
+      const at = Number(el.getAttribute('data-sb-created-at')) || 0;
+      const content = el.querySelector('.sendbird-message-content');
+      let from = 's';
+      if (content && !el.querySelector('.sendbird-admin-message')) from = content.classList.contains('outgoing') ? 'p' : 'c';
+      const body = el.querySelector('.sendbird-text-message-item-body');
+      let text = '';
+      if (body) {
+        text = String(body.innerText || body.textContent || '')
+          .replace(/ /g, ' ')
+          .split('\n')
+          .map((l) => l.replace(/\s+$/, ''))
+          .join('\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+      }
+      const pics = el.querySelectorAll('.sendbird-thumbnail-message-item-body, .sendbird-multiple-files-image-renderer').length;
+      if (!text && pics) text = '[사진]';
+      if (!text && from === 's') text = String((el.querySelector('.sendbird-admin-message') || el).textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      messages.push({ id, at, from, text: text.slice(0, 3000) });
+    }
+    const n = roomNotices();
+    return { ok: true, room, visible: Boolean(visibleRoom()), hiredOther: n.hired, contract: n.contract, messages: messages.slice(-80) };
+  }
+
   function backToList() {
     document.documentElement.classList.remove('cb-open', 'cb-info');
     return { ok: true };
@@ -859,6 +896,8 @@
           return phoneDebug();
         case 'collectList':
           return collectList(msg.args);
+        case 'transcript':
+          return transcript(msg.args);
         case 'backToList':
           return backToList();
         default:

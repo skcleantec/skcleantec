@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
+import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebShow } from '../../../api/misoWeb';
 import {
   decideAiBotDraft,
   fetchAiBotRoom,
@@ -64,7 +65,7 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
  */
 export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; runner: AiBotRunner; onPending?: (n: number) => void }) {
   const { brandName, canEdit } = ctx;
-  const { running, setRunning, runLog, health } = runner;
+  const { running, setRunning, runLog, health, misoLog } = runner;
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
@@ -137,7 +138,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
           options={[
             { value: 'all', label: '전체' },
             { value: 'soomgo', label: '숨고' },
-            { value: 'miso', label: '미소', disabled: true },
+            { value: 'miso', label: '미소' },
             { value: 'kakao', label: '카카오', disabled: true },
           ]}
         />
@@ -151,6 +152,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
               {running ? (
                 <span className="text-fluid-xs text-blue-800" aria-live="polite">
                   {runLog || '시작하는 중…'}
+                  {misoLog ? <span className="block text-teal-800">{misoLog}</span> : null}
                 </span>
               ) : (
                 <span className="text-fluid-xs text-slate-500">이 PC에서 {brandName} 봇 돌리기</span>
@@ -471,6 +473,12 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
       setRedrafting(false);
     }
   };
+  const openInMiso = async () => {
+    if (!room) return;
+    const r = await misoWebOpenRoom(room.chatId);
+    if (!r.ok) return void toast.error(r.error || '미소 채팅방을 열지 못했어요.');
+    await misoWebShow();
+  };
   const openInSoomgo = async () => {
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
@@ -545,6 +553,11 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
                     숨고 채팅방 열기
                   </Button>
                 </>
+              ) : null}
+              {room.channel === 'miso' && isMisoWebExtensionReady() ? (
+                <Button size="sm" onClick={() => void openInMiso()}>
+                  미소에서 열기
+                </Button>
               ) : null}
             </div>
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">

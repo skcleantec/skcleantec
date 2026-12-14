@@ -200,8 +200,8 @@ export async function createAiBotDraft(
 ): Promise<{ item?: AiBotDraft; skipped?: string }> {
   return jsonOrThrow(await fetch(`${API}/drafts`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '초안을 쓰지 못했어요.');
 }
-export async function fetchAiBotOutbox(token: string, operatingCompanyId: string): Promise<{ items: { id: string; chatId: string; finalText: string | null; disclosure: string | null; forms: AiBotFormOut[] | null }[] }> {
-  return jsonOrThrow(await fetch(`${API}/drafts/outbox?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '보낼 글을 불러오지 못했어요.');
+export async function fetchAiBotOutbox(token: string, operatingCompanyId: string, channel: 'soomgo' | 'miso' = 'soomgo'): Promise<{ items: { id: string; chatId: string; finalText: string | null; disclosure: string | null; forms: AiBotFormOut[] | null }[] }> {
+  return jsonOrThrow(await fetch(`${API}/drafts/outbox?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}${channel === 'miso' ? '&channel=miso' : ''}`, { headers: auth(token) }), '보낼 글을 불러오지 못했어요.');
 }
 export async function reportAiBotDraftResult(token: string, id: string, ok: boolean, error?: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/drafts/${id}/result`, { method: 'POST', headers: auth(token), body: JSON.stringify({ ok, error }) }), '결과를 남기지 못했어요.');
@@ -258,7 +258,7 @@ export async function sayInAiBotRoom(token: string, id: string, text: string): P
 }
 export async function syncAiBotRoom(
   token: string,
-  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[]; requestInfo?: string },
+  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[]; requestInfo?: string; /** 기본 soomgo */ channel?: 'soomgo' | 'miso' },
 ): Promise<{ roomId: string | null; ended: string | null; draft: string | null }> {
   return jsonOrThrow(await fetch(`${API}/rooms/sync`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '대화를 올리지 못했어요.');
 }
