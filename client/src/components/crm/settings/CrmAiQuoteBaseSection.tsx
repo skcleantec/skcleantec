@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import {
+  TELECRM_AI_QUOTE_CHANGED_EVENT,
+  notifyTelecrmAiQuoteChanged,
   applyTelecrmAiQuoteCorrection,
   dismissTelecrmAiQuoteCorrection,
   fetchTelecrmAiQuoteBaseRows,
@@ -42,19 +44,24 @@ export function CrmAiQuoteBaseSection() {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener(TELECRM_AI_QUOTE_CHANGED_EVENT, on);
+    return () => window.removeEventListener(TELECRM_AI_QUOTE_CHANGED_EVENT, on);
+  }, [load]);
 
   async function saveAmount(row: TelecrmAiQuoteBaseRowDto) {
     if (!token) return;
     const amountWon = Math.round(Number(drafts[row.id]));
     if (!Number.isFinite(amountWon) || amountWon <= 0) return;
     await updateTelecrmAiQuoteBaseRow(token, row.id, { amountWon });
-    await load();
+    notifyTelecrmAiQuoteChanged();
   }
 
   async function toggle(row: TelecrmAiQuoteBaseRowDto) {
     if (!token) return;
     await updateTelecrmAiQuoteBaseRow(token, row.id, { isActive: !row.isActive });
-    await load();
+    notifyTelecrmAiQuoteChanged();
   }
 
   return (
@@ -129,7 +136,7 @@ export function CrmAiQuoteBaseSection() {
                   className="rounded-lg bg-slate-900 px-2 py-1 text-white hover:bg-slate-800"
                   onClick={() => {
                     if (!token) return;
-                    void applyTelecrmAiQuoteCorrection(token, item.baseRowId, item.sentAmountWon).then(() => load());
+                    void applyTelecrmAiQuoteCorrection(token, item.baseRowId, item.sentAmountWon).then(() => notifyTelecrmAiQuoteChanged());
                   }}
                 >
                   기준표를 {manLabel(item.sentAmountWon)}으로

@@ -11,6 +11,8 @@ import { telecrmAiQuoteCheckTag } from '@shared/telecrmQuoteCrewLearning';
 import { getToken } from '../../../stores/auth';
 import type { TelecrmAreaRuleDto } from '@shared/telecrmAreaResolve';
 import {
+  TELECRM_AI_QUOTE_CHANGED_EVENT,
+  notifyTelecrmAiQuoteChanged,
   addTelecrmAiQuoteCheckField,
   applyTelecrmAiQuoteEdits,
   fetchTelecrmAiQuoteCheckFields,
@@ -37,6 +39,12 @@ import { confirmDialog, toast } from '../../ui/Toast';
 import { DeletePasswordModal, SettingsCard } from './DeletePasswordModal';
 import { formatWon } from './telecrmSettingsUi';
 import { crmFieldClass } from '../crmUi';
+
+/** 저장에 성공하면 알리고, 같은 화면의 「학습 내용」 카드도 다시 읽게 한다 */
+function toastOk(message: string) {
+  toast.success(message);
+  notifyTelecrmAiQuoteChanged();
+}
 
 function fmtWhen(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -138,6 +146,12 @@ export function CrmAiQuoteRulesSection() {
   useEffect(() => {
     void load();
   }, [load]);
+  // 「학습 내용」 카드에서 고치면 여기 목록도 다시 읽는다
+  useEffect(() => {
+    const on = () => void load();
+    window.addEventListener(TELECRM_AI_QUOTE_CHANGED_EVENT, on);
+    return () => window.removeEventListener(TELECRM_AI_QUOTE_CHANGED_EVENT, on);
+  }, [load]);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ block: 'nearest' });
@@ -171,7 +185,7 @@ export function CrmAiQuoteRulesSection() {
     const sourceText = thread.filter((t) => t.role === 'user').map((t) => t.text).join(' / ').slice(0, 1800);
     setBusy(true);
     try {
-      const res = reply.edits.length ? await applyTelecrmAiQuoteEdits(token, reply.edits, activeOperatingCompanyId) : { applied: [], failed: [] };
+      const res = reply.edits.length ? await applyTelecrmAiQuoteEdits(token, reply.edits, activeOperatingCompanyId, { instruction: sourceText }) : { applied: [], failed: [] };
       const done = [...res.applied];
       const failed = [...res.failed];
       for (const draft of reply.rules) {
@@ -190,7 +204,7 @@ export function CrmAiQuoteRulesSection() {
           text: [done.length ? `✓ 바꿨어요 — 다음 견적부터 적용돼요.\n${done.map((d) => `· ${d}`).join('\n')}` : '', failed.length ? `바꾸지 못한 것:\n${failed.map((d) => `· ${d}`).join('\n')}` : ''].filter(Boolean).join('\n\n') || '바꾼 것이 없어요.',
         },
       ]);
-      if (done.length) toast.success('바꿨어요! 다음 견적부터 바로 적용돼요.');
+      if (done.length) toastOk('바꿨어요! 다음 견적부터 바로 적용돼요.');
       else toast.error('바꾸지 못했어요.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
@@ -206,7 +220,7 @@ export function CrmAiQuoteRulesSection() {
       const res = await addTelecrmAiQuoteCheckField(token, label);
       setCheckFields((prev) => (prev.some((f) => f.id === res.item.id) ? prev : [...prev, res.item]));
       setNewField('');
-      toast.success(`접수란에 「${res.item.label}」 체크 칸을 만들었어요.`);
+      toastOk(`접수란에 「${res.item.label}」 체크 칸을 만들었어요.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '체크 칸을 만들지 못했어요.');
     }
@@ -224,7 +238,7 @@ export function CrmAiQuoteRulesSection() {
     try {
       await removeTelecrmAiQuoteCheckField(token, field.id);
       setCheckFields((prev) => prev.filter((f) => f.id !== field.id));
-      toast.success('체크 칸을 없앴어요.');
+      toastOk('체크 칸을 없앴어요.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '없애지 못했어요.');
     }
@@ -264,7 +278,7 @@ export function CrmAiQuoteRulesSection() {
           learned: after,
         },
       ]);
-      toast.success('배웠어요! 다음 견적부터 바로 적용돼요.');
+      toastOk('배웠어요! 다음 견적부터 바로 적용돼요.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '저장하지 못했어요.');
     } finally {
@@ -287,7 +301,7 @@ export function CrmAiQuoteRulesSection() {
         ...prev.map((t, i) => (i === turnIndex ? { ...t, saved: true } : t)),
         { role: 'ai', text: `✓ 면적 기준을 배웠어요. 「${saved.map((row) => row.summary).join('」, 「')}」 — 다음 상담부터 바로 적용돼요.` },
       ]);
-      toast.success('면적 기준을 배웠어요.');
+      toastOk('면적 기준을 배웠어요.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '저장하지 못했어요.');
     } finally {
@@ -300,7 +314,7 @@ export function CrmAiQuoteRulesSection() {
     setAreaRules((prev) => prev.map((row) => (row.id === rule.id ? { ...row, isActive: next } : row)));
     try {
       await updateTelecrmAreaRule(token, rule.id, { isActive: next }, activeOperatingCompanyId);
-      toast.success(next ? '면적 기준을 켰어요.' : '면적 기준을 껐어요.');
+      toastOk(next ? '면적 기준을 켰어요.' : '면적 기준을 껐어요.');
     } catch (e) {
       setAreaRules((prev) => prev.map((row) => (row.id === rule.id ? { ...row, isActive: !next } : row)));
       toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
@@ -316,7 +330,7 @@ export function CrmAiQuoteRulesSection() {
       setAreaRules((prev) => prev.filter((row) => row.id !== areaDelete.id));
       setAreaDelete(null);
       setAreaPassword('');
-      toast.success('면적 기준을 지웠어요.');
+      toastOk('면적 기준을 지웠어요.');
     } catch (e) {
       setAreaPasswordError(e instanceof Error ? e.message : '지우지 못했어요.');
     } finally {
@@ -335,7 +349,7 @@ export function CrmAiQuoteRulesSection() {
     try {
       const res = await updateTelecrmAiQuoteRule(token, rule.id, { isActive: next });
       setStatus(res.status);
-      toast.success(next ? '규칙을 켰어요 — 다음 견적부터 적용돼요.' : '규칙을 껐어요 — 다음 견적부터 빠져요.');
+      toastOk(next ? '규칙을 켰어요 — 다음 견적부터 적용돼요.' : '규칙을 껐어요 — 다음 견적부터 빠져요.');
     } catch (e) {
       setRules((prev) => prev.map((r) => (r.id === rule.id ? { ...r, isActive: !next } : r)));
       toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
@@ -354,7 +368,7 @@ export function CrmAiQuoteRulesSection() {
       const res = await deleteTelecrmAiQuoteRule(token, rule.id);
       setStatus(res.status);
       setRules((prev) => prev.filter((r) => r.id !== rule.id));
-      toast.success('규칙을 지웠어요.');
+      toastOk('규칙을 지웠어요.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '지우지 못했어요.');
     }
@@ -420,7 +434,7 @@ export function CrmAiQuoteRulesSection() {
             void saveTelecrmAiQuoteLoft(token, amountWon, activeOperatingCompanyId)
               .then((saved) => {
                 setLoftWon(String(saved.amountWon));
-                toast.success(saved.amountWon === 0 ? '복층 추가금을 껐어요.' : '복층 추가금을 저장했어요.');
+                toastOk(saved.amountWon === 0 ? '복층 추가금을 껐어요.' : '복층 추가금을 저장했어요.');
               })
               .catch((e) => toast.error(e instanceof Error ? e.message : '저장하지 못했어요.'));
           }}

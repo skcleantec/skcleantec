@@ -18,6 +18,7 @@ export type AdminNavId =
   | 'team-leaders'
   | 'advertising'
   | 'messages'
+  | 'crm-settings'
   | 'my-ledger';
 
 export type AdminNavContext = {
@@ -45,6 +46,11 @@ export function canShowAdminNavItem(id: AdminNavId, ctx: AdminNavContext | boole
 
   const d = ADMIN_NAV_DEF[id];
   if (d.adminOnly && !isAdmin && role !== 'ADMIN') return false;
+
+  // 텔레CRM 설정(AI 견적 학습 등): 텔레CRM 을 쓰는 업체의 관리자만 — 마케터는 CRM 창의 「설정」으로 들어간다
+  if (id === 'crm-settings') {
+    return Boolean(enabledModules && hasFeature(enabledModules, 'mod_telecrm'));
+  }
 
   if (role === 'MARKETER' && permissions) {
     if (!canShowAdminGnbItem(id as PermissionNavId, role, permissions)) return false;
@@ -85,6 +91,8 @@ export const ADMIN_NAV_DEF: Record<
   'team-leaders': { to: '/admin/team-leaders', label: '관리자 전용', adminOnly: true },
   advertising: { to: '/admin/advertising', label: '광고비' },
   messages: { to: '/admin/messages', label: '메시지' },
+  /** 텔레CRM 을 쓰는 업체의 관리자만 */
+  'crm-settings': { to: '/admin/crm/settings/quote-learning', label: 'CRM 설정', adminOnly: true },
 };
 
 const STORAGE_ADMIN = 'sk_admin_nav_order_v1_admin';
@@ -99,6 +107,7 @@ export const DEFAULT_ADMIN_NAV_ORDER: AdminNavId[] = [
   'team-leaders',
   'advertising',
   'messages',
+  'crm-settings',
 ];
 
 /** 관리자 전용 메뉴 제외 — 마케터 등 */

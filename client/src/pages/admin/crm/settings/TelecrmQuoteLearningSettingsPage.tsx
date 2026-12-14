@@ -7,6 +7,7 @@ import {
 } from '../../../../api/telecrmQuoteCrewLearning';
 import type { TelecrmQuoteCrewLearningOverview } from '@shared/telecrmQuoteCrewLearning';
 import { SettingsCard } from '../../../../components/crm/settings/DeletePasswordModal';
+import { CrmAiQuoteLearnedSection } from '../../../../components/crm/settings/CrmAiQuoteLearnedSection';
 import { CrmAiQuoteRulesSection } from '../../../../components/crm/settings/CrmAiQuoteRulesSection';
 import { CrmAiQuoteBaseSection } from '../../../../components/crm/settings/CrmAiQuoteBaseSection';
 import { formatWon } from '../../../../components/crm/settings/telecrmSettingsUi';
@@ -92,6 +93,7 @@ export function TelecrmQuoteLearningSettingsPage() {
 
   return (
     <div className="space-y-4">
+      <CrmAiQuoteLearnedSection />
       <CrmAiQuoteRulesSection />
       <CrmAiQuoteBaseSection />
 

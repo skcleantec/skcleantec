@@ -23,6 +23,8 @@ import {
 } from './telecrmAiQuoteBase.service.js';
 import { DEFAULT_LOFT_SURCHARGE_WON } from './telecrmAiQuoteLoft.js';
 import { getTelecrmAiQuoteLoftAmount, saveTelecrmAiQuoteLoftAmount } from './telecrmAiQuoteLoft.store.js';
+import { listTelecrmAiQuoteLearnLogs, writeTelecrmAiQuoteLearnLog } from './telecrmAiQuoteLearnLog.js';
+import { telecrmAiQuoteRulePart, type TelecrmAiQuoteLearnLine } from '../../lib/telecrmQuoteCrewLearning.js';
 import { addTelecrmAiQuoteCheckField, listTelecrmAiQuoteCheckFields, removeTelecrmAiQuoteCheckField } from './telecrmAiQuoteCheckFields.store.js';
 import {
   applyTelecrmAiQuoteEdits,
@@ -47,6 +49,15 @@ import {
 } from './telecrmQuoteCrewLearning.service.js';
 
 const router = Router();
+
+const wonMan = (n: number) => (n % 10000 === 0 ? `${(n / 10000).toLocaleString('ko-KR')}만원` : `${n.toLocaleString('ko-KR')}원`);
+/** 학습 기록 남기기 — 누가·어디서·시킨 말·바뀐 줄 */
+function learnLog(req: unknown, tenantId: string, lines: TelecrmAiQuoteLearnLine[], source?: string, instruction?: string | null) {
+  const r = req as { user?: AuthPayload; body?: { learnSource?: unknown; instruction?: unknown }; query: Record<string, unknown> };
+  const src = source ?? (typeof r.body?.learnSource === 'string' && r.body.learnSource.trim() ? r.body.learnSource.trim() : '설정 화면');
+  const said = instruction ?? (typeof r.body?.instruction === 'string' ? r.body.instruction : null);
+  return writeTelecrmAiQuoteLearnLog({ tenantId, operatingCompanyId: brandOf(r as never), userId: r.user?.userId ?? null, source: src, instruction: said, lines });
+}
 
 router.get('/overview', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
@@ -191,6 +202,7 @@ router.post('/ai-quote/rules', requireStaffPermission('crm.settings'), async (re
       createdById: user.userId,
       createdByName: me?.name?.trim() || null,
     });
+    await learnLog(req, tenantId, [{ part: telecrmAiQuoteRulePart(spec), key: `rule:${rule.id}`, text: `규칙 새로 넣음: 「${rule.summary}」` }], typeof (req.body as { learnSource?: unknown }).learnSource === 'string' ? undefined : '말로 가르치기', text);
     // 저장 직후 실제로 바뀐 금액 — 「배웠어요」 확인용
     const [examples, status] = await Promise.all([
       buildTelecrmAiQuoteRuleExamples(tenantId, spec, brandOf(req), 'add'),
@@ -216,6 +228,7 @@ router.patch('/ai-quote/rules/:id', requireStaffPermission('crm.settings'), asyn
       res.status(404).json({ error: '규칙을 찾을 수 없어요.' });
       return;
     }
+    if (typeof body.isActive === 'boolean') await learnLog(req, tenantId, [{ part: telecrmAiQuoteRulePart(rule.spec), key: `rule:${rule.id}`, text: `규칙 ${body.isActive ? '켬' : '끔'}: 「${rule.summary}」` }]);
     res.json({ rule, status: await getTelecrmAiQuoteStatus(tenantId, brandOf(req)) });
   } catch (e) {
     console.error('[telecrm-ai-quote] rule update failed', e instanceof Error ? e.message : e);
@@ -227,11 +240,13 @@ router.delete('/ai-quote/rules/:id', requireStaffPermission('crm.settings'), asy
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   try {
+    const gone = (await listTelecrmAiQuoteRules(tenantId).catch(() => [])).find((r) => r.id === String(req.params.id));
     const ok = await deleteTelecrmAiQuoteRule(tenantId, String(req.params.id));
     if (!ok) {
       res.status(404).json({ error: '규칙을 찾을 수 없어요.' });
       return;
     }
+    if (gone) await learnLog(req, tenantId, [{ part: telecrmAiQuoteRulePart(gone.spec), key: `rule:${gone.id}`, text: `규칙 지움: 「${gone.summary}」` }]);
     res.json({ ok: true, status: await getTelecrmAiQuoteStatus(tenantId, brandOf(req)) });
   } catch (e) {
     console.error('[telecrm-ai-quote] rule delete failed', e instanceof Error ? e.message : e);
@@ -244,12 +259,20 @@ router.post('/ai-quote/chat/apply', requireStaffPermission('crm.settings'), asyn
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   try {
-    const result = await applyTelecrmAiQuoteEdits(tenantId, brandOf(req), (req.body as { edits?: unknown } | undefined)?.edits);
+    const { lines, ...result } = await applyTelecrmAiQuoteEdits(tenantId, brandOf(req), (req.body as { edits?: unknown } | undefined)?.edits);
+    await learnLog(req, tenantId, lines, typeof (req.body as { learnSource?: unknown }).learnSource === 'string' ? undefined : '말로 가르치기');
     res.json({ ...result, status: await getTelecrmAiQuoteStatus(tenantId, brandOf(req)) });
   } catch (e) {
     console.error('[telecrm-ai-quote] chat apply failed', e instanceof Error ? e.message : e);
     res.status(500).json({ error: '바꾸지 못했어요. 다시 눌러 주세요.' });
   }
+});
+
+/** 학습 기록 — 가르칠 때마다 무엇이 어떻게 바뀌었는지 (새것부터) */
+router.get('/ai-quote/learn-log', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  res.json({ items: await listTelecrmAiQuoteLearnLogs(tenantId) });
 });
 
 /** 접수란 보조 체크 칸 */
@@ -268,6 +291,7 @@ router.post('/ai-quote/check-fields', requireStaffPermission('crm.settings'), as
       res.status(400).json({ error: out });
       return;
     }
+    await learnLog(req, tenantId, [{ part: 'extra', key: `field:${out.label.replace(/\s+/g, '')}`, text: `접수란에 체크 칸 만듦: 「${out.label}」` }]);
     res.status(201).json({ item: out });
   } catch (e) {
     console.error('[telecrm-ai-quote] check field add failed', e instanceof Error ? e.message : e);
@@ -279,10 +303,12 @@ router.delete('/ai-quote/check-fields/:id', requireStaffPermission('crm.settings
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   try {
+    const goneField = (await listTelecrmAiQuoteCheckFields(tenantId)).find((f) => f.id === String(req.params.id));
     if (!(await removeTelecrmAiQuoteCheckField(tenantId, String(req.params.id)))) {
       res.status(404).json({ error: '체크 칸을 찾을 수 없어요.' });
       return;
     }
+    if (goneField) await learnLog(req, tenantId, [{ part: 'extra', key: `field:${goneField.label.replace(/\s+/g, '')}`, text: `접수란 체크 칸 없앰: 「${goneField.label}」` }]);
     res.json({ ok: true });
   } catch (e) {
     console.error('[telecrm-ai-quote] check field remove failed', e instanceof Error ? e.message : e);
@@ -311,6 +337,7 @@ router.patch('/ai-quote/base-rows/:id', requireStaffPermission('crm.settings'), 
     return;
   }
   try {
+    const baseBefore = (await listTelecrmAiQuoteBaseRowDtos(tenantId).catch(() => [])).find((r) => r.id === String(req.params.id));
     const row = await updateTelecrmAiQuoteBaseRow(tenantId, String(req.params.id), {
       amountWon,
       isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
@@ -318,6 +345,12 @@ router.patch('/ai-quote/base-rows/:id', requireStaffPermission('crm.settings'), 
     if (!row) {
       res.status(404).json({ error: '기준표 줄을 찾을 수 없어요.' });
       return;
+    }
+    if (baseBefore) {
+      const baseLines: TelecrmAiQuoteLearnLine[] = [];
+      if (amountWon != null && amountWon !== baseBefore.amountWon) baseLines.push({ part: 'price', key: `base:${baseBefore.id}`, text: `기준표: ${baseBefore.label} (${baseBefore.condition}) ${wonMan(baseBefore.amountWon)} → ${wonMan(amountWon)}` });
+      if (typeof body.isActive === 'boolean' && body.isActive !== baseBefore.isActive) baseLines.push({ part: 'price', key: `base:${baseBefore.id}`, text: `기준표 줄 ${body.isActive ? '켬' : '끔'}: ${baseBefore.label} (${baseBefore.condition})` });
+      await learnLog(req, tenantId, baseLines);
     }
     res.json({ ok: true });
   } catch (e) {
@@ -347,10 +380,14 @@ router.post('/ai-quote/corrections/:baseRowId/apply', requireStaffPermission('cr
     return;
   }
   try {
+    const corrBefore = (await listTelecrmAiQuoteBaseRowDtos(tenantId).catch(() => [])).find((r) => r.id === String(req.params.baseRowId));
     const row = await applyTelecrmAiQuoteCorrection(tenantId, String(req.params.baseRowId), amountWon);
     if (!row) {
       res.status(404).json({ error: '기준표 줄을 찾을 수 없어요.' });
       return;
+    }
+    if (corrBefore && corrBefore.amountWon !== amountWon) {
+      await learnLog(req, tenantId, [{ part: 'price', key: `base:${corrBefore.id}`, text: `기준표: ${corrBefore.label} (${corrBefore.condition}) ${wonMan(corrBefore.amountWon)} → ${wonMan(amountWon)}` }], '상담사 견적 반영');
     }
     res.json({ ok: true });
   } catch (e) {
@@ -406,7 +443,10 @@ router.put('/ai-quote/loft', requireStaffPermission('crm.settings'), async (req,
     return;
   }
   try {
-    res.json({ amountWon: await saveTelecrmAiQuoteLoftAmount(tenantId, brand, amountWon) });
+    const loftBefore = await getTelecrmAiQuoteLoftAmount(tenantId, brand).catch(() => DEFAULT_LOFT_SURCHARGE_WON);
+    const loftSaved = await saveTelecrmAiQuoteLoftAmount(tenantId, brand, amountWon);
+    if (loftBefore !== loftSaved) await learnLog(req, tenantId, [{ part: 'extra', key: 'loft', text: `복층 추가금: ${wonMan(loftBefore)} → ${loftSaved === 0 ? '더하지 않음' : wonMan(loftSaved)}` }]);
+    res.json({ amountWon: loftSaved });
   } catch (e) {
     console.error('[telecrm-ai-quote] loft save failed', e instanceof Error ? e.message : e);
     res.status(500).json({ error: '복층 추가금을 저장하지 못했어요.' });
@@ -540,6 +580,7 @@ router.post('/area/rules', requireStaffPermission('crm.settings'), async (req, r
   }
   try {
     const row = await createTelecrmAreaRule(tenantId, brandOf(req), spec);
+    await learnLog(req, tenantId, [{ part: 'explain', key: `area:${row.id}`, text: `면적 기준 새로 넣음: 「${row.summary}」` }], '말로 가르치기');
     res.status(201).json({
       rule: {
         id: row.id,
@@ -568,6 +609,10 @@ router.patch('/area/rules/:id', requireStaffPermission('crm.settings'), async (r
       res.status(404).json({ error: '면적 기준을 찾을 수 없어요.' });
       return;
     }
+    if (typeof body.isActive === 'boolean') {
+      const summary = (await prisma.telecrmAreaRule.findFirst({ where: { id: String(req.params.id), tenantId }, select: { summary: true } }).catch(() => null))?.summary ?? '';
+      await learnLog(req, tenantId, [{ part: 'explain', key: `area:${String(req.params.id)}`, text: `면적 기준 ${body.isActive ? '켬' : '끔'}: 「${summary}」` }]);
+    }
     res.json({ ok: true });
   } catch (e) {
     console.error('[telecrm-area] rule update failed', e instanceof Error ? e.message : e);
@@ -590,11 +635,13 @@ router.delete('/area/rules/:id', requireStaffPermission('crm.settings'), async (
     return;
   }
   try {
+    const goneArea = await prisma.telecrmAreaRule.findFirst({ where: { id: String(req.params.id), tenantId }, select: { summary: true } }).catch(() => null);
     const ok = await deleteTelecrmAreaRule(tenantId, String(req.params.id));
     if (!ok) {
       res.status(404).json({ error: '면적 기준을 찾을 수 없어요.' });
       return;
     }
+    if (goneArea) await learnLog(req, tenantId, [{ part: 'explain', key: `area:${String(req.params.id)}`, text: `면적 기준 지움: 「${goneArea.summary}」` }]);
     res.json({ ok: true });
   } catch (e) {
     console.error('[telecrm-area] rule delete failed', e instanceof Error ? e.message : e);
