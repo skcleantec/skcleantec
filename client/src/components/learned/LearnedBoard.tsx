@@ -76,7 +76,7 @@ export function LearnedBoard<P>({
             <table className="w-full min-w-[30rem] border-collapse text-left text-fluid-xs">
               <thead>
                 <tr className="bg-slate-50 text-fluid-2xs text-slate-500">
-                  <th scope="col" className="w-14 px-2.5 py-2 font-semibold">
+                  <th scope="col" className="w-16 whitespace-nowrap px-2.5 py-2 font-semibold">
                     구분
                   </th>
                   <th scope="col" className="px-2.5 py-2 font-semibold">
@@ -100,7 +100,7 @@ export function LearnedBoard<P>({
                     return (
                       <tr key={part} className="border-t border-slate-100">
                         <td className="px-2.5 py-2 align-top">
-                          <span className={`rounded-full px-2 py-0.5 text-fluid-2xs font-semibold ${PART_TONE[part]}`}>{PART_LABEL[part]}</span>
+                          <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-fluid-2xs font-semibold ${PART_TONE[part]}`}>{PART_LABEL[part]}</span>
                         </td>
                         <td colSpan={4} className="px-2.5 py-2 text-slate-400">
                           아직 배운 것이 없어요.{partHelp?.[part] ? ` (${partHelp[part]})` : ''}
@@ -117,7 +117,7 @@ export function LearnedBoard<P>({
                         className={`cursor-pointer border-t border-slate-100 hover:bg-blue-50 ${row.off ? 'text-slate-400' : 'text-slate-900'}`}
                       >
                         <td className="px-2.5 py-2 align-top">
-                          {i === 0 ? <span className={`rounded-full px-2 py-0.5 text-fluid-2xs font-semibold ${PART_TONE[part]}`}>{PART_LABEL[part]}</span> : null}
+                          {i === 0 ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-fluid-2xs font-semibold ${PART_TONE[part]}`}>{PART_LABEL[part]}</span> : null}
                         </td>
                         <td className="max-w-[18rem] px-2.5 py-2 align-top">
                           <button type="button" className="line-clamp-2 break-words text-left font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400" title={row.name}>
