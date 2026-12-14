@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.js';
 import { kstYmdFromDate } from '../inquiries/happyCall.helpers.js';
+import { parseOperatingCompanyConfig } from '../operating-companies/operatingCompany.schema.js';
 import {
   buildTelecrmCustomerLinks,
   type TelecrmCustomerLinkCopy,
@@ -39,7 +40,7 @@ export async function loadTelecrmCustomerLinks(
       serviceDepositAmount: true,
       serviceBalanceAmount: true,
       tenant: { select: { name: true, slug: true } },
-      operatingCompany: { select: { id: true, name: true, slug: true } },
+      operatingCompany: { select: { id: true, name: true, slug: true, config: true } },
       orderForm: {
         select: {
           token: true,
@@ -52,7 +53,7 @@ export async function loadTelecrmCustomerLinks(
           preferredTime: true,
           preferredTimeDetail: true,
           optionNote: true,
-          operatingCompany: { select: { id: true, name: true, slug: true } },
+          operatingCompany: { select: { id: true, name: true, slug: true, config: true } },
         },
       },
     },
@@ -60,7 +61,12 @@ export async function loadTelecrmCustomerLinks(
   if (!inquiry) return null;
 
   const brand = inquiry.orderForm?.operatingCompany ?? inquiry.operatingCompany;
-  const brandName = brand?.name?.trim() || inquiry.tenant.name?.trim() || '';
+  // 고객에게 보이는 브랜드 이름 — 브랜드 설정의 표시 이름이 먼저(웹 발주서 메시지와 같게)
+  const brandName =
+    (brand ? parseOperatingCompanyConfig(brand.config).branding?.displayName?.trim() : '') ||
+    brand?.name?.trim() ||
+    inquiry.tenant.name?.trim() ||
+    '';
   const brandId = brand?.id;
   const [tenantCopy, brandCopy] = await Promise.all([
     prisma.orderFormConfig.findFirst({ where: { tenantId }, select: copySelect }),

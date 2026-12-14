@@ -99,6 +99,8 @@ export function OrderIssueInlinePanel({
   const [issueLeadSource, setIssueLeadSource] = useState('');
   const [issueCollaborationMarketerId, setIssueCollaborationMarketerId] = useState('');
   const [issueOperatingCompanyId, setIssueOperatingCompanyId] = useState('');
+  /** 부르는 화면이 정해 준 브랜드 가운데 마지막으로 반영한 것 */
+  const appliedPreferredBrandRef = useRef('');
   const collaborationMarketerOptions = useCollaborationMarketerOptions(token);
   const { userId: issueUserId, userName: issueUserName, role: issueUserRole } = useAdminStaffSession();
   const pendingLinkedBrandId =
@@ -137,6 +139,14 @@ export function OrderIssueInlinePanel({
         ? preferred
         : fallback;
     if (!next) return;
+    // 부르는 화면이 정해 준 브랜드(CRM 에서 지금 일하는 브랜드)가 늦게 오거나 바뀌면 그 브랜드로 맞춘다.
+    // 예전에는 처음 잡힌 기본 브랜드가 그대로 남아, 다른 브랜드 고객에게도 기본 브랜드 이름으로 발주서가 나갔다.
+    const preferredValid = preferred && next === preferred;
+    if (preferredValid && appliedPreferredBrandRef.current !== preferred) {
+      appliedPreferredBrandRef.current = preferred;
+      setIssueOperatingCompanyId(preferred);
+      return;
+    }
     setIssueOperatingCompanyId((prev) => {
       if (prev && issueBrands.items.some((oc) => oc.operatingCompanyId === prev)) return prev;
       return next;
