@@ -1439,7 +1439,7 @@ async function hireRequest(args) {
   await dismissOverlays(tab.id, 1);
   const r = await run(tab.id, hireRequestInPage);
   if (!r || !r.ok) {
-    const why = { no_button: '이 채팅방에는 「고용 요청」 단추가 없어요(이미 요청했거나 고용이 끝난 방일 수 있어요).', disabled: '지금은 고용 요청을 보낼 수 없는 방이에요.', no_dialog: '고용 요청 확인 창이 뜨지 않았어요. 숨고 창에서 확인해 주세요.', still_open: '고용 요청을 눌렀는데 창이 닫히지 않았어요. 숨고 창에서 확인해 주세요.' }[r && r.step] || '고용 요청을 보내지 못했어요.';
+    const why = { no_button: '이 채팅방에는 「고용 요청」 단추가 없어요(이미 요청했거나 고용이 끝난 방일 수 있어요).', disabled: '지금은 고용 요청을 보낼 수 없는 방이에요.', already: '이미 고용 요청을 보낸 방이에요.', no_dialog: '고용 요청 확인 창이 뜨지 않았어요. 숨고 창에서 확인해 주세요.', still_open: '고용 요청이 보내지지 않았어요. 숨고 창에서 직접 확인해 주세요.' }[r && r.step] || '고용 요청을 보내지 못했어요.';
     throw codeErr('HIRE_REQUEST', why);
   }
   return { ok: true };
@@ -1456,10 +1456,28 @@ async function hireRequestInPage() {
     for (var i = 0; i < list.length; i++) if (visible(list[i]) && (list[i].innerText || '').replace(/\s+/g, ' ').trim() === t) return list[i];
     return null;
   }
+  // 사람이 누르는 것과 같은 순서로 누른다(화면이 그냥 click() 만으로는 반응하지 않을 때가 있다)
+  function press(el) {
+    var r = el.getBoundingClientRect();
+    var o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    try {
+      el.dispatchEvent(new PointerEvent('pointerdown', o));
+      el.dispatchEvent(new MouseEvent('mousedown', o));
+      el.dispatchEvent(new PointerEvent('pointerup', o));
+      el.dispatchEvent(new MouseEvent('mouseup', o));
+    } catch (e) {
+      /* 못 만들어도 click 은 한다 */
+    }
+    el.click();
+  }
+  function requested() {
+    return !!byText('고용 요청 중');
+  }
+  if (requested()) return { ok: false, step: 'already' };
   var open = byText('고용 요청');
   if (!open) return { ok: false, step: 'no_button' };
   if (open.disabled) return { ok: false, step: 'disabled' };
-  open.click();
+  press(open);
   var go = null;
   for (var i = 0; i < 20 && !go; i++) {
     await wait(250);
@@ -1470,12 +1488,29 @@ async function hireRequestInPage() {
     }
   }
   if (!go) return { ok: false, step: 'no_dialog' };
-  go.click();
-  for (var k = 0; k < 24; k++) {
-    await wait(250);
-    if (!byText('고용 요청하기')) return { ok: true };
+  var done = false;
+  for (var attempt = 0; attempt < 2 && !done; attempt++) {
+    await wait(800); // 창이 다 올라온 뒤에 누른다
+    var btn = byText('고용 요청하기');
+    if (!btn) { done = requested(); break; }
+    press(btn);
+    for (var k = 0; k < 16 && !done; k++) {
+      await wait(250);
+      done = requested();
+    }
   }
-  return { ok: false, step: 'still_open' };
+  if (!done) {
+    var later = byText('다음에');
+    if (later) later.click();
+    return { ok: false, step: 'still_open' };
+  }
+  // 보낸 뒤 뜨는 「서비스 일정을 등록해 주세요」 창은 닫아 둔다
+  for (var c = 0; c < 8; c++) {
+    await wait(250);
+    var close = byText('닫기');
+    if (close) { close.click(); break; }
+  }
+  return { ok: true };
 }
 
 /** 채팅방 화면에 보이는 단추·링크의 이름과 위치(위·가운데·아래)를 모은다. 읽기만 한다 */
