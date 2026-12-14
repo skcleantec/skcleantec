@@ -39,6 +39,8 @@ function saveRequestTries(map: Record<string, number>) {
   }
 }
 const RUN_KEY = 'cb_aibot_run';
+/** 숨고가 실시간으로 알려 준 메시지 한 건(확장이 옆에서 들은 것) */
+type ChatEvent = { id: string; chatId: string; from: 'c' | 'p' | 's'; name?: string | null; text?: string; kind?: string; files?: number; at?: number; capturedAt?: number };
 type InboxRow = { chatId?: string; customerName?: string | null; unreadCount?: number; previewKind?: string; messagePreview?: string | null; previewText?: string; capturedAt?: number; hiredMe?: boolean; hiredOther?: boolean; serviceRegion?: string | null };
 
 /** 수집이 제대로 되고 있는지 — 관제 화면에 그대로 보여 준다 */
@@ -58,6 +60,9 @@ export type AiBotHealth = {
   lastSyncAt: number;
   /** 목록을 못 본 채로 지난 시간(분) */
   blindMin: number;
+  /** 숨고가 실시간으로 알려 준 고객 말 수 / 그중 아직 읽어 올리지 못하고 기다리는 방 수 (-1 이면 이 PC 확장이 실시간 신호를 아직 못 듣는다) */
+  liveCustomer: number;
+  livePending: number;
   /** 진행 중인 방을 돌아가며 다시 읽어 확인한 횟수 / 진행 중인 방 수 / 그중 최근 20분 안에 확인한 방 수 */
   verified: number;
   active: number;
@@ -100,6 +105,11 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
   const [runLog, setRunLog] = useState('');
   const [health, setHealth] = useState<AiBotHealth | null>(null);
   const statsRef = useRef({ collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0, verified: 0, active: 0, fresh: 0, lastRotateAt: 0 });
+  /** 실시간 신호: 이미 처리한 메시지 / 고객 말로 센 메시지 / 진행 중인 방 번호(우리가 보낸 말은 이 방들만 다시 읽는다) */
+  const liveDoneRef = useRef<Set<string>>(new Set());
+  const liveCountedRef = useRef<Set<string>>(new Set());
+  const activeIdsRef = useRef<{ at: number; ids: Set<string> }>({ at: 0, ids: new Set() });
+  const liveRef = useRef({ customer: 0, pending: -1 });
   /** 방마다 이 창이 마지막으로 대화를 읽어 올린 때 — 진행 중인 방을 돌아가며 다시 확인하는 데 쓴다 */
   const readAtRef = useRef<Map<string, number>>(new Map());
   /** 달라서 다시 읽은 방 — 같은 방을 계속 다시 읽지 않게(10분에 한 번) */
@@ -109,7 +119,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
   const report = (state: AiBotHealth['state']) => {
     const st = statsRef.current;
     const since = st.lastListAt || startedRef.current || Date.now();
-    setHealth({ at: Date.now(), state, listCount: st.listCount, known: st.known, stale: st.stale, collected: st.collected, healed: st.healed, lastSyncAt: st.lastSyncAt, verified: st.verified, active: st.active, fresh: st.fresh, blindMin: state === 'ok' ? 0 : Math.floor((Date.now() - since) / 60000) });
+    setHealth({ at: Date.now(), state, listCount: st.listCount, known: st.known, stale: st.stale, collected: st.collected, healed: st.healed, lastSyncAt: st.lastSyncAt, verified: st.verified, active: st.active, fresh: st.fresh, liveCustomer: liveRef.current.customer, livePending: liveRef.current.pending, blindMin: state === 'ok' ? 0 : Math.floor((Date.now() - since) / 60000) });
   };
   const seenRef = useRef<Map<string, number>>(new Map());
   const startedRef = useRef(readRun(brandId));
@@ -130,6 +140,9 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       if (!on) setHealth(null);
       statsRef.current = { collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0, verified: 0, active: 0, fresh: 0, lastRotateAt: 0 };
       readAtRef.current = new Map();
+      liveDoneRef.current = new Set();
+      liveCountedRef.current = new Set();
+      liveRef.current = { customer: 0, pending: -1 };
       healRef.current = new Map();
       healCountRef.current = new Map();
     },
@@ -156,7 +169,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     tickingRef.current = true;
     againRef.current = false;
     try {
-      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; page?: string | null; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[]; chatListSnapshot?: InboxRow[] };
+      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; page?: string | null; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[]; chatListSnapshot?: InboxRow[]; chatEvents?: ChatEvent[]; chatId?: string | null; openRoom?: { chatId?: string; at?: number } | null };
       if (!st.window) {
         // 숨고 창이 닫혔으면 바로 다시 연다(봇이 켜져 있는 동안은 늘 떠 있어야 새 말을 읽는다) — 30초에 한 번만
         report('closed');
@@ -229,7 +242,48 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         if ((r.capturedAt ?? 0) < startedRef.current - 60_000) return false; // 켜기 전에 쌓인 것은 건드리지 않는다
         return (r.capturedAt ?? 0) > (seenRef.current.get(r.chatId) ?? 0); // 이 방에서 이미 읽어 올린 뒤에 온 것만
       });
-      const row = fresh[0];
+      // 2-가) 숨고가 실시간으로 알려 준 메시지 — 「안 읽음」 표시가 없어도(상담사가 보고 있거나 먼저 읽어도) 그 방을 읽어 올린다
+      //       고객 말은 모두, 우리가 보낸 말은 관제에 진행 중인 방만(자동 견적이 나간 새 방까지 다 읽지 않게)
+      let liveRow: InboxRow | null = null;
+      if (Array.isArray(st.chatEvents)) {
+        if (Date.now() - activeIdsRef.current.at > 60_000) {
+          const act = await fetchAiBotRooms(t).catch(() => null);
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)) };
+        }
+        const events = st.chatEvents.filter((e) => e && e.id && e.chatId && (e.capturedAt ?? e.at ?? 0) >= startedRef.current - 60_000);
+        for (const e of events) {
+          if (e.from === 'c' && !liveCountedRef.current.has(e.id)) {
+            liveCountedRef.current.add(e.id);
+            liveRef.current.customer++;
+          }
+        }
+        // 지금 숨고 창에 열려 있는 방의 말은 화면을 옮기지 않고 그대로 올라간다(열어 둔 방 올리기) — 여기서는 건드리지 않는다
+        if (st.page === 'chat_room' && st.chatId) {
+          for (const e of events) if (e.chatId === String(st.chatId)) liveDoneRef.current.add(e.id);
+        }
+        const todo = events.filter((e) => !liveDoneRef.current.has(e.id) && (e.from === 'c' || (e.from === 'p' && activeIdsRef.current.ids.has(e.chatId))));
+        const rooms = [...new Set(todo.map((e) => e.chatId))];
+        liveRef.current.pending = rooms.length;
+        const firstId = rooms[0];
+        if (firstId) {
+          const inOtherRoom = st.page === 'chat_room';
+          // 상담사가 다른 방을 보고 있으면 끼어들지 않는다 — 그 방에서 3분 넘게 오간 말이 없을 때만 목록으로 돌려 읽는다
+          const quietMs = Date.now() - (st.openRoom?.at ?? 0);
+          if (inOtherRoom && quietMs < 3 * 60_000) {
+            report('room');
+            setRunLog(`새 말이 온 방 ${rooms.length}개를 기다리는 중 — 숨고 창이 다른 채팅방에 있어요.`);
+          } else {
+            const mine = todo.filter((e) => e.chatId === firstId);
+            for (const e of mine) liveDoneRef.current.add(e.id);
+            const named = [...mine].reverse().find((e) => e.name)?.name ?? null;
+            liveRow = { chatId: firstId, customerName: named, capturedAt: Date.now(), unreadCount: 1, previewKind: 'message' };
+            liveRef.current.pending = rooms.length - 1;
+          }
+        }
+        if (liveDoneRef.current.size > 2000) liveDoneRef.current = new Set([...liveDoneRef.current].slice(-1000));
+        if (liveCountedRef.current.size > 2000) liveCountedRef.current = new Set([...liveCountedRef.current].slice(-1000));
+      }
+      const row = liveRow ?? fresh[0];
       if (row?.chatId) {
         // 같은 방에 쌓인 알림은 한 번 읽으면 모두 처리된 것으로 본다
         // (읽는 동안 새로 온 말은 이보다 늦게 잡히므로 다음 바퀴에 다시 읽는다)

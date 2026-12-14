@@ -2525,7 +2525,7 @@ async function sendImages(args) {
 
 // ───────────── 새 채팅 알림·안심번호 통화 감지 (ChatListWatcher · CallModalManager) ─────────────
 // 숨고 창 안에서 목록 글자만 읽는다(클릭·입력 없음). CRM 이 상태를 물을 때마다 모아 둔 것을 가져온다.
-const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null, room: null };
+const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null, room: null, ws: [] };
 let emitSeq = 0; // 새 말이 잡힐 때마다 오른다
 async function wLoad() {
   if (W.loaded) return;
@@ -2591,6 +2591,7 @@ async function watchState() {
     chatAlertCount: W.pending.length,
     chatInbox: W.store.slice().reverse(),
     openRoom: W.room || null,
+    chatEvents: Array.isArray(W.ws) ? W.ws : [],
     chatListSnapshot: W.snapshot,
     watchedChatIds: W.watchIds,
     pendingCallPhone: W.call ? W.call.phone : null,
@@ -2746,6 +2747,26 @@ async function pollWatchers(tab) {
   await wLoad();
   const mode = pageMode(tab.url);
   try {
+    // 숨고가 실시간으로 알려 주는 「메시지가 왔다」 신호 — 어느 화면에 있든(목록·방 안) 모든 방의 새 말이 잡힌다
+    if (isProSession(tab.url)) {
+      const hooked = await runSafe(tab.id, function () { return !!window.__cbWsHook; });
+      if (hooked === false) await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: 'MAIN', files: ['ws-hook.js'] }).catch(() => {});
+      const got = await runSafe(tab.id, function () {
+        var q = window.__cbWsMsgs;
+        return q && q.length ? q.splice(0, q.length) : [];
+      });
+      if (Array.isArray(got) && got.length) {
+        if (!Array.isArray(W.ws)) W.ws = [];
+        const have = new Set(W.ws.map((x) => x.id));
+        for (const e of got) {
+          if (!e || !e.id || !e.chatId || have.has(e.id)) continue;
+          have.add(e.id);
+          W.ws.push({ id: String(e.id), chatId: String(e.chatId), from: e.from === 'c' ? 'c' : e.from === 'p' ? 'p' : 's', name: e.name || null, text: String(e.text || '').slice(0, 3000), kind: String(e.kind || ''), files: Number(e.files) || 0, at: Number(e.at) || Date.now(), capturedAt: Date.now() });
+          emitSeq++;
+        }
+        if (W.ws.length > 300) W.ws = W.ws.slice(-300);
+      }
+    }
     if (mode === 'chat_list' || mode === 'chat_room') await runSafe(tab.id, watchListChangesInPage);
     if (mode === 'chat_list' || mode === 'chat_room') {
       const installed = await runSafe(tab.id, function () {

@@ -776,7 +776,7 @@ function HealthBar({ health, onBackToList }: { health: AiBotHealth; onBackToList
     <div role="status" className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-fluid-xs ring-1 ring-inset ${tone}`}>
       <span className="font-bold">{head}</span>
       <span className="tabular-nums">
-        마지막 점검 {hm(health.at)} · 진행 중인 방 {health.active}개 가운데 최근 20분 안에 다시 확인한 방 {health.fresh}개 · 새 말 읽음 {health.collected}번 · 다시 확인 {health.verified + health.healed}번 · 마지막으로 올린 때 {hm(health.lastSyncAt)}
+        {health.livePending < 0 ? '실시간 신호 없음(확장 프로그램 새 버전이 필요해요)' : `숨고가 실시간으로 알려 준 고객 말 ${health.liveCustomer}건 · 읽기를 기다리는 방 ${health.livePending}개`} · 마지막 점검 {hm(health.at)} · 진행 중인 방 {health.active}개 가운데 최근 20분 안에 다시 확인한 방 {health.fresh}개 · 새 말 읽음 {health.collected}번 · 다시 확인 {health.verified + health.healed}번 · 마지막으로 올린 때 {hm(health.lastSyncAt)}
       </span>
       {health.state === 'room' ? (
         <Button size="sm" onClick={onBackToList}>
