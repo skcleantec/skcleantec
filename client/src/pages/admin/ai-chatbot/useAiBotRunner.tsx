@@ -14,7 +14,7 @@ export function requestInfoText(r: AiBotRequestInfo | null | undefined): string 
   if (!r) return '';
   const lines: string[] = [];
   if (r.serviceType) lines.push(`서비스: ${r.serviceType}`);
-  if (r.pyeong) lines.push(`평수: ${r.pyeong}평`);
+  if (r.pyeong) lines.push(`평수: ${String(r.pyeong).replace(/\s*평$/, '')}평`);
   if (r.region) lines.push(`지역: ${r.region}`);
   if (r.preferredDate) lines.push(`희망 날짜: ${r.preferredDate}`);
   if (r.memo) lines.push(`요청서 내용:\n${r.memo}`);
