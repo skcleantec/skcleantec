@@ -34,8 +34,10 @@ export async function fetchAiChatbotSettings(token: string): Promise<{ settings:
   return { settings: sanitizeAiChatbotSettings(j.settings), canEdit: j.canEdit === true };
 }
 
-export async function saveAiChatbotSettings(token: string, settings: AiChatbotSettings): Promise<AiChatbotSettings> {
-  const res = await fetch(`${API}/settings`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify({ settings }) });
+/** 학습 기록에 함께 남길 것 — 어디서 바꿨는지, 사람이 시킨 말 */
+export type AiBotLearnMeta = { source: string; instruction?: string };
+export async function saveAiChatbotSettings(token: string, settings: AiChatbotSettings, learn?: AiBotLearnMeta): Promise<AiChatbotSettings> {
+  const res = await fetch(`${API}/settings`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify({ settings, ...(learn ? { learn } : {}) }) });
   if (!res.ok) await fail(res, '설정을 저장하지 못했어요.');
   return sanitizeAiChatbotSettings(((await res.json()) as { settings?: unknown }).settings);
 }
@@ -310,4 +312,11 @@ export async function fetchAiBotHistoryRoom(token: string, id: string): Promise<
 /** 초안 평가 — 평가한 답은 봇이 본보기로 배운다 */
 export async function reviewAiBotDraft(token: string, id: string, verdict: 'good' | 'fixed' | 'clear' | 'skip', text?: string, note?: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/drafts/${id}/review`, { method: 'POST', headers: auth(token), body: JSON.stringify({ verdict, text, note }) }), '평가를 남기지 못했어요.');
+}
+
+/** 학습 기록 한 번 — 무엇이 어떻게 바뀌었는지 */
+export type AiBotLearnLine = { part: 'price' | 'extra' | 'explain'; key: string; text: string };
+export type AiBotLearnLog = { id: string; userName: string | null; source: string; instruction: string | null; lines: AiBotLearnLine[]; createdAt: string };
+export async function fetchAiBotLearnLog(token: string, operatingCompanyId: string): Promise<{ items: AiBotLearnLog[] }> {
+  return jsonOrThrow(await fetch(`${API}/learn-log?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '학습 기록을 불러오지 못했어요.');
 }

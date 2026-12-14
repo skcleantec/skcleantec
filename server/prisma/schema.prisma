@@ -6911,6 +6911,25 @@ model AiChatbotCompareItem {
 }
 
 /// AI 상담봇이 쓴 답 초안 — 사람이 확인해 보내거나(1단계) 봇이 바로 보낸다(나중 단계)
+/// AI 상담봇 학습 기록 — 가르칠 때마다 무엇이 어떻게 바뀌었는지 (가격·추가·설명)
+model AiChatbotLearnLog {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  operatingCompanyId String?  @map("operating_company_id")
+  userId             String?  @map("user_id")
+  userName           String?  @map("user_name") @db.VarChar(120)
+  /// 말로 가르치기 · 학습 내용 · 설정 화면
+  source             String   @default("설정 화면") @db.VarChar(30)
+  /// 사람이 시킨 말(있을 때)
+  instruction        String?  @db.Text
+  /// [{part: price|extra|explain, key, text}]
+  lines              Json
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, operatingCompanyId, createdAt])
+  @@map("ai_chatbot_learn_logs")
+}
+
 model AiChatbotDraft {
   id                 String    @id @default(uuid())
   tenantId           String    @map("tenant_id")

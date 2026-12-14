@@ -14,6 +14,8 @@ import {
   maskPhonesInText,
   sanitizeAiChatbotSettings,
   type AiChatbotDocKind,
+  type AiChatbotBrandSettings,
+  type AiChatbotSettings,
 } from '../../lib/aiChatbot.js';
 
 /**
@@ -68,14 +70,100 @@ router.put('/settings', async (req, res) => {
     return;
   }
   const settings = sanitizeAiChatbotSettings(req.body?.settings);
+  let before: AiChatbotSettings | null = null;
   // 아직 상담 엔진이 없다 — 켜 두어도 고객에게 아무것도 나가지 않는다(단계 값만 저장)
   await prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    before = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
     const cfg = { ...((t?.config ?? {}) as Record<string, unknown>), [KEY]: settings };
     await tx.tenant.update({ where: { id: tenantId }, data: { config: cfg as Prisma.InputJsonValue } });
   });
+  // 배운 것(가격·추가·설명)이 바뀌었으면 학습 기록에 남긴다 — 기록을 못 남겨도 저장은 된 것으로 본다
+  try {
+    const learn = (req.body?.learn ?? {}) as { source?: unknown; instruction?: unknown };
+    const source = typeof learn.source === 'string' && learn.source.trim() ? learn.source.trim().slice(0, 30) : '설정 화면';
+    const instruction = typeof learn.instruction === 'string' && learn.instruction.trim() ? maskPhones(learn.instruction.trim()).slice(0, 2000) : null;
+    const user = userOf(req);
+    const me = user.userId ? await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null) : null;
+    const old = before as AiChatbotSettings | null;
+    for (const [bid, next] of Object.entries(settings.brands)) {
+      const lines = learnDiffLines(old?.brands[bid] ?? DEFAULT_AI_CHATBOT_BRAND, next);
+      if (!lines.length) continue;
+      await prisma.aiChatbotLearnLog.create({
+        data: { tenantId, operatingCompanyId: bid, userId: user.userId ?? null, userName: me?.name?.trim().slice(0, 120) || null, source, instruction, lines: lines as unknown as Prisma.InputJsonValue },
+      });
+    }
+  } catch (e) {
+    console.error('[ai-chatbot] learn log failed', e instanceof Error ? e.message : e);
+  }
   res.json({ settings, canEdit: true });
 });
+
+/** 학습 기록 — 가르칠 때마다 무엇이 어떻게 바뀌었는지 (새것부터) */
+router.get('/learn-log', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const brandId = typeof req.query.operatingCompanyId === 'string' ? req.query.operatingCompanyId : '';
+  const items = await prisma.aiChatbotLearnLog.findMany({
+    where: { tenantId, ...(brandId ? { operatingCompanyId: brandId } : {}) },
+    orderBy: { createdAt: 'desc' },
+    take: 150,
+    select: { id: true, userName: true, source: true, instruction: true, lines: true, createdAt: true },
+  });
+  res.json({ items });
+});
+
+type LearnLine = { part: 'price' | 'extra' | 'explain'; key: string; text: string };
+const wonText = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+/** 배운 것(가격·추가·설명)이 어떻게 바뀌었는지 — 「이전 → 지금」 줄들 */
+function learnDiffLines(a: AiChatbotBrandSettings, b: AiChatbotBrandSettings): LearnLine[] {
+  const out: LearnLine[] = [];
+  const cut = (t: string, n = 160) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  // 가격: 페이백, 금액표
+  const pb = (p: AiChatbotBrandSettings['pricing']) => (p.payback > 0 ? `${wonText(p.payback)}${p.paybackWhen ? ` (${p.paybackWhen})` : ''}` : '안내하지 않음');
+  if (pb(a.pricing) !== pb(b.pricing)) out.push({ part: 'price', key: 'payback', text: `리뷰 페이백: ${pb(a.pricing)} → ${pb(b.pricing)}` });
+  const rowKey = (label: string) => `row:${label.replace(/\s+/g, '')}`;
+  const oldRows = new Map(a.pricing.rows.map((r) => [rowKey(r.label), r]));
+  const newRows = new Map(b.pricing.rows.map((r) => [rowKey(r.label), r]));
+  for (const [k, r] of newRows) {
+    const o = oldRows.get(k);
+    if (!o) out.push({ part: 'price', key: k, text: `견적 금액 새로 넣음: ${r.label} = ${wonText(r.price)}` });
+    else if (o.price !== r.price) out.push({ part: 'price', key: k, text: `견적 금액: ${r.label} ${wonText(o.price)} → ${wonText(r.price)}` });
+  }
+  for (const [k, o] of oldRows) if (!newRows.has(k)) out.push({ part: 'price', key: k, text: `견적 금액에서 뺌: ${o.label} (${wonText(o.price)})` });
+  // 추가: 추가 금액
+  const ex = (x: { when: string; amount: number; on: boolean }) => `${x.when} ${x.amount >= 0 ? '+' : '−'}${wonText(Math.abs(x.amount))}${x.on ? '' : ' (꺼짐)'}`;
+  const oldEx = new Map(a.pricing.extras.map((x) => [x.id, x]));
+  const newEx = new Map(b.pricing.extras.map((x) => [x.id, x]));
+  for (const [id, x] of newEx) {
+    const o = oldEx.get(id);
+    if (!o) out.push({ part: 'extra', key: `extra:${id}`, text: `추가 금액 새로 넣음: ${ex(x)}` });
+    else if (ex(o) !== ex(x)) out.push({ part: 'extra', key: `extra:${id}`, text: `추가 금액: ${ex(o)} → ${ex(x)}` });
+  }
+  for (const [id, o] of oldEx) if (!newEx.has(id)) out.push({ part: 'extra', key: `extra:${id}`, text: `추가 금액에서 뺌: ${ex(o)}` });
+  // 설명: 규칙, 가르친 것, 계산 메모
+  const oldRules = new Map(a.rules.map((r) => [r.id, r]));
+  const newRules = new Map(b.rules.map((r) => [r.id, r]));
+  for (const [id, r] of newRules) {
+    const o = oldRules.get(id);
+    if (!o) out.push({ part: 'explain', key: `rule:${id}`, text: `규칙 새로 넣음: ${r.title} — ${cut(r.body)}` });
+    else {
+      if (o.title !== r.title || o.body !== r.body) out.push({ part: 'explain', key: `rule:${id}`, text: `규칙 고침: 「${o.title} — ${cut(o.body)}」 → 「${r.title} — ${cut(r.body)}」` });
+      if (o.on !== r.on) out.push({ part: 'explain', key: `rule:${id}`, text: `규칙 ${r.on ? '켬' : '끔'}: ${r.title}` });
+    }
+  }
+  for (const [id, o] of oldRules) if (!newRules.has(id)) out.push({ part: 'explain', key: `rule:${id}`, text: `규칙 뺌: ${o.title}` });
+  const oldNotes = new Map(a.notes.map((n) => [n.id, n]));
+  const newNotes = new Map(b.notes.map((n) => [n.id, n]));
+  for (const [id, n] of newNotes) {
+    const o = oldNotes.get(id);
+    if (!o) out.push({ part: 'explain', key: `note:${id}`, text: `가르친 것 새로 넣음: ${cut(n.text)}` });
+    else if (o.text !== n.text) out.push({ part: 'explain', key: `note:${id}`, text: `가르친 것 고침: 「${cut(o.text)}」 → 「${cut(n.text)}」` });
+  }
+  for (const [id, o] of oldNotes) if (!newNotes.has(id)) out.push({ part: 'explain', key: `note:${id}`, text: `가르친 것 뺌: ${cut(o.text)}` });
+  if ((a.pricing.memo ?? '') !== (b.pricing.memo ?? '')) out.push({ part: 'explain', key: 'memo', text: `계산 메모: 「${cut(a.pricing.memo || '(없음)')}」 → 「${cut(b.pricing.memo || '(없음)')}」` });
+  return out.slice(0, 60);
+}
 
 router.get('/knowledge', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);

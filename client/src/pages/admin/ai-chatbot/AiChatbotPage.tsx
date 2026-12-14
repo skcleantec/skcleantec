@@ -16,11 +16,12 @@ import { AiBotCompare } from './AiBotCompare';
 import { AiBotControl } from './AiBotControl';
 import { useAiBotRunner } from './useAiBotRunner';
 import { AiBotTeach } from './AiBotTeach';
+import { AiBotLearned } from './AiBotLearned';
 import { AiBotHistory } from './AiBotHistory';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
-type View = 'dashboard' | 'control' | 'schedule' | 'knowledge' | 'rules' | 'compare' | 'practice' | 'logs' | 'results';
+type View = 'dashboard' | 'control' | 'schedule' | 'knowledge' | 'rules' | 'learned' | 'compare' | 'practice' | 'logs' | 'results';
 const NAV: { group: string; items: { view: View; label: string; soon?: string }[] }[] = [
   {
     group: '운영',
@@ -35,6 +36,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
     items: [
       { view: 'knowledge', label: '학습 자료' },
       { view: 'rules', label: '응대 규칙' },
+      { view: 'learned', label: '학습 내용' },
     ],
   },
   {
@@ -112,11 +114,11 @@ export function AiChatbotPage() {
     };
   }, []);
 
-  const save = useCallback(async (next: AiChatbotSettings, doneMessage?: string): Promise<boolean> => {
+  const save = useCallback(async (next: AiChatbotSettings, doneMessage?: string, learn?: { source: string; instruction?: string }): Promise<boolean> => {
     const t = getToken();
     if (!t) return false;
     try {
-      const saved = await saveAiChatbotSettings(t, next);
+      const saved = await saveAiChatbotSettings(t, next, learn);
       setSettings(saved);
       toast.success(doneMessage ?? '저장했어요.');
       return true;
@@ -137,7 +139,7 @@ export function AiChatbotPage() {
       brandName,
       brand,
       canEdit,
-      saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage),
+      saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage, learn),
       saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),
     [settings, brandId, brandName, brand, canEdit, save],
@@ -247,6 +249,8 @@ export function AiChatbotPage() {
           <AiBotSchedule ctx={ctx} />
         ) : view === 'rules' ? (
           <AiBotRules ctx={ctx} />
+        ) : view === 'learned' ? (
+          <AiBotLearned ctx={ctx} />
         ) : view === 'control' ? (
           <AiBotControl ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
         ) : view === 'logs' ? (

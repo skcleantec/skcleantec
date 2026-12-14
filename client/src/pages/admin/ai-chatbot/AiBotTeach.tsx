@@ -63,7 +63,9 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
     if (!m?.changes || m.state || busy) return;
     if (apply) {
       setBusy(true);
-      const ok = await saveBrand(applyAiChatbotChanges(brand, m.changes), `${brandName} 설정에 적용했어요.`);
+      // 이 변경을 시킨 말(바로 앞의 내 말)을 학습 기록에 같이 남긴다
+      const said = [...msgs.slice(0, i)].reverse().find((x) => x.role === 'user')?.text;
+      const ok = await saveBrand(applyAiChatbotChanges(brand, m.changes), `${brandName} 설정에 적용했어요.`, { source: '말로 가르치기', instruction: said });
       setBusy(false);
       if (!ok) return;
     }
