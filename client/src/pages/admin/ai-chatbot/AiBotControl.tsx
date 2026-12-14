@@ -518,7 +518,8 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
                 </div>
                 <textarea
                   id="aibot-room-reply"
-                  rows={4}
+                  // 초안이 길어도 끝까지 한눈에 보이게 글 길이에 맞춰 칸을 키운다
+                  rows={Math.min(16, Math.max(4, text.split('\n').reduce((n, line) => n + 1 + Math.floor(line.length / 34), 0)))}
                   maxLength={2000}
                   value={text}
                   onChange={(e) => {

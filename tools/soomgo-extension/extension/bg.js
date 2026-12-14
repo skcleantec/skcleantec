@@ -821,6 +821,29 @@ function transcriptInPage() {
       if (tm) { time = tm[1]; continue; }
       lines.push(ln);
     }
+    // 긴 글은 숨고가 「전체보기」로 접어 보여 준다 — 화면에는 잘린 글만 있으므로, 숨고가 들고 있는 원래 글을 쓴다
+    var hasMore = false;
+    for (var m = lines.length - 1; m >= 0; m--) {
+      if (lines[m] === '전체보기') {
+        hasMore = true;
+        lines.splice(m, 1);
+      }
+    }
+    if (hasMore) {
+      try {
+        var bubbles = li.querySelectorAll('.message-bubble');
+        for (var b = 0; b < bubbles.length; b++) {
+          var vm = bubbles[b].__vue__;
+          var fullText = vm && vm.message && typeof vm.message.message === 'string' ? vm.message.message : '';
+          if (fullText && fullText.length >= lines.join('\n').length - 20) {
+            lines = fullText.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+            break;
+          }
+        }
+      } catch (e) {
+        /* 원래 글을 못 찾으면 화면에 보이는 데까지만 */
+      }
+    }
     var imgEls = li.querySelectorAll('.image-grid-section img, .group-message img, img.chat-image');
     var imgs = imgEls.length;
     var imgUrls = [];

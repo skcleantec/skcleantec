@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   AI_CHATBOT_WORK_STAGE_SHORT,
   DEFAULT_AI_CHATBOT_BRAND,
@@ -152,10 +152,22 @@ export function StageLegend() {
 /** 대화 한 줄 — 글과 사진. 사진이 있으면 「[사진 N장]」 글 대신 작은 그림을 보여 준다(누르면 크게) */
 export function TurnBubble({ text, images, mine, clip = 800 }: { text: string; images?: string[]; mine: boolean; clip?: number }) {
   const pics = images ?? [];
-  const body = (pics.length ? text.replace(/\n?\[사진 \d+장\]$/, '') : text).trim();
+  const [full, setFull] = useState(false);
+  // 예전에 읽은 대화에는 숨고의 「전체보기」 글자가 끝에 남아 있다 — 누를 수 없는 글자라 지운다
+  const body = (pics.length ? text.replace(/\n?\[사진 \d+장\]$/, '') : text).replace(/\n전체보기$/, '').trim();
+  const long = body.length > clip;
   return (
     <>
-      {body ? <p className={`whitespace-pre-wrap rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${mine ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>{body.length > clip ? `${body.slice(0, clip)}…` : body}</p> : null}
+      {body ? (
+        <p className={`whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${mine ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
+          {long && !full ? `${body.slice(0, clip)}…` : body}
+          {long ? (
+            <button type="button" onClick={() => setFull((v) => !v)} className={`ml-1 font-bold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${mine ? 'text-slate-200' : 'text-blue-800'}`}>
+              {full ? '접기' : '전체보기'}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {pics.length ? (
         <div className={`grid max-w-[16rem] gap-1 ${pics.length === 1 ? 'grid-cols-1' : pics.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
           {pics.map((u, i) => (
