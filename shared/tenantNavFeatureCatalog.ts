@@ -96,6 +96,13 @@ export const TENANT_NAV_FEATURE_CATALOG: TenantNavFeatureCategory[] = [
     rows: [{ label: '메시지', path: '/admin/messages', moduleId: 'core_messages' }],
   },
   {
+    id: 'ai-chatbot',
+    label: 'AI 상담봇',
+    subtitle: 'GNB · AI 상담봇 (ADMIN · 텔레CRM을 쓰는 업체)',
+    adminOnly: true,
+    rows: [{ label: 'AI 상담봇', path: '/admin/ai-chatbot', moduleId: 'mod_ai_chatbot' }],
+  },
+  {
     id: 'team-leaders',
     label: '관리자 전용',
     subtitle: 'GNB · 관리자 전용 (ADMIN)',

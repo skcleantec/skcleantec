@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
@@ -175,7 +175,7 @@ export function AiChatbotPage() {
           </span>
           <span className="flex min-w-0 flex-col">
             <span className="text-fluid-sm font-bold text-slate-900">AI 상담봇</span>
-            <span className="text-fluid-2xs text-slate-500">관리자 전용</span>
+            <span className="text-fluid-2xs text-slate-500">고객 채팅 응대</span>
           </span>
         </div>
         <div className="flex gap-4 overflow-x-auto lg:flex-col lg:gap-4">
@@ -200,9 +200,6 @@ export function AiChatbotPage() {
             </div>
           ))}
         </div>
-        <Link to="/admin/team-leaders" className="mt-3 hidden px-2.5 py-2 text-fluid-xs text-slate-500 hover:text-slate-900 lg:block">
-          ‹ 관리자 전용으로
-        </Link>
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col gap-4 lg:max-w-[1120px]">

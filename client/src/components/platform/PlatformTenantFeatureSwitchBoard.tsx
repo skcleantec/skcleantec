@@ -29,6 +29,7 @@ const MODULE_GROUP: Record<string, GroupId> = {
   mod_cashbill: 'customer',
   mod_landing_inquiry: 'customer',
   mod_telecrm: 'customer',
+  mod_ai_chatbot: 'customer',
   mod_crew: 'field',
   mod_team_stats: 'field',
   mod_inspection: 'field',
@@ -45,6 +46,7 @@ const MODULE_HINT: Record<string, string> = {
   mod_ai_dispatch: '접수 AI 미리 배정',
   mod_crew: '팀원(크루) 현장 앱',
   mod_telecrm: '텔레CRM 화면 · 모든 플랜 별도 옵션',
+  mod_ai_chatbot: '상단 「AI 상담봇」 메뉴 · 텔레CRM을 켠 업체만 · 별도 옵션',
 };
 
 const MODULE_LABEL: Record<string, string> = {

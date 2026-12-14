@@ -581,9 +581,11 @@ function App() {
             path="ai-chatbot"
             element={
               <FeatureGate module="mod_telecrm">
-                <SuspensePage>
-                  <AiChatbotPage />
-                </SuspensePage>
+                <FeatureGate module="mod_ai_chatbot">
+                  <SuspensePage>
+                    <AiChatbotPage />
+                  </SuspensePage>
+                </FeatureGate>
               </FeatureGate>
             }
           />

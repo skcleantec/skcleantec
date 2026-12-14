@@ -18,6 +18,7 @@ export type AdminNavId =
   | 'team-leaders'
   | 'advertising'
   | 'messages'
+  | 'ai-chatbot'
   | 'my-ledger';
 
 export type AdminNavContext = {
@@ -45,6 +46,11 @@ export function canShowAdminNavItem(id: AdminNavId, ctx: AdminNavContext | boole
 
   const d = ADMIN_NAV_DEF[id];
   if (d.adminOnly && !isAdmin && role !== 'ADMIN') return false;
+
+  // AI 상담봇: 텔레CRM 을 쓰면서 플랫폼이 켜 준 업체의 관리자만 (기능 목록을 받기 전에는 숨긴다)
+  if (id === 'ai-chatbot') {
+    return Boolean(enabledModules && hasFeature(enabledModules, 'mod_telecrm') && hasFeature(enabledModules, 'mod_ai_chatbot'));
+  }
 
   if (role === 'MARKETER' && permissions) {
     if (!canShowAdminGnbItem(id as PermissionNavId, role, permissions)) return false;
@@ -85,6 +91,8 @@ export const ADMIN_NAV_DEF: Record<
   'team-leaders': { to: '/admin/team-leaders', label: '관리자 전용', adminOnly: true },
   advertising: { to: '/admin/advertising', label: '광고비' },
   messages: { to: '/admin/messages', label: '메시지' },
+  /** 텔레CRM + 플랫폼에서 켠 업체의 관리자만 */
+  'ai-chatbot': { to: '/admin/ai-chatbot', label: 'AI 상담봇', adminOnly: true },
 };
 
 const STORAGE_ADMIN = 'sk_admin_nav_order_v1_admin';
@@ -99,6 +107,7 @@ export const DEFAULT_ADMIN_NAV_ORDER: AdminNavId[] = [
   'team-leaders',
   'advertising',
   'messages',
+  'ai-chatbot',
 ];
 
 /** 관리자 전용 메뉴 제외 — 마케터 등 */

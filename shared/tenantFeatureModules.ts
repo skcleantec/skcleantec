@@ -131,6 +131,12 @@ export const TENANT_FEATURE_MODULES = {
     defaultOn: false,
     upsellDescription: '일정에 맞춰 팀을 미리 제안합니다.',
   },
+  mod_ai_chatbot: {
+    label: 'AI 상담봇',
+    tier: 'premium' as const,
+    defaultOn: false,
+    upsellDescription: '숨고 등 고객 채팅을 AI 상담봇이 응대합니다. 텔레CRM을 쓰는 업체에 플랫폼에서 따로 켭니다.',
+  },
   mod_bank_deposit: {
     label: '입금 확인',
     tier: 'standard' as const,
@@ -225,6 +231,7 @@ export const ADMIN_NAV_MODULE_MAP = {
   messages: 'core_messages',
   'db-marketplace': 'mod_db_marketplace',
   telecrm: 'mod_telecrm',
+  'ai-chatbot': 'mod_ai_chatbot',
 } as const satisfies Record<string, TenantFeatureModuleId | null>;
 
 export type AdminNavFeatureId = keyof typeof ADMIN_NAV_MODULE_MAP;

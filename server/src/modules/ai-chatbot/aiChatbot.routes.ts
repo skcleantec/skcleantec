@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
+import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { createHash } from 'node:crypto';
 import { anthropicKey, buildSystemPrompt, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
@@ -20,6 +21,14 @@ import {
  * 보기는 텔레CRM 을 쓰는 직원 모두, 바꾸기는 관리자만. (/api/telecrm/ai-chatbot)
  */
 const router = Router();
+
+// 플랫폼에서 AI 상담봇을 켜 준 업체만 쓴다(텔레CRM 은 이 경로 앞에서 이미 확인).
+// 「누가 보냈는지 적어 두기」는 CRM 을 쓰는 직원 누구나 부르므로 예외.
+const requireAiChatbot = requireFeature('mod_ai_chatbot');
+router.use((req, res, next) => {
+  if (req.path === '/sent-log') return next();
+  return requireAiChatbot(req, res, next);
+});
 const KEY = 'aiChatbot';
 
 /** 관제 화면·봇을 돌리는 PC 에 「바뀌었다」고 바로 알린다 (rooms 대화·초안 · outbox 보낼 글) */
