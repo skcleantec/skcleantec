@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { checkAiBotRooms, claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { checkAiBotRooms, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -58,6 +58,10 @@ export type AiBotHealth = {
   lastSyncAt: number;
   /** 목록을 못 본 채로 지난 시간(분) */
   blindMin: number;
+  /** 진행 중인 방을 돌아가며 다시 읽어 확인한 횟수 / 진행 중인 방 수 / 그중 최근 20분 안에 확인한 방 수 */
+  verified: number;
+  active: number;
+  fresh: number;
 };
 
 export type AiBotRunner = {
@@ -95,7 +99,9 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
   const [running, setRun] = useState(() => readRun(brandId) > 0);
   const [runLog, setRunLog] = useState('');
   const [health, setHealth] = useState<AiBotHealth | null>(null);
-  const statsRef = useRef({ collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0 });
+  const statsRef = useRef({ collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0, verified: 0, active: 0, fresh: 0, lastRotateAt: 0 });
+  /** 방마다 이 창이 마지막으로 대화를 읽어 올린 때 — 진행 중인 방을 돌아가며 다시 확인하는 데 쓴다 */
+  const readAtRef = useRef<Map<string, number>>(new Map());
   /** 달라서 다시 읽은 방 — 같은 방을 계속 다시 읽지 않게(10분에 한 번) */
   const healRef = useRef<Map<string, number>>(new Map());
   /** 다시 읽어도 계속 「다르다」고 나오는 방(목록 글이 견줄 수 없는 모양) — 두 번 해 보고 6시간 쉰다 */
@@ -103,7 +109,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
   const report = (state: AiBotHealth['state']) => {
     const st = statsRef.current;
     const since = st.lastListAt || startedRef.current || Date.now();
-    setHealth({ at: Date.now(), state, listCount: st.listCount, known: st.known, stale: st.stale, collected: st.collected, healed: st.healed, lastSyncAt: st.lastSyncAt, blindMin: state === 'ok' ? 0 : Math.floor((Date.now() - since) / 60000) });
+    setHealth({ at: Date.now(), state, listCount: st.listCount, known: st.known, stale: st.stale, collected: st.collected, healed: st.healed, lastSyncAt: st.lastSyncAt, verified: st.verified, active: st.active, fresh: st.fresh, blindMin: state === 'ok' ? 0 : Math.floor((Date.now() - since) / 60000) });
   };
   const seenRef = useRef<Map<string, number>>(new Map());
   const startedRef = useRef(readRun(brandId));
@@ -122,7 +128,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       setRun(on);
       if (!on) setRunLog('');
       if (!on) setHealth(null);
-      statsRef.current = { collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0 };
+      statsRef.current = { collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0, verified: 0, active: 0, fresh: 0, lastRotateAt: 0 };
+      readAtRef.current = new Map();
       healRef.current = new Map();
       healCountRef.current = new Map();
     },
@@ -252,6 +259,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         });
         statsRef.current.collected++;
         statsRef.current.lastSyncAt = Date.now();
+        readAtRef.current.set(row.chatId, Date.now());
         report(onList ? 'ok' : 'room');
         againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
         return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
@@ -290,6 +298,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
                 });
                 statsRef.current.healed++;
                 statsRef.current.lastSyncAt = Date.now();
+                readAtRef.current.set(target, Date.now());
                 statsRef.current.stale = Math.max(0, chk.stale.length - 1);
               }
               report('ok');
@@ -297,6 +306,35 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
               return setRunLog('관제와 달랐던 방을 다시 읽어 맞췄어요.');
             }
           }
+        }
+      }
+      // 2.6) 돌아가며 확인 — 진행 중인 방을 3분에 하나씩 다시 읽어, 관제에 저장된 대화가 숨고와 같은지 맞춘다
+      //      (목록 위쪽에 안 보이는 방, 다른 PC 에서 답한 방도 20분 안에는 한 번씩 확인된다)
+      if (onList && Date.now() - statsRef.current.lastRotateAt > 3 * 60_000) {
+        const active = (await fetchAiBotRooms(t).catch(() => ({ items: [] }))).items.filter((r) => r.channel === 'soomgo' && r.operatingCompanyId === brandId);
+        const now = Date.now();
+        const VERIFY_MS = 20 * 60_000;
+        statsRef.current.active = active.length;
+        statsRef.current.fresh = active.filter((r) => now - (readAtRef.current.get(r.chatId) ?? 0) < VERIFY_MS).length;
+        const due = active.filter((r) => now - (readAtRef.current.get(r.chatId) ?? 0) >= VERIFY_MS).sort((a, b) => (readAtRef.current.get(a.chatId) ?? 0) - (readAtRef.current.get(b.chatId) ?? 0))[0];
+        if (due) {
+          statsRef.current.lastRotateAt = now;
+          readAtRef.current.set(due.chatId, now);
+          setRunLog('진행 중인 방을 다시 확인하는 중…');
+          const tr = await soomgoExtRequest('learnReadTranscript', { chatId: due.chatId }, 90000);
+          await soomgoExtRequest('backToList', null, 30000);
+          if (tr.ok) {
+            const data = tr as unknown as { hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
+            const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+            if (messages.length) {
+              await syncAiBotRoom(t, { operatingCompanyId: brandId, chatId: due.chatId, customerName: null, hiredOther: Boolean(data.hiredOther), messages });
+              statsRef.current.verified++;
+              statsRef.current.fresh = Math.min(active.length, statsRef.current.fresh + 1);
+              statsRef.current.lastSyncAt = Date.now();
+            }
+          }
+          report('ok');
+          return setRunLog('진행 중인 방 하나를 다시 확인했어요.');
         }
       }
       report(onList ? 'ok' : 'room');
