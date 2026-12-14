@@ -51,7 +51,7 @@ export function CrmColumn({
       </div>
       <div
         className={`min-h-0 flex-1 bg-gradient-to-b from-white to-slate-50/40 p-2.5 ${
-          disableBodyScroll ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+          disableBodyScroll ? 'flex flex-col overflow-x-hidden overflow-y-auto' : 'overflow-y-auto'
         } ${bodyClassName}`}
       >
         {children}
