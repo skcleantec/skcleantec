@@ -2,6 +2,8 @@
 # 새 버전 내기: manifest 버전을 올린 뒤 실행 → dist 만들기 → staging 푸시 → jsDelivr 캐시 비우기
 set -euo pipefail
 cd "$(dirname "$0")"
+# 숨고 요청 정보 갖고오기는 고정 코드 — 승인 없이 바뀌었으면 배포하지 않는다
+node ../soomgo-request-lock/lock.mjs
 ./build-dist.sh
 cd ../..
 git add -A tools/soomgo-extension

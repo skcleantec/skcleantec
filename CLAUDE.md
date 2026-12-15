@@ -37,6 +37,10 @@ server/src/      → 읽기 전용. 절대 수정하지 않는다.
 
 ---
 
+> **고정 코드:** 숨고 「고객 요청 정보 갖고오기」(확장 `parse.js`·요청서 읽기 함수, `shared/soomgoRequestCheck.ts`, `client/src/utils/crmSoomgoImport.ts`)는 개발 작업 중에도 표마왕 승인 없이 바꾸지 않는다. 상세: `.cursor/rules/soomgo-request-import-frozen.mdc` · 점검: `node tools/soomgo-request-lock/lock.mjs`
+
+---
+
 ## 가이드 파일 위치 (수정 가능한 유일한 파일들)
 
 | 파일 | 용도 |

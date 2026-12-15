@@ -142,6 +142,7 @@ import {
 } from '../../../utils/crmMisoImport';
 import type { MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
 import { applySoomgoQuotePlaceholdersToSteps } from '@shared/telecrmSoomgoQuotePlaceholders';
+import { checkSoomgoRequest, soomgoCheckBannerLines } from '@shared/soomgoRequestCheck';
 import { resolveTelecrmSoomgoQuoteAutoMessageForSend } from '../../../api/telecrmSoomgoMessagePresets';
 import { BRIDGE_INQUIRY_LEAD_SOURCE_LABEL } from '@shared/inquiryLeadSourceDefaults';
 import { useCrmConsultationQuote } from '../../../hooks/useCrmConsultationQuote';
@@ -1464,7 +1465,11 @@ export function CrmPage() {
   );
 
   const handleSoomgoImport = useCallback(
-    (data: SoomgoExtractedChat) => {
+    (extracted: SoomgoExtractedChat) => {
+      // 갖고온 값을 요청서 메모(질문·답 전체)와 맞춰 본다 — 메모가 원본, 다르면 메모 기준으로 고친다
+      const requestCheck = checkSoomgoRequest(extracted);
+      const data = requestCheck.data;
+      const checkLines = soomgoCheckBannerLines(requestCheck);
       work.noteLoad('soomgo');
       intakeOriginRef.current = 'soomgo';
       if (data.chatId?.trim()) rememberIntakeChat('soomgo', data.chatId.trim());
@@ -1492,9 +1497,12 @@ export function CrmPage() {
         };
         const summary = summarizeSoomgoImport(data);
         setSoomgoImportBanner(
-          summary.lines.length > 0
-            ? `부재·보류 + 숨고\n${summary.lines.join('\n')}`
-            : '숨고에서 가져온 추가 필드를 반영했습니다.',
+          [
+            summary.lines.length > 0
+              ? `부재·보류 + 숨고\n${summary.lines.join('\n')}`
+              : '숨고에서 가져온 추가 필드를 반영했습니다.',
+            ...checkLines,
+          ].join('\n'),
         );
         setIntakeStructure({
           roomCount: merged.roomCount,
@@ -1555,7 +1563,7 @@ export function CrmPage() {
       setPyeong('');
       setMode('new');
       setIntakeKind(intakeDefaults.kind);
-      setSoomgoImportBanner(summary.lines.join('\n'));
+      setSoomgoImportBanner([...summary.lines, ...checkLines].join('\n'));
       setSoomgoImportFlashKey((k) => k + 1);
       setSoomgoHiredOther(data.hiredOther === true);
       setInitialFormDraft({
