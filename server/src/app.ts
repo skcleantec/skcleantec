@@ -131,6 +131,7 @@ import teamLeaderTrainingAdminRoutes from './modules/team-leader-training/teamLe
 import teamLeaderTrainingPublicRoutes from './modules/team-leader-training/teamLeaderTraining.public.routes.js';
 import marketerPermissionsRoutes from './modules/marketer-permissions/marketerPermissions.routes.js';
 import { telecrmRoutes } from './modules/telecrm/telecrm.routes.js';
+import { aiChatbotTelegramRouter } from './modules/ai-chatbot/aiChatbotTelegram.js';
 import { getSoomgoBridgeManifest } from './modules/telecrm/soomgoBridgeManifest.js';
 import { getMisoBridgeManifest } from './modules/telecrm/misoBridgeManifest.js';
 import { getSoomgoAutomationManifest } from './modules/telecrm/soomgoAutomationManifest.js';
@@ -270,6 +271,7 @@ app.use('/api/admin/team-leader-training', teamLeaderTrainingAdminRoutes);
 app.use('/api/public', teamLeaderTrainingPublicRoutes);
 app.use('/api/e-contract', eContractPublicRoutes);
 app.use('/api/crm', telecrmRoutes);
+app.use('/api/aibot-telegram', aiChatbotTelegramRouter);
 app.get('/api/public/soomgo-bridge/manifest', (_req, res) => {
   res.json(getSoomgoBridgeManifest());
 });

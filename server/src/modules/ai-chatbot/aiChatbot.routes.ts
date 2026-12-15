@@ -8,6 +8,7 @@ import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
+import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramRemindHandoffs, telegramSetup } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges } from '../../lib/aiChatbot.js';
 import {
@@ -895,6 +896,12 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 이 방에서 봇 답이 나간 적이 없으면 「AI 가 상담해요」 안내를 먼저 보낸다(켜 둔 경우만)
   const sentBefore = await prisma.aiChatbotDraft.count({ where: { tenantId, channel, chatId, status: 'SENT' } });
   const rawName = (args.customerName ?? '').trim();
+  // 자동 상담 — 근무 단계가 「자동」이면 사람 확인 없이 바로 보낸다. 사람에게 넘기는 답·발주서가 걸린 답은 늘 사람이 본다.
+  // 「쉬운 질문만」 단계는 입금 확인·서식이 붙지 않은 답만 자동으로 보낸다. 사람이 「초안 다시 쓰기」를 누른 것은 늘 확인을 받는다.
+  const stageNow = args.force ? null : aiChatbotActiveStage(settings, brandId);
+  const autoSend = Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours));
+  // 사람 속도 — 설정한 시간만큼 기다렸다가 나간다(보낼 글 목록에 그 시각부터 보인다)
+  const waitSec = brand.replyDelayMinSec + Math.random() * Math.max(0, brand.replyDelayMaxSec - brand.replyDelayMinSec);
   try {
     const item = await prisma.aiChatbotDraft.create({
       data: {
@@ -914,9 +921,15 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
         action: order ? ({ type: 'orderform', fields: { ...order, phone } } as unknown as Prisma.InputJsonValue) : undefined,
         handoffReason,
         model: settings.model,
+        ...(autoSend ? { status: 'APPROVED', finalText: text, decidedVia: 'auto', decidedAt: new Date(Date.now() + waitSec * 1000) } : {}),
       },
       select: DRAFT_SELECT,
     });
+    if (autoSend) setTimeout(() => notifyBot(tenantId, 'outbox'), waitSec * 1000 + 300);
+    // 사람에게 넘긴 방은 텔레그램으로 알린다(브랜드 설정 「사람에게 넘길 때」)
+    if (handoffReason && brand.notify.onHandoff) {
+      void telegramHandoff({ id: (item as { id: string }).id, tenantId, operatingCompanyId: brandId, channel, chatId, customerLabel: rawName || '고객', customerMessage: args.nudgeHours ? `(고객 답 없음 ${args.nudgeHours}시간)` : customerMessage, draftText: text, handoffReason });
+    }
     // 고객이 말을 이어서 새 초안이 나오면, 앞의 말만 보고 쓴 확인 대기 초안은 거둔다(방마다 확인할 초안은 하나만)
     if (!args.force) {
       await prisma.aiChatbotDraft.updateMany({
@@ -1010,7 +1023,8 @@ router.get('/drafts/outbox', async (req, res) => {
   // 보내다 멈춘 글(5분 넘게 「보내는 중」)은 실패로 돌린다 — 다시 보낼지는 사람이 정한다(두 번 나가지 않게)
   await prisma.aiChatbotDraft.updateMany({ where: { tenantId, status: 'SENDING', sentAt: { lt: new Date(Date.now() - 5 * 60 * 1000) } }, data: { status: 'FAILED', error: '보내다 멈췄어요. 숨고 채팅방에서 나갔는지 확인해 주세요.' } });
   const items = await prisma.aiChatbotDraft.findMany({
-    where: { tenantId, status: 'APPROVED', channel: req.query.channel === 'miso' ? 'miso' : 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
+    // 자동으로 보내기로 한 글은 「사람 속도」만큼 기다린 뒤부터 보인다(decidedAt 이 그 시각)
+    where: { tenantId, status: 'APPROVED', decidedAt: { lte: new Date() }, channel: req.query.channel === 'miso' ? 'miso' : 'soomgo', ...(brandId ? { operatingCompanyId: brandId } : {}) },
     orderBy: { decidedAt: 'asc' },
     take: 5,
     select: { id: true, chatId: true, finalText: true, disclosure: true, forms: true },
@@ -1513,6 +1527,7 @@ const ALERT_EVERY_MS = 30 * 60_000;
 /** 사람 호출 — 관제를 보고 있는 화면에는 바로 띄우고, 휴대폰(청소비서 앱)으로도 알린다 */
 async function callHuman(tenantId: string, userIds: string[], title: string, body: string): Promise<number> {
   broadcastJsonToStaff({ type: 'aibot:alert', title, body }, tenantId);
+  void telegramBotStopped(title, body);
   const ids = [...new Set(userIds.filter(Boolean))];
   if (!ids.length) return 0;
   const push = Object.fromEntries(ids.map((id) => [id, { kind: 'message' as const, title, body, path: '/admin/ai-chatbot?view=control', tag: 'aibot-alert' }]));
@@ -1625,6 +1640,8 @@ router.post('/rooms/tick', async (req, res) => {
     }
   }
   if (ended || nudged) notifyBot(tenantId, 'rooms');
+  // 사람에게 넘겼는데 아직 답이 안 나간 방을 텔레그램으로 다시 알린다
+  void telegramRemindHandoffs(tenantId).catch(() => 0);
   res.json({ ended, nudged });
 });
 
@@ -1815,6 +1832,22 @@ router.post('/rooms/:id/say', async (req, res) => {
   });
   notifyBot(tenantId, 'outbox');
   res.json({ ok: true });
+});
+
+/** 텔레그램 알림 연결 — 텔레그램에 이 서버 주소를 알리고 시험 글을 보낸다(관리자) */
+router.post('/telegram/setup', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  if (!telegramHasToken()) {
+    res.json({ token: false, chat: false, bot: null, hook: false, test: false });
+    return;
+  }
+  const base = (process.env.AIBOT_PUBLIC_URL ?? process.env.PUBLIC_APP_URL ?? '').trim() || `https://${req.get('x-forwarded-host') ?? req.get('host') ?? ''}`;
+  res.json(await telegramSetup(base));
 });
 
 export const aiChatbotRouter = router;
