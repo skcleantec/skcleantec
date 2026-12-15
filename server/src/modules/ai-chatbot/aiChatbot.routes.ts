@@ -1520,7 +1520,7 @@ async function callHuman(tenantId: string, userIds: string[], title: string, bod
   return ids.length;
 }
 
-/** 봇 돌리는 자리 — 업체·채널·브랜드마다 컴퓨터 한 대만. 75초 동안 소식이 없으면 자리가 빈다 */
+/** 봇 돌리는 자리 — 업체·채널마다 컴퓨터 한 대만. 75초 동안 소식이 없으면 자리가 빈다 */
 const runnerSeats = new Map<string, { device: string; at: number }>();
 const RUNNER_SEAT_MS = 75_000;
 /**
@@ -1538,7 +1538,9 @@ router.post('/runner/seat', async (req, res) => {
     res.status(400).json({ error: '컴퓨터 표시가 없어요.' });
     return;
   }
-  const key = `${tenantId}|${channel}|${brand}`;
+  // 브랜드가 달라도 한 자리 — 봇 컴퓨터 한 대가 모든 브랜드를 맡는다(다른 컴퓨터에서 다른 브랜드를 열어도 보기만)
+  void brand;
+  const key = `${tenantId}|${channel}`;
   const now = Date.now();
   const cur = runnerSeats.get(key);
   const free = !cur || cur.device === device || now - cur.at > RUNNER_SEAT_MS;
