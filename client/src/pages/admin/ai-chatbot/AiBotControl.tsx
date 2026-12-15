@@ -675,11 +675,10 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
           </div>
 
           <aside aria-label="상담 요약" className="flex min-w-0 flex-[2] flex-col gap-4">
-            {/* 요청서는 숨고에만 있다 — 미소 방에는 보이지 않는다 */}
-            <div className={room.channel === 'miso' ? 'hidden' : 'flex flex-col gap-1.5'}>
+            <div className="flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-fluid-sm font-bold text-slate-900">고객 요청서</h3>
-                {canEdit && hasExt ? (
+                <h3 className="text-fluid-sm font-bold text-slate-900">{room.channel === 'miso' ? '고객 주문 정보' : '고객 요청서'}</h3>
+                {canEdit && hasExt && room.channel !== 'miso' ? (
                   <Button size="sm" disabled={reqBusy} onClick={() => void loadRequest()}>
                     {reqBusy ? '읽는 중…' : room.requestInfo ? '다시 불러오기' : '숨고에서 불러오기'}
                   </Button>
@@ -688,7 +687,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
               {room.requestInfo ? (
                 <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-canvas px-3 py-2 text-fluid-xs leading-relaxed text-slate-800">{room.requestInfo}</p>
               ) : (
-                <p className="text-fluid-xs leading-relaxed text-slate-500">아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.</p>
+                <p className="text-fluid-xs leading-relaxed text-slate-500">{room.channel === 'miso' ? '아직 읽어 온 주문 정보가 없어요. 미소 방을 읽을 때 평수·서비스·주소를 자동으로 가져와요.' : '아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.'}</p>
               )}
             </div>
             <div className="flex flex-col gap-2.5">

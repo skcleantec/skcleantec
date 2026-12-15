@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
+import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
@@ -175,6 +176,11 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     againRef.current = false;
     try {
       const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; page?: string | null; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[]; chatListSnapshot?: InboxRow[]; chatEvents?: ChatEvent[]; chatId?: string | null; openRoom?: { chatId?: string; at?: number } | null };
+      // 연동 프로그램이 새로 깔리면 이 화면과의 연결이 끊긴다 — 화면을 새로 열어 다시 붙는다
+      if ((st as { code?: string }).code === 'EXT_RELOADED') {
+        if (reloadIfExtensionReloaded('EXT_RELOADED')) return setRunLog('숨고 연동 프로그램이 새로 깔려 화면을 다시 여는 중…');
+        return setRunLog('숨고 연동 프로그램이 새로 깔렸어요. 이 화면을 새로고침해 주세요.');
+      }
       if (!st.window) {
         // 숨고 창이 닫혔으면 바로 다시 연다(봇이 켜져 있는 동안은 늘 떠 있어야 새 말을 읽는다) — 30초에 한 번만
         report('closed');

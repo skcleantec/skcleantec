@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
-import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebTranscript } from '../../../api/misoWeb';
+import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebOrder, type MisoWebTranscript } from '../../../api/misoWeb';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
@@ -25,7 +25,40 @@ function canRead(v: string | null): boolean {
 }
 
 function turnsOf(tr: MisoWebTranscript): AiBotTurn[] {
-  return tr.messages.filter((m) => m.from === 'c' || m.from === 'p').map((m) => ({ from: m.from as 'c' | 'p', text: m.text }));
+  return tr.messages
+    .filter((m) => m.from === 'c' || m.from === 'p')
+    .map((m) => ({ from: m.from as 'c' | 'p', text: m.text, ...(m.images?.length ? { images: m.images } : {}) }));
+}
+/** 미소 주문 상세 정보 → 관제에 보이고 봇이 참고하는 글(숨고 요청서 자리) */
+export function misoOrderText(o: MisoWebOrder | null | undefined): string {
+  if (!o) return '';
+  const pyeong = (o.pyeong ?? '').trim();
+  const lines = [
+    o.serviceType || o.service ? `서비스: ${o.serviceType || o.service}` : '',
+    pyeong ? `평수: ${/평|㎡|m2/i.test(pyeong) ? pyeong : `${pyeong}평`}` : '',
+    o.rooms ? `방: ${o.rooms}` : '',
+    o.residence ? `건물: ${o.residence}` : '',
+    o.address ? `지역: ${o.address}` : '',
+    o.serviceDate ? `희망 날짜: ${o.serviceDate}` : '',
+    o.quote ? `우리가 낸 견적: ${o.quote}` : '',
+    o.deposit ? `계약금: ${o.deposit}` : '',
+  ].filter(Boolean);
+  return lines.length ? `[미소 주문 정보]\n${lines.join('\n')}` : '';
+}
+/** 연동 프로그램이 새로 깔리면 이 화면과의 연결이 끊긴다 — 화면을 새로 열어야 다시 붙는다(1분에 한 번만) */
+export function reloadIfExtensionReloaded(code: string | undefined): boolean {
+  if (code !== 'EXT_RELOADED') return false;
+  try {
+    const last = Number(sessionStorage.getItem('cb_aibot_ext_reload') || 0);
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem('cb_aibot_ext_reload', String(Date.now()));
+  } catch {
+    /* 저장이 안 돼도 새로 연다 */
+  }
+  // 고치던 글이 있으면(대화 창이 열려 있으면) 날리지 않는다
+  if (document.querySelector('[role="dialog"] textarea')) return false;
+  window.location.reload();
+  return true;
 }
 function sigOf(tr: MisoWebTranscript): string {
   const last = tr.messages[tr.messages.length - 1];
@@ -63,6 +96,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       hiredOther: tr.hiredOther,
       hiredMe: tr.contract,
       messages,
+      ...(misoOrderText(tr.order) ? { requestInfo: misoOrderText(tr.order) } : {}),
     });
     sentSigRef.current.set(tr.room.customerId, sig);
     return true;
@@ -82,6 +116,8 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       // 대화 읽기는 0.8.15 부터 — 옛 버전이면 방을 건드리지 않는다
       if (!canRead(misoWebExtensionVersion())) return setLog('미소 연동 프로그램을 최신으로 올려야 해요(0.8.15 이상).');
       const st = await misoWebStatus();
+      if (!st.ok && reloadIfExtensionReloaded(st.code)) return setLog('미소 연동 프로그램이 새로 깔려 화면을 다시 여는 중…');
+      if (!st.ok && st.code === 'EXT_RELOADED') return setLog('미소 연동 프로그램이 새로 깔렸어요. 이 화면을 새로고침해 주세요.');
       if (!st.ok) {
         // 봇이 켜져 있는데 미소 창이 닫혔으면 바로 다시 띄운다(2분에 한 번까지)
         if (Date.now() - reopenAtRef.current > 120_000) {

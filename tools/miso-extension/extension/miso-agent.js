@@ -828,7 +828,48 @@
   // 방에서 목록 화면으로 (좁은 화면 「← 목록」과 같음)
   // ── 대화 읽기 (AI 상담봇용): 지금 열린 방의 글을 위에서부터 순서대로 ──
   // 방을 옮기지 않고 화면에 올라와 있는 글만 읽는다. customerId 를 주면 그 방이 열려 있을 때만 읽는다.
-  function transcript(args) {
+  /** 메시지 한 칸에 실린 사진 주소(미소 사진 저장소 것만) */
+  function picUrls(el) {
+    const out = [];
+    const add = (u) => {
+      if (u && /^https:\/\/[a-z0-9.-]*sendbird\.com\//i.test(u) && u.length <= 600 && !out.includes(u)) out.push(u);
+    };
+    for (const im of el.querySelectorAll('img')) add(im.currentSrc || im.src);
+    for (const e of el.querySelectorAll('.sendbird-thumbnail-message-item-body, .sendbird-multiple-files-image-renderer, [class*="image-renderer"]')) {
+      const m = /url\(["']?(.*?)["']?\)/.exec(getComputedStyle(e).backgroundImage || '');
+      if (m) add(m[1]);
+    }
+    return out;
+  }
+
+  /** 주문 상세 정보(평수·서비스·방·주소·견적) — 읽기만 한다(전화번호 「새로고침」은 누르지 않는다) */
+  async function readOrder() {
+    const detail = await waitFor(() => {
+      const a = roomArea();
+      const d = a && a.children[1] ? a.children[1].children[0] : null;
+      return d && d.textContent.includes('주문 상세 정보') ? d : null;
+    }, 1500, 100);
+    if (!detail) return null;
+    const pairs = readDetailPairs(detail);
+    const serviceKey = Object.keys(pairs).find((k) => /청소|이사|폐기물|탄성|코트/.test(k) && /\d{4}년|\d+월/.test(pairs[k]));
+    const pick = (...keys) => {
+      for (const k of keys) if (pairs[k]) return pairs[k];
+      return null;
+    };
+    return {
+      service: serviceKey || null,
+      serviceDate: serviceKey ? pairs[serviceKey] : null,
+      serviceType: pick('서비스 타입'),
+      pyeong: pick('평 수', '평수'),
+      rooms: pick('방개수', '방 개수'),
+      residence: pick('거주지 종류'),
+      address: pick('서비스 주소'),
+      quote: pick('제출한 견적'),
+      deposit: pick('계약금'),
+    };
+  }
+
+  async function transcript(args) {
     if (!loggedIn()) return { ok: false, code: 'LOGGED_OUT', error: '미소 웹 로그인이 풀렸습니다. 미소 창에서 다시 로그인해 주세요.' };
     const room = currentRoom();
     if (!room) return { ok: false, code: 'NO_ROOM', error: '미소 창에 열린 채팅방이 없습니다.' };
@@ -836,6 +877,7 @@
     if (want && room.customerId !== want) return { ok: false, code: 'ROOM_MISMATCH', error: '미소 창에 열린 방이 다른 고객입니다.' };
     const conv = document.querySelector('.sendbird-conversation');
     const messages = [];
+    const lazy = [];
     for (const el of conv.querySelectorAll('.sendbird-msg-hoc')) {
       const id = el.getAttribute('data-sb-message-id') || '';
       const at = Number(el.getAttribute('data-sb-created-at')) || 0;
@@ -857,10 +899,40 @@
       if (!text && pics) text = '[사진]';
       if (!text && from === 's') text = String((el.querySelector('.sendbird-admin-message') || el).textContent || '').replace(/\s+/g, ' ').trim();
       if (!text) continue;
-      messages.push({ id, at, from, text: text.slice(0, 3000) });
+      const msg = { id, at, from, text: text.slice(0, 3000) };
+      if (pics) {
+        const urls = picUrls(el);
+        if (urls.length) msg.images = urls.slice(0, 10);
+        else lazy.push({ el, msg });
+      }
+      messages.push(msg);
+    }
+    // 화면 밖 사진은 아직 안 불러와져 주소가 없다 — 최근 것부터 12장까지 잠깐 화면에 올려 주소를 받는다
+    if (lazy.length) {
+      const top = conv.querySelector('.sendbird-conversation__messages-padding') || conv;
+      for (const it of lazy.slice(-12).reverse()) {
+        try {
+          it.el.scrollIntoView({ block: 'center' });
+        } catch {
+          /* 넘어간다 */
+        }
+        const urls = await waitFor(() => {
+          const u = picUrls(it.el);
+          return u.length ? u : null;
+        }, 900, 100);
+        if (urls) it.msg.images = urls.slice(0, 10);
+      }
+      // 읽던 자리(맨 아래)로 돌려놓는다
+      const last = conv.querySelector('.sendbird-msg-hoc:last-of-type') || top.lastElementChild;
+      try {
+        if (last) last.scrollIntoView({ block: 'end' });
+      } catch {
+        /* 넘어간다 */
+      }
     }
     const n = roomNotices();
-    return { ok: true, room, visible: Boolean(visibleRoom()), hiredOther: n.hired, contract: n.contract, messages: messages.slice(-80) };
+    const order = args?.withOrder === false ? null : await readOrder();
+    return { ok: true, room, visible: Boolean(visibleRoom()), hiredOther: n.hired, contract: n.contract, order, messages: messages.slice(-80) };
   }
 
   function backToList() {

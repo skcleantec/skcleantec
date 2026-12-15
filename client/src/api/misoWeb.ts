@@ -122,11 +122,24 @@ export type MisoWebTranscript = {
   visible: boolean;
   hiredOther: boolean;
   contract: boolean;
-  messages: { id: string; at: number; from: 'c' | 'p' | 's'; text: string }[];
+  /** 주문 상세 정보(0.8.16~) */
+  order?: MisoWebOrder | null;
+  messages: { id: string; at: number; from: 'c' | 'p' | 's'; text: string; images?: string[] }[];
+};
+export type MisoWebOrder = {
+  service?: string | null;
+  serviceDate?: string | null;
+  serviceType?: string | null;
+  pyeong?: string | null;
+  rooms?: string | null;
+  residence?: string | null;
+  address?: string | null;
+  quote?: string | null;
+  deposit?: string | null;
 };
 /** 지금 열려 있는 방의 대화 읽기(방을 옮기지 않는다) — 확장 0.8.15~ */
 export function misoWebTranscript(customerId?: string) {
-  return misoWebRequest<MisoWebTranscript>('transcript', customerId ? { customerId } : null, 15000);
+  return misoWebRequest<MisoWebTranscript>('transcript', customerId ? { customerId } : null, 35000);
 }
 export function misoWebListSnapshot() {
   return misoWebRequest<{ rows: MisoWebListRowLite[] }>('listSnapshot', null, 8000);
