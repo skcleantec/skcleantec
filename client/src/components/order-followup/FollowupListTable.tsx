@@ -45,12 +45,12 @@ export function FollowupListTable({
           <col style={{ width: '12%' }} />
           <col style={{ width: '10%' }} />
           <col style={{ width: '8%' }} />
-          <col style={{ width: '10%' }} />
+          <col style={{ width: '13%' }} />
           <col style={{ width: '6%' }} />
           <col style={{ width: '8%' }} />
           <col style={{ width: '9%' }} />
           <col style={{ width: '9%' }} />
-          <col style={{ width: '28%' }} />
+          <col style={{ width: '25%' }} />
         </colgroup>
         <thead>
           <tr className="border-b border-slate-200/60 bg-slate-50/80">
@@ -122,7 +122,7 @@ export function FollowupListTable({
                     </span>
                   ) : null}
                 </td>
-                <td className="py-2 px-1.5">
+                <td className="py-2 px-1">
                   <FollowupStatusBadgeWithMemo row={row} onOpenMemo={onOpenMemo} />
                 </td>
                 <td className="py-2 px-1.5 tabular-nums text-slate-800 font-medium">{row.deferCount}</td>
