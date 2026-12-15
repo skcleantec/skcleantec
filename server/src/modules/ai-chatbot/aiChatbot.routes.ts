@@ -1471,6 +1471,33 @@ router.post('/rooms/live', async (req, res) => {
   for (const r of results) if (r.job) void inRoomOrder(`${tenantId}:${channel}:${r.chatId}`, r.job);
 });
 
+/**
+ * 숨고에서 「이미 나간 채팅방」으로 뜨는 방 — 다시 들어갈 수 없으니 관제에서 뺀다(끝난 대화로).
+ * 확인 기다리던 초안·보내기로 한 글도 거둔다(보낼 수 없다).
+ */
+router.post('/rooms/left', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const chatId = String(req.body?.chatId ?? '').trim();
+  const channel = req.body?.channel === 'miso' ? 'miso' : 'soomgo';
+  if (!/^\d{1,30}$/.test(chatId)) {
+    res.status(400).json({ error: '채팅방을 확인하지 못했어요.' });
+    return;
+  }
+  const now = new Date();
+  const r = await prisma.aiChatbotRoom.updateMany({ where: { tenantId, channel, chatId, endedAt: null }, data: { endedAt: now, endedReason: 'left' } });
+  await prisma.aiChatbotDraft.updateMany({
+    where: { tenantId, channel, chatId, status: { in: ['PENDING', 'APPROVED'] } },
+    data: { status: 'DISMISSED', decidedVia: 'auto', decidedAt: now, error: '이미 나간 채팅방' },
+  });
+  if (r.count) notifyBot(tenantId, 'rooms');
+  res.json({ ended: r.count });
+});
+
 /** 같은 호출을 되풀이하지 않게 — 업체·채널·이유마다 30분에 한 번 */
 const alertSentAt = new Map<string, number>();
 const ALERT_EVERY_MS = 30 * 60_000;

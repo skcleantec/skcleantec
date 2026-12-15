@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
+import { botEvery, botSleep } from './botTimers';
 import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
-const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+const sleep = botSleep;
 // 평소에는 서버·확장이 알려 줄 때 바로 움직인다. 아래 주기는 알림을 놓쳤을 때를 위한 것
 const TICK_MS = 45_000;
 export type AiBotRequestInfo = { pyeong?: number | string | null; region?: string | null; preferredDate?: string | null; serviceType?: string | null; memo?: string | null };
@@ -240,7 +241,11 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         setRunLog('보내기로 한 글을 보내는 중…');
         try {
           const opened = await soomgoExtRequest('openRoom', { chatId: job.chatId }, 40000);
-          if (!opened.ok) throw new Error(opened.error || '채팅방을 열지 못했어요.');
+          if (!opened.ok) {
+            // 이미 나간 채팅방 — 보낼 수 없다. 관제에서 뺀다
+            if (opened.code === 'ROOM_LEFT') await markAiBotRoomLeft(t, job.chatId).catch(() => null);
+            throw new Error(opened.error || '채팅방을 열지 못했어요.');
+          }
           // 사람이 「보내기」를 누른 글은 바로 보낸다(사람 속도로 기다리는 것은 봇이 스스로 보낼 때만)
           await sleep(500);
           if (job.disclosure) {
@@ -369,6 +374,11 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         const withRequest = (reqTries[row.chatId] ?? 0) < 2;
         const tr = await soomgoExtRequest('learnReadTranscript', { chatId: row.chatId, withRequest }, 90000);
         await soomgoExtRequest('backToList', null, 30000);
+        if (!tr.ok && tr.code === 'ROOM_LEFT') {
+          await markAiBotRoomLeft(t, row.chatId).catch(() => null);
+          againRef.current = true;
+          return setRunLog('이미 나간 채팅방이라 관제에서 뺐어요.');
+        }
         if (!tr.ok) return setRunLog(tr.error || '대화를 읽지 못했어요.');
         const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
         const requestInfo = withRequest ? requestInfoText(data.request) : '';
@@ -413,6 +423,10 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
               const row = list.find((r) => String(r.chatId) === target);
               const tr = await soomgoExtRequest('learnReadTranscript', { chatId: target }, 90000);
               await soomgoExtRequest('backToList', null, 30000);
+              if (!tr.ok && tr.code === 'ROOM_LEFT') {
+                await markAiBotRoomLeft(t, target).catch(() => null);
+                return setRunLog('이미 나간 채팅방이라 관제에서 뺐어요.');
+              }
               if (tr.ok) {
                 const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
                 const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
@@ -452,6 +466,10 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
           setRunLog('진행 중인 방을 다시 확인하는 중…');
           const tr = await soomgoExtRequest('learnReadTranscript', { chatId: due.chatId }, 90000);
           await soomgoExtRequest('backToList', null, 30000);
+          if (!tr.ok && tr.code === 'ROOM_LEFT') {
+            await markAiBotRoomLeft(t, due.chatId).catch(() => null);
+            return setRunLog('이미 나간 채팅방이라 관제에서 뺐어요.');
+          }
           if (tr.ok) {
             const data = tr as unknown as { hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
             const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
@@ -507,10 +525,10 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       lockRef.current = true;
     }
     void tickRef.current();
-    const id = window.setInterval(() => void tickRef.current(), TICK_MS);
+    const stopEvery = botEvery(TICK_MS, () => void tickRef.current());
     return () => {
       gone = true;
-      window.clearInterval(id);
+      stopEvery();
       lockRef.current = false;
       release?.();
     };

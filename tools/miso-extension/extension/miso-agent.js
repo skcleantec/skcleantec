@@ -765,7 +765,7 @@
       } catch (e) {
         /* 확장이 다시 깔렸으면 조용히 멈춘다 */
       }
-    }, 400);
+    }, 80);
   }
   function ensureObserver() {
     const body = listBody();
@@ -907,10 +907,15 @@
       }
       messages.push(msg);
     }
-    // 화면 밖 사진은 아직 안 불러와져 주소가 없다 — 최근 것부터 12장까지 잠깐 화면에 올려 주소를 받는다
-    if (lazy.length) {
+    // 화면 밖 사진은 아직 안 불러와져 주소가 없다 — 최근 대화(끝에서 15개 글) 안의 사진만, 4장까지, 모두 합쳐 1.5초 안에 받는다.
+    // (옛 사진까지 다 받으려면 방 하나 읽는 데 몇 초씩 걸려 새 고객 글이 늦게 올라온다)
+    const recent = new Set(messages.slice(-15));
+    const lazyRecent = lazy.filter((it) => recent.has(it.msg)).slice(-4);
+    if (lazyRecent.length) {
       const top = conv.querySelector('.sendbird-conversation__messages-padding') || conv;
-      for (const it of lazy.slice(-12).reverse()) {
+      const until = Date.now() + 1500;
+      for (const it of lazyRecent.reverse()) {
+        if (Date.now() >= until) break;
         try {
           it.el.scrollIntoView({ block: 'center' });
         } catch {
@@ -919,7 +924,7 @@
         const urls = await waitFor(() => {
           const u = picUrls(it.el);
           return u.length ? u : null;
-        }, 900, 100);
+        }, Math.max(100, Math.min(500, until - Date.now())), 80);
         if (urls) it.msg.images = urls.slice(0, 10);
       }
       // 읽던 자리(맨 아래)로 돌려놓는다

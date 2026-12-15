@@ -1788,6 +1788,15 @@ function probeRoomInPage() {
 }
 
 // ───────────── 방 열기 ─────────────
+/** 숨고 화면이 채팅방인지, 방 대신 안내 화면인지 (페이지 안에서 실행) */
+function roomBlockedInPage() {
+  if (document.querySelector('.chat-messages')) return 'room';
+  const t = String((document.body && document.body.innerText) || '').slice(0, 600);
+  if (/이미 나간 채팅방/.test(t)) return 'left';
+  if (/요청을 처리할 수 없습니다/.test(t)) return 'busy';
+  return '';
+}
+
 async function openRoom(args) {
   const chatId = String(args?.chatId || '').trim();
   if (!/^\d+$/.test(chatId)) throw codeErr('BAD_ARGS', '채팅방 번호가 올바르지 않습니다.');
@@ -1796,6 +1805,14 @@ async function openRoom(args) {
   await navigate(tab.id, `${SOOMGO_ORIGIN}/pro/chats/${chatId}?from=chatroom`, 1000);
   const t = await chrome.tabs.get(tab.id);
   if (chatIdFromUrl(t.url) !== chatId) throw codeErr('OPEN_FAILED', '채팅방을 열지 못했습니다.');
+  // 숨고가 방 대신 안내 화면을 띄우는 경우 — 「이미 나간 채팅방」(다시 못 들어감)·「요청을 처리할 수 없습니다」(잠시 뒤 다시)
+  for (let i = 0; i < 4; i++) {
+    const kind = await runSafe(tab.id, roomBlockedInPage);
+    if (kind === 'left') throw codeErr('ROOM_LEFT', '이미 나간 채팅방입니다.');
+    if (kind === 'busy') throw codeErr('SOOMGO_BUSY', '숨고가 잠시 요청을 처리하지 못했습니다. 조금 뒤 다시 해 주세요.');
+    if (kind === 'room') break;
+    await sleep(300);
+  }
   await dismissOverlays(tab.id, 2);
   return { ok: true, chatId };
 }

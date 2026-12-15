@@ -5,9 +5,11 @@ import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, mi
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
+import { botEvery, botSleep } from './botTimers';
 
-const TICK_MS = 20_000;
-const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+/** 목록 다시 보기 — 방을 열지 않는 가벼운 확인이라 자주 본다(새 글은 미소 창이 알려 줄 때 바로 읽는다) */
+const TICK_MS = 5_000;
+const sleep = botSleep;
 
 /** 시험용: 여기에 적힌 고객 번호의 방만 건드린다(쉼표로 여러 개). 비어 있으면 모든 방 */
 function onlyIds(): Set<string> | null {
@@ -180,7 +182,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       setLog('미소: 새 고객 말을 읽는 중…');
       const opened = await misoWebOpenRoom(row.customerId);
       if (!opened.ok) return setLog(opened.error || '미소 채팅방을 열지 못했어요.');
-      await sleep(1200);
+      await sleep(300);
       const tr = await misoWebTranscript(row.customerId);
       await misoWebBackToList();
       if (!tr.ok) return setLog(tr.error || '미소 대화를 읽지 못했어요.');
@@ -230,10 +232,10 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
     };
     window.addEventListener('message', onMsg);
     void tickRef.current();
-    const id = window.setInterval(() => void tickRef.current(), TICK_MS);
+    const stopEvery = botEvery(TICK_MS, () => void tickRef.current());
     return () => {
       gone = true;
-      window.clearInterval(id);
+      stopEvery();
       window.removeEventListener('message', onMsg);
       lockRef.current = false;
       release?.();
