@@ -333,6 +333,14 @@ export async function observeAiBotRoom(
   return (await res.json()) as { roomId: string | null; ended: string | null; draft: string | null };
 }
 
+/** 실시간으로 받은 글을 방에 들어가지 않고 관제에 바로 붙인다. needRead: 관제에 없는(또는 끝난) 방 — 한 번 제대로 읽어야 한다 */
+export async function pushAiBotLive(
+  token: string,
+  body: { operatingCompanyId: string; channel?: 'soomgo' | 'miso'; events: { chatId: string; from: 'c' | 'p'; text: string; at: number; name?: string | null }[] },
+): Promise<{ appended: number; rooms: number; drafting: number; needRead: string[] }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/live`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '새 글을 올리지 못했어요.');
+}
+
 /** 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말이 다른 방 */
 export async function checkAiBotRooms(token: string, rows: { chatId: string; preview: string }[]): Promise<{ checked: number; known: number; stale: string[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/check`, { method: 'POST', headers: auth(token), body: JSON.stringify({ rows }) }), '수집 상태를 확인하지 못했어요.');

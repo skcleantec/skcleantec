@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { checkAiBotRooms, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { checkAiBotRooms, pushAiBotLive, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -235,6 +235,46 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         return setRunLog('한 건 보냈어요.');
       }
 
+      // 1.5) 실시간으로 받은 글(내용 포함)은 방에 들어가지 않고 바로 관제에 붙인다 — 여러 방을 한 번에, 숨고 창이 어디에 있든.
+      //      관제에 이미 있는 방의 글자 메시지만. 새 고객 방·사진은 아래에서 방에 들어가 제대로 읽는다(요청서 포함).
+      if (Array.isArray(st.chatEvents) && st.chatEvents.length) {
+        if (Date.now() - activeIdsRef.current.at > 60_000) {
+          const act = await fetchAiBotRooms(t).catch(() => null);
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)) };
+        }
+        const quick = st.chatEvents.filter(
+          (e) =>
+            e && e.id && e.chatId && (e.capturedAt ?? e.at ?? 0) >= startedRef.current - 60_000 && !liveDoneRef.current.has(e.id) &&
+            (e.from === 'c' || e.from === 'p') && Boolean(e.text && e.text.trim()) && (!e.kind || e.kind === 'TEXT') && activeIdsRef.current.ids.has(e.chatId),
+        );
+        if (quick.length) {
+          const pushed = await pushAiBotLive(t, {
+            operatingCompanyId: brandId,
+            events: quick.map((e) => ({ chatId: e.chatId, from: e.from as 'c' | 'p', text: String(e.text), at: e.at ?? e.capturedAt ?? Date.now(), name: e.name ?? null })),
+          }).catch(() => null);
+          if (pushed) {
+            const need = new Set(pushed.needRead);
+            const now = Date.now();
+            for (const e of quick) {
+              if (need.has(e.chatId)) continue;
+              liveDoneRef.current.add(e.id);
+              if (e.from === 'c' && !liveCountedRef.current.has(e.id)) {
+                liveCountedRef.current.add(e.id);
+                liveRef.current.customer++;
+              }
+              // 「안 읽음」으로도 같은 글이 잡히므로, 이 방은 방금 읽은 것으로 해 둔다(방에 다시 들어가지 않게)
+              seenRef.current.set(e.chatId, now + 20_000);
+              readAtRef.current.set(e.chatId, now);
+            }
+            if (pushed.appended) {
+              statsRef.current.collected += pushed.rooms;
+              statsRef.current.lastSyncAt = now;
+              setRunLog(`새 글 ${pushed.appended}개를 바로 올렸어요 (방 ${pushed.rooms}개${pushed.drafting ? ` · 초안 ${pushed.drafting}개 쓰는 중` : ''}).`);
+            }
+          }
+        }
+      }
+
       // 2) 새 고객 말이 온 방 → 대화를 읽어 올린다(초안은 서버가 쓴다)
       const fresh = (st.chatInbox ?? []).filter((r) => {
         if (!r.chatId) return false;
@@ -318,7 +358,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
         readAtRef.current.set(row.chatId, Date.now());
         report(onList ? 'ok' : 'room');
         againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
-        return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
+        return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'writing' ? '대화를 올렸어요. 초안은 쓰는 중이에요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
       }
 
       // 2.5) 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말을 견줘, 다른 방은 다시 읽어 맞춘다
