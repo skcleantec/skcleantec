@@ -529,8 +529,9 @@ export function FollowupInlinePanel({
             </button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block sm:col-span-2">
+          <div className="grid gap-3 md:grid-cols-[330px_minmax(0,1fr)]">
+          <div className="grid grid-cols-2 content-start gap-x-2 gap-y-2">
+            <label className="block col-span-2">
               <span className="mb-1 block text-fluid-2xs font-semibold text-slate-700">고객명</span>
               <input
                 type="text"
@@ -586,7 +587,7 @@ export function FollowupInlinePanel({
                 className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-fluid-sm"
               />
             </label>
-            <label className="block sm:col-span-2">
+            <label className="block">
               <span className="mb-1 block text-fluid-2xs font-semibold text-slate-700">입주청소 희망일</span>
               <input
                 type="date"
@@ -597,7 +598,7 @@ export function FollowupInlinePanel({
                 className="h-9 w-full rounded-lg border border-slate-300 px-2.5 text-fluid-sm"
               />
             </label>
-            <label className="flex items-center gap-2 sm:col-span-2">
+            <label className="flex items-end gap-2 pb-2">
               <input
                 type="checkbox"
                 checked={draft.goldDb}
@@ -606,7 +607,7 @@ export function FollowupInlinePanel({
               />
               <span className="text-fluid-xs font-medium text-slate-700">골드DB</span>
             </label>
-            <div className="sm:col-span-2">
+            <div className="col-span-2">
               <FollowupIntakeExtrasFields
                 compact
                 disabled={busy}
@@ -618,25 +619,37 @@ export function FollowupInlinePanel({
                 }
               />
             </div>
-            <label className="block sm:col-span-2">
-              <span className="mb-1 block text-fluid-2xs font-semibold text-slate-700">메모</span>
-              <textarea
-                value={draft.memo}
-                onChange={(e) => setDraft((d) => (d ? { ...d, memo: e.target.value } : d))}
-                rows={3}
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-fluid-sm"
-              />
-            </label>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void saveDetail()}
+              className="col-span-2 mt-1 inline-flex h-9 w-full items-center justify-center rounded-lg bg-slate-900 px-4 text-fluid-sm text-white disabled:opacity-50"
+            >
+              {busy ? '저장 중…' : '저장'}
+            </button>
           </div>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void saveDetail()}
-            className="inline-flex h-9 items-center rounded-lg bg-slate-900 px-4 text-fluid-sm text-white disabled:opacity-50"
-          >
-            {busy ? '저장 중…' : '저장'}
-          </button>
+          <div className="flex min-h-[220px] flex-col md:min-h-0">
+            <div className="mb-1 flex items-center justify-between">
+              <span className="text-fluid-2xs font-semibold text-slate-700">메모</span>
+              <button
+                type="button"
+                onClick={() => setMemoView({ ...selected, memo: draft.memo })}
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 text-fluid-2xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <svg aria-hidden viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                </svg>
+                크게 보기
+              </button>
+            </div>
+            <textarea
+              value={draft.memo}
+              onChange={(e) => setDraft((d) => (d ? { ...d, memo: e.target.value } : d))}
+              className="min-h-[200px] w-full flex-1 resize-y rounded-lg border border-slate-300 px-2.5 py-2 text-fluid-sm leading-relaxed"
+            />
+          </div>
+          </div>
         </div>
       ) : null}
 
