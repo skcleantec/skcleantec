@@ -281,7 +281,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 }
 
 /** 우리가 보낸 글 위에 붙는 한 줄 — 누가, 어떻게 보냈는지 */
-function senderLabel(m: { by?: string | null; how?: string }): string {
+function senderLabel(m: { by?: string | null; how?: string }, channel?: string): string {
   const who = m.by?.trim() || '직원';
   switch (m.how) {
     case 'bot':
@@ -301,7 +301,7 @@ function senderLabel(m: { by?: string | null; how?: string }): string {
     case 'action':
       return `${who}`;
     default:
-      return '숨고에서 직접';
+      return channel === 'miso' ? '미소에서 직접' : '숨고에서 직접';
   }
 }
 
@@ -585,7 +585,7 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
               {room.messages.map((m, i) => (
                 <div key={i} className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
-                  {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m)}</span> : null}
+                  {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m, room.channel)}</span> : null}
                   <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} />
                 </div>
               ))}
@@ -675,7 +675,8 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
           </div>
 
           <aside aria-label="상담 요약" className="flex min-w-0 flex-[2] flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
+            {/* 요청서는 숨고에만 있다 — 미소 방에는 보이지 않는다 */}
+            <div className={room.channel === 'miso' ? 'hidden' : 'flex flex-col gap-1.5'}>
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-fluid-sm font-bold text-slate-900">고객 요청서</h3>
                 {canEdit && hasExt ? (

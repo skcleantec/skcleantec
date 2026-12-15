@@ -24,7 +24,7 @@ const STATUS: Record<AiBotDraft['status'], string> = {
   PASSED: '보내지 않음 · 사람이 직접 답함',
 };
 
-function senderLabel(m: { by?: string | null; how?: string }): string {
+function senderLabel(m: { by?: string | null; how?: string }, channel?: string): string {
   const who = m.by?.trim() || '직원';
   if (m.how === 'bot') return `봇 초안 · ${who} 확인`;
   if (m.how === 'botEdit') return `봇 초안을 ${who} 님이 고침`;
@@ -34,7 +34,7 @@ function senderLabel(m: { by?: string | null; how?: string }): string {
   if (m.how === 'photo') return `${who} · 사진`;
   if (m.how === 'crm') return `${who} · CRM에서`;
   if (m.how === 'action') return who;
-  return '숨고에서 직접';
+  return channel === 'miso' ? '미소에서 직접' : '숨고에서 직접';
 }
 
 /**
@@ -167,7 +167,7 @@ export function AiBotHistory({ ctx }: { ctx: AiBotCtx }) {
                       <DraftCard key={row.draft.id} draft={row.draft} canEdit={canEdit} onChanged={() => void Promise.all([loadRoom(open.id, true), reload()])} />
                     ) : (
                       <div key={i} className={`flex max-w-[80%] flex-col gap-0.5 ${row.kind === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
-                        {row.kind === 'p' ? <span className={`text-fluid-2xs ${row.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>실제로 보낸 답 · {senderLabel(row)}</span> : null}
+                        {row.kind === 'p' ? <span className={`text-fluid-2xs ${row.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>실제로 보낸 답 · {senderLabel(row, open?.channel)}</span> : null}
                         <TurnBubble text={row.text} images={row.images} mine={row.kind === 'p'} />
                       </div>
                     ),
