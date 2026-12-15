@@ -82,6 +82,10 @@ export type AiBotRunner = {
   misoLog?: string;
   /** 사람이 숨고 창을 직접 쓰는 동안(문구·사진 보내기) 봇이 끼어들지 않게 한다 */
   hold: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** 숨고 창이 다른 브랜드 계정으로 연결돼 있다 — 「이 브랜드로 바꾸기」 단추를 보여 준다 */
+  brandMismatch?: boolean;
+  /** 숨고 창을 지금 고른 브랜드 계정으로 바꾼다(저장해 둔 숨고 계정으로 로그인) */
+  switchSoomgoBrand?: () => Promise<{ ok: boolean; error?: string }>;
 };
 
 /** 켜 둔 상태를 이 PC 에 기억한다 — 다른 메뉴에 다녀와도 이어서 돈다 */
@@ -112,6 +116,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
   const [running, setRun] = useState(() => readRun(brandId) > 0);
   const [runLog, setRunLog] = useState('');
   const [health, setHealth] = useState<AiBotHealth | null>(null);
+  const [brandMismatch, setBrandMismatch] = useState(false);
+  const namedRef = useRef(''); // 숨고 창 위 이름표를 채워 준 브랜드
   const statsRef = useRef({ collected: 0, healed: 0, lastSyncAt: 0, lastListAt: 0, lastReopenAt: 0, known: 0, listCount: 0, stale: 0, verified: 0, active: 0, fresh: 0, lastRotateAt: 0 });
   /** 실시간 신호: 이미 처리한 메시지 / 고객 말로 센 메시지 / 진행 중인 방 번호(우리가 보낸 말은 이 방들만 다시 읽는다) */
   const liveDoneRef = useRef<Set<string>>(new Set());
@@ -250,6 +256,12 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
         return setRunLog('숨고 창에 브랜드가 아직 연결되지 않았어요. 잠시 뒤 다시 해 볼게요.');
       }
       loginRef.current.tries = 0;
+      setBrandMismatch(st.brand?.key !== brandId);
+      // 숨고 창 위 이름표가 비어 있으면(처음 쓰는 컴퓨터) 브랜드 이름을 채워 준다 — 한 번만
+      if (st.brand?.key === brandId && !st.brand?.name && brandLabelRef.current && namedRef.current !== brandId) {
+        namedRef.current = brandId;
+        await soomgoExtRequest('useBrand', { key: brandId, name: brandLabelRef.current }, 30000).catch(() => undefined);
+      }
       if (st.brand?.key !== brandId) {
         report('brand');
         return setRunLog(`숨고 창이 ${st.brand?.name ?? '다른 브랜드'} 계정이에요. 위에서 그 브랜드를 고르거나 숨고 계정을 바꿔 주세요.`);
@@ -575,5 +587,18 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
     }
   }, []);
 
-  return { running, setRunning, runLog, health, hold };
+  const switchSoomgoBrand = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    const t = getToken();
+    if (!t) return { ok: false, error: '로그인이 필요해요.' };
+    const creds = await fetchTelecrmSoomgoCredentials(t, brandId).catch(() => null);
+    const login = creds && creds.loginMode === 'email' ? { email: creds.email, password: creds.password, mode: 'email' as const } : null;
+    const r = (await soomgoExtRequest('useBrand', { key: brandId, name: brandLabelRef.current, ...(login ? { login } : {}) }, 90000)) as { ok?: boolean; loggedIn?: boolean; error?: string };
+    if (!r.ok) return { ok: false, error: r.error || '숨고 창을 바꾸지 못했어요.' };
+    if (!r.loggedIn) return { ok: false, error: '브랜드는 바꿨지만 로그인이 안 됐어요. 숨고 창에서 직접 로그인해 주세요.' };
+    setBrandMismatch(false);
+    void tickRef.current();
+    return { ok: true };
+  }, [brandId]);
+
+  return { running, setRunning, runLog, health, hold, brandMismatch, switchSoomgoBrand };
 }

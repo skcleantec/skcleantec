@@ -165,6 +165,21 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
               ) : (
                 <span className="text-fluid-xs text-slate-500">이 PC에서 {brandName} 봇 돌리기</span>
               )}
+              {running && runner.brandMismatch && runner.switchSoomgoBrand ? (
+                <Button
+                  variant="primary"
+                  onClick={() =>
+                    void (async () => {
+                      if (!(await confirmDialog({ title: `숨고 창을 ${brandName} 계정으로 바꿀까요?`, body: '지금 숨고 창의 로그인을 내보내고, 저장해 둔 이 브랜드의 숨고 계정으로 다시 로그인해요.', confirmLabel: '바꾸기' }))) return;
+                      const r = await runner.switchSoomgoBrand!();
+                      if (r.ok) toast.success(`숨고 창을 ${brandName} 계정으로 바꿨어요.`);
+                      else toast.error(r.error || '바꾸지 못했어요.');
+                    })()
+                  }
+                >
+                  숨고를 이 브랜드로 바꾸기
+                </Button>
+              ) : null}
               <Button onClick={() => void openSoomgo()}>숨고 창 열기</Button>
               {isMisoWebExtensionReady() ? <Button onClick={() => void openMiso()}>미소 창 열기</Button> : null}
               <Button
