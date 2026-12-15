@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
-import { callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
+import { callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, pushAiBotLive, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
 import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebOrder, type MisoWebTranscript } from '../../../api/misoWeb';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
@@ -25,6 +25,8 @@ function canRead(v: string | null): boolean {
   const [a = 0, b = 0, c = 0] = (v ?? '').split('.').map((n) => parseInt(n, 10) || 0);
   return a > 0 || b > 8 || (b === 8 && c >= 15);
 }
+
+const flat = (v: string) => v.replace(/\s+/g, '');
 
 function turnsOf(tr: MisoWebTranscript): AiBotTurn[] {
   return tr.messages
@@ -84,6 +86,11 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
   const sentSigRef = useRef<Map<string, string>>(new Map());
   const rowSigRef = useRef<Map<string, string>>(new Map());
   const reopenAtRef = useRef(0);
+  /** 실시간으로 받아 이미 올린 글 / 관제에 있는 미소 방 / 봇을 켠 시각 / 실시간으로 올린 방의 마지막 글(목록에서 또 읽지 않게) */
+  const liveDoneRef = useRef<Set<string>>(new Set());
+  const activeRef = useRef<{ at: number; ids: Set<string> }>({ at: 0, ids: new Set() });
+  const startedRef = useRef(Date.now());
+  const livePreviewRef = useRef<Map<string, string>>(new Map());
 
   const upload = async (t: string, tr: MisoWebTranscript) => {
     const sig = sigOf(tr);
@@ -139,6 +146,34 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       const allowed = (id: string) => !only || only.has(id);
       const open = st.room ?? null;
 
+      // 0) 미소가 실시간으로 알려 준 새 글 — 방에 들어가지 않고 관제에 바로 붙인다(여러 방을 한 번에).
+      //    관제에 이미 있는 방의 글자 메시지만. 새 고객 방·사진은 아래에서 방에 들어가 읽는다(주문 정보·사진 포함).
+      const evs = (st.chatEvents ?? []).filter((e) => e && e.id && allowed(e.customerId) && (e.capturedAt ?? e.at) >= startedRef.current - 60_000 && !liveDoneRef.current.has(e.id));
+      if (evs.length) {
+        if (Date.now() - activeRef.current.at > 30_000) {
+          const act = await fetchAiBotRooms(t).catch(() => null);
+          if (act) activeRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'miso').map((r) => r.chatId)) };
+        }
+        const quick = evs.filter((e) => e.kind === 'TEXT' && e.text.trim() && activeRef.current.ids.has(e.customerId));
+        if (quick.length) {
+          const pushed = await pushAiBotLive(t, {
+            operatingCompanyId: brandId,
+            channel: 'miso',
+            events: quick.map((e) => ({ chatId: e.customerId, from: e.from, text: e.text, at: e.at, name: e.name ?? null })),
+          }).catch(() => null);
+          if (pushed) {
+            const need = new Set(pushed.needRead);
+            for (const e of quick) {
+              if (need.has(e.customerId)) continue;
+              liveDoneRef.current.add(e.id);
+              if (e.from === 'c') livePreviewRef.current.set(e.customerId, flat(e.text).slice(0, 12));
+            }
+            if (liveDoneRef.current.size > 2000) liveDoneRef.current = new Set([...liveDoneRef.current].slice(-1000));
+            if (pushed.appended) setLog(`미소: 새 글 ${pushed.appended}개를 바로 올렸어요 (방 ${pushed.rooms}개${pushed.drafting ? ` · 초안 ${pushed.drafting}개 쓰는 중` : ''}).`);
+          }
+        }
+      }
+
       // 1) 보내기로 한 글
       const out = await fetchAiBotOutbox(t, brandId, 'miso');
       const job = out.items.find((j) => allowed(j.chatId) && (!open || open.customerId === j.chatId));
@@ -176,7 +211,13 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       if (!aiChatbotActiveStage(settings, brandId)) return setLog('미소: 쉬는 시간이에요.');
       const snap = await misoWebListSnapshot();
       if (!snap.ok) return setLog('미소 채팅 목록을 읽지 못했어요.');
-      const row = snap.rows.find((r) => r.customerId && allowed(r.customerId) && (r.unread ?? 0) > 0 && rowSigRef.current.get(r.customerId) !== `${r.timeLabel ?? ''}|${r.preview ?? ''}`);
+      const row = snap.rows.find((r) => {
+        if (!r.customerId || !allowed(r.customerId) || !((r.unread ?? 0) > 0)) return false;
+        if (rowSigRef.current.get(r.customerId) === `${r.timeLabel ?? ''}|${r.preview ?? ''}`) return false;
+        // 이 방의 마지막 글을 실시간으로 이미 올렸으면 방에 들어가지 않는다
+        const live = livePreviewRef.current.get(r.customerId);
+        return !(live && flat(r.preview ?? '').includes(live));
+      });
       if (!row) return setLog(`미소: 새 고객 말을 기다리는 중이에요. (목록 ${snap.rows.length}개)`);
       rowSigRef.current.set(row.customerId, `${row.timeLabel ?? ''}|${row.preview ?? ''}`);
       setLog('미소: 새 고객 말을 읽는 중…');
@@ -228,7 +269,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
     const onMsg = (e: MessageEvent) => {
       if (e.source !== window || e.origin !== window.location.origin) return;
       const d = e.data as { __cbMiso?: string; event?: { type?: string } } | null;
-      if (d && d.__cbMiso === 'event' && (d.event?.type === 'list' || d.event?.type === 'room')) void tickRef.current();
+      if (d && d.__cbMiso === 'event' && (d.event?.type === 'list' || d.event?.type === 'room' || d.event?.type === 'chat')) void tickRef.current();
     };
     window.addEventListener('message', onMsg);
     void tickRef.current();

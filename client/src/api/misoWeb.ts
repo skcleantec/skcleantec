@@ -31,9 +31,12 @@ export type MisoWebStatus = {
   loggedIn?: boolean;
   page?: string;
   room?: MisoWebRoom | null;
+  /** 미소가 실시간으로 알려 준 새 글(0.8.18~) — 방에 들어가지 않고 받은 것 */
+  chatEvents?: MisoWebChatEvent[];
   code?: string;
   error?: string;
 };
+export type MisoWebChatEvent = { id: string; customerId: string; from: 'c' | 'p'; name?: string | null; text: string; kind: 'TEXT' | 'FILE'; at: number; capturedAt?: number };
 
 type MisoWebResponse<T> = (T & { ok: true }) | { ok: false; code?: string; error?: string };
 

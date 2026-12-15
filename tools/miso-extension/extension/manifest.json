@@ -29,6 +29,16 @@
       "matches": [
         "https://miso.kr/partner-web/*"
       ],
+      "js": [
+        "miso-ws-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://miso.kr/partner-web/*"
+      ],
       "css": [
         "compact.css"
       ],

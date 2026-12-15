@@ -945,9 +945,37 @@
     return { ok: true };
   }
 
+  // ── 실시간 글 (0.8.18) — 미소가 알려 주는 새 글을 방에 들어가지 않고 받는다 ──
+  // miso-ws-hook.js(미소 화면 안)가 들은 것을 넘겨받아, 청소비서 화면으로 바로 보내고 최근 200개는 들고 있는다.
+  const wsEvents = [];
+  window.addEventListener('message', (e) => {
+    if (e.source !== window || e.origin !== location.origin) return;
+    const m = e.data && e.data.__cbMisoWs;
+    if (!m || !m.id || !/^\d{3,}$/.test(String(m.customerId || ''))) return;
+    if (wsEvents.some((x) => x.id === String(m.id))) return;
+    const ev = {
+      id: String(m.id),
+      customerId: String(m.customerId),
+      from: m.from === 'c' ? 'c' : 'p',
+      name: m.name ? String(m.name).slice(0, 40) : null,
+      text: String(m.text || '').slice(0, 3000),
+      kind: m.kind === 'FILE' ? 'FILE' : 'TEXT',
+      at: Number(m.at) || Date.now(),
+      capturedAt: Date.now(),
+    };
+    wsEvents.push(ev);
+    if (wsEvents.length > 200) wsEvents.splice(0, wsEvents.length - 200);
+    try {
+      chrome.runtime.sendMessage({ kind: 'miso-event', event: { type: 'chat', msg: ev } });
+    } catch (err) {
+      /* 확장이 다시 깔렸으면 조용히 멈춘다 */
+    }
+  });
+
   function status() {
     return {
       ok: true,
+      chatEvents: wsEvents.slice(-200),
       loggedIn: loggedIn(),
       page: location.pathname.replace('/partner-web', '') || '/',
       // 상담사 눈에 보이는 방만 「열린 방」 (좁은 화면에서 목록으로 나왔으면 없음)
