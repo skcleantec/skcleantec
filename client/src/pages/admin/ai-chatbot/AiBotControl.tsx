@@ -18,6 +18,7 @@ import {
   type AiBotRoomDetail,
   type AiBotRoomState,
   redraftAiBotRoom,
+  callAiBotHuman,
   syncAiBotRoom,
   type AiBotTurn,
 } from '../../../api/aiChatbot';
@@ -166,6 +167,19 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
               )}
               <Button onClick={() => void openSoomgo()}>숨고 창 열기</Button>
               {isMisoWebExtensionReady() ? <Button onClick={() => void openMiso()}>미소 창 열기</Button> : null}
+              <Button
+                variant="quiet"
+                size="sm"
+                onClick={() => {
+                  const t = getToken();
+                  if (!t) return;
+                  void callAiBotHuman(t, { channel: 'soomgo', reason: 'login', brandName, test: true })
+                    .then((r) => toast.success(r.sent ? '내 휴대폰(청소비서 앱)으로 시험 호출을 보냈어요.' : '보낼 곳이 없어요.'))
+                    .catch((e) => toast.error(e instanceof Error ? e.message : '호출을 보내지 못했어요.'));
+                }}
+              >
+                호출 시험
+              </Button>
               <OnOffSwitch checked={running} onChange={setRunning} />
             </div>
           ) : (

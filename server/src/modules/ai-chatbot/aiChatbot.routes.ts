@@ -6,6 +6,7 @@ import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
+import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges } from '../../lib/aiChatbot.js';
@@ -1468,6 +1469,54 @@ router.post('/rooms/live', async (req, res) => {
   });
   // 초안은 방마다 따로, 동시에 쓴다(같은 방의 다음 글은 그 방 차례를 기다린다)
   for (const r of results) if (r.job) void inRoomOrder(`${tenantId}:${channel}:${r.chatId}`, r.job);
+});
+
+/** 같은 호출을 되풀이하지 않게 — 업체·채널·이유마다 30분에 한 번 */
+const alertSentAt = new Map<string, number>();
+const ALERT_EVERY_MS = 30 * 60_000;
+
+/** 사람 호출 — 관제를 보고 있는 화면에는 바로 띄우고, 휴대폰(청소비서 앱)으로도 알린다 */
+async function callHuman(tenantId: string, userIds: string[], title: string, body: string): Promise<number> {
+  broadcastJsonToStaff({ type: 'aibot:alert', title, body }, tenantId);
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (!ids.length) return 0;
+  const push = Object.fromEntries(ids.map((id) => [id, { kind: 'message' as const, title, body, path: '/admin/ai-chatbot?view=control', tag: 'aibot-alert' }]));
+  await notifyStaffAppFcmRefresh(ids, new Map(ids.map((id) => [id, tenantId])), push, { skipKindPolicy: true }).catch((e) => console.warn('[ai-chatbot] 호출 알림 실패', e instanceof Error ? e.message : e));
+  return ids.length;
+}
+
+/**
+ * 봇이 스스로 못 푸는 일이 생겼을 때 사람을 부른다 — 로그인이 풀렸는데 자동 로그인이 안 됨, 창을 다시 못 띄움.
+ * 업체 관리자 모두에게 간다. test:true 면 누른 사람에게만 간다(시험).
+ */
+router.post('/alert', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const me = userOf(req);
+  if (!(await isAdmin(me))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const channel = req.body?.channel === 'miso' ? '미소' : '숨고';
+  const reason = req.body?.reason === 'window' ? 'window' : 'login';
+  const brand = typeof req.body?.brandName === 'string' ? req.body.brandName.trim().slice(0, 30) : '';
+  const where = brand ? `${channel}(${brand})` : channel;
+  const title = 'AI 상담봇이 멈췄어요';
+  const body = reason === 'window' ? `${where} 창을 다시 띄우지 못했어요. 봇 컴퓨터를 확인해 주세요.` : `${where} 로그인이 풀렸어요. 봇 컴퓨터에서 로그인해 주세요.`;
+  if (req.body?.test === true) {
+    const sent = await callHuman(tenantId, [me.userId], '[시험] ' + title, body);
+    res.json({ sent, skipped: false });
+    return;
+  }
+  const key = `${tenantId}:${channel}:${reason}:${brand}`;
+  if (Date.now() - (alertSentAt.get(key) ?? 0) < ALERT_EVERY_MS) {
+    res.json({ sent: 0, skipped: true });
+    return;
+  }
+  alertSentAt.set(key, Date.now());
+  const admins = await prisma.user.findMany({ where: { tenantId, role: 'ADMIN', isActive: true }, select: { id: true }, take: 30 });
+  const sent = await callHuman(tenantId, [me.userId, ...admins.map((u) => u.id)], title, body);
+  res.json({ sent, skipped: false });
 });
 
 /** 한 바퀴마다: 답 없는 방에 한 번씩 여쭙는 초안을 쓰고(1·2시간), 3시간이면 끝낸다 */

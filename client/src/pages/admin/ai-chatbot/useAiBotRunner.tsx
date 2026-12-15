@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
+import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { checkAiBotRooms, pushAiBotLive, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -123,6 +124,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     const since = st.lastListAt || startedRef.current || Date.now();
     setHealth({ at: Date.now(), state, listCount: st.listCount, known: st.known, stale: st.stale, collected: st.collected, healed: st.healed, lastSyncAt: st.lastSyncAt, verified: st.verified, active: st.active, fresh: st.fresh, liveCustomer: liveRef.current.customer, livePending: liveRef.current.pending, blindMin: state === 'ok' ? 0 : Math.floor((Date.now() - since) / 60000) });
   };
+  /** 자동 로그인 시도 — 마지막 시각·횟수 */
+  const loginRef = useRef({ at: 0, tries: 0 });
   const seenRef = useRef<Map<string, number>>(new Map());
   const startedRef = useRef(readRun(brandId));
   const tickingRef = useRef(false);
@@ -186,8 +189,32 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       }
       if (!st.loggedIn) {
         report('login');
-        return setRunLog('숨고 창에 로그인되어 있지 않아요.');
+        // 로그인이 풀렸으면 브랜드 설정에 저장해 둔 숨고 계정으로 다시 로그인한다(CRM 의 숨고 연동과 같은 방식).
+        // 3분에 한 번, 세 번까지 — 그래도 안 되면(보안 확인·카카오 로그인·계정 미등록) 사람을 부른다.
+        const lg = loginRef.current;
+        if (lg.tries < 3 && Date.now() - lg.at > 3 * 60_000) {
+          lg.at = Date.now();
+          lg.tries += 1;
+          setRunLog('숨고 로그인이 풀려서 다시 로그인하는 중…');
+          const creds = await fetchTelecrmSoomgoCredentials(t, brandId).catch(() => null);
+          if (creds && creds.loginMode === 'email') {
+            const r = await soomgoExtRequest('useBrand', { key: brandId, name: st.brand?.key === brandId ? (st.brand?.name ?? null) : null, login: { email: creds.email, password: creds.password, mode: 'email' } }, 90000);
+            if (r.ok && r.loggedIn) {
+              lg.tries = 0;
+              againRef.current = true;
+              return setRunLog('숨고 로그인이 풀려서 다시 로그인했어요.');
+            }
+          } else {
+            lg.tries = 3; // 저장된 이메일 계정이 없다(카카오 로그인·미등록) — 자동으로는 못 한다
+          }
+        }
+        if (lg.tries >= 3) {
+          await callAiBotHuman(t, { channel: 'soomgo', reason: 'login', brandName: st.brand?.name ?? null }).catch(() => null);
+          return setRunLog('숨고 자동 로그인이 안 됐어요. 담당자를 호출했어요 — 숨고 창에서 로그인해 주세요.');
+        }
+        return setRunLog('숨고 로그인이 풀렸어요. 잠시 뒤 다시 로그인해 볼게요.');
       }
+      loginRef.current.tries = 0;
       if (st.brand?.key !== brandId) {
         report('brand');
         return setRunLog(`숨고 창이 ${st.brand?.name ?? '다른 브랜드'} 계정이에요. 위에서 그 브랜드를 고르거나 숨고 계정을 바꿔 주세요.`);

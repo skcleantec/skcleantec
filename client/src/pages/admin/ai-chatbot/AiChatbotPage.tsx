@@ -133,6 +133,21 @@ export function AiChatbotPage() {
   const brand = brandOf(settings, brandId);
   // 봇 돌리기는 메뉴 전체에서 살아 있다 — 다른 화면(근무 일정·응대 규칙 등)을 봐도 멈추지 않는다
   const soomgoRunner = useAiBotRunner(brandId, settings);
+  // 봇이 사람을 부르면(로그인 풀림 등) 관제를 보고 있는 화면에 바로 띄운다
+  useEffect(() => {
+    let last = '';
+    let lastAt = 0;
+    const onAlert = (e: Event) => {
+      const d = (e as CustomEvent<{ title?: string; body?: string }>).detail ?? {};
+      const text = [d.title, d.body].filter(Boolean).join(' — ');
+      if (!text || (text === last && Date.now() - lastAt < 10_000)) return;
+      last = text;
+      lastAt = Date.now();
+      toast.error(text);
+    };
+    window.addEventListener('cb-aibot-alert', onAlert);
+    return () => window.removeEventListener('cb-aibot-alert', onAlert);
+  }, []);
   // 미소 채널을 켠 브랜드면 미소 창도 같이 본다(같은 켜짐/꺼짐)
   const { misoLog } = useAiBotMisoRunner(brandId, settings, soomgoRunner.running);
   const runner = useMemo(() => ({ ...soomgoRunner, misoLog }), [soomgoRunner, misoLog]);

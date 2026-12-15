@@ -341,6 +341,14 @@ export async function pushAiBotLive(
   return jsonOrThrow(await fetch(`${API}/rooms/live`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '새 글을 올리지 못했어요.');
 }
 
+/** 사람 호출 — 봇이 스스로 못 푸는 일(로그인 풀림 등). 같은 호출은 30분에 한 번만 나간다. test: 누른 사람에게만 */
+export async function callAiBotHuman(
+  token: string,
+  body: { channel: 'soomgo' | 'miso'; reason: 'login' | 'window'; brandName?: string | null; test?: boolean },
+): Promise<{ sent: number; skipped: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/alert`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '호출을 보내지 못했어요.');
+}
+
 /** 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말이 다른 방 */
 export async function checkAiBotRooms(token: string, rows: { chatId: string; preview: string }[]): Promise<{ checked: number; known: number; stale: string[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/check`, { method: 'POST', headers: auth(token), body: JSON.stringify({ rows }) }), '수집 상태를 확인하지 못했어요.');

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
-import { claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
+import { callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
 import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebTranscript } from '../../../api/misoWeb';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
@@ -92,7 +92,11 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
         }
         return setLog('미소 창이 닫혀 있어요. 「미소 창 열기」를 눌러 주세요.');
       }
-      if (!st.loggedIn) return setLog('미소 창에 로그인되어 있지 않아요.');
+      if (!st.loggedIn) {
+        // 미소는 전화번호 문자 인증으로 로그인한다 — 자동으로 못 하니 사람을 부른다(30분에 한 번)
+        await callAiBotHuman(t, { channel: 'miso', reason: 'login' }).catch(() => null);
+        return setLog('미소 로그인이 풀렸어요. 담당자를 호출했어요 — 미소 창에서 문자 인증으로 로그인해 주세요.');
+      }
       const only = onlyIds();
       const allowed = (id: string) => !only || only.has(id);
       const open = st.room ?? null;
