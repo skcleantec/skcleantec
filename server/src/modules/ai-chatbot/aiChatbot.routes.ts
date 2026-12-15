@@ -916,6 +916,13 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
       },
       select: DRAFT_SELECT,
     });
+    // 고객이 말을 이어서 새 초안이 나오면, 앞의 말만 보고 쓴 확인 대기 초안은 거둔다(방마다 확인할 초안은 하나만)
+    if (!args.force) {
+      await prisma.aiChatbotDraft.updateMany({
+        where: { tenantId, channel, chatId, status: 'PENDING', id: { not: item.id } },
+        data: { status: 'DISMISSED', decidedVia: 'auto', decidedAt: new Date() },
+      });
+    }
     // 어디까지 왔는지: 발주서 준비 3 · 입금 확인 2 · 입금 이야기가 나옴 1
     const step = order ? 3 : note && /원 ·/.test(note) ? 2 : note || /입금/.test(text) ? 1 : 0;
     return { item, step, end };
