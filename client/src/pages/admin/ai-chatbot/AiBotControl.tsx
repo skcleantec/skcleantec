@@ -5,7 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
-import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebShow } from '../../../api/misoWeb';
+import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
 import {
   decideAiBotDraft,
   fetchAiBotRoom,
@@ -116,6 +116,13 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     if (!r.ok) toast.error(r.error || '숨고 창을 열지 못했어요.');
   };
 
+  /** 미소 창 열기 — 닫혀 있으면 새로 띄우고, 떠 있으면 앞으로 가져온다 */
+  const openMiso = async () => {
+    const st = await misoWebStatus();
+    const r = st.ok ? await misoWebShow() : await misoWebPlace({ left: 580, top: 0, width: 480, height: 920 }, true);
+    if (!r.ok) toast.error(r.error || '미소 창을 열지 못했어요.');
+  };
+
   const scoped = useMemo(() => rooms.filter((r) => (channel === 'all' || r.channel === channel) && (brandFilter === 'all' || r.operatingCompanyId === brandFilter)), [rooms, channel, brandFilter]);
   const order: AiBotRoomState[] = ['wait', 'human', 'bot', 'idle'];
   const shown = scoped.filter((r) => filter === 'all' || r.state === filter).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
@@ -158,6 +165,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                 <span className="text-fluid-xs text-slate-500">이 PC에서 {brandName} 봇 돌리기</span>
               )}
               <Button onClick={() => void openSoomgo()}>숨고 창 열기</Button>
+              {isMisoWebExtensionReady() ? <Button onClick={() => void openMiso()}>미소 창 열기</Button> : null}
               <OnOffSwitch checked={running} onChange={setRunning} />
             </div>
           ) : (

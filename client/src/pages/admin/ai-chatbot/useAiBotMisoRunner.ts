@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { claimAiBotDraft, fetchAiBotOutbox, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
-import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebTranscript } from '../../../api/misoWeb';
+import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebTranscript } from '../../../api/misoWeb';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
@@ -48,6 +48,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
   /** 방마다 마지막으로 올린 대화 모양 / 목록에서 본 모양 */
   const sentSigRef = useRef<Map<string, string>>(new Map());
   const rowSigRef = useRef<Map<string, string>>(new Map());
+  const reopenAtRef = useRef(0);
 
   const upload = async (t: string, tr: MisoWebTranscript) => {
     const sig = sigOf(tr);
@@ -81,7 +82,16 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       // 대화 읽기는 0.8.15 부터 — 옛 버전이면 방을 건드리지 않는다
       if (!canRead(misoWebExtensionVersion())) return setLog('미소 연동 프로그램을 최신으로 올려야 해요(0.8.15 이상).');
       const st = await misoWebStatus();
-      if (!st.ok) return setLog('미소 창이 닫혀 있어요. CRM에서 「미소 연동」으로 열어 주세요.');
+      if (!st.ok) {
+        // 봇이 켜져 있는데 미소 창이 닫혔으면 바로 다시 띄운다(2분에 한 번까지)
+        if (Date.now() - reopenAtRef.current > 120_000) {
+          reopenAtRef.current = Date.now();
+          const opened = await misoWebPlace({ left: 580, top: 0, width: 480, height: 920 }, false);
+          againRef.current = opened.ok;
+          return setLog(opened.ok ? '미소 창이 닫혀 있어 다시 열었어요.' : '미소 창이 닫혀 있어요. 「미소 창 열기」를 눌러 주세요.');
+        }
+        return setLog('미소 창이 닫혀 있어요. 「미소 창 열기」를 눌러 주세요.');
+      }
       if (!st.loggedIn) return setLog('미소 창에 로그인되어 있지 않아요.');
       const only = onlyIds();
       const allowed = (id: string) => !only || only.has(id);
