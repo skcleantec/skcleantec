@@ -132,7 +132,7 @@ export function AiChatbotPage() {
 
   const brand = brandOf(settings, brandId);
   // 봇 돌리기는 메뉴 전체에서 살아 있다 — 다른 화면(근무 일정·응대 규칙 등)을 봐도 멈추지 않는다
-  const soomgoRunner = useAiBotRunner(brandId, settings);
+  const soomgoRunner = useAiBotRunner(brandId, settings, brands.find((b) => b.operatingCompanyId === brandId)?.displayName ?? null);
   // 봇이 사람을 부르면(로그인 풀림 등) 관제를 보고 있는 화면에 바로 띄운다
   useEffect(() => {
     let last = '';

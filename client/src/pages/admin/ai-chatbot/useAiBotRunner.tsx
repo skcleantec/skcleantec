@@ -106,7 +106,9 @@ function writeRun(brandId: string, at: number): void {
  * 「이 PC에서 봇 돌리기」 — 숨고 창에서 새 고객 말을 읽어 올리고, 보내기로 한 글을 대신 보낸다.
  * AI 상담봇 메뉴 전체에서 살아 있다(관제 밖의 다른 화면을 봐도 멈추지 않는다).
  */
-export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): AiBotRunner {
+export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, brandLabel?: string | null): AiBotRunner {
+  const brandLabelRef = useRef(brandLabel ?? null);
+  brandLabelRef.current = brandLabel ?? null;
   const [running, setRun] = useState(() => readRun(brandId) > 0);
   const [runLog, setRunLog] = useState('');
   const [health, setHealth] = useState<AiBotHealth | null>(null);
@@ -223,6 +225,29 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
           return setRunLog('숨고 자동 로그인이 안 됐어요. 담당자를 호출했어요 — 숨고 창에서 로그인해 주세요.');
         }
         return setRunLog('숨고 로그인이 풀렸어요. 잠시 뒤 다시 로그인해 볼게요.');
+      }
+      if (!st.brand?.key) {
+        // 처음 쓰는 컴퓨터 — 숨고 창에 브랜드가 아직 없다. 저장해 둔 숨고 계정으로 이 브랜드를 연결한다(3분에 한 번, 세 번까지).
+        report('brand');
+        const lg = loginRef.current;
+        if (lg.tries < 3 && Date.now() - lg.at > 3 * 60_000) {
+          lg.at = Date.now();
+          lg.tries += 1;
+          setRunLog('숨고 창에 이 브랜드를 연결하는 중…');
+          const creds = await fetchTelecrmSoomgoCredentials(t, brandId).catch(() => null);
+          if (creds && creds.loginMode === 'email') {
+            const r = await soomgoExtRequest('useBrand', { key: brandId, name: brandLabelRef.current, login: { email: creds.email, password: creds.password, mode: 'email' } }, 90000);
+            if (r.ok && r.loggedIn) {
+              lg.tries = 0;
+              againRef.current = true;
+              return setRunLog('숨고 창에 이 브랜드를 연결했어요.');
+            }
+          } else {
+            lg.tries = 3;
+          }
+        }
+        if (lg.tries >= 3) return setRunLog('숨고 창에 브랜드를 연결하지 못했어요. CRM 의 「숨고 연동」을 한 번 켜서 이 브랜드로 로그인해 주세요.');
+        return setRunLog('숨고 창에 브랜드가 아직 연결되지 않았어요. 잠시 뒤 다시 해 볼게요.');
       }
       loginRef.current.tries = 0;
       if (st.brand?.key !== brandId) {
