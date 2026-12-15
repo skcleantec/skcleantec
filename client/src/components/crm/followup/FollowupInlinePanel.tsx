@@ -656,19 +656,19 @@ export function FollowupInlinePanel({
       {memoView
         ? createPortal(
             <div
-              className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
+              className="fixed inset-0 z-[220] flex items-center justify-center bg-black/40 p-4"
               role="dialog"
               aria-modal="true"
               aria-labelledby="crm-followup-memo-title"
             >
-              <div className="max-h-[min(80vh,520px)] w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-xl">
+              <div className="max-h-[85vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-xl">
                 <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
                   <h2 id="crm-followup-memo-title" className="text-fluid-sm font-semibold text-slate-900">
                     메모 — {memoView.customerName}
                   </h2>
                   <ModalCloseButton onClick={() => setMemoView(null)} />
                 </div>
-                <div className="max-h-[min(60vh,400px)] overflow-y-auto whitespace-pre-wrap break-words px-4 py-3 text-fluid-sm text-slate-800">
+                <div className="max-h-[72vh] overflow-y-auto whitespace-pre-wrap break-words px-4 py-3 text-fluid-sm leading-relaxed text-slate-800">
                   {memoView.memo?.trim() || '—'}
                 </div>
               </div>
