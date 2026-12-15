@@ -6,6 +6,7 @@ import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot'
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { botEvery, botSleep } from './botTimers';
+import { holdBotSeat, releaseBotSeat, OTHER_PC_NOTE } from './botSeat';
 
 /** 목록 다시 보기 — 방을 열지 않는 가벼운 확인이라 자주 본다(새 글은 미소 창이 알려 줄 때 바로 읽는다) */
 const TICK_MS = 5_000;
@@ -115,6 +116,8 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
   const tick = async () => {
     const t = getToken();
     if (!t || !onRef.current || !lockRef.current) return;
+    // 다른 컴퓨터가 봇을 돌리고 있으면 이 컴퓨터는 쉰다
+    if (!(await holdBotSeat(t, 'miso', brandId))) return setLog(OTHER_PC_NOTE);
     if (busyRef.current) {
       againRef.current = true;
       return;
@@ -288,8 +291,9 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
       window.removeEventListener('message', onMsg);
       lockRef.current = false;
       release?.();
+      releaseBotSeat(getToken(), 'miso', brandId);
     };
-  }, [on]);
+  }, [on, brandId]);
 
   return { misoLog: log, misoOn: on };
 }

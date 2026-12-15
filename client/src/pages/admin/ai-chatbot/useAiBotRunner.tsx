@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
 import { botEvery, botSleep } from './botTimers';
+import { holdBotSeat, releaseBotSeat, OTHER_PC_NOTE } from './botSeat';
 import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
@@ -169,6 +170,8 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
     if (!t) return;
     // 이 브라우저의 다른 창이 봇을 돌리고 있으면 이 창은 쉰다
     if (!lockRef.current) return setRunLog('다른 창에서 봇을 돌리고 있어요. 이 창은 보기만 해요.');
+    // 다른 컴퓨터가 봇을 돌리고 있으면 이 컴퓨터는 쉰다
+    if (!(await holdBotSeat(t, 'soomgo', brandId))) return setRunLog(OTHER_PC_NOTE);
     if (tickingRef.current) {
       againRef.current = true; // 도는 중에 새 알림이 오면 끝나자마자 한 바퀴 더
       return;
@@ -531,8 +534,9 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings): Ai
       stopEvery();
       lockRef.current = false;
       release?.();
+      releaseBotSeat(getToken(), 'soomgo', brandId);
     };
-  }, [running]);
+  }, [running, brandId]);
 
   const hold = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     // 봇이 한 바퀴 도는 중이면 끝날 때까지 기다린다(최대 1분)

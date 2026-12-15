@@ -346,6 +346,14 @@ export async function markAiBotRoomLeft(token: string, chatId: string, channel: 
   return jsonOrThrow(await fetch(`${API}/rooms/left`, { method: 'POST', headers: auth(token), body: JSON.stringify({ chatId, channel }) }), '방을 정리하지 못했어요.');
 }
 
+/** 봇 돌리는 자리 잡기 — 다른 컴퓨터가 이미 돌리고 있으면 mine:false (그 컴퓨터는 보기만) */
+export async function holdAiBotRunnerSeat(
+  token: string,
+  body: { channel: 'soomgo' | 'miso'; brandId: string; device: string; release?: boolean },
+): Promise<{ mine: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/runner/seat`, { method: 'POST', headers: auth(token), body: JSON.stringify(body), keepalive: true }), '봇 자리를 확인하지 못했어요.');
+}
+
 /** 사람 호출 — 봇이 스스로 못 푸는 일(로그인 풀림 등). 같은 호출은 30분에 한 번만 나간다. test: 누른 사람에게만 */
 export async function callAiBotHuman(
   token: string,

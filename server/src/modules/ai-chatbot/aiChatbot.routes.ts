@@ -1520,6 +1520,37 @@ async function callHuman(tenantId: string, userIds: string[], title: string, bod
   return ids.length;
 }
 
+/** 봇 돌리는 자리 — 업체·채널·브랜드마다 컴퓨터 한 대만. 75초 동안 소식이 없으면 자리가 빈다 */
+const runnerSeats = new Map<string, { device: string; at: number }>();
+const RUNNER_SEAT_MS = 75_000;
+/**
+ * 봇을 돌리는 컴퓨터가 20초마다 「내가 돌리고 있어요」 하고 알린다. 다른 컴퓨터가 이미 돌리고 있으면 mine:false —
+ * 그 컴퓨터는 보기만 한다(같은 숨고·미소 계정을 두 컴퓨터가 같이 움직이면 서로 화면을 뺏는다). release:true 는 자리 내놓기.
+ */
+router.post('/runner/seat', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const b = (req.body ?? {}) as { channel?: unknown; brandId?: unknown; device?: unknown; release?: unknown };
+  const channel = b.channel === 'miso' ? 'miso' : 'soomgo';
+  const device = typeof b.device === 'string' ? b.device.trim().slice(0, 60) : '';
+  const brand = typeof b.brandId === 'string' ? b.brandId.trim().slice(0, 60) : '';
+  if (!device) {
+    res.status(400).json({ error: '컴퓨터 표시가 없어요.' });
+    return;
+  }
+  const key = `${tenantId}|${channel}|${brand}`;
+  const now = Date.now();
+  const cur = runnerSeats.get(key);
+  const free = !cur || cur.device === device || now - cur.at > RUNNER_SEAT_MS;
+  if (b.release === true) {
+    if (cur && cur.device === device) runnerSeats.delete(key);
+    res.json({ mine: false });
+    return;
+  }
+  if (free) runnerSeats.set(key, { device, at: now });
+  res.json({ mine: free });
+});
+
 /**
  * 봇이 스스로 못 푸는 일이 생겼을 때 사람을 부른다 — 로그인이 풀렸는데 자동 로그인이 안 됨, 창을 다시 못 띄움.
  * 업체 관리자 모두에게 간다. test:true 면 누른 사람에게만 간다(시험).
