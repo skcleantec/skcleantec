@@ -1407,15 +1407,15 @@ router.post('/rooms/live', async (req, res) => {
     res.status(400).json({ error: '브랜드를 확인하지 못했어요.' });
     return;
   }
-  type Ev = { chatId: string; from: 'c' | 'p'; text: string; at: number; name: string };
+  type Ev = { chatId: string; from: 'c' | 'p'; text: string; at: number; name: string; images: string[] };
   const byRoom = new Map<string, Ev[]>();
   for (const x of raw) {
-    const o = (x ?? {}) as { chatId?: unknown; from?: unknown; text?: unknown; at?: unknown; name?: unknown };
+    const o = (x ?? {}) as { chatId?: unknown; from?: unknown; text?: unknown; at?: unknown; name?: unknown; images?: unknown };
     const chatId = String(o.chatId ?? '').trim();
     const text = typeof o.text === 'string' ? o.text.trim().slice(0, 3000) : '';
     if (!/^\d{1,30}$/.test(chatId) || (o.from !== 'c' && o.from !== 'p') || !text) continue;
     const list = byRoom.get(chatId) ?? [];
-    list.push({ chatId, from: o.from, text, at: Number(o.at) || 0, name: typeof o.name === 'string' ? o.name.trim().slice(0, 40) : '' });
+    list.push({ chatId, from: o.from, text, at: Number(o.at) || 0, name: typeof o.name === 'string' ? o.name.trim().slice(0, 40) : '', images: turnImages(o.images) });
     byRoom.set(chatId, list);
   }
   const flat = (v: string) => v.replace(/\s+/g, '');
@@ -1429,6 +1429,14 @@ router.post('/rooms/live', async (req, res) => {
         const fresh: BotTurn[] = [];
         for (const e of [...events].sort((a, b) => a.at - b.at)) {
           const key = flat(e.text);
+          if (e.images.length) {
+            // 사진은 글이 모두 「[사진]」이라 사진 주소(꼬리표 뺀 것)로 같은 사진인지 본다
+            const pic = (u: string) => u.split('?')[0];
+            const mine = e.images.map(pic);
+            if ([...tail, ...fresh].some((t) => t.from === e.from && (t.images ?? []).some((u) => mine.includes(pic(u))))) continue;
+            fresh.push({ from: e.from, text: e.text, images: e.images });
+            continue;
+          }
           // 이미 올라와 있는 말(방에 들어가 읽은 것·열어 둔 방 올리기와 겹침)은 다시 붙이지 않는다
           if ([...tail, ...fresh].some((t) => t.from === e.from && (flat(t.text) === key || (key.length >= 20 && flat(t.text).includes(key))))) continue;
           fresh.push({ from: e.from, text: e.text });

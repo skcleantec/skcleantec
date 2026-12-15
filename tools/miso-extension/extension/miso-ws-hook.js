@@ -10,6 +10,40 @@
   window.__cbMisoWsHook = 1;
   var seen = {};
   var roomOf = {}; // channel_url → 고객 번호
+  var fileKey = ''; // 사진 주소 뒤에 붙는 열람 꼬리표(미소가 사진마다 똑같이 붙인다)
+
+  /** 사진 열람 꼬리표를 배운다 — 화면에 이미 떠 있는 사진 주소에서 */
+  function learnFileKey() {
+    if (fileKey) return fileKey;
+    try {
+      var imgs = document.querySelectorAll('img');
+      for (var i = 0; i < imgs.length && !fileKey; i++) {
+        var m = /sendbird\.com\/[^?]+\?(?:.*&)?auth=([^&]+)/.exec(imgs[i].currentSrc || imgs[i].src || '');
+        if (m) fileKey = m[1];
+      }
+    } catch (e) {
+      /* 넘어간다 */
+    }
+    return fileKey;
+  }
+  /** 사진 메시지의 사진 주소들(꼬리표를 붙여 관제에서 바로 보이게). 꼬리표를 모르면 빈 목록 — 방에 들어가 읽는다 */
+  function fileUrls(j) {
+    var list = Array.isArray(j.files) && j.files.length ? j.files : [{ url: j.url, file_type: j.type, require_auth: j.require_auth }];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < 10; i++) {
+      var f = list[i] || {};
+      var u = String(f.url || '');
+      if (!/^https:\/\/[a-z0-9.-]*sendbird\.com\//i.test(u)) continue;
+      if (!/^image\//i.test(String(f.file_type || f.type || ''))) continue;
+      if (f.require_auth !== false && u.indexOf('auth=') < 0) {
+        var k = learnFileKey();
+        if (!k) return [];
+        u += (u.indexOf('?') < 0 ? '?' : '&') + 'auth=' + k;
+      }
+      if (u.length <= 600) out.push(u);
+    }
+    return out;
+  }
 
   /** 채팅 목록 줄(리액트)에서 방 주소 ↔ 고객 번호를 배운다 */
   function learnFromList() {
@@ -41,6 +75,16 @@
       var raw = ev && ev.data;
       if (typeof raw !== 'string' || raw.length > 200000) return;
       var cmd = raw.slice(0, 4);
+      if (cmd === 'LOGI') {
+        // 접속할 때 한 번 오는 신호 — 사진 열람 꼬리표가 들어 있다
+        try {
+          var lg = JSON.parse(raw.slice(4));
+          if (lg && typeof lg.ekey === 'string' && lg.ekey) fileKey = encodeURIComponent(lg.ekey);
+        } catch (e2) {
+          /* 넘어간다 */
+        }
+        return;
+      }
       if (cmd !== 'MESG' && cmd !== 'FILE') return;
       var j = JSON.parse(raw.slice(4));
       if (!j || j.msg_id == null || !j.channel_url || !j.user) return;
@@ -67,6 +111,7 @@
             name: cm && j.user.name ? String(j.user.name).slice(0, 40) : null,
             text: text,
             kind: cmd === 'MESG' ? 'TEXT' : 'FILE',
+            images: cmd === 'FILE' ? fileUrls(j) : [],
             at: Number(j.ts) || Date.now(),
           },
         },

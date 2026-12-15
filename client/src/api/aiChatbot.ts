@@ -336,7 +336,7 @@ export async function observeAiBotRoom(
 /** 실시간으로 받은 글을 방에 들어가지 않고 관제에 바로 붙인다. needRead: 관제에 없는(또는 끝난) 방 — 한 번 제대로 읽어야 한다 */
 export async function pushAiBotLive(
   token: string,
-  body: { operatingCompanyId: string; channel?: 'soomgo' | 'miso'; events: { chatId: string; from: 'c' | 'p'; text: string; at: number; name?: string | null }[] },
+  body: { operatingCompanyId: string; channel?: 'soomgo' | 'miso'; events: { chatId: string; from: 'c' | 'p'; text: string; at: number; name?: string | null; images?: string[] }[] },
 ): Promise<{ appended: number; rooms: number; drafting: number; needRead: string[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/live`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '새 글을 올리지 못했어요.');
 }

@@ -91,6 +91,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
   const activeRef = useRef<{ at: number; ids: Set<string> }>({ at: 0, ids: new Set() });
   const startedRef = useRef(Date.now());
   const livePreviewRef = useRef<Map<string, string>>(new Map());
+  const liveFileAtRef = useRef<Map<string, number>>(new Map());
 
   const upload = async (t: string, tr: MisoWebTranscript) => {
     const sig = sigOf(tr);
@@ -154,19 +155,24 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
           const act = await fetchAiBotRooms(t).catch(() => null);
           if (act) activeRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'miso').map((r) => r.chatId)) };
         }
-        const quick = evs.filter((e) => e.kind === 'TEXT' && e.text.trim() && activeRef.current.ids.has(e.customerId));
+        // 글자 메시지, 그리고 사진 주소까지 받은 사진 메시지(주소를 못 받은 사진은 방에 들어가 읽는다)
+        const quick = evs.filter((e) => ((e.kind === 'TEXT' && e.text.trim()) || (e.kind === 'FILE' && (e.images?.length ?? 0) > 0)) && activeRef.current.ids.has(e.customerId));
         if (quick.length) {
           const pushed = await pushAiBotLive(t, {
             operatingCompanyId: brandId,
             channel: 'miso',
-            events: quick.map((e) => ({ chatId: e.customerId, from: e.from, text: e.text, at: e.at, name: e.name ?? null })),
+            events: quick.map((e) => ({ chatId: e.customerId, from: e.from, text: e.kind === 'FILE' ? '[사진]' : e.text, at: e.at, name: e.name ?? null, ...(e.images?.length ? { images: e.images } : {}) })),
           }).catch(() => null);
           if (pushed) {
             const need = new Set(pushed.needRead);
             for (const e of quick) {
               if (need.has(e.customerId)) continue;
               liveDoneRef.current.add(e.id);
-              if (e.from === 'c') livePreviewRef.current.set(e.customerId, flat(e.text).slice(0, 12));
+              // 목록에서 같은 글을 보고 방에 또 들어가지 않게 — 사진은 목록 미리보기 글이 달라 표시해 둘 수 없으므로 시각으로 막는다
+              if (e.from === 'c') {
+                if (e.kind === 'FILE') liveFileAtRef.current.set(e.customerId, Date.now());
+                else livePreviewRef.current.set(e.customerId, flat(e.text).slice(0, 12));
+              }
             }
             if (liveDoneRef.current.size > 2000) liveDoneRef.current = new Set([...liveDoneRef.current].slice(-1000));
             if (pushed.appended) setLog(`미소: 새 글 ${pushed.appended}개를 바로 올렸어요 (방 ${pushed.rooms}개${pushed.drafting ? ` · 초안 ${pushed.drafting}개 쓰는 중` : ''}).`);
@@ -216,7 +222,9 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
         if (rowSigRef.current.get(r.customerId) === `${r.timeLabel ?? ''}|${r.preview ?? ''}`) return false;
         // 이 방의 마지막 글을 실시간으로 이미 올렸으면 방에 들어가지 않는다
         const live = livePreviewRef.current.get(r.customerId);
-        return !(live && flat(r.preview ?? '').includes(live));
+        if (live && flat(r.preview ?? '').includes(live)) return false;
+        // 방금(1분 안) 사진을 실시간으로 올린 방도 들어가지 않는다
+        return Date.now() - (liveFileAtRef.current.get(r.customerId) ?? 0) > 60_000;
       });
       if (!row) return setLog(`미소: 새 고객 말을 기다리는 중이에요. (목록 ${snap.rows.length}개)`);
       rowSigRef.current.set(row.customerId, `${row.timeLabel ?? ''}|${row.preview ?? ''}`);

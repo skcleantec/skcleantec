@@ -960,6 +960,7 @@
       name: m.name ? String(m.name).slice(0, 40) : null,
       text: String(m.text || '').slice(0, 3000),
       kind: m.kind === 'FILE' ? 'FILE' : 'TEXT',
+      images: Array.isArray(m.images) ? m.images.filter((u) => typeof u === 'string' && /^https:\/\/[a-z0-9.-]*sendbird\.com\//i.test(u) && u.length <= 600).slice(0, 10) : [],
       at: Number(m.at) || Date.now(),
       capturedAt: Date.now(),
     };

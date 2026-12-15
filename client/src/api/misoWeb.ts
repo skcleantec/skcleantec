@@ -36,7 +36,7 @@ export type MisoWebStatus = {
   code?: string;
   error?: string;
 };
-export type MisoWebChatEvent = { id: string; customerId: string; from: 'c' | 'p'; name?: string | null; text: string; kind: 'TEXT' | 'FILE'; at: number; capturedAt?: number };
+export type MisoWebChatEvent = { id: string; customerId: string; from: 'c' | 'p'; name?: string | null; text: string; kind: 'TEXT' | 'FILE'; images?: string[]; at: number; capturedAt?: number };
 
 type MisoWebResponse<T> = (T & { ok: true }) | { ok: false; code?: string; error?: string };
 
