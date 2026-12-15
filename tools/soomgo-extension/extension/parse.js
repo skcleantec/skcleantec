@@ -141,6 +141,30 @@ var SGP = (function () {
     return false;
   }
 
+  /**
+   * 요청서 기본 질문 중 아직 못 읽은 것 — 건물·방·화장실·면적·희망일·지역.
+   * 숨고 요청서 두 양식(「방 개수를 선택해주세요」형·「방은 몇 개인가요?」형) 모두에 있는 질문이다.
+   * 보는 말은 shared/soomgoRequestCheck.ts 와 같게 둔다.
+   */
+  function missingBasics(data) {
+    var pairs = data && Array.isArray(data.requestPairs) ? data.requestPairs : [];
+    var has = { building: false, room: false, bathroom: false, area: false, date: false, region: false };
+    pairs.forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var q = s(it.question).replace(/\s+/g, ' '), a = s(it.answer);
+      if (!q || !a) return;
+      var isDate = /희망일|날짜|받고\s*싶은\s*날|언제/.test(q);
+      if (isAreaQuestion(q) && /\d/.test(a)) has.area = true;
+      else if (/방\s*개수|방은|방이\s*몇|방\s*수/.test(q) && !/화장실|베란다/.test(q)) has.room = true;
+      else if (/화장실/.test(q)) has.bathroom = true;
+      else if (isDate) has.date = true;
+      else if (/건물|주거\s*형태/.test(q)) has.building = true;
+      else if (/지역|주소|위치|어디/.test(q)) has.region = true;
+    });
+    var names = { building: '건물', room: '방', bathroom: '화장실', area: '면적', date: '희망일', region: '지역' };
+    return Object.keys(has).filter(function (k) { return !has[k]; }).map(function (k) { return names[k]; });
+  }
+
   function mergePayload(base, newer) {
     var out = Object.assign({}, base);
     Object.keys(newer || {}).forEach(function (k) {
@@ -422,6 +446,7 @@ var SGP = (function () {
     parseCount: parseCount, shapeRequestRaw: shapeRequestRaw, fieldsFromTexts: fieldsFromTexts,
     needsPhoneConsult: needsPhoneConsult, safePhoneFromText: safePhoneFromText, formatSafePhone: formatSafePhone,
     queryAliases: queryAliases, pickByAddress: pickByAddress, isAreaQuestion: isAreaQuestion,
+    missingBasics: missingBasics,
   };
 })();
 if (typeof module !== 'undefined') module.exports = SGP;

@@ -164,3 +164,26 @@ describe('숨고 요청서 점검', () => {
     assert.equal(soomgoDateFromAnswer('일주일 이내로 진행하고 싶어요.'), '');
   });
 });
+
+/** 숨고 연동 프로그램(parse.js)의 「빠진 기본 질문」 판단이 점검과 같은지 */
+describe('숨고 연동 프로그램 — 빠진 기본 질문', async () => {
+  const { createRequire } = await import('node:module');
+  const SGP = createRequire(import.meta.url)('../../../tools/soomgo-extension/extension/parse.js') as {
+    missingBasics: (d: { requestPairs?: { question: string; answer: string }[] }) => string[];
+    buildMemo: (d: { requestPairs?: { question: string; answer: string }[] }) => string | null;
+  };
+  it('두 양식 모두 다 읽었으면 빠진 것이 없다', () => {
+    assert.deepEqual(SGP.missingBasics({ requestPairs: soomgoMemoToPairs(MEMO_A) }), []);
+    assert.deepEqual(SGP.missingBasics({ requestPairs: soomgoMemoToPairs(MEMO_B) }), []);
+  });
+  it('덜 읽었으면 점검과 같은 것을 빠졌다고 본다', () => {
+    const cut = soomgoMemoToPairs(MEMO_A).slice(0, 4);
+    assert.deepEqual(SGP.missingBasics({ requestPairs: cut }), ['면적', '희망일', '지역']);
+    assert.deepEqual(checkSoomgoRequest({ requestPairs: cut }).missing, ['면적', '희망일', '지역']);
+    assert.equal(SGP.missingBasics({}).length, 6);
+  });
+  it('메모는 읽은 질문·답 전체 그대로다', () => {
+    assert.equal(SGP.buildMemo({ requestPairs: soomgoMemoToPairs(MEMO_A) }), MEMO_A);
+    assert.equal(SGP.buildMemo({ requestPairs: soomgoMemoToPairs(MEMO_B) }), MEMO_B);
+  });
+});

@@ -1257,16 +1257,36 @@ async function extractCustomerRequest(tabId) {
   if (!(await openRequest(tabId))) return empty;
   await waitRequestReady(tabId, 8000);
   let best = {};
-  for (let i = 0; i < 6; i++) {
-    if (i > 0) await sleep(300);
-    if (!(await runSafe(tabId, SG.isRequestOpen))) break;
-    const data = (await readRequestOnce(tabId)) || {};
-    if (headerName && !data.customerName) data.customerName = headerName;
-    best = SGP.mergePayload(best, data);
-    const memo = SGP.buildMemo(best);
-    if (memo) best.requestMemo = memo;
-    if (SGP.isComplete(best)) break;
+  // 요청서를 빠짐없이 읽을 때까지 본다: 기본 질문(건물·방·화장실·면적·희망일·지역)이 다 있고,
+  // 두 번 연달아 질문 수가 같아야 끝낸다(화면이 덜 그려진 채 읽고 끝내지 않게).
+  const readRounds = async (rounds) => {
+    let lastCount = -1;
+    for (let i = 0; i < rounds; i++) {
+      if (i > 0) await sleep(300);
+      if (!(await runSafe(tabId, SG.isRequestOpen))) break;
+      const data = (await readRequestOnce(tabId)) || {};
+      if (headerName && !data.customerName) data.customerName = headerName;
+      best = SGP.mergePayload(best, data);
+      // 메모는 항상 「가장 많이 읽은 질문·답」 전체로 다시 만든다 — 메모가 원본(통째 복사본)이다
+      const memo = SGP.buildMemo({ requestPairs: best.requestPairs });
+      if (memo) best.requestMemo = memo;
+      const count = SGP.cleanPairCount(best);
+      const steady = count > 0 && count === lastCount;
+      lastCount = count;
+      if (steady && SGP.isComplete(best) && !SGP.missingBasics(best).length) break;
+    }
+  };
+  await readRounds(6);
+  if (SGP.missingBasics(best).length) {
+    // 기본 질문이 빠졌으면 요청서를 닫았다 다시 열어 한 번 더 읽는다
+    await closeRequest(tabId);
+    await sleep(DELAY * 0.2);
+    if (await openRequest(tabId)) {
+      await waitRequestReady(tabId, 6000);
+      await readRounds(5);
+    }
   }
+  best.requestMissing = SGP.missingBasics(best);
   if (headerName && !best.customerName) best.customerName = headerName;
   await closeRequest(tabId);
   await sleep(DELAY * 0.12);
@@ -1465,6 +1485,8 @@ async function extract(args) {
     region: region || req.region || null,
     requestMemo: requestMemo || parsed.memo || null,
     requestPairs: req.requestPairs || [],
+    /** 끝까지 못 읽은 기본 질문(다 읽었으면 빈 목록) */
+    requestMissing: Array.isArray(req.requestMissing) ? req.requestMissing : [],
     roomCount: SGP.parseCount(req.roomCount),
     bathroomCount: SGP.parseCount(req.bathroomCount),
     balconyCount: SGP.parseCount(req.verandaCount),

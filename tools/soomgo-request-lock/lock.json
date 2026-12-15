@@ -1,5 +1,5 @@
 {
-  "요청서 다듬기(parse.js)": "ff1fda0e89692b84",
+  "요청서 다듬기(parse.js)": "1bf21aa347e5d7f6",
   "숨고 화면 읽기 openProfileRequest": "5fc5008ab9116fb6",
   "숨고 화면 읽기 openCustomerRequestView": "7bee502c69baae83",
   "숨고 화면 읽기 openInlineRequestView": "a0571bcb53b9824d",
@@ -14,7 +14,7 @@
   "요청서 읽는 순서 waitRequestReady": "66a55d43e9e87d94",
   "요청서 읽는 순서 closeRequest": "f7b0970dae60bb32",
   "요청서 읽는 순서 openRequest": "4bb2d4860e69b75d",
-  "요청서 읽는 순서 extractCustomerRequest": "ccea9841b8b7429a",
+  "요청서 읽는 순서 extractCustomerRequest": "cbfbe6cfbcc1b4bb",
   "요청서 점검(shared/soomgoRequestCheck.ts)": "ea11ae5a5bc2d6f0",
   "접수란에 넣기(client/src/utils/crmSoomgoImport.ts)": "a00c72e8829ce6eb"
 }
