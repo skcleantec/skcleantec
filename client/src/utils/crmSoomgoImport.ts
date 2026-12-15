@@ -1,4 +1,5 @@
 import type { SoomgoExtractedChat } from '@shared/soomgoBridge';
+import { soomgoFactsFromPairs, soomgoMemoToPairs } from '../../../shared/soomgoRequestCheck';
 import { splitSoomgoPhones } from './crmContactPhone';
 import type { CrmIntakeKind } from '../components/crm/intake/crmIntakeSubmit';
 
@@ -221,6 +222,9 @@ export function normalizeSoomgoPreferredDate(raw: string | null | undefined): st
 export function resolveSoomgoPreferredDate(data: SoomgoExtractedChat): string {
   const direct = normalizeSoomgoPreferredDate(data.preferredDate);
   if (direct) return direct;
+  // 요청서 메모에 날짜 질문이 있으면 그 답만 본다 — 메모의 다른 숫자를 날짜로 잡지 않는다
+  const facts = soomgoFactsFromPairs(soomgoMemoToPairs(data.requestMemo || data.memo));
+  if (facts.has.date) return facts.preferredDate;
   const memo = [data.requestMemo, data.memo].filter(Boolean).join('\n');
   return normalizeSoomgoPreferredDate(memo);
 }

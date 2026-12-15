@@ -1,0 +1,29 @@
+---
+description: 숨고 「고객 요청 정보 갖고오기」는 고정 코드 — 표마왕 승인 없이 수정·리팩터링·정리 금지
+alwaysApply: true
+---
+
+# 숨고 고객 요청 정보 갖고오기 — 고정 코드 (수정 금지)
+
+지금 상담사들이 매일 쓰는 기능이다. **표마왕이 대화에서 직접 승인하지 않으면 아래 코드를 바꾸지 않는다.**
+다른 작업을 하다가 「김에」 정리·이름 바꾸기·포맷 맞추기·리팩터링도 하지 않는다.
+
+## 고정 대상
+
+| 곳 | 하는 일 |
+|---|---|
+| `tools/soomgo-extension/extension/parse.js` | 요청서 질문·답 다듬기 |
+| `tools/soomgo-extension/extension/soomgo-scripts.gen.js` 의 요청서 관련 함수 (`extractBvRequest` · `extractRequest` · `isRequestOpen` · `closeRequest` · `requestReadyLight` · `open*Request*` · `clickRequestDetailTab`) | 숨고 화면에서 요청서 읽기 |
+| `tools/soomgo-extension/extension/bg.js` 의 `readRequestOnce` · `waitRequestReady` · `openRequest` · `closeRequest` · `extractCustomerRequest` | 요청서 여닫고 읽는 순서 |
+| `shared/soomgoRequestCheck.ts` | 요청서 메모 기준 점검(메모가 원본) |
+| `client/src/utils/crmSoomgoImport.ts` | 접수란에 넣을 값 만들기 |
+
+## 지킬 것
+
+1. 위 코드를 건드리는 요청이 아니면 열어서 고치지 않는다. 필요해 보이면 **먼저 표마왕에게 묻는다.**
+2. 승인을 받아 고칠 때는
+   - `client/src/utils/soomgoRequestCheck.test.ts` · `client/src/utils/crmSoomgoImport.area.test.ts` 를 통과시키고(실제 요청서 모양 시험),
+   - 새 경우는 시험에 **먼저 추가**한 뒤,
+   - `node tools/soomgo-request-lock/lock.mjs --update` 로 고정값을 새로 기록한다.
+3. 점검: `node tools/soomgo-request-lock/lock.mjs` — 바뀐 곳이 있으면 실패한다. 숨고 연동 프로그램 배포(`tools/soomgo-extension/publish.sh`)는 이 점검을 통과해야만 나간다.
+4. 원칙: **요청서 메모(질문·답 전체 복사본)가 원본**이다. 각 칸 값은 메모와 맞춰 보고, 다르면 메모 기준으로 고친다. 메모에 없는 것은 추측해서 채우지 않는다.
