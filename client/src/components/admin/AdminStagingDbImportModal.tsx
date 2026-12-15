@@ -73,8 +73,14 @@ export function AdminStagingDbImportModal({ open, onClose, token, onSessionExpir
         }
       } catch (e) {
         if (cancelled) return;
+        // 복사 중에는 스테이징 DB가 통째로 바뀌는 중이라 잠깐 로그인 확인이 안 될 수 있다 — 로그인 화면으로 보내지 않고 계속 기다린다
         if (isAuthSessionExpiredError(e)) {
-          onSessionExpired?.();
+          setJobView((prev) => ({
+            status: 'running',
+            message: 'DB를 바꾸는 중이라 잠시 상태를 확인할 수 없어요. 그대로 기다려 주세요. (끝나면 다시 로그인이 필요할 수 있습니다)',
+            startedAt: prev?.startedAt ?? new Date().toISOString(),
+            finishedAt: null,
+          }));
           return;
         }
         setError(e instanceof Error ? e.message : '상태를 불러오지 못했습니다.');
@@ -133,6 +139,7 @@ export function AdminStagingDbImportModal({ open, onClose, token, onSessionExpir
           읽기만 합니다.
         </p>
         <ul className="mt-2 list-disc pl-4 text-fluid-2xs text-gray-500 space-y-0.5">
+          <li className="font-semibold text-red-700">스테이징에만 있는 것(AI 상담봇 설정·학습 내용·관제 대화, 시험 자료)은 모두 지워집니다.</li>
           <li>진행 중에는 스테이징 화면이 잠시 불안정할 수 있습니다.</li>
           <li>완료 후 브라우저를 새로고침해 주세요.</li>
         </ul>

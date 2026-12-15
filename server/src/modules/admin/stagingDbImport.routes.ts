@@ -483,7 +483,8 @@ router.post('/staging-db-import/start', authMiddleware, adminOnly, async (req: R
   }
   const ok = await compareUserPasswordHash(dbUser.passwordHash, password);
   if (!ok) {
-    res.status(401).json({ error: '비밀번호가 일치하지 않습니다.' });
+    // 401 은 화면이 「로그인 만료」로 보고 로그인 화면으로 보낸다 — 비밀번호 틀림은 400 으로 알린다
+    res.status(400).json({ error: '비밀번호가 일치하지 않습니다. 지금 로그인한 계정의 비밀번호를 넣어 주세요.' });
     return;
   }
 
