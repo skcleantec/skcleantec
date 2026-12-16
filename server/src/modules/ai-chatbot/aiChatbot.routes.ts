@@ -10,7 +10,7 @@ import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
 import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramRemindHandoffs, telegramSetup } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
-import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -134,7 +134,7 @@ function learnDiffLines(a: AiChatbotBrandSettings, b: AiChatbotBrandSettings): L
   }
   for (const [k, o] of oldRows) if (!newRows.has(k)) out.push({ part: 'price', key: k, text: `견적 금액에서 뺌: ${o.label} (${wonText(o.price)})` });
   // 추가: 추가 금액
-  const ex = (x: { when: string; amount: number; on: boolean }) => `${x.when} ${x.amount >= 0 ? '+' : '−'}${wonText(Math.abs(x.amount))}${x.on ? '' : ' (꺼짐)'}`;
+  const ex = (x: AiChatbotExtra) => `${x.when} ${aiChatbotExtraAmountText(x)}${x.ask ? ' · 먼저 여쭙기' : ''}${x.note ? ` · ${x.note}` : ''}${x.on ? '' : ' (꺼짐)'}`;
   const oldEx = new Map(a.pricing.extras.map((x) => [x.id, x]));
   const newEx = new Map(b.pricing.extras.map((x) => [x.id, x]));
   for (const [id, x] of newEx) {
@@ -722,7 +722,7 @@ router.post('/teach', async (req, res) => {
     '### 견적 금액표',
     ...(brand.pricing.rows.length ? brand.pricing.rows.map((r) => `- ${r.label}: ${won(r.price)}`) : ['(없음)']),
     '### 추가 금액 (id · 조건 · 금액)',
-    ...(brand.pricing.extras.length ? brand.pricing.extras.map((x) => `- ${x.id} · ${x.when} · ${x.amount >= 0 ? '+' : '-'}${won(Math.abs(x.amount))}`) : ['(없음)']),
+    ...(brand.pricing.extras.length ? brand.pricing.extras.map((x) => `- ${x.id} · ${x.when} · ${aiChatbotExtraAmountText(x)}${x.ask ? ' · 먼저 여쭙기' : ''}${x.on ? '' : ' (꺼짐)'}`) : ['(없음)']),
     `### 페이백: ${brand.pricing.payback > 0 ? `${won(brand.pricing.payback)}${brand.pricing.paybackWhen ? ` (${brand.pricing.paybackWhen})` : ''}` : '(안내하지 않음)'}`,
     `### 계산 메모: ${brand.pricing.memo || '(없음)'}`,
     '### 날짜별 예약 받기',
@@ -756,6 +756,8 @@ router.post('/teach', async (req, res) => {
     '- {"op":"price_set","label":"공급 35평 아파트","price":350000}  (같은 label 이 있으면 금액을 바꾼다 — label 은 금액표에 있는 글자 그대로)',
     '- {"op":"price_remove","label":"…"}',
     '- {"op":"extra_add","when":"베란다 확장형이면","amount":30000}  (빼는 금액은 음수)',
+    '  · 추가 금액 방식(mode): 없으면 정해진 금액. "unit" 수량마다(예: {"op":"extra_add","when":"창틀 곰팡이","amount":10000,"mode":"unit","unit":"장"}), "range" 범위로 안내하고 현장 팀장이 확정(예: {"op":"extra_add","when":"화장실 곰팡이","amount":100000,"max":150000,"mode":"range"}), "site" 금액 없이 현장 확인(예: {"op":"extra_add","when":"폐기물","amount":0,"mode":"site"}).',
+    '  · "ask":true 를 붙이면 봇이 견적 뒤에 먼저 여쭙는 항목이 된다. "note":"…" 는 안내할 때 덧붙일 말. 있는 추가 금액을 고치려면 extra_remove 로 빼고 extra_add 로 다시 넣는다.',
     '- {"op":"extra_remove","id":"추가 금액 id"}',
     '- {"op":"payback_set","amount":20000,"when":"청소 후 별점 5점 리뷰를 남기면"}  (0 이면 페이백을 안내하지 않는다)',
     '- {"op":"pricing_memo","text":"계산할 때 지킬 것 전체 글"}',

@@ -154,7 +154,7 @@ export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string; images?: string[]
 /** 답과 함께 나가는 정해진 서식 */
 export type AiBotFormOut = { name: string; messages: string[] };
 /** 봇이 대화에서 모은 발주서 내용 — 사람이 확인한 뒤 발급한다 */
-export type AiBotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null; phone?: string | null };
+export type AiBotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null; phone?: string | null; /** 총액에 들어 있는 추가 요금 — 발주서 「추가 시공」 칸으로 간다 */ extras?: { name: string; amount: number }[] };
 export async function practiceAiChatbot(token: string, body: { operatingCompanyId: string | null; messages: AiBotTurn[] }): Promise<{ text: string; handoffReason: string | null; forms: AiBotFormOut[]; note: string | null; order: AiBotOrderFields | null; hasPhone: boolean; model: string; ms: number }> {
   return jsonOrThrow(await fetch(`${API}/practice`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '답을 쓰지 못했어요.');
 }

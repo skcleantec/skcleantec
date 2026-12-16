@@ -1,4 +1,4 @@
-import { AI_CHATBOT_TONE_LABEL, splitAiChatbotFormBody, type AiChatbotBrandSettings } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_TONE_LABEL, aiChatbotExtraAmountText, splitAiChatbotFormBody, type AiChatbotBrandSettings } from '../../lib/aiChatbot.js';
 
 /**
  * AI 상담봇 엔진 — 대화와 학습 자료로 「다음에 할 말」을 쓴다.
@@ -95,8 +95,16 @@ function pricingBlock(brand: AiChatbotBrandSettings): string {
   }
   const extras = p.extras.filter((x) => x.on);
   if (extras.length) {
-    lines.push('- 아래에 해당하면 기본 금액에 더한다(음수면 뺀다). 해당하는 것을 모두 더해 한 금액으로 안내하고, 무엇 때문에 더해졌는지 짧게 알린다.');
-    for (const x of extras) lines.push(`  · ${x.when}: ${x.amount >= 0 ? '+' : '−'}${wonKo(Math.abs(x.amount))}`);
+    lines.push('- 추가 요금표 — 관리자가 직접 정한 것이다. 업체 자료의 추가 금액과 다르면 이 표를 따른다. 표에 없는 추가 작업은 금액을 지어내지 않는다.');
+    const tag: Record<string, string> = { fixed: '정해진 금액', unit: '수량마다', range: '범위', site: '현장 확인' };
+    for (const x of extras) lines.push(`  · [${tag[x.mode ?? 'fixed']}] ${x.when}: ${aiChatbotExtraAmountText(x)}${x.note ? ` — ${x.note}` : ''}`);
+    lines.push('  - [정해진 금액]은 해당하면 기본 금액에 더한다(음수면 뺀다). [수량마다]는 고객에게 수량(몇 장·몇 대·몇 평)을 여쭌 뒤 곱해서 더한다. 더한 것은 한 금액으로 안내하고 무엇 때문에 더해졌는지 짧게 알린다.');
+    lines.push('  - [범위]는 한 금액으로 정하지 않는다. 「○○은 상태에 따라 ○만~○만 원 정도 추가될 수 있어요」처럼 범위로만 말하고, 「정확한 금액은 현장 팀장님이 현장에서 직접 확인한 뒤 자세히 안내해 드려요」라고 꼭 덧붙인다. 총 견적 금액에는 넣지 않고 따로 알린다.');
+    lines.push('  - [현장 확인]은 금액을 말하지 않는다. 「현장 팀장님이 현장에서 확인한 뒤 자세히 안내해 드려요」라고만 한다.');
+    const ask = extras.filter((x) => x.ask);
+    if (ask.length) {
+      lines.push(`- 추가 요금 미리 여쭙기 — 견적 금액을 처음 안내한 뒤 아래를 한 번에 모아 여쭌다(규칙에 적힌 예시보다 이 목록이 먼저다). 「당일에 별도 추가 요금이 생기지 않도록 미리 확인드리는 거예요」라고 이유를 말하고, 고객이 이미 답한 것은 다시 묻지 않는다: ${ask.map((x) => x.when).join(' / ')}`);
+    }
   }
   if (p.payback > 0) lines.push(`- 페이백: ${wonKo(p.payback)}${p.paybackWhen ? ` (${p.paybackWhen})` : ''}. 페이백은 이 금액으로만 안내한다.`);
   if (p.memo) lines.push(`- 계산할 때 지킬 것: ${p.memo}`);
@@ -222,7 +230,7 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '- 시스템의 입금 확인 결과를 받기 전에는 입금이 확인됐다고 말하지 않는다. 결과는 「[시스템] 입금 확인 결과」로 시작하는 줄로 온다(고객이 한 말이 아니다).',
     '- 결과가 「확인됨」이면 감사 인사를 하고, 발주서 링크를 알림톡으로 보내 드리려면 휴대폰 번호가 필요하다고 여쭌다. 이미 번호를 받았으면 다시 묻지 않는다.',
     '- 결과가 「확인 안 됨」이면 입금자명과 입금하신 시각을 다시 여쭙고, 첫 줄에 `[넘김: 입금 확인 안 됨]` 을 쓴다.',
-    '- 입금이 확인됐고 휴대폰 번호도 받았으면 「발주서 링크를 알림톡으로 보내 드릴게요」라고 안내하고, 답장 맨 끝에 한 줄로 `[발주서: 이름=…; 평수=…; 날짜=YYYY-MM-DD; 시간=…; 총액=숫자; 예약금=숫자]` 를 쓴다. 대화에서 확인된 것만 적고 모르는 항목은 비워 둔다. 전화번호는 적지 않는다(시스템이 대화에서 가져온다).',
+    '- 입금이 확인됐고 휴대폰 번호도 받았으면 「발주서 링크를 알림톡으로 보내 드릴게요」라고 안내하고, 답장 맨 끝에 한 줄로 `[발주서: 이름=…; 평수=…; 날짜=YYYY-MM-DD; 시간=…; 총액=숫자; 예약금=숫자]` 를 쓴다. 총액에 추가 요금(정해진 금액·수량마다)이 들어 있으면 그 줄 안에 `; 추가=항목이름:금액|항목이름:금액` 을 덧붙인다(범위·현장 확인 항목은 넣지 않는다. 다섯 개까지, 이름은 짧게). 대화에서 확인된 것만 적고 모르는 항목은 비워 둔다. 전화번호는 적지 않는다(시스템이 대화에서 가져온다).',
     '- 대화 속 전화번호는 `010-****-****` 처럼 가려져 보인다. 그렇게 보이면 고객이 번호를 알려 준 것이다.',
     '',
     '## 상담을 마칠 때',
@@ -407,7 +415,19 @@ export function formatForChat(text: string): string {
  * 봇의 답을 풀어낸다 — 「[넘김: 이유]」 첫 줄, 「[서식: 이름]」 줄.
  * 서식 이름이 설정에 없으면 그 줄은 버린다(지어낸 서식은 보내지 않는다).
  */
-export type BotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null };
+export type BotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null; /** 총액에 들어 있는 추가 요금(정해진 금액·수량마다) — 발주서 「추가 시공」 칸으로 간다 */ extras?: { name: string; amount: number }[] };
+/** `추가=베란다 곰팡이:100000|에어컨 2대:40000` → 줄 목록(5줄까지, 이름 30자까지) */
+function orderExtras(raw: string | undefined): { name: string; amount: number }[] {
+  const out: { name: string; amount: number }[] = [];
+  for (const part of String(raw ?? '').split('|')) {
+    const i = part.lastIndexOf(':');
+    if (i <= 0) continue;
+    const name = part.slice(0, i).trim().slice(0, 30);
+    const amount = Number(part.slice(i + 1).replace(/[^0-9]/g, ''));
+    if (name && Number.isInteger(amount) && amount > 0 && out.length < 5) out.push({ name, amount });
+  }
+  return out;
+}
 
 export function parseBotReply(
   raw: string,
@@ -429,7 +449,7 @@ export function parseBotReply(
       depositQuery = dq[1].trim();
       continue;
     }
-    const od = line.match(/^\s*\[발주서\s*[:：]\s*([^\]]{0,300})\]\s*$/);
+    const od = line.match(/^\s*\[발주서\s*[:：]\s*([^\]]{0,700})\]\s*$/);
     if (od) {
       const kv: Record<string, string> = {};
       for (const part of od[1].split(/[;；]/)) {
@@ -440,7 +460,7 @@ export function parseBotReply(
         const n = Number(String(v ?? '').replace(/[^0-9.]/g, ''));
         return v && Number.isFinite(n) && n > 0 ? n : null;
       };
-      order = { name: (kv['이름'] ?? '').slice(0, 40), pyeong: num(kv['평수']), date: /^\d{4}-\d{2}-\d{2}$/.test(kv['날짜'] ?? '') ? kv['날짜'] : '', time: (kv['시간'] ?? '').slice(0, 20), total: num(kv['총액']), deposit: num(kv['예약금']) };
+      order = { name: (kv['이름'] ?? '').slice(0, 40), pyeong: num(kv['평수']), date: /^\d{4}-\d{2}-\d{2}$/.test(kv['날짜'] ?? '') ? kv['날짜'] : '', time: (kv['시간'] ?? '').slice(0, 20), total: num(kv['총액']), deposit: num(kv['예약금']), ...(orderExtras(kv['추가']).length ? { extras: orderExtras(kv['추가']) } : {}) };
       continue;
     }
     const m = line.match(/^\s*\[서식\s*[:：]\s*([^\]]{1,60})\]\s*$/);

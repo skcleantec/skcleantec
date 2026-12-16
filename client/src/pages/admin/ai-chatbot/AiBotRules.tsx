@@ -8,6 +8,7 @@ import {
   AI_CHATBOT_RULE_KIND_LABEL,
   AI_CHATBOT_SIDO,
   AI_CHATBOT_TONE_LABEL,
+  aiChatbotExtraAmountText,
   type AiChatbotBrandSettings,
   type AiChatbotForm,
   type AiChatbotRule,
@@ -16,8 +17,9 @@ import {
 } from '@shared/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
+import { AiBotExtrasEditor } from './AiBotExtras';
 
-type Key = 'pricing' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
+type Key = 'pricing' | 'extras' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
 const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
 /** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
@@ -39,7 +41,19 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
           .slice(0, 3)
           .map((r) => `${r.label} ${won(r.price)}`)
           .join(' · ') || '평수별 금액을 넣어 두면 봇이 이 금액으로 안내해요',
-      line2: `${pr.payback > 0 ? `페이백 ${won(pr.payback)}` : '페이백 안내 안 함'} · 추가 금액 ${pr.extras.filter((x) => x.on).length}가지`,
+      line2: pr.payback > 0 ? `페이백 ${won(pr.payback)}` : '페이백 안내 안 함',
+    },
+    {
+      key: 'extras',
+      title: '추가 요금',
+      chip: <Chip tone={pr.extras.some((x) => x.on) ? 'on' : 'lock'}>{pr.extras.filter((x) => x.on).length}가지</Chip>,
+      line1:
+        pr.extras
+          .filter((x) => x.on)
+          .slice(0, 3)
+          .map((x) => `${x.when} ${aiChatbotExtraAmountText(x)}`)
+          .join(' · ') || '곰팡이·준공·가전처럼 더 받는 것과 금액을 넣어 두면 봇이 이 기준으로 안내해요',
+      line2: `봇이 먼저 여쭙는 것 ${pr.extras.filter((x) => x.on && x.ask).length}가지`,
     },
     {
       key: 'notes',
@@ -121,6 +135,7 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
 
 const TITLE: Record<Key, string> = {
   pricing: '견적 금액·페이백',
+  extras: '추가 요금',
   notes: '가르친 것',
   forms: '정해진 서식',
   hello: 'AI 안내 문구',
@@ -153,11 +168,9 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
   const [editId, setEditId] = useState<string | null>(null);
   const [formEdit, setFormEdit] = useState<AiChatbotForm | null>(null);
   const isRules = what === 'quote' || what === 'handoff' || what === 'forbid';
-  const wide = isRules || what === 'forms' || what === 'pricing' || what === 'notes';
+  const wide = isRules || what === 'forms' || what === 'pricing' || what === 'extras' || what === 'notes';
   const [newLabel, setNewLabel] = useState('');
   const [newPrice, setNewPrice] = useState('');
-  const [newWhen, setNewWhen] = useState('');
-  const [newAmount, setNewAmount] = useState('');
   const [newNote, setNewNote] = useState('');
   const delayBad = d.replyDelayMaxSec < d.replyDelayMinSec;
 
@@ -196,15 +209,6 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
       setNewLabel('');
       setNewPrice('');
     };
-    const addExtra = () => {
-      const when = newWhen.trim();
-      const neg = newAmount.trim().startsWith('-');
-      const amt = Number(digits(newAmount)) || 0;
-      if (!when || !amt) return;
-      setP({ extras: [...P.extras, { id: `x${Date.now().toString(36)}`, when, amount: neg ? -amt : amt, on: true }] });
-      setNewWhen('');
-      setNewAmount('');
-    };
     const HEAD = 'text-fluid-sm font-bold text-slate-900';
     const DEL = 'shrink-0 rounded-lg px-2 py-1 text-fluid-xs text-slate-500 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400';
     body = (
@@ -235,35 +239,7 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
             </div>
           ) : null}
         </div>
-        <div className="flex flex-col gap-2">
-          <h3 className={HEAD}>이럴 때는 더 받기</h3>
-          <p className="text-fluid-2xs text-slate-500">조건을 평소 말로 적어 주세요. 깎아 주는 금액은 앞에 − 를 붙여요.</p>
-          {P.extras.map((x) => (
-            <div key={x.id} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
-              <OnOffSwitch checked={x.on} disabled={!canEdit} showState={false} label={x.when} onChange={(v) => setP({ extras: P.extras.map((y) => (y.id === x.id ? { ...y, on: v } : y)) })} />
-              <span className="flex-1" />
-              <span className="shrink-0 text-fluid-sm font-bold tabular-nums text-slate-900">
-                {x.amount >= 0 ? '+' : '−'}
-                {Math.abs(x.amount).toLocaleString('ko-KR')}원
-              </span>
-              {canEdit ? (
-                <button type="button" aria-label={`${x.when} 지우기`} onClick={() => setP({ extras: P.extras.filter((y) => y.id !== x.id) })} className={DEL}>
-                  지우기
-                </button>
-              ) : null}
-            </div>
-          ))}
-          {canEdit ? (
-            <div className="flex items-center gap-2">
-              <input type="text" aria-label="조건" maxLength={200} value={newWhen} onChange={(e) => setNewWhen(e.target.value)} placeholder="예: 베란다 확장형이면" className={`${FIELD_INPUT} min-w-0 flex-1`} />
-              <input type="text" aria-label="더할 금액" maxLength={12} value={newAmount} onChange={(e) => setNewAmount(e.target.value.replace(/[^0-9,-]/g, ''))} placeholder="30,000" className={`${FIELD_INPUT} w-[128px] text-right`} />
-              <span className="text-fluid-xs text-slate-500">원</span>
-              <Button disabled={!newWhen.trim() || !digits(newAmount)} onClick={addExtra}>
-                넣기
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        <p className="rounded-xl bg-slate-50 px-3 py-2 text-fluid-xs text-slate-700">더 받는 금액(곰팡이·준공·가전 등)은 「추가 요금」 카드에서 정해요. 지금 켜진 것 {P.extras.filter((x) => x.on).length}가지.</p>
         <div className="flex flex-col gap-2">
           <h3 className={HEAD}>페이백</h3>
           <div className="flex flex-wrap items-center gap-2">
@@ -281,6 +257,8 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
         </div>
       </div>
     );
+  } else if (what === 'extras') {
+    body = <AiBotExtrasEditor extras={d.pricing.extras} canEdit={canEdit} onChange={(extras) => setD((p) => ({ ...p, pricing: { ...p.pricing, extras } }))} />;
   } else if (what === 'notes') {
     body = (
       <div className="flex flex-col gap-2.5">

@@ -55,8 +55,26 @@ export type AiChatbotForm = { id: string; name: string; /** 언제 보내는지 
 
 /** 견적 금액표 한 줄 (예: 「공급 35평 아파트」 350,000원) */
 export type AiChatbotPriceRow = { id: string; label: string; price: number };
-/** 이런 때는 얼마를 더한다(빼려면 음수) */
-export type AiChatbotExtra = { id: string; when: string; amount: number; on: boolean };
+/** 추가 요금을 받는 방식 — fixed 정해진 금액 · unit 개수·평수마다 · range 범위(현장에서 확정) · site 금액 없이 현장 확인 */
+export const AI_CHATBOT_EXTRA_MODES = ['fixed', 'unit', 'range', 'site'] as const;
+export type AiChatbotExtraMode = (typeof AI_CHATBOT_EXTRA_MODES)[number];
+export const AI_CHATBOT_EXTRA_MODE_LABEL: Record<AiChatbotExtraMode, string> = { fixed: '정해진 금액', unit: '개수·평수마다', range: '범위로 안내', site: '현장 확인 후' };
+/**
+ * 이런 때는 얼마를 더한다(빼려면 음수).
+ * mode 가 없으면 fixed. unit: amount 는 단위(unit)마다의 금액. range: amount~max. site: 금액을 말하지 않는다.
+ * ask: 견적을 안내한 뒤 봇이 먼저 여쭙는 항목. note: 안내할 때 덧붙일 말. group: 화면에서 묶어 보이는 이름.
+ */
+export type AiChatbotExtra = { id: string; when: string; amount: number; on: boolean; mode?: AiChatbotExtraMode; max?: number; unit?: string; ask?: boolean; note?: string; group?: string };
+/** 추가 요금 한 줄을 금액 글로 — 「+30,000원」「장당 +10,000원」「+100,000~150,000원」「현장 확인 후」 */
+export function aiChatbotExtraAmountText(x: AiChatbotExtra): string {
+  const w = (n: number) => `${Math.abs(n).toLocaleString('ko-KR')}원`;
+  const sign = x.amount >= 0 ? '+' : '−';
+  const mode = x.mode ?? 'fixed';
+  if (mode === 'site') return '현장 확인 후';
+  if (mode === 'range') return `${sign}${Math.abs(x.amount).toLocaleString('ko-KR')}~${w(x.max ?? x.amount)}`;
+  if (mode === 'unit') return `${x.unit || '개'}당 ${sign}${w(x.amount)}`;
+  return `${sign}${w(x.amount)}`;
+}
 export type AiChatbotPricing = {
   /** 리뷰 페이백 금액(0 이면 안내하지 않음)과 조건 */
   payback: number;
@@ -252,12 +270,28 @@ export function sanitizeAiChatbotPricing(raw: unknown): AiChatbotPricing {
     rows.push({ id, label, price: clampInt(r.price, 0, 100_000_000, 0) });
   }
   const extras: AiChatbotExtra[] = [];
-  for (const item of (Array.isArray(o.extras) ? o.extras : []).slice(0, 80)) {
+  for (const item of (Array.isArray(o.extras) ? o.extras : []).slice(0, 150)) {
     const r = obj(item);
     const id = cleanId(r.id);
     const when = text(r.when, 200);
     if (!id || !when || extras.some((x) => x.id === id)) continue;
-    extras.push({ id, when, amount: clampInt(r.amount, -100_000_000, 100_000_000, 0), on: r.on !== false });
+    const mode = (AI_CHATBOT_EXTRA_MODES as readonly string[]).includes(String(r.mode)) ? (r.mode as AiChatbotExtraMode) : 'fixed';
+    const amount = mode === 'site' ? 0 : clampInt(r.amount, -100_000_000, 100_000_000, 0);
+    const unit = text(r.unit, 10);
+    const note = text(r.note, 200);
+    const group = text(r.group, 30);
+    extras.push({
+      id,
+      when,
+      amount,
+      on: r.on !== false,
+      ...(mode !== 'fixed' ? { mode } : {}),
+      ...(mode === 'range' ? { max: Math.max(amount, clampInt(r.max, 0, 100_000_000, amount)) } : {}),
+      ...(mode === 'unit' ? { unit: unit || '개' } : {}),
+      ...(r.ask === true ? { ask: true } : {}),
+      ...(note ? { note } : {}),
+      ...(group ? { group } : {}),
+    });
   }
   return { payback: clampInt(o.payback, 0, 10_000_000, 0), paybackWhen: text(o.paybackWhen, 200), rows, extras, memo: typeof o.memo === 'string' ? o.memo.trim().slice(0, 2000) : '' };
 }
@@ -370,7 +404,7 @@ export type AiChatbotChange =
   | { op: 'payback_set'; amount: number; when?: string }
   | { op: 'price_set'; label: string; price: number }
   | { op: 'price_remove'; label: string }
-  | { op: 'extra_add'; when: string; amount: number }
+  | { op: 'extra_add'; when: string; amount: number; mode?: AiChatbotExtraMode; max?: number; unit?: string; ask?: boolean; note?: string }
   | { op: 'extra_remove'; id: string }
   | { op: 'pricing_memo'; text: string }
   | { op: 'booking_set'; ymd: string; state: 'open' | 'closed' | 'limited'; condition?: string }
@@ -409,7 +443,12 @@ export function sanitizeAiChatbotChanges(raw: unknown): AiChatbotChange[] {
     } else if (op === 'extra_add') {
       const when = text(o.when, 200);
       const amount = num(o.amount);
-      if (when && amount != null) out.push({ op, when, amount });
+      const mode = (AI_CHATBOT_EXTRA_MODES as readonly string[]).includes(String(o.mode)) ? (o.mode as AiChatbotExtraMode) : 'fixed';
+      const max = num(o.max);
+      const unit = text(o.unit, 10);
+      const note = text(o.note, 200);
+      if (when && (amount != null || mode === 'site'))
+        out.push({ op, when, amount: amount ?? 0, ...(mode !== 'fixed' ? { mode } : {}), ...(mode === 'range' && max != null ? { max } : {}), ...(mode === 'unit' && unit ? { unit } : {}), ...(o.ask === true ? { ask: true } : {}), ...(note ? { note } : {}) });
     } else if (op === 'pricing_memo') {
       out.push({ op, text: typeof o.text === 'string' ? o.text.trim().slice(0, 2000) : '' });
     } else if (op === 'booking_set') {
@@ -442,7 +481,7 @@ export function describeAiChatbotChange(c: AiChatbotChange, b: AiChatbotBrandSet
     case 'price_remove':
       return `견적 금액에서 빼기: ${c.label}`;
     case 'extra_add':
-      return `추가 금액: ${c.when} → ${c.amount >= 0 ? '+' : '−'}${won(Math.abs(c.amount))}`;
+      return `추가 금액: ${c.when} → ${aiChatbotExtraAmountText({ id: '', on: true, ...c })}${c.ask ? ' (먼저 여쭙기)' : ''}`;
     case 'extra_remove':
       return `추가 금액 빼기: ${b.pricing.extras.find((x) => x.id === c.id)?.when ?? '(없는 항목)'}`;
     case 'pricing_memo':
@@ -471,7 +510,7 @@ export function applyAiChatbotChanges(brand: AiChatbotBrandSettings, changes: Ai
       const hit = b.pricing.rows.some((r) => r.label === c.label);
       b.pricing.rows = hit ? b.pricing.rows.map((r) => (r.label === c.label ? { ...r, price: c.price } : r)) : [...b.pricing.rows, { id: newId('p'), label: c.label, price: c.price }];
     } else if (c.op === 'price_remove') b.pricing.rows = b.pricing.rows.filter((r) => r.label !== c.label);
-    else if (c.op === 'extra_add') b.pricing.extras.push({ id: newId('x'), when: c.when, amount: c.amount, on: true });
+    else if (c.op === 'extra_add') b.pricing.extras.push({ id: newId('x'), when: c.when, amount: c.amount, on: true, ...(c.mode ? { mode: c.mode } : {}), ...(c.max != null ? { max: c.max } : {}), ...(c.unit ? { unit: c.unit } : {}), ...(c.ask ? { ask: true } : {}), ...(c.note ? { note: c.note } : {}) });
     else if (c.op === 'extra_remove') b.pricing.extras = b.pricing.extras.filter((x) => x.id !== c.id);
     else if (c.op === 'pricing_memo') b.pricing = { ...b.pricing, memo: c.text };
     else if (c.op === 'booking_set') {

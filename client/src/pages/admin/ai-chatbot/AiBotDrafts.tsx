@@ -9,6 +9,7 @@ import { createAiBotDraft, decideAiBotDraft, fetchAiBotDrafts, fetchAiBotOutbox,
 import { createOrderForm, sendOrderFormOrderLinkAlimtalk } from '../../../api/orderform';
 import { FIELD_INPUT } from './aiBotShared';
 import { aiChatbotActiveStage } from '@shared/aiChatbot';
+import { ORDER_FORM_CLEANING_KIND_OPTIONS, type OrderFormCleaningKind } from '@shared/orderFormCleaningKind';
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, type AiBotCtx } from './aiBotShared';
 
@@ -320,11 +321,14 @@ export function EditModal({ draft, busy, onClose, onSend }: { draft: AiBotDraft;
 /** 발주서 발급 — 봇이 모은 내용을 사람이 확인·고친 뒤 발급하고, 링크를 알림톡으로 보낸다 */
 export function OrderModal({ draft, brandId, onClose, onIssued }: { draft: AiBotDraft; brandId: string; onClose: () => void; onIssued: () => Promise<void> }) {
   const f0 = draft.action!.fields;
-  const [f, setF] = useState<AiBotOrderFields>({ ...f0, phone: f0.phone ?? '' });
+  const [f, setF] = useState<AiBotOrderFields>({ ...f0, phone: f0.phone ?? '', extras: (f0.extras ?? []).slice(0, 5) });
+  const [kind, setKind] = useState<OrderFormCleaningKind>('MOVE_IN');
+  const extras = (f.extras ?? []).filter((x) => x.name.trim() && x.amount > 0);
+  const extraSum = extras.reduce((a, x) => a + x.amount, 0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const phone = (f.phone ?? '').replace(/\D/g, '');
-  const ready = f.name.trim().length >= 2 && /^01\d{8,9}$/.test(phone) && (f.total ?? 0) > 0;
+  const ready = f.name.trim().length >= 2 && /^01\d{8,9}$/.test(phone) && (f.total ?? 0) > 0 && (f.total ?? 0) >= extraSum;
   const num = (v: string) => {
     const n = Number(v.replace(/[^0-9]/g, ''));
     return n > 0 ? n : null;
@@ -339,6 +343,8 @@ export function OrderModal({ draft, brandId, onClose, onIssued }: { draft: AiBot
         customerName: f.name.trim(),
         customerPhone: phone,
         totalAmount: f.total ?? 0,
+        // 추가 요금이 있으면 기본 금액과 「추가 시공」 줄로 나눠 넣는다(총액은 서버가 다시 더한다)
+        ...(extras.length ? { extraWorks: extras.map((x) => ({ name: x.name.trim().slice(0, 30), amountWon: x.amount })), baseAmount: (f.total ?? 0) - extraSum, cleaningKind: kind } : {}),
         ...(f.deposit ? { depositAmount: f.deposit } : {}),
         ...(f.date ? { preferredDate: f.date } : {}),
         optionNote: [f.pyeong ? `공급 ${f.pyeong}평(고객 말씀 기준)` : '', f.time ? `희망 시간: ${f.time}` : '', 'AI 상담봇이 숨고 대화에서 모은 내용'].filter(Boolean).join(' / '),
@@ -419,6 +425,36 @@ export function OrderModal({ draft, brandId, onClose, onIssued }: { draft: AiBot
             <input id="aibot-of-py" type="text" inputMode="numeric" value={f.pyeong ?? ''} onChange={(e) => setF({ ...f, pyeong: num(e.target.value) })} className={`${FIELD_INPUT} w-[80px] text-right`} />평
           </span>
         </div>
+        {(f.extras ?? []).length ? (
+          <div className="flex flex-col gap-1.5 rounded-xl bg-slate-50 px-3 py-2.5">
+            <p className="text-fluid-xs font-bold text-slate-900">
+              추가 요금 <span className="font-normal text-slate-500">— 발주서 「추가 시공」 칸으로 들어가요. 기본 금액 {Math.max(0, (f.total ?? 0) - extraSum).toLocaleString('ko-KR')}원 + 추가 {extraSum.toLocaleString('ko-KR')}원</span>
+            </p>
+            {(f.extras ?? []).map((x, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input type="text" aria-label={`추가 요금 ${i + 1} 이름`} maxLength={30} value={x.name} onChange={(e) => setF({ ...f, extras: (f.extras ?? []).map((y, j) => (j === i ? { ...y, name: e.target.value } : y)) })} className={`${FIELD_INPUT} min-w-0 flex-1`} />
+                <input type="text" inputMode="numeric" aria-label={`추가 요금 ${i + 1} 금액`} value={x.amount ? x.amount.toLocaleString('ko-KR') : ''} onChange={(e) => setF({ ...f, extras: (f.extras ?? []).map((y, j) => (j === i ? { ...y, amount: num(e.target.value) ?? 0 } : y)) })} className={`${FIELD_INPUT} w-[120px] text-right`} />
+                <span className="text-fluid-xs text-slate-500">원</span>
+                <Button size="sm" variant="quiet" aria-label={`${x.name} 빼기`} onClick={() => setF({ ...f, extras: (f.extras ?? []).filter((_, j) => j !== i) })}>
+                  빼기
+                </Button>
+              </div>
+            ))}
+            {extras.length ? (
+              <label className="flex items-center gap-2 text-fluid-xs text-slate-500">
+                청소 종류
+                <select value={kind} onChange={(e) => setKind(e.target.value as OrderFormCleaningKind)} className={`${FIELD_INPUT} w-[140px]`}>
+                  {ORDER_FORM_CLEANING_KIND_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            {(f.total ?? 0) < extraSum ? <p className="text-fluid-xs text-rose-700">추가 요금 합계가 총 금액보다 커요.</p> : null}
+          </div>
+        ) : null}
         {!ready ? <p className="text-fluid-xs text-amber-800">고객 이름, 휴대폰 번호, 총 금액이 있어야 발급할 수 있어요.</p> : null}
         <p className="whitespace-pre-wrap rounded-xl bg-slate-50 px-3 py-2.5 text-fluid-xs leading-relaxed text-slate-700">{draft.draftText}</p>
         {err ? (
