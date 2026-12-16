@@ -1,5 +1,21 @@
+type CopyBridge = { copy?: (text: string) => void };
+
+/** 마케터 전화 앱 안에서 열렸으면 앱에도 복사한 글을 넘긴다(앱이 「문자로 보내기」 단추를 띄움). 못 넘겨도 복사는 계속. */
+function handToApp(text: string): boolean {
+  const app = window.CbiseoApp as (NonNullable<Window['CbiseoApp']> & CopyBridge) | undefined;
+  if (typeof app?.copy !== 'function') return false;
+  try {
+    app.copy(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** 견적 문구 복사. 누르는 순간 클립보드에 넣고, 막히면 숨은 입력칸으로 다시 시도한다. */
 export async function copyQuoteText(text: string): Promise<boolean> {
+  // 앱이 받으면 앱이 휴대폰 클립보드에 넣는다(웹 복사까지 하면 두 번 알림이 뜨므로 여기서 끝)
+  if (handToApp(text)) return true;
   try {
     await navigator.clipboard.writeText(text);
     return true;
