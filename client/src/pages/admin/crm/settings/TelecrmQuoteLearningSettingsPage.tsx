@@ -93,8 +93,8 @@ export function TelecrmQuoteLearningSettingsPage() {
 
   return (
     <div className="space-y-4">
-      <CrmAiQuoteLearnedSection />
       <CrmAiQuoteRulesSection />
+      <CrmAiQuoteLearnedSection />
       <CrmAiQuoteBaseSection />
 
       <SettingsCard title="견적·인원 학습">

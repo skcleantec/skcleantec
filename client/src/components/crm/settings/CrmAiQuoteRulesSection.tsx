@@ -445,7 +445,7 @@ export function CrmAiQuoteRulesSection() {
       </div>
 
       <div className="rounded-xl border border-slate-200">
-        <div className="max-h-80 space-y-2 overflow-y-auto p-3">
+        <div className="h-[min(62vh,640px)] min-h-[360px] space-y-2 overflow-y-auto p-3">
           {thread.map((turn, i) =>
             turn.role === 'user' ? (
               <div key={i} className="flex justify-end">
@@ -573,7 +573,7 @@ export function CrmAiQuoteRulesSection() {
                 void send(text);
               }
             }}
-            rows={2}
+            rows={3}
             placeholder="가격 기준을 편하게 말해 주세요 (Enter 보내기, Shift+Enter 줄바꿈)"
             className={`${crmFieldClass} min-w-0 flex-1 resize-none`}
           />
