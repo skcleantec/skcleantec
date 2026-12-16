@@ -87,6 +87,13 @@ object CustomerSheets {
         return dialog
     }
 
+    private fun clipboardPlainText(c: Context): String {
+        val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+        val clip = cm.primaryClip ?: return ""
+        if (clip.itemCount <= 0) return ""
+        return clip.getItemAt(0).coerceToText(c)?.toString()?.trim().orEmpty()
+    }
+
     fun copy(c: Context, text: String, toast: String = "복사했어요") {
         val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("문구", text))
@@ -446,10 +453,14 @@ object CustomerSheets {
             c,
             DetailKit.button(c, "다시 복사", heightDp = 34) { if (picked.isNotBlank()) copy(c, picked) },
             DetailKit.button(c, "문자로 보내기", primary = true, heightDp = 34) {
-                if (picked.isBlank()) return@button
-                if (t.phone.isBlank()) copy(c, picked, "번호가 없어 복사만 했어요") else TelecrmCallHelper.openSms(c, t.phone, picked)
+                val body = picked.ifBlank { clipboardPlainText(c) }
+                if (body.isBlank()) {
+                    Toast.makeText(c, "먼저 아래에서 「복사하기」를 눌러 주세요", Toast.LENGTH_SHORT).show()
+                    return@button
+                }
+                if (t.phone.isBlank()) copy(c, body, "번호가 없어 복사만 했어요") else TelecrmCallHelper.openSms(c, t.phone, body)
             },
-        ).apply { visibility = View.GONE }
+        )
         phraseCard.addView(LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(DetailKit.dp(c, 12), 0, DetailKit.dp(c, 12), DetailKit.dp(c, 8))

@@ -28,6 +28,8 @@ object CrmWeb {
 
     private class Bridge(val context: Context, val onCopy: ((String) -> Unit)?, val onClose: (() -> Unit)?) {
         private val main = Handler(Looper.getMainLooper())
+        private var lastCopyText: String? = null
+        private var lastCopyAt: Long = 0L
 
         /** 웹 「닫기」·「취소」 — 이 앱 화면을 닫는다 */
         @JavascriptInterface
@@ -40,6 +42,10 @@ object CrmWeb {
         fun copy(text: String?) {
             val t = text?.takeIf { it.isNotBlank() } ?: return
             main.post {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (t == lastCopyText && now - lastCopyAt < 1000L) return@post
+                lastCopyText = t
+                lastCopyAt = now
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("견적", t))
                 onCopy?.invoke(t)

@@ -98,7 +98,11 @@ object TelecrmNotificationHelper {
         )
     }
 
-    fun buildOngoingNotification(context: Context, connected: Boolean): Notification {
+    fun buildOngoingNotification(
+        context: Context,
+        connected: Boolean,
+        batteryRestricted: Boolean = false,
+    ): Notification {
         ensureChannels(context)
         val openApp = PendingIntent.getActivity(
             context,
@@ -106,22 +110,33 @@ object TelecrmNotificationHelper {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             pendingIntentFlags(),
         )
+        val openBattery = PendingIntent.getActivity(
+            context,
+            2,
+            TelecrmDeviceHints.ignoreBatteryOptimizationsIntent(context),
+            pendingIntentFlags(),
+        )
         val title = context.getString(R.string.notification_ongoing_title)
-        val text = if (connected) {
+        val text = if (batteryRestricted) {
+            "배터리 제한 없음 설정이 꺼져 있어 잠금 화면에서 통화 요청을 못 받을 수 있어요 — 눌러서 켜기"
+        } else if (connected) {
             context.getString(R.string.notification_ongoing_connected)
         } else {
             context.getString(R.string.notification_ongoing_reconnecting)
         }
-        return NotificationCompat.Builder(context, CHANNEL_ONGOING)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_notification_phone)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openApp)
+            .setContentIntent(if (batteryRestricted) openBattery else openApp)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        if (batteryRestricted) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+        return builder.build()
     }
 
     fun showCallDispatch(context: Context, payload: TelecrmDispatchPayload) {

@@ -6,8 +6,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.app.ActivityCompat
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
@@ -24,9 +27,11 @@ import com.skcleantec.telecrm.dispatch.TelecrmDispatchExecutor
 import com.skcleantec.telecrm.dispatch.TelecrmDispatchPayload
 import com.skcleantec.telecrm.realtime.AppEventBus
 import com.skcleantec.telecrm.service.TelecrmAppState
+import com.skcleantec.telecrm.service.TelecrmDeviceHints
 import com.skcleantec.telecrm.service.TelecrmRealtimeService
 import com.skcleantec.telecrm.setup.SetupRequiredActivity
 import com.skcleantec.telecrm.setup.TelecrmRequiredSetup
+import com.skcleantec.telecrm.setup.TelecrmSetupKind
 import com.skcleantec.telecrm.telephony.CallLogReader
 import com.skcleantec.telecrm.telephony.CallLogSync
 import com.skcleantec.telecrm.telephony.CallReturnMonitor
@@ -65,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var binding: ActivityMainBinding
+    private var lockScreenBanner: TextView? = null
     private val tokenStore by lazy { TokenStore.get(this) }
     private lateinit var apiBaseUrl: String
     private lateinit var apiClient: ApiClient
@@ -129,7 +135,7 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
-        if (!TelecrmRequiredSetup.isComplete(this)) {
+        if (mustLeaveForRequiredSetup()) {
             startActivity(SetupRequiredActivity.intent(this))
             finish()
             return
@@ -273,11 +279,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         com.skcleantec.telecrm.auth.SessionKeeper.renewIfDue(this)
-        if (!TelecrmRequiredSetup.isComplete(this)) {
+        if (mustLeaveForRequiredSetup()) {
             startActivity(SetupRequiredActivity.intent(this))
             finish()
             return
         }
+        refreshLockScreenBanner()
         TelecrmAppState.isMainInForeground = true
         if (CallLogReader.hasCallLogPermission(this)) {
             Thread { CallLogSync.syncRecent(applicationContext, 24) }.start()
@@ -333,6 +340,59 @@ class MainActivity : AppCompatActivity() {
             pendingCallPhone = null
         }
         syncIncomingCallMonitor()
+    }
+
+    /** 전화·통화기록·역할처럼 없으면 앱을 쓸 수 없는 항목. 배터리·알림·전체화면은 띠로 알린다. */
+    private fun mustLeaveForRequiredSetup(): Boolean {
+        return TelecrmRequiredSetup.items(this).any { item ->
+            if (item.done) false
+            else when (item.kind) {
+                TelecrmSetupKind.BATTERY,
+                TelecrmSetupKind.FULL_SCREEN,
+                TelecrmSetupKind.NOTIFICATION -> false
+                else -> true
+            }
+        }
+    }
+
+    private fun lockScreenReceiveBlocked(): Boolean {
+        if (!TelecrmDeviceHints.isIgnoringBatteryOptimizations(this)) return true
+        if (!TelecrmDeviceHints.areNotificationsEnabled(this)) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            !TelecrmDeviceHints.canUseFullScreenIntent(this)
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun refreshLockScreenBanner() {
+        if (!::binding.isInitialized) return
+        val show = lockScreenReceiveBlocked()
+        val banner = lockScreenBanner ?: TextView(this).also { view ->
+            view.id = View.generateViewId()
+            view.text = "잠금 화면에서 PC 통화를 못 받을 수 있어요 · 필수 설정 열기"
+            view.setTextColor(android.graphics.Color.WHITE)
+            view.textSize = 13f
+            view.maxLines = 2
+            view.setBackgroundColor(android.graphics.Color.parseColor("#DC2626"))
+            view.gravity = Gravity.CENTER_VERTICAL
+            val padH = (14 * resources.displayMetrics.density).toInt()
+            val padV = (8 * resources.displayMetrics.density).toInt()
+            view.setPadding(padH, padV, padH, padV)
+            view.setOnClickListener { startActivity(SetupRequiredActivity.manageIntent(this)) }
+            val lp = ConstraintLayout.LayoutParams(0, ConstraintLayout.LayoutParams.WRAP_CONTENT).apply {
+                topToBottom = binding.headerBar.id
+                startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+                endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            }
+            (binding.root as ConstraintLayout).addView(view, lp)
+            val pagerLp = binding.viewPager.layoutParams as ConstraintLayout.LayoutParams
+            pagerLp.topToBottom = view.id
+            binding.viewPager.layoutParams = pagerLp
+            lockScreenBanner = view
+        }
+        banner.visibility = if (show) View.VISIBLE else View.GONE
     }
 
     private fun syncIncomingCallMonitor() {

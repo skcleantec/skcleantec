@@ -33,13 +33,16 @@ object TelecrmDeviceHints {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    fun requestIgnoreBatteryOptimizations(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+    /** 배터리 「제한 없음」 요청 화면. 알림을 눌러 열 때도 같은 Intent 를 쓴다. */
+    fun ignoreBatteryOptimizationsIntent(context: Context): Intent =
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = "package:${context.packageName}".toUri()
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(request) }
+
+    fun requestIgnoreBatteryOptimizations(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        runCatching { context.startActivity(ignoreBatteryOptimizationsIntent(context)) }
             .onFailure { openBatteryOptimizationSettings(context) }
     }
 

@@ -7,18 +7,18 @@
 
 ---
 
-## 현재 상태 (최종 갱신: 2026-12-04)
+## 현재 상태 (최종 갱신: 2026-12-16)
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 57 |
-| **최신 versionName** | `0.9.17-internal` |
+| **최신 versionCode** | 75 |
+| **최신 versionName** | `0.9.35-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
 | **Play 내부 테스트** | **v57 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
 | **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v57 AAB는 로컬 빌드만** |
-| **sideload (`/telecrm-app`)** | v41 · Railway `TELECRM_APP_*` 는 이번 빌드에서 바꾸지 않음 |
+| **sideload (`/telecrm-app`)** | v75 · `0.9.35-internal` · Railway `TELECRM_APP_*` staging+production |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
 ---
@@ -51,6 +51,10 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v75 · `0.9.35-internal` — 2026-12-16
+
+잠금화면 PC 통화 수신 안정화(원격 메시지 서비스·배터리 설정 경고·타임아웃 복구) + 견적·내 문구 문자로 보내기 보강. sideload APK SHA256 `177dcbd0a46b77972e951d8536c6e5d9d3db9b40339ee79977a97252126b98c0` · Release `telecrm-v0.9.35-internal` · Railway `TELECRM_APP_*` staging+production.
 
 ### v57 · `0.9.17-internal` — 2026-12-04
 

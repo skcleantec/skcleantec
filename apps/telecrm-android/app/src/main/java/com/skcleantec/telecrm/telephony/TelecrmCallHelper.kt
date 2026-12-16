@@ -2,6 +2,9 @@ package com.skcleantec.telecrm.telephony
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -88,7 +91,11 @@ object TelecrmCallHelper {
             val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$digits"))
             if (body.isNotBlank()) intent.putExtra("sms_body", body)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            try {
+                context.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+                noteSmsAppMissing(context, body)
+            }
             return
         }
         Thread {
@@ -109,7 +116,11 @@ object TelecrmCallHelper {
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(Intent.createChooser(intent, "문자 보내기"))
+                    try {
+                        context.startActivity(Intent.createChooser(intent, "문자 보내기"))
+                    } catch (_: ActivityNotFoundException) {
+                        noteSmsAppMissing(context, body)
+                    }
                 }
             } catch (_: Exception) {
                 android.os.Handler(context.mainLooper).post {
@@ -118,6 +129,14 @@ object TelecrmCallHelper {
                 }
             }
         }.start()
+    }
+
+    private fun noteSmsAppMissing(context: Context, body: String) {
+        if (body.isNotBlank()) {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("문자", body))
+        }
+        Toast.makeText(context, "문자 앱을 열지 못했어요 — 글은 복사돼 있어요", Toast.LENGTH_SHORT).show()
     }
 
     fun logCall(
