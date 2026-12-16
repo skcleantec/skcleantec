@@ -38,7 +38,7 @@ export function AiBotLearned({ ctx }: { ctx: AiBotCtx }) {
     const p = brand.pricing;
     out.push({ key: 'payback', part: 'price', name: '리뷰 페이백', cond: p.payback > 0 ? p.paybackWhen || undefined : undefined, amount: p.payback > 0 ? won(p.payback) : '안내하지 않음' });
     for (const r of p.rows) out.push({ key: `row:${r.label.replace(/\s+/g, '')}`, part: 'price', name: r.label, amount: won(r.price) });
-    for (const x of p.extras) out.push({ key: `extra:${x.id}`, part: 'extra', name: x.when, cond: [x.ask ? '봇이 먼저 여쭘' : '', x.note ?? ''].filter(Boolean).join(' · ') || undefined, amount: aiChatbotExtraAmountText(x), off: !x.on });
+    for (const x of p.extras) out.push({ key: `extra:${x.id}`, part: 'extra', name: x.when, cond: x.note || undefined, amount: aiChatbotExtraAmountText(x), off: !x.on });
     for (const r of brand.rules) {
       out.push({ key: `rule:${r.id}`, part: 'explain', name: r.title, cond: `${AI_CHATBOT_RULE_KIND_LABEL[r.kind]} · ${r.body}`, off: !r.on, readOnly: r.locked ? '끌 수 없는 규칙이라 고칠 수 없어요.' : undefined });
     }

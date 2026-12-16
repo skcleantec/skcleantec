@@ -97,14 +97,20 @@ function pricingBlock(brand: AiChatbotBrandSettings): string {
   if (extras.length) {
     lines.push('- 추가 요금표 — 관리자가 직접 정한 것이다. 업체 자료의 추가 금액과 다르면 이 표를 따른다. 표에 없는 추가 작업은 금액을 지어내지 않는다.');
     const tag: Record<string, string> = { fixed: '정해진 금액', unit: '수량마다', range: '범위', site: '현장 확인' };
-    for (const x of extras) lines.push(`  · [${tag[x.mode ?? 'fixed']}] ${x.when}: ${aiChatbotExtraAmountText(x)}${x.note ? ` — ${x.note}` : ''}`);
+    // 묶음(곰팡이·가전 등)별로 모아 적는다 — 고객이 「곰팡이가 있어요」라고 하면 그 묶음 안에서 좁혀 묻게
+    const groups: string[] = [];
+    for (const x of extras) if (!groups.includes(x.group || '그 밖')) groups.push(x.group || '그 밖');
+    for (const g of groups) {
+      lines.push(`  ▸ ${g}`);
+      for (const x of extras.filter((y) => (y.group || '그 밖') === g)) lines.push(`    · [${tag[x.mode ?? 'fixed']}] ${x.when}: ${aiChatbotExtraAmountText(x)}${x.note ? ` — ${x.note}` : ''}`);
+    }
     lines.push('  - [정해진 금액]은 해당하면 기본 금액에 더한다(음수면 뺀다). [수량마다]는 고객에게 수량(몇 장·몇 대·몇 평)을 여쭌 뒤 곱해서 더한다. 더한 것은 한 금액으로 안내하고 무엇 때문에 더해졌는지 짧게 알린다.');
     lines.push('  - [범위]는 한 금액으로 정하지 않는다. 「○○은 상태에 따라 ○만~○만 원 정도 추가될 수 있어요」처럼 범위로만 말하고, 「정확한 금액은 현장 팀장님이 현장에서 직접 확인한 뒤 자세히 안내해 드려요」라고 꼭 덧붙인다. 총 견적 금액에는 넣지 않고 따로 알린다.');
     lines.push('  - [현장 확인]은 금액을 말하지 않는다. 「현장 팀장님이 현장에서 확인한 뒤 자세히 안내해 드려요」라고만 한다.');
-    const ask = extras.filter((x) => x.ask);
-    if (ask.length) {
-      lines.push(`- 추가 요금 미리 여쭙기 — 견적 금액을 처음 안내한 뒤 아래를 한 번에 모아 여쭌다(규칙에 적힌 예시보다 이 목록이 먼저다). 「당일에 별도 추가 요금이 생기지 않도록 미리 확인드리는 거예요」라고 이유를 말하고, 고객이 이미 답한 것은 다시 묻지 않는다: ${ask.map((x) => x.when).join(' / ')}`);
-    }
+    lines.push('- 추가 요금은 두 단계로 좁혀 간다.');
+    lines.push('  1) 먼저 큰 질문만 한다 — 견적을 처음 안내한 뒤에는 규칙에 정해 둔 추가 요금 사전 확인 질문만 하고, 위 표의 줄을 하나하나 캐묻지 않는다.');
+    lines.push('  2) 고객이 「있다」고 답한 것만 되묻는다 — 예를 들어 「곰팡이가 있어요」라고 하면 위 표의 그 묶음을 보고, 금액을 정하는 데 필요한 것(어느 부위인지, 어느 정도인지, 몇 곳·몇 장·몇 대·몇 평인지)을 한 번에 모아 짧게 여쭌다. 「어느 부위에 어느 정도 있을까요? (예: 화장실 전체 / 창틀 몇 장 / 베란다 한쪽 벽)」처럼 고르기 쉽게 예를 든다. 고객이 이미 말한 것은 다시 묻지 않는다.');
+    lines.push('  3) 답을 들으면 표에서 맞는 줄을 골라 그 줄의 방식대로 금액을 안내한다. 답이 여전히 흐리면 가장 가까운 줄의 범위로 안내하고 사진을 보내 주시면 더 정확히 봐 드린다고 한다. 고객이 「없다」고 한 것과 묻지 않은 묶음은 더 캐묻지 않는다.');
   }
   if (p.payback > 0) lines.push(`- 페이백: ${wonKo(p.payback)}${p.paybackWhen ? ` (${p.paybackWhen})` : ''}. 페이백은 이 금액으로만 안내한다.`);
   if (p.memo) lines.push(`- 계산할 때 지킬 것: ${p.memo}`);

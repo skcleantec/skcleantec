@@ -53,7 +53,7 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
           .slice(0, 3)
           .map((x) => `${x.when} ${aiChatbotExtraAmountText(x)}`)
           .join(' · ') || '곰팡이·준공·가전처럼 더 받는 것과 금액을 넣어 두면 봇이 이 기준으로 안내해요',
-      line2: `봇이 먼저 여쭙는 것 ${pr.extras.filter((x) => x.on && x.ask).length}가지`,
+      line2: '고객이 「있다」고 한 것만 부위·정도를 되물어 금액을 정해요',
     },
     {
       key: 'notes',

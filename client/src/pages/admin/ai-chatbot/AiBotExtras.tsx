@@ -15,8 +15,8 @@ const MODE_HELP: Record<AiChatbotExtraMode, string> = {
   site: '봇이 금액을 말하지 않고 「현장 팀장님이 현장에서 확인한 뒤 안내해 드려요」라고만 해요.',
 };
 
-type Form = { id: string | null; when: string; group: string; mode: AiChatbotExtraMode; amount: string; max: string; unit: string; minus: boolean; ask: boolean; note: string };
-const blank = (group = ''): Form => ({ id: null, when: '', group, mode: 'fixed', amount: '', max: '', unit: '개', minus: false, ask: false, note: '' });
+type Form = { id: string | null; when: string; group: string; mode: AiChatbotExtraMode; amount: string; max: string; unit: string; minus: boolean; note: string };
+const blank = (group = ''): Form => ({ id: null, when: '', group, mode: 'fixed', amount: '', max: '', unit: '개', minus: false, note: '' });
 const toForm = (x: AiChatbotExtra): Form => ({
   id: x.id,
   when: x.when,
@@ -26,7 +26,6 @@ const toForm = (x: AiChatbotExtra): Form => ({
   max: x.max ? String(x.max) : '',
   unit: x.unit ?? '개',
   minus: x.amount < 0,
-  ask: Boolean(x.ask),
   note: x.note ?? '',
 });
 
@@ -41,7 +40,6 @@ export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiCha
     }
     return names;
   }, [extras]);
-  const askCount = extras.filter((x) => x.on && x.ask).length;
 
   const formOk = (f: Form) => {
     if (!f.when.trim()) return false;
@@ -62,7 +60,6 @@ export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiCha
       ...(form.mode !== 'fixed' ? { mode: form.mode } : {}),
       ...(form.mode === 'range' ? { max: Number(form.max) || a } : {}),
       ...(form.mode === 'unit' ? { unit: form.unit.trim() || '개' } : {}),
-      ...(form.ask ? { ask: true } : {}),
       ...(form.note.trim() ? { note: form.note.trim() } : {}),
       ...(form.group.trim() && form.group.trim() !== NO_GROUP ? { group: form.group.trim() } : {}),
     };
@@ -105,7 +102,6 @@ export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiCha
       )}
       <input type="text" aria-label="안내할 때 덧붙일 말" maxLength={200} value={f.note} onChange={(e) => setForm({ ...f, note: e.target.value })} placeholder="안내할 때 덧붙일 말 (예: 조금만 있으면 무상이에요)" className={`${FIELD_INPUT} w-full`} />
       <div className="flex flex-wrap items-center gap-3">
-        <OnOffSwitch checked={f.ask} showState={false} label="견적을 안내한 뒤 봇이 먼저 여쭙기" onChange={(v) => setForm({ ...f, ask: v })} />
         <span className="flex-1" />
         <Button onClick={() => setForm(null)}>취소</Button>
         <Button variant="primary" disabled={!formOk(f)} onClick={apply}>
@@ -118,11 +114,10 @@ export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiCha
   return (
     <div className="flex flex-col gap-4">
       <p className="text-fluid-xs leading-relaxed text-slate-500">
-        여기 넣은 추가 요금이 학습 자료의 금액보다 먼저예요. 금액이 정해진 것은 봇이 견적에 더해 안내하고, 범위로 둔 것은 범위만 말한 뒤 현장 팀장님이 확정한다고 안내해요. 발주서를 발급할 때 더해진 추가 요금은 「추가 시공」 칸으로 따로 들어가요.
+        여기 넣은 추가 요금이 학습 자료의 금액보다 먼저예요. 금액이 정해진 것은 봇이 견적에 더해 안내하고, 범위로 둔 것은 범위만 말한 뒤 현장 팀장님이 확정한다고 안내해요. 봇은 처음에 큰 질문만 하고, 고객이 「있다」고 한 것만 같은 묶음 안에서 어느 부위에 어느 정도인지 되물어 금액을 정해요. 발주서를 발급할 때 더해진 추가 요금은 「추가 시공」 칸으로 따로 들어가요.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone={extras.filter((x) => x.on).length ? 'on' : 'lock'}>켜진 것 {extras.filter((x) => x.on).length}가지</Chip>
-        <Chip tone={askCount ? 'info' : 'lock'}>먼저 여쭙기 {askCount}가지</Chip>
         <span className="flex-1" />
         {canEdit && !form ? (
           <Button variant="primary" onClick={() => setForm(blank())}>
@@ -147,7 +142,6 @@ export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiCha
                     <p className={`text-fluid-sm ${x.on ? 'text-slate-900' : 'text-slate-500'}`}>{x.when}</p>
                     {x.note ? <p className="text-fluid-2xs text-slate-500">{x.note}</p> : null}
                   </div>
-                  {x.ask ? <Chip tone="info">먼저 여쭙기</Chip> : null}
                   {(x.mode ?? 'fixed') !== 'fixed' ? <Chip tone={x.mode === 'unit' ? 'on' : 'warn'}>{AI_CHATBOT_EXTRA_MODE_LABEL[x.mode ?? 'fixed']}</Chip> : null}
                   <span className="shrink-0 text-fluid-sm font-bold tabular-nums text-slate-900">{aiChatbotExtraAmountText(x)}</span>
                   {canEdit ? (
