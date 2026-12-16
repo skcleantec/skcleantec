@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
@@ -17,14 +17,37 @@ import {
 } from '@shared/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
+import { getToken } from '../../../stores/auth';
+import { fetchAiBotLearnLog, type AiBotLearnLog } from '../../../api/aiChatbot';
 import { AiBotExtrasEditor } from './AiBotExtras';
 
 type Key = 'pricing' | 'extras' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
 const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
 /** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
+/** 말로 가르쳐서(또는 학습 내용에서 고쳐서) 바뀐 기록 — 시험용 줄은 뺀다 */
+function useTaught(brandId: string, stamp: unknown): AiBotLearnLog[] {
+  const [items, setItems] = useState<AiBotLearnLog[]>([]);
+  useEffect(() => {
+    const t = getToken();
+    if (!t || !brandId) return;
+    let alive = true;
+    void fetchAiBotLearnLog(t, brandId)
+      .then((r) => {
+        if (alive) setItems(r.items.filter((x) => (x.source === '말로 가르치기' || x.source === '학습 내용') && !(x.instruction ?? '').startsWith('[시험')));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [brandId, stamp]);
+  return items;
+}
+
 export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
   const { brand } = ctx;
+  // 설정이 바뀔 때마다(가르친 것을 적용하면 brand 가 새로 온다) 다시 읽는다
+  const taught = useTaught(ctx.brandId, brand);
   const [open, setOpen] = useState<Key | null>(null);
   const ofKind = (k: AiChatbotRuleKind) => brand.rules.filter((r) => r.kind === k);
   const onCount = (k: AiChatbotRuleKind) => ofKind(k).filter((r) => r.on).length;
@@ -58,9 +81,9 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
     {
       key: 'notes',
       title: '가르친 것',
-      chip: <Chip tone={brand.notes.length ? 'on' : 'lock'}>{brand.notes.length}개</Chip>,
-      line1: brand.notes[brand.notes.length - 1]?.text ?? '화면 아래 「말로 가르치기」로 가르친 내용이 여기 모여요',
-      line2: '봇이 꼭 따르는 내용이에요',
+      chip: <Chip tone={taught.length + brand.notes.length ? 'on' : 'lock'}>{taught.length + brand.notes.length}개</Chip>,
+      line1: taught[0]?.instruction ?? brand.notes[brand.notes.length - 1]?.text ?? '화면 아래 「말로 가르치기」로 가르친 내용이 여기 모여요',
+      line2: `말로 가르친 것 ${taught.length}번 · 따로 적어 둔 것 ${brand.notes.length}개`,
     },
     {
       key: 'forms',
@@ -128,7 +151,7 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
           </div>
         ))}
       </section>
-      {open ? <SettingModal key={open} what={open} ctx={ctx} onClose={() => setOpen(null)} /> : null}
+      {open ? <SettingModal key={open} what={open} ctx={ctx} taught={taught} onClose={() => setOpen(null)} /> : null}
     </div>
   );
 }
@@ -158,7 +181,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClose: () => void }) {
+function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx; taught: AiBotLearnLog[]; onClose: () => void }) {
   const { canEdit, saveBrand } = ctx;
   const [d, setD] = useState<AiChatbotBrandSettings>(ctx.brand);
   const [saving, setSaving] = useState(false);
@@ -262,8 +285,29 @@ function SettingModal({ what, ctx, onClose }: { what: Key; ctx: AiBotCtx; onClos
   } else if (what === 'notes') {
     body = (
       <div className="flex flex-col gap-2.5">
-        <p className="text-fluid-xs leading-relaxed text-slate-500">봇이 꼭 따르는 내용이에요. 화면 아래 「말로 가르치기」에서 말로 넣거나 뺄 수도 있어요.</p>
-        {d.notes.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 가르친 것이 없어요.</p> : null}
+        <h3 className="text-fluid-sm font-bold text-slate-900">말로 가르친 것 {taught.length}번</h3>
+        <p className="text-fluid-xs leading-relaxed text-slate-500">「말로 가르치기」에서 「적용」을 누른 것이 새것부터 모여요. 가르친 말은 알맞은 곳(규칙·견적 금액·추가 요금)에 들어가고, 무엇이 어떻게 바뀌었는지 여기서 볼 수 있어요.</p>
+        {taught.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 말로 가르쳐서 적용한 것이 없어요.</p> : null}
+        {taught.map((x) => (
+          <div key={x.id} className="flex flex-col gap-1.5 rounded-xl bg-slate-50 px-4 py-3">
+            <div className="flex items-baseline gap-2">
+              <span className="min-w-0 flex-1 whitespace-pre-wrap text-fluid-xs font-bold leading-relaxed text-slate-900">{x.instruction || '(가르친 말 없음)'}</span>
+              <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">
+                {new Date(x.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                {x.userName ? ` · ${x.userName}` : ''}
+              </span>
+            </div>
+            <ul className="flex flex-col gap-1">
+              {x.lines.map((l, i) => (
+                <li key={i} className="whitespace-pre-wrap text-fluid-2xs leading-relaxed text-slate-700">
+                  → {l.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        <h3 className="mt-2 text-fluid-sm font-bold text-slate-900">따로 적어 둔 것 {d.notes.length}개</h3>
+        <p className="text-fluid-xs leading-relaxed text-slate-500">규칙으로 나누기 애매한 내용을 한 줄씩 적어 두는 곳이에요. 봇이 꼭 따라요.</p>
         {d.notes.map((n) => (
           <div key={n.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
             <span className="min-w-0 flex-1 whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-900">{n.text}</span>
