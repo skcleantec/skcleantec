@@ -21,6 +21,8 @@ import { classifyAiQuote, structKeyOfClassified, structSpeech } from './telecrmA
 import { resolveAiQuoteCore } from './telecrmAiQuoteBase.js';
 import { listCurveSentQuotes, listOffTableSentQuotes, listTelecrmAiQuoteBaseRows } from './telecrmAiQuoteBase.store.js';
 import { judgeTelecrmAiQuoteLoft, loftSurchargeForQuote } from './telecrmAiQuoteLoft.js';
+import { loadActiveTelecrmAiQuoteGuidelines } from './telecrmAiQuoteGuidelines.store.js';
+import { applyTelecrmAiQuoteJudge, judgeTelecrmAiQuote, type TelecrmAiQuoteJudgeSimilar } from './telecrmAiQuoteJudge.service.js';
 import { getTelecrmAiQuoteLoftAmount } from './telecrmAiQuoteLoft.store.js';
 
 const HALF_LIFE_DAYS = 90;
@@ -455,8 +457,10 @@ export async function predictTelecrmAiQuote(
   tenantId: string,
   input: TelecrmAiQuoteInput,
   opts?: {
-    /** 미리보기 — 저장된 규칙 대신 이 규칙 목록으로 계산 */
+    /** 미리보기 — 저장된 규칙 대신 이 규칙 목록으로 계산. 있으면 2층을 부르지 않는다 */
     rulesOverride?: TelecrmAiQuoteRuleSpec[];
+    /** 보정 등 — 2층 판단을 건너뛴다 */
+    skipJudge?: boolean;
   },
 ): Promise<TelecrmAiQuote | null> {
   const brand = input.operatingCompanyId?.trim() || null;
@@ -532,7 +536,7 @@ export async function predictTelecrmAiQuote(
   if (loftAdd.addWon > 0 && loftAdd.label) {
     parts.push({ label: loftAdd.label, amountWon: loftAdd.addWon });
   }
-  return {
+  const quote: TelecrmAiQuote = {
     amountWon: baseWon + loftAdd.addWon,
     parts,
     loft: loftAdd.loft,
@@ -540,4 +544,55 @@ export async function predictTelecrmAiQuote(
     trainedAt: model?.trainedAt.toISOString() ?? new Date().toISOString(),
     scope: model?.scope ?? 'tenant',
   };
+  if (opts?.skipJudge || opts?.rulesOverride) return quote;
+  const guidelines = await loadActiveTelecrmAiQuoteGuidelines(tenantId, brand);
+  if (guidelines.length === 0) return quote;
+  const similar = await similarQuoteHints(tenantId, classified.pyeong, groupStat, structKey ? structSpeech(structKey) : null);
+  const judged = await judgeTelecrmAiQuote({
+    tenantId,
+    brand,
+    propertyLabel: type?.label ?? null,
+    isOneRoom: Boolean(input.isOneRoom),
+    roomCount: input.roomCount ?? null,
+    bathroomCount: input.bathroomCount ?? null,
+    balconyCount: input.balconyCount ?? null,
+    pyeong: classified.pyeong,
+    memoText: input.memoText ?? null,
+    base: quote,
+    guidelines,
+    similar,
+  });
+  return applyTelecrmAiQuoteJudge(quote, judged);
+}
+
+/** 지침이 있을 때만. 같은 평수 예약 최대 3건(이름 없음)과, 이미 계산한 구조 중앙값 */
+async function similarQuoteHints(
+  tenantId: string,
+  pyeong: number,
+  group: { count: number; median: number } | undefined,
+  groupLabel: string | null,
+): Promise<TelecrmAiQuoteJudgeSimilar[]> {
+  const out: TelecrmAiQuoteJudgeSimilar[] = [];
+  if (group && groupLabel) out.push({ label: `${groupLabel} ${group.count}건 중앙값`, amountWon: group.median });
+  try {
+    const rows = await prisma.telecrmQuoteCrewLearningSnapshot.findMany({
+      where: { tenantId, areaPyeong: { gte: pyeong - 0.5, lt: pyeong + 0.5 }, serviceTotalAmount: { gt: 0 } },
+      orderBy: { updatedAt: 'desc' },
+      take: 3,
+      select: { areaPyeong: true, isOneRoom: true, roomCount: true, bathroomCount: true, balconyCount: true, serviceTotalAmount: true },
+    });
+    for (const row of rows) {
+      const bits = [
+        row.areaPyeong != null ? `${Math.round(row.areaPyeong)}평` : null,
+        row.isOneRoom ? '원룸' : null,
+        row.roomCount != null ? `방${row.roomCount}` : null,
+        row.bathroomCount != null ? `화${row.bathroomCount}` : null,
+        row.balconyCount != null ? `베${row.balconyCount}` : null,
+      ].filter(Boolean);
+      if (row.serviceTotalAmount != null) out.push({ label: bits.join(' ') || '같은 평수', amountWon: row.serviceTotalAmount });
+    }
+  } catch (e) {
+    console.error('[telecrm-ai-quote] similar quotes failed', e instanceof Error ? e.message : e);
+  }
+  return out;
 }
