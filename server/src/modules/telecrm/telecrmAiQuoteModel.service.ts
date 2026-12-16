@@ -10,6 +10,7 @@ import type {
   TelecrmAiQuoteModelStatus,
   TelecrmAiQuotePart,
   TelecrmAiQuoteRuleSpec,
+  TelecrmAiQuoteRuleUnless,
 } from '../../lib/telecrmQuoteCrewLearning.js';
 import { telecrmMemoHasCheck, telecrmMemoHasKeyword } from '../../lib/telecrmQuoteCrewLearning.js';
 import { loadActiveTelecrmAiQuoteRuleSpecs } from './telecrmAiQuoteRules.store.js';
@@ -479,7 +480,24 @@ function ruleMatches(
   if (Array.isArray(c.keywords) && c.keywords.length > 0 && !c.keywords.some((k) => telecrmMemoHasKeyword(input.memoText, k))) return false;
   if (Array.isArray(c.checks) && c.checks.length > 0 && !c.checks.every((k) => telecrmMemoHasCheck(input.memoText, k))) return false;
   if (Array.isArray(c.regionKeywords) && c.regionKeywords.length > 0 && !matchedRegionKeyword(regionSource(input), c.regionKeywords)) return false;
+  // 예외 — 하나라도 맞으면 이 규칙은 건너뛴다
+  if (Array.isArray(c.unless) && c.unless.some((u) => unlessMatches(u, input, p, typeLabel))) return false;
   return true;
+}
+
+/** 예외 한 줄이 이 손님에게 맞는지 — 적힌 칸이 모두 맞아야 하고, 아무 칸도 없으면 맞지 않음 */
+function unlessMatches(u: TelecrmAiQuoteRuleUnless, input: TelecrmAiQuoteInput, p: number, typeLabel: string | null): boolean {
+  if (!u || typeof u !== 'object') return false;
+  let used = 0;
+  if (u.pyeongMin != null) { used += 1; if (p < u.pyeongMin) return false; }
+  if (u.pyeongMax != null) { used += 1; if (p > u.pyeongMax) return false; }
+  if (u.roomCount != null) { used += 1; if (input.roomCount !== u.roomCount) return false; }
+  if (u.bathroomCount != null) { used += 1; if (input.bathroomCount !== u.bathroomCount) return false; }
+  if (u.balconyCount != null) { used += 1; if (input.balconyCount !== u.balconyCount) return false; }
+  if (u.isOneRoom != null) { used += 1; if (Boolean(input.isOneRoom) !== u.isOneRoom) return false; }
+  if (u.propertyType) { used += 1; if (normLabel(u.propertyType) !== normLabel(typeLabel)) return false; }
+  if (u.propertyTypeNot) { used += 1; if (normLabel(u.propertyTypeNot) === normLabel(typeLabel)) return false; }
+  return used > 0;
 }
 
 function ruleDelta(spec: TelecrmAiQuoteRuleSpec, current: number, p: number): number {

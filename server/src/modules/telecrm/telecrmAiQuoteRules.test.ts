@@ -38,3 +38,39 @@ describe('지역 비율 규칙', () => {
     assert.equal(hit.amountWon, 352000);
   });
 });
+
+describe('규칙 예외(unless)', () => {
+  const unless = [
+    { propertyTypeNot: '아파트', isOneRoom: true },
+    { propertyTypeNot: '아파트', roomCount: 1, bathroomCount: 1, balconyCount: 1 },
+  ];
+  const dj: TelecrmAiQuoteRuleSpec = { ...daejeon, condition: { ...daejeon.condition, unless } };
+  const addr = '대전광역시 유성구';
+
+  it('아파트가 아닌 원룸(체크)은 올리지 않는다', () => {
+    const hit = applyTelecrmAiQuoteRules(150000, [dj], { areaPyeong: 10, isOneRoom: true, address: addr }, { typeLabel: '오피스텔' });
+    assert.equal(hit.amountWon, 150000);
+    assert.equal(hit.parts.length, 0);
+  });
+
+  it('아파트가 아닌 방1·화1·베1 도 올리지 않는다', () => {
+    const hit = applyTelecrmAiQuoteRules(200000, [dj], { areaPyeong: 12, roomCount: 1, bathroomCount: 1, balconyCount: 1, address: addr }, { typeLabel: '빌라(연립)' });
+    assert.equal(hit.amountWon, 200000);
+  });
+
+  it('아파트 원룸은 그대로 올린다', () => {
+    const hit = applyTelecrmAiQuoteRules(200000, [dj], { areaPyeong: 15, isOneRoom: true, address: addr }, { typeLabel: '아파트' });
+    assert.equal(hit.amountWon, 220000);
+  });
+
+  it('아파트가 아니어도 방 3개 집은 올린다', () => {
+    const hit = applyTelecrmAiQuoteRules(250000, [dj], { areaPyeong: 24, roomCount: 3, bathroomCount: 1, balconyCount: 1, address: addr }, { typeLabel: '빌라(연립)' });
+    assert.equal(hit.amountWon, 275000);
+  });
+
+  it('빈 예외는 아무것도 막지 않는다', () => {
+    const loose: TelecrmAiQuoteRuleSpec = { ...daejeon, condition: { ...daejeon.condition, unless: [{}] } };
+    const hit = applyTelecrmAiQuoteRules(320000, [loose], { areaPyeong: 24, address: addr });
+    assert.equal(hit.amountWon, 352000);
+  });
+});

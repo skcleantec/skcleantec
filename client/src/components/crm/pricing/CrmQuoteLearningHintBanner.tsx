@@ -129,6 +129,8 @@ export function CrmQuoteLearningHintBanner({
   const [hints, setHints] = useState<TelecrmQuoteCrewLearningHints | null>(null);
   const [showLoadingUi, setShowLoadingUi] = useState(false);
   const [fetched, setFetched] = useState(false);
+  /** 조건이 바뀌어 새 답을 기다리는 중 — 앞 견적은 흐리게 두고 「넣기」는 잠근다 */
+  const [pending, setPending] = useState(false);
 
   const queryKey = useMemo(
     () =>
@@ -157,13 +159,14 @@ export function CrmQuoteLearningHintBanner({
       setHints(null);
       setFetched(false);
       setShowLoadingUi(false);
+      setPending(false);
       return;
     }
 
     let cancelled = false;
-    setHints(null);
-    setFetched(false);
+    // 메모·주소를 한 글자씩 칠 때마다 견적이 사라졌다 다시 뜨면 느려 보인다 → 새 답이 올 때까지 앞 견적을 그대로 둔다
     setShowLoadingUi(false);
+    setPending(true);
 
     const debounceTimer = window.setTimeout(() => {
       let loadingUiTimer: number | undefined;
@@ -198,6 +201,7 @@ export function CrmQuoteLearningHintBanner({
           if (!cancelled) {
             setShowLoadingUi(false);
             setFetched(true);
+            setPending(false);
           }
         });
     }, FETCH_DEBOUNCE_MS);
@@ -213,12 +217,12 @@ export function CrmQuoteLearningHintBanner({
 
   const recommendedAmount = resolveQuoteLearningRecommendedAmount(hints);
   const examples = hints?.examples?.length ? sortExamplesLatestFirst(hints.examples) : [];
-  if (!showLoadingUi && recommendedAmount == null) {
+  if (!(showLoadingUi && !hints) && recommendedAmount == null) {
     if (!fetched) return null;
     return <p className="px-0.5 text-fluid-2xs text-slate-500">배울 예약이 아직 없어 평당 기준가로 안내해요</p>;
   }
 
-  if (showLoadingUi || !hints || recommendedAmount == null) {
+  if (!hints || recommendedAmount == null) {
     return (
       <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-fluid-2xs text-slate-600">
         AI 견적 계산 중…
@@ -245,7 +249,10 @@ export function CrmQuoteLearningHintBanner({
   ].filter(Boolean);
 
   return (
-    <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-emerald-900">
+    <div
+      className={`rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-emerald-900 transition-opacity ${pending ? 'opacity-60' : ''}`}
+      aria-busy={pending}
+    >
       {fixedAmountWon != null ? (
         <p className="mb-1 rounded-md bg-white px-1.5 py-1 font-semibold text-slate-800">
           🔒 이 고객 견적은 <span className="tabular-nums">{formatWon(fixedAmountWon)}</span>으로 고정돼 있어요
@@ -337,6 +344,7 @@ export function CrmQuoteLearningHintBanner({
             <Button
               size="sm"
               variant="primary"
+              disabled={pending}
               title={`AI 견적 ${formatWon(recommendedAmount)}을 안내 목록에 넣어요`}
               onClick={() =>
                 onApplyRecommended({
