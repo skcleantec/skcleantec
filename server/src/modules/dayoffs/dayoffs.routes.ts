@@ -309,7 +309,8 @@ router.get('/team-calendar', authMiddleware, adminOnly, async (req, res) => {
 });
 
 /** 관리자: 날짜별 휴무/근무 현황 */
-router.get('/schedule-stats', authMiddleware, requireStaffPermission('schedule.edit.inquiry'), async (req, res) => {
+// CRM 접수란 희망일 아래 「그날 배정 가능 팀장 수」도 이 숫자를 읽는다(읽기 전용) — crm.view 도 허용
+router.get('/schedule-stats', authMiddleware, requireStaffPermission('schedule.edit.inquiry', 'crm.view'), async (req, res) => {
   const tenantId = await resolveTenantIdFromAuth((req as unknown as { user: AuthPayload }).user);
   if (!tenantId) {
     res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
