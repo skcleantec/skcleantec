@@ -22,7 +22,7 @@ import type {
   TelecrmAiQuoteRuleSpec,
 } from '../../lib/telecrmQuoteCrewLearning.js';
 import { callOpenAiJson, type OpenAiJsonResult } from '../ai/aiProvider.service.js';
-import { anthropicKey, callBotModel } from '../ai-chatbot/aiChatbotEngine.js';
+import { anthropicKey, callBotModel } from './telecrmAiModelCall.js';
 import {
   createTelecrmAiQuoteGuideline,
   deleteTelecrmAiQuoteGuideline,

@@ -3,7 +3,7 @@
  * 키 없음·오류·8초 초과·범위 밖·지침이 이 건과 무관하면 1층 금액을 그대로 둔다.
  */
 import type { TelecrmAiQuote, TelecrmAiQuoteJudge } from '../../lib/telecrmQuoteCrewLearning.js';
-import { anthropicKey, callBotModel } from '../ai-chatbot/aiChatbotEngine.js';
+import { anthropicKey, callBotModel } from './telecrmAiModelCall.js';
 
 const JUDGE_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_RATIO = 0.4;
@@ -135,7 +135,7 @@ function judgePrompt(input: TelecrmAiQuoteJudgeInput): { system: string; user: s
 }
 
 async function defaultJudgeCaller(input: { model: string; system: string; user: string }): Promise<{ text: string; error?: string }> {
-  // 상담봇과 같은 호출 경로(callBotModel)를 쓴다 — 키·모델 이름·요청 형식이 검증된 길
+  // 상담봇과 같은 규칙의 호출(telecrmAiModelCall) — 키·모델 이름·요청 형식이 검증된 길
   if (!anthropicKey()) return { text: '', error: 'Claude 키가 없어요.' };
   const answer = await callBotModel({
     model: input.model,
