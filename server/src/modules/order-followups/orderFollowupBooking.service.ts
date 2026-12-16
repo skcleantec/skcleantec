@@ -303,6 +303,44 @@ export async function bookingsForFollowups(
   return out;
 }
 
+/**
+ * 목록에서 같은 브랜드 예약 확정(booked)만 빼고, 필요하면 의심(suspect)을 앞으로 보낸다.
+ * otherBrand·past·suspect 는 그대로 둔다. DB 상태는 바꾸지 않는다.
+ */
+export function arrangeFollowupPage<T extends { id: string }>(
+  rows: T[],
+  bookings: Map<number, FollowupBooking | null>,
+  opts: { includeBooked: boolean; suspectFirst: boolean; skip: number; take: number },
+): {
+  page: T[];
+  bookingsById: Map<string, FollowupBooking | null>;
+  total: number;
+  hiddenBookedCount: number;
+} {
+  const visible: { row: T; booking: FollowupBooking | null }[] = [];
+  let hiddenBookedCount = 0;
+  rows.forEach((row, index) => {
+    const booking = bookings.get(index) ?? null;
+    if (!opts.includeBooked && booking?.level === 'booked') {
+      hiddenBookedCount += 1;
+      return;
+    }
+    visible.push({ row, booking });
+  });
+  if (opts.suspectFirst) {
+    const suspects = visible.filter((item) => item.booking?.level === 'suspect');
+    const rest = visible.filter((item) => item.booking?.level !== 'suspect');
+    visible.splice(0, visible.length, ...suspects, ...rest);
+  }
+  const page = visible.slice(opts.skip, opts.skip + opts.take);
+  return {
+    page: page.map((item) => item.row),
+    bookingsById: new Map(page.map((item) => [item.row.id, item.booking])),
+    total: visible.length,
+    hiddenBookedCount,
+  };
+}
+
 /** 응답을 막지 않도록 이번 요청이 끝난 뒤에 정리한다. */
 export function scheduleFollowupBookingSync(
   db: Db,

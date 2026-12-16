@@ -168,12 +168,16 @@ export async function listOrderFollowups(
     operatingCompanyId?: string;
     /** 접수 미연결 행만 + 고객명(2자 이상) — 기존 행을 접수에 붙일 때 검색 */
     missingInquiryLink?: boolean;
+    /** 1이면 같은 브랜드 예약 확정 고객도 목록에 포함한다. 없으면 목록에서만 뺀다 */
+    includeBooked?: boolean;
+    /** 1이면 의심(suspect) 줄을 목록 맨 위로 */
+    suspectFirst?: boolean;
     /** 유입 플랫폼 — 숨고·미소 */
     platform?: 'soomgo' | 'miso';
     limit?: number;
     offset?: number;
   }
-): Promise<{ items: OrderFollowupItem[]; total: number }> {
+): Promise<{ items: OrderFollowupItem[]; total: number; hiddenBookedCount: number }> {
   const q = new URLSearchParams();
   if (opts?.includeFulfilled) q.set('includeFulfilled', '1');
   if (opts?.status) q.set('status', opts.status);
@@ -185,6 +189,8 @@ export async function listOrderFollowups(
   if (opts?.phone?.trim()) q.set('phone', opts.phone.trim());
   if (opts?.operatingCompanyId?.trim()) q.set('operatingCompanyId', opts.operatingCompanyId.trim());
   if (opts?.missingInquiryLink) q.set('missingInquiryLink', '1');
+  if (opts?.includeBooked) q.set('includeBooked', '1');
+  if (opts?.suspectFirst) q.set('suspectFirst', '1');
   if (opts?.platform) q.set('platform', opts.platform);
   if (opts?.limit != null) q.set('limit', String(opts.limit));
   if (opts?.offset != null) q.set('offset', String(opts.offset));
