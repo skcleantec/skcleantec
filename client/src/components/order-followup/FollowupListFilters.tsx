@@ -35,6 +35,7 @@ function followupFilterSummary(filters: FollowupListFilterState, brandOptions: F
   if (filters.platform) parts.push(filters.platform === 'soomgo' ? '숨고' : '미소');
   if (filters.filterStatus) parts.push(ORDER_FOLLOWUP_STATUS_LABEL[filters.filterStatus]);
   if (filters.filterGoldDbOnly) parts.push('골드DB');
+  if (filters.showBooked) parts.push('예약 고객 포함');
   if (filters.filterHotOnly) parts.push('내 가망');
   if (filters.filterCustomerName.trim()) parts.push(`「${filters.filterCustomerName.trim()}」`);
   return parts.join(' · ');
@@ -57,6 +58,9 @@ export function FollowupListFilters({
   onFilterCustomerNameChange,
   filterGoldDbOnly,
   onFilterGoldDbOnlyChange,
+  showBooked = false,
+  onShowBookedChange,
+  hiddenBookedCount = 0,
   filterHotOnly = false,
   hotCount = 0,
   onFilterHotOnlyChange,
@@ -95,6 +99,11 @@ export function FollowupListFilters({
   onFilterCustomerNameChange: (v: string) => void;
   filterGoldDbOnly: boolean;
   onFilterGoldDbOnlyChange: (v: boolean) => void;
+  /** 같은 브랜드 예약 확정 고객(기본 숨김)을 보일지 */
+  showBooked?: boolean;
+  onShowBookedChange?: (v: boolean) => void;
+  /** 이번 페이지에서 숨긴 예약 확정 고객 수 */
+  hiddenBookedCount?: number;
   filterHotOnly?: boolean;
   hotCount?: number;
   onFilterHotOnlyChange?: (v: boolean) => void;
@@ -294,6 +303,23 @@ export function FollowupListFilters({
             >
               골드DB만
             </button>
+            {onShowBookedChange ? (
+              <button
+                type="button"
+                onClick={() => onShowBookedChange(!showBooked)}
+                title={showBooked ? '같은 브랜드로 이미 예약 확정된 고객도 보이는 중' : '같은 브랜드로 이미 예약 확정된 고객은 숨겨요 (누르면 보임)'}
+                className={`${chipBtn(showBooked)} ${
+                  showBooked
+                    ? 'border-rose-400 bg-rose-50 text-rose-800'
+                    : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                {showBooked ? '예약 고객 보는 중' : '예약 고객 숨김'}
+                {!showBooked && hiddenBookedCount > 0 ? (
+                  <span className="ml-1 rounded-full bg-rose-100 px-1.5 text-[10px] font-bold text-rose-700">{hiddenBookedCount}</span>
+                ) : null}
+              </button>
+            ) : null}
             {STATUS_CHIPS.map((c) => (
               <button
                 key={String(c.value)}

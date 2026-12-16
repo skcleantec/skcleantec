@@ -428,6 +428,9 @@ export function AdminOrderFormFollowupPanel({
   }, [operatingCompanies]);
   const showBrand = operatingCompanies.length > 1;
   const [filterGoldDbOnly, setFilterGoldDbOnly] = useRememberedState('followup.filterGoldDbOnly', false, KEEP);
+  /** 같은 브랜드로 이미 예약 확정된 고객(기본 숨김)을 보일지 */
+  const [showBooked, setShowBooked] = useRememberedState('followup.showBooked', false, KEEP);
+  const [hiddenBookedCount, setHiddenBookedCount] = useState(0);
   const [filterStatus, setFilterStatus] = useRememberedState<OrderFollowupStatus | ''>('followup.filterStatus', '', KEEP);
   const [filterCustomerName, setFilterCustomerName] = useRememberedState('followup.filterCustomerName', '', KEEP);
   const [listDateBasis, setListDateBasis] = useRememberedState<FollowupListDateBasis>('followup.listDateBasis', 'createdAt', KEEP);
@@ -461,6 +464,7 @@ export function AdminOrderFormFollowupPanel({
     () =>
       JSON.stringify({
         filterGoldDbOnly,
+        showBooked,
         filterOperatingCompanyId,
         filterStatus,
         filterCustomerName: filterCustomerName.trim(),
@@ -473,6 +477,7 @@ export function AdminOrderFormFollowupPanel({
       }),
     [
       filterGoldDbOnly,
+      showBooked,
       filterOperatingCompanyId,
       filterStatus,
       filterCustomerName,
@@ -574,6 +579,8 @@ export function AdminOrderFormFollowupPanel({
           status: useStatus,
           customerName: filterCustomerName.trim() || undefined,
           goldDbOnly: filterGoldDbOnly || undefined,
+          includeBooked: showBooked || undefined,
+          suspectFirst: true,
           operatingCompanyId: filterOperatingCompanyId || undefined,
           ...(linkedInquiryId?.trim() ? { inquiryId: linkedInquiryId.trim() } : {}),
           ...(opsRange
@@ -601,6 +608,7 @@ export function AdminOrderFormFollowupPanel({
         });
         setItems(r.items);
         setTotal(typeof r.total === 'number' ? r.total : r.items.length);
+        setHiddenBookedCount(typeof r.hiddenBookedCount === 'number' ? r.hiddenBookedCount : 0);
       } catch (e) {
         setError(e instanceof Error ? e.message : '목록을 불러오지 못했습니다.');
         setItems([]);
@@ -612,6 +620,7 @@ export function AdminOrderFormFollowupPanel({
     [
       token,
       filterGoldDbOnly,
+      showBooked,
       filterOperatingCompanyId,
       filterStatus,
       filterCustomerName,
@@ -1096,6 +1105,21 @@ export function AdminOrderFormFollowupPanel({
                 }`}
               >
                 골드DB만
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowBooked((v) => !v)}
+                title={showBooked ? '같은 브랜드로 이미 예약 확정된 고객도 보이는 중' : '같은 브랜드로 이미 예약 확정된 고객은 숨겨요 (누르면 보임)'}
+                className={`shrink-0 rounded-full border px-3 py-1 text-[12px] sm:text-fluid-2xs font-semibold touch-manipulation transition-all duration-150 hover:scale-[1.03] active:scale-[0.97] ${
+                  showBooked
+                    ? 'border-rose-400 bg-rose-50 text-rose-800 ring-1 ring-rose-200/50'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'
+                }`}
+              >
+                {showBooked ? '예약 고객 보는 중' : '예약 고객 숨김'}
+                {!showBooked && hiddenBookedCount > 0 ? (
+                  <span className="ml-1 rounded-full bg-rose-100 px-1.5 text-[10px] font-bold text-rose-700">{hiddenBookedCount}</span>
+                ) : null}
               </button>
               {filterChips.map((c) => (
                 <button

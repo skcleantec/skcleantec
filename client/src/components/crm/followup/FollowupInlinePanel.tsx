@@ -88,6 +88,8 @@ export function FollowupInlinePanel({
   const { userName, userId, role } = useAdminStaffSession();
   const isAdmin = role === 'ADMIN';
   const [hotOpenCount, setHotOpenCount] = useState(0);
+  /** 이번 페이지에서 숨긴 같은 브랜드 예약 확정 고객 수 */
+  const [hiddenBookedCount, setHiddenBookedCount] = useState(0);
   /** 이미 예약한 고객에게 전화를 누르면 한 번 더 묻는다 */
   const [callAskId, setCallAskId] = useState<string | null>(null);
   const [hotUsers, setHotUsers] = useState<{ id: string; name: string }[]>([]);
@@ -165,6 +167,7 @@ export function FollowupInlinePanel({
         );
         setItems(res.items);
         setTotal(typeof res.total === 'number' ? res.total : res.items.length);
+        setHiddenBookedCount(typeof res.hiddenBookedCount === 'number' ? res.hiddenBookedCount : 0);
       } catch (e) {
         setError(e instanceof Error ? e.message : '목록을 불러올 수 없습니다.');
         setItems([]);
@@ -395,6 +398,9 @@ export function FollowupInlinePanel({
         onFilterCustomerNameChange={(v) => patchFilters({ filterCustomerName: v })}
         filterGoldDbOnly={filters.filterGoldDbOnly}
         onFilterGoldDbOnlyChange={(v) => patchFilters({ filterGoldDbOnly: v })}
+        showBooked={Boolean(filters.showBooked)}
+        onShowBookedChange={(v) => patchFilters({ showBooked: v })}
+        hiddenBookedCount={hiddenBookedCount}
         filterHotOnly={filters.filterHotOnly}
         hotCount={hotOpenCount}
         onFilterHotOnlyChange={(v) =>

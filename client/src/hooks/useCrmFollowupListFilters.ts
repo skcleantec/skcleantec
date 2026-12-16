@@ -53,6 +53,7 @@ export function parseCrmFollowupListFilters(searchParams: URLSearchParams): Foll
     brandScope: parseBrandScope(searchParams.get('fuBrand')),
     phoneLock: searchParams.get('fuPhoneLock') === '1',
     platform: parsePlatform(searchParams.get('fuPlatform')),
+    showBooked: searchParams.get('fuBooked') === '1',
   };
 }
 
@@ -80,6 +81,9 @@ function writeCrmFollowupListFilters(next: URLSearchParams, filters: FollowupLis
 
   if (filters.filterHotOnly) next.set('fuHot', '1');
   else next.delete('fuHot');
+
+  if (filters.showBooked) next.set('fuBooked', '1');
+  else next.delete('fuBooked');
 
   if (filters.filterHotOnly && filters.hotUserId) next.set('fuHotUser', filters.hotUserId);
   else next.delete('fuHotUser');
