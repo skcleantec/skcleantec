@@ -49,15 +49,19 @@ export async function recordTelecrmAiQuoteCorrection(args: {
   });
   if (classified.pyeong < 1) return;
 
-  const predicted = await predictTelecrmAiQuote(args.tenantId, {
-    operatingCompanyId: args.operatingCompanyId,
-    areaPyeong: classified.pyeong,
-    propertyType: args.structure?.propertyType ?? null,
-    isOneRoom: args.structure?.isOneRoom,
-    roomCount: args.structure?.roomCount,
-    bathroomCount: args.structure?.bathroomCount,
-    balconyCount: args.structure?.balconyCount,
-  });
+  const predicted = await predictTelecrmAiQuote(
+    args.tenantId,
+    {
+      operatingCompanyId: args.operatingCompanyId,
+      areaPyeong: classified.pyeong,
+      propertyType: args.structure?.propertyType ?? null,
+      isOneRoom: args.structure?.isOneRoom,
+      roomCount: args.structure?.roomCount,
+      bathroomCount: args.structure?.bathroomCount,
+      balconyCount: args.structure?.balconyCount,
+    },
+    { skipJudge: true },
+  );
   const baseRows = await listTelecrmAiQuoteBaseRows(args.tenantId);
   const hit = matchBaseRow(baseRows, classified);
 

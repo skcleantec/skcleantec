@@ -87,7 +87,23 @@ export type TelecrmQuoteCrewLearningHints = {
 };
 
 /** AI 견적 근거 한 줄 (예: 「24평 아파트 기본」 240,000 / 「화장실 2개」 +10,000) */
-export type TelecrmAiQuotePart = { label: string; amountWon: number; /** 말로 넣은 규칙에서 나온 줄 */ rule?: boolean };
+export type TelecrmAiQuotePart = {
+  label: string;
+  amountWon: number;
+  /** 말로 넣은 규칙에서 나온 줄 */
+  rule?: boolean;
+  /** 지침(2층 판단)에서 나온 줄 */
+  guideline?: boolean;
+};
+
+/** 견적 2층 — 지침이 있을 때만. 없으면 이 칸 자체가 없다 */
+export type TelecrmAiQuoteJudge = {
+  status: 'applied' | 'unchanged' | 'held' | 'error';
+  baseAmountWon: number;
+  amountWon: number;
+  reason: string | null;
+  appliedGuidelineIds: string[];
+};
 
 export type TelecrmAiQuoteLoft = {
   applied: boolean;
@@ -109,6 +125,8 @@ export type TelecrmAiQuote = {
   trainedAt: string;
   /** brand: 이 브랜드 예약으로 배움 / tenant: 업체 전체 예약으로 배움 */
   scope: 'brand' | 'tenant';
+  /** 지침이 있을 때만. amountWon 은 이 판단이 적용된 최종 금액 */
+  judge?: TelecrmAiQuoteJudge;
 };
 
 export type TelecrmQuoteCrewMatchLevel = 'exact' | 'type' | 'structure' | 'pyeong' | 'none';
