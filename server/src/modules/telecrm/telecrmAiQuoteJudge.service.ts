@@ -176,7 +176,7 @@ export async function judgeTelecrmAiQuote(
   try {
     const answer = await withTimeout(call({ model, system: prompt.system, user: prompt.user }), opts?.timeoutMs ?? JUDGE_TIMEOUT_MS);
     if (answer.error || !answer.text) {
-      console.warn('[telecrm-ai-quote] judge failed', answer.error || 'empty', input.model);
+      console.warn('[telecrm-ai-quote] judge failed', answer.error || 'empty', model);
       return settleTelecrmAiQuoteJudge({ baseAmountWon: input.base.amountWon, guidelines: input.guidelines, raw: null, maxRatio: ratio, failed: true });
     }
     const json = firstJsonObject(answer.text);
