@@ -3,7 +3,7 @@
  * 키 없음·오류·8초 초과·범위 밖·지침이 이 건과 무관하면 1층 금액을 그대로 둔다.
  */
 import type { TelecrmAiQuote, TelecrmAiQuoteJudge } from '../../lib/telecrmQuoteCrewLearning.js';
-import { anthropicKey } from '../ai-chatbot/aiChatbotEngine.js';
+import { anthropicKey, callBotModel } from '../ai-chatbot/aiChatbotEngine.js';
 
 const JUDGE_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_RATIO = 0.4;
@@ -133,33 +133,16 @@ function judgePrompt(input: TelecrmAiQuoteJudgeInput): { system: string; user: s
 }
 
 async function defaultJudgeCaller(input: { model: string; system: string; user: string }): Promise<{ text: string; error?: string }> {
-  const key = anthropicKey();
-  if (!key) return { text: '', error: 'Claude 키가 없어요.' };
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), JUDGE_TIMEOUT_MS);
-  try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: input.model,
-        max_tokens: 400,
-        temperature: 0,
-        system: input.system,
-        messages: [{ role: 'user', content: input.user }],
-      }),
-      signal: ctrl.signal,
-    });
-    const json = (await res.json().catch(() => ({}))) as { content?: { type?: string; text?: string }[]; error?: { message?: string } };
-    if (!res.ok) return { text: '', error: json.error?.message?.slice(0, 160) || `오류 ${res.status}` };
-    const text = (json.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim();
-    return { text };
-  } catch (e) {
-    const aborted = e instanceof Error && e.name === 'AbortError';
-    return { text: '', error: aborted ? 'timeout' : 'error' };
-  } finally {
-    clearTimeout(timer);
-  }
+  // 상담봇과 같은 호출 경로(callBotModel)를 쓴다 — 키·모델 이름·요청 형식이 검증된 길
+  if (!anthropicKey()) return { text: '', error: 'Claude 키가 없어요.' };
+  const answer = await callBotModel({
+    model: input.model,
+    system: input.system,
+    messages: [{ role: 'user', content: input.user }],
+    maxTokens: 400,
+  });
+  if (answer.error) return { text: '', error: answer.error };
+  return { text: answer.text };
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -193,7 +176,7 @@ export async function judgeTelecrmAiQuote(
   try {
     const answer = await withTimeout(call({ model, system: prompt.system, user: prompt.user }), opts?.timeoutMs ?? JUDGE_TIMEOUT_MS);
     if (answer.error || !answer.text) {
-      console.warn('[telecrm-ai-quote] judge failed', answer.error || 'empty');
+      console.warn('[telecrm-ai-quote] judge failed', answer.error || 'empty', input.model);
       return settleTelecrmAiQuoteJudge({ baseAmountWon: input.base.amountWon, guidelines: input.guidelines, raw: null, maxRatio: ratio, failed: true });
     }
     const json = firstJsonObject(answer.text);
