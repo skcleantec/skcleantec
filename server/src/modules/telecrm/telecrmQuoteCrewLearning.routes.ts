@@ -353,7 +353,16 @@ router.post('/ai-quote/chat/apply', requireStaffPermission('crm.settings'), asyn
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   try {
-    const { lines, ...result } = await applyTelecrmAiQuoteEdits(tenantId, brandOf(req), (req.body as { edits?: unknown } | undefined)?.edits);
+    const body = (req.body ?? {}) as { edits?: unknown; guidelines?: unknown };
+    const user = (req as unknown as { user: AuthPayload }).user;
+    const me = Array.isArray(body.guidelines) && body.guidelines.length
+      ? await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null)
+      : null;
+    const { lines, ...result } = await applyTelecrmAiQuoteEdits(tenantId, brandOf(req), body.edits, {
+      guidelines: body.guidelines,
+      createdById: user.userId,
+      createdByName: me?.name?.trim() || null,
+    });
     await learnLog(req, tenantId, lines, typeof (req.body as { learnSource?: unknown }).learnSource === 'string' ? undefined : '말로 가르치기');
     res.json({ ...result, status: await getTelecrmAiQuoteStatus(tenantId, brandOf(req)) });
   } catch (e) {
