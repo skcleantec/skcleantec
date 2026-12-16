@@ -1863,8 +1863,9 @@ async function openByNickname(args) {
 
 // ───────────── 보내기 ─────────────
 /** 열린 채팅방에 글을 보낸다. 실제 고객에게 간다 — CRM 「보내기」에서만 부른다. */
-async function sendText(args) {
-  await requireRightAccount();
+async function sendText(args, opts) {
+  // prepared: 묶음 보내기(sendSteps)가 계정·가림막을 이미 확인했다
+  if (!opts || !opts.prepared) await requireRightAccount();
   const text = String(args?.text || '');
   if (!text.trim()) throw codeErr('BAD_ARGS', '보낼 글이 없습니다.');
   const tab = await requireTab();
@@ -1872,15 +1873,16 @@ async function sendText(args) {
   const cur = chatIdFromUrl(tab.url);
   if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
   if (want && want !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
-  await dismissOverlays(tab.id, 1);
+  if (!opts || !opts.prepared) await dismissOverlays(tab.id, 1);
   // 예전(숨고 연동 프로그램) 보내기는 「보내기」 글자가 들어간 첫 단추를 눌러, 좁은 숨고 창에서는
   // 「견적서 보내기」 같은 다른 단추를 눌러 채팅방을 벗어났다 — 입력칸 오른쪽 보내기 단추만 누른다
   const put = await run(tab.id, putSendTextInPage, [text]);
   if (!put || !put.ok) throw codeErr('SEND_FAILED', '숨고 입력칸을 찾지 못했습니다.');
   let via = 'none';
   let done = false;
-  for (let i = 0; i < 6; i++) {
-    await sleep(i === 0 ? 200 : 400);
+  for (let i = 0; i < 8; i++) {
+    // 글을 넣자마자 보내기 단추를 누르고, 입력칸이 비는 것을 짧게 확인한다
+    await sleep(i === 0 ? 60 : 250);
     const r2 = await runSafe(tab.id, finishSendInPage, [text, PHRASE_BAR_ID]);
     if (!r2 || r2.state === 'sent') {
       done = true;
@@ -2091,30 +2093,48 @@ async function handle(msg) {
       return { ok: true, phone: (await tryExtractSafePhone(t.id)) || null };
     }
     case 'sendSteps': {
-      const steps = Array.isArray(a.steps) ? a.steps : [];
-      // 사진은 먼저 모두 받아 둔다 — 중간에 못 받으면 아무것도 보내지 않게
-      const imageCache = {};
-      for (const st of steps) {
-        if (!st || st.type !== 'images') continue;
-        for (const u of Array.isArray(st.urls) ? st.urls : []) {
-          if (!imageCache[u]) imageCache[u] = await fetchImageFile(u);
-        }
-      }
-      let sent = 0;
-      for (const st of steps) {
-        if (!st) continue;
-        if (st.type === 'text' && String(st.text || '').trim()) {
-          await sendText({ text: st.text, chatId: a.chatId });
-          sent++;
-          await sleep(700);
+      const rawSteps = (Array.isArray(a.steps) ? a.steps : []).filter(Boolean);
+      // 잇달아 있는 사진 차례(묶음)는 한 번에 올린다 — 숨고는 어차피 사진마다 말풍선을 따로 만들고, 올리기 한 번이 3~4초라 제일 큰 시간
+      const steps = [];
+      for (const st of rawSteps) {
+        const prev = steps[steps.length - 1];
+        if (st.type === 'images' && st.mode !== 'single' && prev && prev.type === 'images' && prev.mode !== 'single') {
+          prev.urls = prev.urls.concat(Array.isArray(st.urls) ? st.urls : []);
         } else if (st.type === 'images') {
-          const files = (Array.isArray(st.urls) ? st.urls : []).map((u) => imageCache[u]).filter(Boolean);
+          steps.push({ type: 'images', mode: st.mode, urls: (Array.isArray(st.urls) ? st.urls : []).slice() });
+        } else steps.push(st);
+      }
+      // 사진은 먼저 모두 받아 둔다(한꺼번에) — 중간에 못 받으면 아무것도 보내지 않게
+      const urls = [];
+      for (const st of steps) if (st.type === 'images') for (const u of st.urls) if (!urls.includes(u)) urls.push(u);
+      const imageCache = {};
+      await Promise.all(urls.map(async (u) => { imageCache[u] = await fetchImageFile(u); }));
+      // 계정·가림막 확인은 묶음 전체에서 한 번만 (차례마다 하면 그만큼 느려진다)
+      await requireRightAccount();
+      const tab0 = await requireTab();
+      await dismissOverlays(tab0.id, 1);
+      const total = steps.filter((st) => (st.type === 'text' ? String(st.text || '').trim() : st.urls.length)).length;
+      let sent = 0;
+      const progress = () => {
+        if (!a.progressTabId) return;
+        chrome.tabs.sendMessage(a.progressTabId, { kind: 'phraseProgress', id: a.phraseId, done: sent, total }).catch(() => {});
+      };
+      progress();
+      for (const st of steps) {
+        if (st.type === 'text' && String(st.text || '').trim()) {
+          await sendText({ text: st.text, chatId: a.chatId }, { prepared: true });
+          sent++;
+          progress();
+          await sleep(250);
+        } else if (st.type === 'images') {
+          const files = st.urls.map((u) => imageCache[u]).filter(Boolean);
           if (!files.length) continue;
           const batches = st.mode === 'single' ? files.map((f) => [f]) : [files];
           for (const batch of batches) {
-            await sendImages({ files: batch, chatId: a.chatId });
+            await sendImages({ files: batch, chatId: a.chatId }, { prepared: true });
             sent++;
-            await sleep(1200);
+            progress();
+            await sleep(400);
           }
         }
       }
@@ -2219,7 +2239,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // {평수}·{예상가} 처럼 여기서 못 채우는 칸이 남으면 보내지 않고 입력칸에만 넣는다(고쳐서 보내게)
       const left = steps.find((st) => st.type === 'text' && /\{[^{}\n]{1,10}\}/.test(st.text));
       if (left) return { ok: false, needEdit: true, text: left.text, error: '채울 칸이 남아 입력칸에 넣었어요. 고친 뒤 보내 주세요.' };
-      const run = () => handle({ cmd: 'sendSteps', args: { steps, chatId } }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
+      const run = () => handle({ cmd: 'sendSteps', args: { steps, chatId, progressTabId: sender.tab.id, phraseId: msg.id } }).catch((e) => ({ ok: false, error: e?.message || String(e) }));
       const p = (queue = queue.then(run, run));
       return await p;
     })().then(sendResponse, (e) => sendResponse({ ok: false, error: e?.message || String(e) }));
@@ -2505,7 +2525,15 @@ async function uploadImagesInPage(files) {
   input.files = dt.files;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  await wait(1100);
+  // 첨부 미리보기가 붙을 때까지만 기다린다(그림 수가 늘면 붙은 것). 최대 1.2초
+  var cntBefore = document.querySelectorAll('img, [class*="preview"], [class*="thumb"]').length;
+  var attached = false;
+  for (var a2 = 0; a2 < 8; a2++) {
+    await wait(150);
+    if (document.querySelectorAll('img, [class*="preview"], [class*="thumb"]').length > cntBefore) { attached = true; break; }
+  }
+  // 미리보기를 못 알아봐도 예전과 같은 시간(1.1초)은 기다린 셈이 되게
+  if (!attached) await wait(300);
   // 첨부 뒤 보내기 단추 (입력칸 오른쪽 · 「전송」)
   var btn = null;
   var cands = document.querySelectorAll('button, [role="button"], img.btn-submit, .btn-submit');
@@ -2542,23 +2570,23 @@ async function uploadImagesInPage(files) {
   btn.click();
   var last = before;
   var changedAt = 0;
-  for (var w = 0; w < 80; w++) {
-    await wait(250);
+  for (var w = 0; w < 100; w++) {
+    await wait(200);
     var now = snap();
     if (now !== last) { last = now; changedAt = Date.now(); }
-    else if (changedAt && Date.now() - changedAt > 1000) return { ok: true, confirmed: true };
+    else if (changedAt && Date.now() - changedAt > 600) return { ok: true, confirmed: true };
   }
   return { ok: true, confirmed: false };
 }
 
 /** 열린 채팅방에 사진을 보낸다 (실제 고객에게 간다) */
-async function sendImages(args) {
-  await requireRightAccount();
+async function sendImages(args, opts) {
+  if (!opts || !opts.prepared) await requireRightAccount();
   const tab = await requireTab();
   const cur = chatIdFromUrl(tab.url);
   if (!cur) throw codeErr('NOT_IN_ROOM', '숨고 창에서 고객 채팅방을 먼저 열어 주세요.');
   if (args.chatId && String(args.chatId) !== cur) throw codeErr('ROOM_CHANGED', '숨고 창의 채팅방이 바뀌었습니다. 다시 확인해 주세요.');
-  await dismissOverlays(tab.id, 1);
+  if (!opts || !opts.prepared) await dismissOverlays(tab.id, 1);
   const r = await run(tab.id, uploadImagesInPage, [args.files]);
   if (!r || !r.ok) {
     throw codeErr('IMAGE_SEND', r && r.attached ? '사진은 넣었는데 보내기 단추를 찾지 못했습니다. 숨고 창에서 확인해 주세요.' : '숨고 사진 첨부 칸을 찾지 못했습니다.');

@@ -6,6 +6,11 @@
   const BAR_ID = 'cb-soomgo-phrase-bar';
   let phrases = [];
   let enabled = false;
+  /** 보내는 중인 단추 — 확장이 몇 번째까지 보냈는지 알려 주면 단추 글자로 보여 준다 */
+  const progressTargets = {};
+  chrome.runtime.onMessage.addListener((m) => {
+    if (m && m.kind === 'phraseProgress' && progressTargets[m.id]) progressTargets[m.id](m.done, m.total);
+  });
 
   const style = document.createElement('style');
   style.textContent = `
@@ -74,7 +79,10 @@ textarea[name="message-input"],textarea.message-input{min-height:64px!important}
         // 누르면 바로 채팅방으로 보낸다(글·사진). 확장이 응답하지 않으면 입력칸에만 넣는다
         b.disabled = true;
         const prev = b.style.opacity;
+        const prevText = b.textContent;
         b.style.opacity = '0.5';
+        b.textContent = `${p.label} · 보내는 중…`;
+        progressTargets[p.id] = (done, total) => { b.textContent = `${p.label} · ${done}/${total}`; };
         try {
           const r = await chrome.runtime.sendMessage({ kind: 'phraseSend', id: p.id });
           if (!r || !r.ok) {
@@ -85,8 +93,16 @@ textarea[name="message-input"],textarea.message-input{min-height:64px!important}
         } catch {
           if (p.text) putText(p.text);
         } finally {
+          delete progressTargets[p.id];
           b.disabled = false;
           b.style.opacity = prev;
+          b.textContent = prevText;
+          if (p.imageCount) {
+            const s2 = document.createElement('span');
+            s2.className = 'pic';
+            s2.textContent = `📷${p.imageCount}`;
+            b.appendChild(s2);
+          }
         }
       });
       bar.appendChild(b);
