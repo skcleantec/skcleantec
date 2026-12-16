@@ -304,41 +304,33 @@ export async function bookingsForFollowups(
 }
 
 /**
- * 목록에서 같은 브랜드 예약 확정(booked)만 빼고, 필요하면 의심(suspect)을 앞으로 보낸다.
+ * 이미 잘라 온 창에서 같은 브랜드 booked 만 빼고, take 가 찰 때까지만 담는다.
  * otherBrand·past·suspect 는 그대로 둔다. DB 상태는 바꾸지 않는다.
+ * hiddenBookedCount 는 이번 창에서 페이지를 채우며 뺀 수다.
  */
-export function arrangeFollowupPage<T extends { id: string }>(
+export function visibleFollowupsInWindow<T extends { id: string }>(
   rows: T[],
   bookings: Map<number, FollowupBooking | null>,
-  opts: { includeBooked: boolean; suspectFirst: boolean; skip: number; take: number },
-): {
-  page: T[];
-  bookingsById: Map<string, FollowupBooking | null>;
-  total: number;
-  hiddenBookedCount: number;
-} {
+  opts: { includeBooked: boolean; take: number },
+): { visible: { row: T; booking: FollowupBooking | null }[]; hiddenBookedCount: number } {
   const visible: { row: T; booking: FollowupBooking | null }[] = [];
   let hiddenBookedCount = 0;
-  rows.forEach((row, index) => {
+  for (let index = 0; index < rows.length && visible.length < opts.take; index += 1) {
     const booking = bookings.get(index) ?? null;
     if (!opts.includeBooked && booking?.level === 'booked') {
       hiddenBookedCount += 1;
-      return;
+      continue;
     }
-    visible.push({ row, booking });
-  });
-  if (opts.suspectFirst) {
-    const suspects = visible.filter((item) => item.booking?.level === 'suspect');
-    const rest = visible.filter((item) => item.booking?.level !== 'suspect');
-    visible.splice(0, visible.length, ...suspects, ...rest);
+    visible.push({ row: rows[index], booking });
   }
-  const page = visible.slice(opts.skip, opts.skip + opts.take);
-  return {
-    page: page.map((item) => item.row),
-    bookingsById: new Map(page.map((item) => [item.row.id, item.booking])),
-    total: visible.length,
-    hiddenBookedCount,
-  };
+  return { visible, hiddenBookedCount };
+}
+
+/** 이번 페이지로 모은 줄 안에서만 의심(suspect)을 앞으로 보낸다. */
+export function sortFollowupSuspectsFirst<T>(items: { booking: FollowupBooking | null }[]): void {
+  const suspects = items.filter((item) => item.booking?.level === 'suspect');
+  const rest = items.filter((item) => item.booking?.level !== 'suspect');
+  items.splice(0, items.length, ...suspects, ...rest);
 }
 
 /** 응답을 막지 않도록 이번 요청이 끝난 뒤에 정리한다. */

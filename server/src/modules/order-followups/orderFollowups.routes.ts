@@ -61,8 +61,9 @@ import {
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import {
   scheduleFollowupBookingSync,
-  arrangeFollowupPage,
   bookingsForFollowups,
+  sortFollowupSuspectsFirst,
+  visibleFollowupsInWindow,
   startBookingSweepJob,
   getBookingSweepJob,
   latestBookingSummary,
@@ -331,7 +332,7 @@ function queryOn(value: unknown): boolean {
   return value === '1' || value === 'true';
 }
 
-/** 예약 판정에 필요한 칸만. 목록 전체를 이 모양으로 읽은 뒤 숨기고, 페이지 줄만 다시 읽는다. */
+/** 예약 판정에 필요한 칸만. 이번 페이지 창만 이 모양으로 읽는다. */
 const FOLLOWUP_BOOKING_SCAN_SELECT = {
   id: true,
   inquiryId: true,
@@ -352,27 +353,71 @@ const FOLLOWUP_BOOKING_SCAN_SELECT = {
   leadSource: true,
 } as const;
 
-/** 같은 브랜드 booked 를 빼고(기본), suspectFirst 면 의심을 앞으로. 예약 판정은 한 번만 부른다. */
-async function scanVisibleFollowups(
+const FOLLOWUP_FILL_ROUNDS = 3;
+
+/** offset 부터 읽는 창 크기. limit 의 두 배, 최대 100. */
+function followupWindowTake(limit: number): number {
+  return Math.min(100, Math.max(1, limit * 2));
+}
+
+type KeptFollowup<T extends { id: string }> = { row: T; booking: FollowupBooking | null };
+
+/** 창에서 같은 브랜드 booked 를 빼고, limit 가 찰 때까지만 담는다. */
+function appendVisibleFollowups<T extends { id: string }>(
+  kept: KeptFollowup<T>[],
+  rows: T[],
+  bookings: Map<number, FollowupBooking | null>,
+  opts: { includeBooked: boolean; take: number },
+): number {
+  const picked = visibleFollowupsInWindow(rows, bookings, { includeBooked: opts.includeBooked, take: opts.take - kept.length });
+  kept.push(...picked.visible);
+  return picked.hiddenBookedCount;
+}
+
+function pageFromKept<T extends { id: string }>(kept: KeptFollowup<T>[], suspectFirst: boolean) {
+  if (suspectFirst) sortFollowupSuspectsFirst(kept);
+  return {
+    bookingsById: new Map(kept.map((item) => [item.row.id, item.booking])),
+    rows: kept.map((item) => item.row),
+  };
+}
+
+/**
+ * offset 부터 limit×2(최대 100)만 얇게 읽고 판정한다.
+ * 같은 브랜드 booked 를 뺀 뒤 limit 만큼 채우고, 모자라면 다음 창을 최대 3번까지 읽는다.
+ */
+async function fillFollowupPage(
   tenantId: string,
   where: import('@prisma/client').Prisma.OrderFollowupWhereInput,
   opts: { includeBooked: boolean; suspectFirst: boolean; skip: number; take: number },
 ) {
-  const thin = await prisma.orderFollowup.findMany({
-    where,
-    select: FOLLOWUP_BOOKING_SCAN_SELECT,
-    orderBy: [{ createdAt: 'desc' }],
-  });
-  const found = await bookingsForFollowups(prisma, tenantId, thin.map(followupMatchInput));
-  const arranged = arrangeFollowupPage(thin, found, opts);
-  if (arranged.page.length === 0) return { ...arranged, rows: [] as FollowupWithRelations[] };
+  const chunk = followupWindowTake(opts.take);
+  const kept: KeptFollowup<{ id: string }>[] = [];
+  let hiddenBookedCount = 0;
+  let cursor = opts.skip;
+  for (let round = 0; round < FOLLOWUP_FILL_ROUNDS && kept.length < opts.take; round += 1) {
+    const thin = await prisma.orderFollowup.findMany({
+      where,
+      select: FOLLOWUP_BOOKING_SCAN_SELECT,
+      orderBy: [{ createdAt: 'desc' }],
+      skip: cursor,
+      take: chunk,
+    });
+    if (thin.length === 0) break;
+    const found = await bookingsForFollowups(prisma, tenantId, thin.map(followupMatchInput));
+    hiddenBookedCount += appendVisibleFollowups(kept, thin, found, opts);
+    cursor += thin.length;
+    if (thin.length < chunk) break;
+  }
+  const page = pageFromKept(kept, opts.suspectFirst);
+  if (page.rows.length === 0) return { ...page, rows: [] as FollowupWithRelations[], hiddenBookedCount };
   const loaded = await prisma.orderFollowup.findMany({
-    where: { tenantId, id: { in: arranged.page.map((row) => row.id) } },
+    where: { tenantId, id: { in: page.rows.map((row) => row.id) } },
     include: FOLLOWUP_INCLUDE,
   });
   const byId = new Map(loaded.map((row) => [row.id, row]));
-  const rows = arranged.page.map((row) => byId.get(row.id)).filter((row): row is FollowupWithRelations => Boolean(row));
-  return { ...arranged, rows };
+  const rows = page.rows.map((row) => byId.get(row.id)).filter((row): row is FollowupWithRelations => Boolean(row));
+  return { rows, bookingsById: page.bookingsById, hiddenBookedCount };
 }
 
 router.post('/booking-sweep', async (req, res) => {
@@ -593,7 +638,10 @@ router.get('/', async (req, res) => {
   const narrowList = !includeBooked || suspectFirst;
   if (missingInquiryLink) {
     if (narrowList) {
-      const scanned = await scanVisibleFollowups(tenantId, where, { includeBooked, suspectFirst, skip: 0, take: 40 });
+      const [total, scanned] = await Promise.all([
+        prisma.orderFollowup.count({ where }),
+        fillFollowupPage(tenantId, where, { includeBooked, suspectFirst, skip: 0, take: 40 }),
+      ]);
       const items = await attachOtherBrands(
         prisma,
         tenantId,
@@ -603,7 +651,7 @@ router.get('/', async (req, res) => {
       const withBookings = items.map((item) => ({ ...item, booking: scanned.bookingsById.get(item.id) ?? null }));
       res.json({
         items: await attachContactSummaries(tenantId, scanned.rows, withBookings),
-        total: scanned.total,
+        total,
         hiddenBookedCount: scanned.hiddenBookedCount,
         bookingSummary,
       });
@@ -639,17 +687,28 @@ router.get('/', async (req, res) => {
   const markOwnerId = hotOnly ? hotListUserId : user.userId;
   if (hotOnly) {
     if (narrowList) {
-      const all = await listHotFollowupPage(prisma, {
-        tenantId,
-        userId: hotListUserId,
-        followupWhere: where,
-        skip: 0,
-        take: 10000,
-      });
-      const found = await bookingsForFollowups(prisma, tenantId, all.rows.map(followupMatchInput));
-      const arranged = arrangeFollowupPage(all.rows, found, { includeBooked, suspectFirst, skip, take });
-      const byId = new Map(all.rows.map((row) => [row.id, row]));
-      const rows = arranged.page.map((row) => byId.get(row.id)).filter((row): row is NonNullable<typeof row> => Boolean(row));
+      const chunk = followupWindowTake(take);
+      const kept: KeptFollowup<Awaited<ReturnType<typeof listHotFollowupPage>>['rows'][number]>[] = [];
+      let hiddenBookedCount = 0;
+      let hotTotal = 0;
+      let cursor = skip;
+      for (let round = 0; round < FOLLOWUP_FILL_ROUNDS && kept.length < take; round += 1) {
+        const all = await listHotFollowupPage(prisma, {
+          tenantId,
+          userId: hotListUserId,
+          followupWhere: where,
+          skip: cursor,
+          take: chunk,
+        });
+        hotTotal = all.total;
+        if (all.rows.length === 0) break;
+        const found = await bookingsForFollowups(prisma, tenantId, all.rows.map(followupMatchInput));
+        hiddenBookedCount += appendVisibleFollowups(kept, all.rows, found, { includeBooked, take });
+        cursor += chunk;
+        if (cursor >= all.total || all.rows.length < chunk) break;
+      }
+      const page = pageFromKept(kept, suspectFirst);
+      const rows = page.rows;
       const marks = await loadOpenHotMarksForFollowups(prisma, {
         tenantId,
         userId: markOwnerId,
@@ -661,11 +720,11 @@ router.get('/', async (req, res) => {
         rows,
         rows.map((row) => serializeFollowupWithHotMark(row, marks.get(row.id) ?? null)),
       );
-      const withBookings = items.map((item) => ({ ...item, booking: arranged.bookingsById.get(item.id) ?? null }));
+      const withBookings = items.map((item) => ({ ...item, booking: page.bookingsById.get(item.id) ?? null }));
       res.json({
         items: await attachContactSummaries(tenantId, rows, withBookings),
-        total: arranged.total,
-        hiddenBookedCount: arranged.hiddenBookedCount,
+        total: hotTotal,
+        hiddenBookedCount,
         bookingSummary,
       });
       return;
@@ -699,7 +758,10 @@ router.get('/', async (req, res) => {
   }
 
   if (narrowList) {
-    const scanned = await scanVisibleFollowups(tenantId, where, { includeBooked, suspectFirst, skip, take });
+    const [total, scanned] = await Promise.all([
+      prisma.orderFollowup.count({ where }),
+      fillFollowupPage(tenantId, where, { includeBooked, suspectFirst, skip, take }),
+    ]);
     const marks = await loadOpenHotMarksForFollowups(prisma, {
       tenantId,
       userId: user.userId,
@@ -714,7 +776,7 @@ router.get('/', async (req, res) => {
     const withBookings = items.map((item) => ({ ...item, booking: scanned.bookingsById.get(item.id) ?? null }));
     res.json({
       items: await attachContactSummaries(tenantId, scanned.rows, withBookings),
-      total: scanned.total,
+      total,
       hiddenBookedCount: scanned.hiddenBookedCount,
       bookingSummary,
     });
