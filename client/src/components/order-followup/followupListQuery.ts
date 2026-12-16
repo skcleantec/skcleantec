@@ -22,6 +22,8 @@ export type FollowupListFilterState = {
   phoneLock: boolean;
   /** 유입 플랫폼(숨고·미소) — 접수 전 부재·보류의 유입경로 또는 연결 접수의 유입경로 */
   platform?: FollowupPlatform;
+  /** 같은 브랜드로 이미 예약 확정된 고객도 보이기 (기본은 숨김) */
+  showBooked?: boolean;
 };
 
 export type FollowupListQueryOpts = {
@@ -50,6 +52,9 @@ export function buildFollowupListQuery(opts: FollowupListQueryOpts): ListOrderFo
     hotUserId: filters.filterHotOnly && allowHotUser ? filters.hotUserId || undefined : undefined,
     limit: listPageSize,
     offset: (listPage - 1) * listPageSize,
+    includeBooked: filters.showBooked || undefined,
+    // 「이미 접수된 고객일 수 있음」 줄은 맨 위로 모아 한 번에 정리하게
+    suspectFirst: true,
   };
   if (filters.platform) query.platform = filters.platform;
 
