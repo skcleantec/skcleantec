@@ -3,6 +3,7 @@ import type {
   TelecrmAiQuoteChatMessage,
   TelecrmAiQuoteChatReply,
   TelecrmAiQuoteModelStatus,
+  TelecrmAiQuoteGuidelineDto,
   TelecrmAiQuoteRuleDto,
   TelecrmAiQuoteRuleExample,
   TelecrmAiQuoteRuleParseResult,
@@ -144,6 +145,46 @@ export async function updateTelecrmAiQuoteRule(token: string, id: string, patch:
     body: JSON.stringify(patch),
   });
   return parseJson<{ rule: TelecrmAiQuoteRuleDto; status: TelecrmAiQuoteModelStatus }>(res);
+}
+
+export async function fetchTelecrmAiQuoteGuidelines(token: string, operatingCompanyId?: string | null) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/guidelines${brandQs(operatingCompanyId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJson<{ items: TelecrmAiQuoteGuidelineDto[] }>(res);
+}
+
+export async function saveTelecrmAiQuoteGuideline(
+  token: string,
+  input: { text: string; operatingCompanyId?: string | null },
+) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/guidelines`, {
+    method: 'POST',
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ text: input.text, operatingCompanyId: input.operatingCompanyId ?? undefined }),
+  });
+  return parseJson<{ item: TelecrmAiQuoteGuidelineDto }>(res);
+}
+
+export async function updateTelecrmAiQuoteGuideline(
+  token: string,
+  id: string,
+  patch: { text?: string; isActive?: boolean; sortOrder?: number },
+) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/guidelines/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: jsonHeaders(token),
+    body: JSON.stringify(patch),
+  });
+  return parseJson<{ item: TelecrmAiQuoteGuidelineDto }>(res);
+}
+
+export async function deleteTelecrmAiQuoteGuideline(token: string, id: string) {
+  const res = await fetch(`${API}/quote-learning/ai-quote/guidelines/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return parseJson<{ ok: true }>(res);
 }
 
 export async function deleteTelecrmAiQuoteRule(token: string, id: string) {

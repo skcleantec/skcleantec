@@ -1,4 +1,4 @@
-/** 텔레CRM AI 견적 — 학습 기록(가르칠 때마다 무엇이 어떻게 바뀌었는지). 기록을 못 남겨도 본 작업은 된 것으로 본다 */
+/** 텔레CRM AI 견적 — 학습 기록(가르칠 때마다 무엇이 어떻게 바뀌었는지). 지침은 lines에 {part:'guideline', key:id, text:요약}. 기록을 못 남겨도 본 작업은 된 것으로 본다 */
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import type { TelecrmAiQuoteLearnLine, TelecrmAiQuoteLearnLogDto } from '../../lib/telecrmQuoteCrewLearning.js';

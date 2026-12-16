@@ -462,7 +462,19 @@ export type TelecrmAiQuoteEdit =
   | { op: 'field_remove'; label: string; describe: string };
 
 /** AI 견적 학습 기록 — 한 줄(가격·추가·설명 가운데 어디가, 어떻게 바뀌었는지) */
-export type TelecrmAiQuoteLearnLine = { part: 'price' | 'extra' | 'explain'; key: string; text: string };
+export type TelecrmAiQuoteGuidelineDto = {
+  id: string;
+  /** null 이면 모든 브랜드 공통 */
+  operatingCompanyId: string | null;
+  text: string;
+  summary: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdByName: string | null;
+  createdAt: string;
+};
+
+export type TelecrmAiQuoteLearnLine = { part: 'price' | 'extra' | 'explain' | 'guideline'; key: string; text: string };
 export type TelecrmAiQuoteLearnLogDto = { id: string; userName: string | null; source: string; instruction: string | null; lines: TelecrmAiQuoteLearnLine[]; createdAt: string };
 /** 규칙이 가격(최소·최대·정한 금액·평당)인지 추가(더하기·빼기)인지 */
 export function telecrmAiQuoteRulePart(spec: TelecrmAiQuoteRuleSpec): 'price' | 'extra' {
