@@ -61,6 +61,7 @@ import {
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import {
   scheduleFollowupBookingSync,
+  arrangeFollowupPage,
   bookingsForFollowups,
   startBookingSweepJob,
   getBookingSweepJob,
@@ -326,6 +327,54 @@ async function attachPageBookings<T>(tenantId: string, items: T[], rows: Paramet
   return items.map((item, index) => ({ ...item, booking: found.get(index) ?? null }));
 }
 
+function queryOn(value: unknown): boolean {
+  return value === '1' || value === 'true';
+}
+
+/** 예약 판정에 필요한 칸만. 목록 전체를 이 모양으로 읽은 뒤 숨기고, 페이지 줄만 다시 읽는다. */
+const FOLLOWUP_BOOKING_SCAN_SELECT = {
+  id: true,
+  inquiryId: true,
+  operatingCompanyId: true,
+  customerName: true,
+  nickname: true,
+  customerPhone: true,
+  customerPhone2: true,
+  address: true,
+  memo: true,
+  areaPyeong: true,
+  roomCount: true,
+  bathroomCount: true,
+  isOneRoom: true,
+  preferredMoveInCleaningDate: true,
+  status: true,
+  createdAt: true,
+  leadSource: true,
+} as const;
+
+/** 같은 브랜드 booked 를 빼고(기본), suspectFirst 면 의심을 앞으로. 예약 판정은 한 번만 부른다. */
+async function scanVisibleFollowups(
+  tenantId: string,
+  where: import('@prisma/client').Prisma.OrderFollowupWhereInput,
+  opts: { includeBooked: boolean; suspectFirst: boolean; skip: number; take: number },
+) {
+  const thin = await prisma.orderFollowup.findMany({
+    where,
+    select: FOLLOWUP_BOOKING_SCAN_SELECT,
+    orderBy: [{ createdAt: 'desc' }],
+  });
+  const found = await bookingsForFollowups(prisma, tenantId, thin.map(followupMatchInput));
+  const arranged = arrangeFollowupPage(thin, found, opts);
+  if (arranged.page.length === 0) return { ...arranged, rows: [] as FollowupWithRelations[] };
+  const loaded = await prisma.orderFollowup.findMany({
+    where: { tenantId, id: { in: arranged.page.map((row) => row.id) } },
+    include: FOLLOWUP_INCLUDE,
+  });
+  const byId = new Map(loaded.map((row) => [row.id, row]));
+  const rows = arranged.page.map((row) => byId.get(row.id)).filter((row): row is FollowupWithRelations => Boolean(row));
+  return { ...arranged, rows };
+}
+
 router.post('/booking-sweep', async (req, res) => {
   const user = (req as unknown as { user: AuthPayload }).user;
   const tenantId = getTenantIdFromAuth(user);
@@ -538,7 +587,28 @@ router.get('/', async (req, res) => {
     }
   }
   const bookingSummary = latestBookingSummary(tenantId);
+  const includeBooked = queryOn(req.query.includeBooked);
+  const suspectFirst = queryOn(req.query.suspectFirst);
+  /** 기본은 같은 브랜드 예약 확정을 목록에서만 뺀다. includeBooked=1 이고 의심 정렬이 아니면 지금 조회 그대로. */
+  const narrowList = !includeBooked || suspectFirst;
   if (missingInquiryLink) {
+    if (narrowList) {
+      const scanned = await scanVisibleFollowups(tenantId, where, { includeBooked, suspectFirst, skip: 0, take: 40 });
+      const items = await attachOtherBrands(
+        prisma,
+        tenantId,
+        scanned.rows,
+        scanned.rows.map((row) => serializeFollowup(row)),
+      );
+      const withBookings = items.map((item) => ({ ...item, booking: scanned.bookingsById.get(item.id) ?? null }));
+      res.json({
+        items: await attachContactSummaries(tenantId, scanned.rows, withBookings),
+        total: scanned.total,
+        hiddenBookedCount: scanned.hiddenBookedCount,
+        bookingSummary,
+      });
+      return;
+    }
     const rows = await prisma.orderFollowup.findMany({
       where,
       include: FOLLOWUP_INCLUDE,
@@ -555,6 +625,7 @@ router.get('/', async (req, res) => {
     res.json({
       items: await attachContactSummaries(tenantId, rows, withBookings),
       total: rows.length,
+      hiddenBookedCount: 0,
       bookingSummary,
     });
     return;
@@ -567,6 +638,38 @@ router.get('/', async (req, res) => {
 
   const markOwnerId = hotOnly ? hotListUserId : user.userId;
   if (hotOnly) {
+    if (narrowList) {
+      const all = await listHotFollowupPage(prisma, {
+        tenantId,
+        userId: hotListUserId,
+        followupWhere: where,
+        skip: 0,
+        take: 10000,
+      });
+      const found = await bookingsForFollowups(prisma, tenantId, all.rows.map(followupMatchInput));
+      const arranged = arrangeFollowupPage(all.rows, found, { includeBooked, suspectFirst, skip, take });
+      const byId = new Map(all.rows.map((row) => [row.id, row]));
+      const rows = arranged.page.map((row) => byId.get(row.id)).filter((row): row is NonNullable<typeof row> => Boolean(row));
+      const marks = await loadOpenHotMarksForFollowups(prisma, {
+        tenantId,
+        userId: markOwnerId,
+        followupIds: rows.map((row) => row.id),
+      });
+      const items = await attachOtherBrands(
+        prisma,
+        tenantId,
+        rows,
+        rows.map((row) => serializeFollowupWithHotMark(row, marks.get(row.id) ?? null)),
+      );
+      const withBookings = items.map((item) => ({ ...item, booking: arranged.bookingsById.get(item.id) ?? null }));
+      res.json({
+        items: await attachContactSummaries(tenantId, rows, withBookings),
+        total: arranged.total,
+        hiddenBookedCount: arranged.hiddenBookedCount,
+        bookingSummary,
+      });
+      return;
+    }
     const page = await listHotFollowupPage(prisma, {
       tenantId,
       userId: hotListUserId,
@@ -589,6 +692,30 @@ router.get('/', async (req, res) => {
     res.json({
       items: await attachContactSummaries(tenantId, page.rows, withBookings),
       total: page.total,
+      hiddenBookedCount: 0,
+      bookingSummary,
+    });
+    return;
+  }
+
+  if (narrowList) {
+    const scanned = await scanVisibleFollowups(tenantId, where, { includeBooked, suspectFirst, skip, take });
+    const marks = await loadOpenHotMarksForFollowups(prisma, {
+      tenantId,
+      userId: user.userId,
+      followupIds: scanned.rows.map((row) => row.id),
+    });
+    const items = await attachOtherBrands(
+      prisma,
+      tenantId,
+      scanned.rows,
+      scanned.rows.map((row) => serializeFollowupWithHotMark(row, marks.get(row.id) ?? null)),
+    );
+    const withBookings = items.map((item) => ({ ...item, booking: scanned.bookingsById.get(item.id) ?? null }));
+    res.json({
+      items: await attachContactSummaries(tenantId, scanned.rows, withBookings),
+      total: scanned.total,
+      hiddenBookedCount: scanned.hiddenBookedCount,
       bookingSummary,
     });
     return;
@@ -618,6 +745,7 @@ router.get('/', async (req, res) => {
   const withBookings = await attachPageBookings(tenantId, items, rows);
   res.json({
     items: await attachContactSummaries(tenantId, rows, withBookings),
+    hiddenBookedCount: 0,
     total,
     bookingSummary,
   });
