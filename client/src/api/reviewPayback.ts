@@ -39,6 +39,8 @@ export type ReviewPaybackListItem = {
     customerName: string;
     customerPhone: string | null;
     createdAt: string;
+    /** 영업 브랜드 slug — 고객 링크 `?brand=` */
+    brandSlug?: string | null;
   } | null;
   inquiry: {
     id: string;
