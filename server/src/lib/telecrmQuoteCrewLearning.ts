@@ -130,6 +130,8 @@ export type TelecrmAiQuote = {
   scope: 'brand' | 'tenant';
   /** 지침이 있을 때만. amountWon 은 이 판단이 적용된 최종 금액 */
   judge?: TelecrmAiQuoteJudge;
+  /** 지침이 있는데 이번 답에는 아직 반영하지 않았다(빠른 1층 답) — 화면이 지침 반영 답을 한 번 더 받아 온다 */
+  judgePending?: boolean;
 };
 
 export type TelecrmQuoteCrewMatchLevel = 'exact' | 'type' | 'structure' | 'pyeong' | 'none';

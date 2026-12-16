@@ -572,6 +572,8 @@ export async function predictTelecrmAiQuote(
     rulesOverride?: TelecrmAiQuoteRuleSpec[];
     /** 보정 등 — 2층 판단을 건너뛴다 */
     skipJudge?: boolean;
+    /** 화면 첫 답 — 2층(Claude)을 기다리지 않고 1층 금액만 바로 준다. 지침이 있으면 judgePending 으로 알린다 */
+    deferJudge?: boolean;
   },
 ): Promise<TelecrmAiQuote | null> {
   const brand = input.operatingCompanyId?.trim() || null;
@@ -649,6 +651,15 @@ export async function predictTelecrmAiQuote(
   if (opts?.skipJudge || opts?.rulesOverride) return quote;
   const guidelines = await loadActiveTelecrmAiQuoteGuidelines(tenantId, brand);
   if (guidelines.length === 0) return quote;
+  // 같은 집·같은 지침이면 Claude를 다시 부르지 않는다 (주소·메모를 고치다 되돌아와도 바로)
+  const judgeKey = JSON.stringify([
+    tenantId, brand, type?.label ?? null, Boolean(input.isOneRoom), input.roomCount ?? null, input.bathroomCount ?? null, input.balconyCount ?? null,
+    classified.pyeong, String(input.memoText ?? '').trim(), String(input.address ?? '').trim(), quote.amountWon,
+    guidelines.map((g) => `${g.id}:${g.text}`),
+  ]);
+  const cachedJudge = judgeCache.get(judgeKey);
+  if (cachedJudge && Date.now() - cachedJudge.at < JUDGE_CACHE_MS) return applyTelecrmAiQuoteJudge(quote, cachedJudge.judged);
+  if (opts?.deferJudge) return { ...quote, judgePending: true };
   const similar = await similarQuoteHints(tenantId, classified.pyeong, groupStat, structKey ? structSpeech(structKey) : null);
   const judged = await judgeTelecrmAiQuote({
     tenantId,
@@ -665,8 +676,16 @@ export async function predictTelecrmAiQuote(
     guidelines,
     similar,
   });
+  if (judged.status !== 'error') {
+    if (judgeCache.size >= JUDGE_CACHE_MAX) judgeCache.delete(judgeCache.keys().next().value as string);
+    judgeCache.set(judgeKey, { at: Date.now(), judged });
+  }
   return applyTelecrmAiQuoteJudge(quote, judged);
 }
+
+const JUDGE_CACHE_MS = 10 * 60 * 1000;
+const JUDGE_CACHE_MAX = 300;
+const judgeCache = new Map<string, { at: number; judged: Awaited<ReturnType<typeof judgeTelecrmAiQuote>> }>();
 
 /** 지침이 있을 때만. 같은 평수 예약 최대 3건(이름 없음)과, 이미 계산한 구조 중앙값 */
 async function similarQuoteHints(

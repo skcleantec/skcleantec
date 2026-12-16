@@ -49,6 +49,8 @@ export async function fetchTelecrmQuoteCrewLearningHints(
     bathroomCount?: string;
     balconyCount?: string;
     operatingCompanyId?: string;
+    /** false 면 지침(2층) 판단을 기다리지 않는 빠른 답 — 답의 quote.judgePending 이 true 면 한 번 더 불러 반영한다 */
+    judge?: boolean;
   },
 ): Promise<TelecrmQuoteCrewLearningHints> {
   const params = new URLSearchParams();
@@ -64,6 +66,7 @@ export async function fetchTelecrmQuoteCrewLearningHints(
   if (query.bathroomCount?.trim()) params.set('bathroomCount', query.bathroomCount.trim());
   if (query.balconyCount?.trim()) params.set('balconyCount', query.balconyCount.trim());
   if (query.operatingCompanyId?.trim()) params.set('operatingCompanyId', query.operatingCompanyId.trim());
+  if (query.judge === false) params.set('judge', '0');
   const qs = params.toString();
   const res = await fetch(`${API}/quote-learning/hints${qs ? `?${qs}` : ''}`, {
     headers: { Authorization: `Bearer ${token}` },
