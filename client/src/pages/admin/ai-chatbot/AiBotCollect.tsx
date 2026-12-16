@@ -3,7 +3,7 @@ import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
-import type { AiBotRunnerView } from '../../../api/aiChatbot';
+import { callAiBotHuman, type AiBotRunnerView } from '../../../api/aiChatbot';
 import { botDeviceName, powerBotRunner, readBotRunner, setBotDeviceName, takeBotRunner } from './botSeat';
 import type { AiBotRunner } from './useAiBotRunner';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
@@ -120,6 +120,25 @@ export function AiBotCollect({ ctx, runner }: { ctx: AiBotCtx; runner: AiBotRunn
         ) : (
           <p className="border-t border-slate-100 pt-3 text-fluid-xs leading-relaxed text-slate-500">이 화면(청소비서 AI 상담봇)을 닫으면 수집이 멈춰요. 다른 컴퓨터로 옮기려면 그 컴퓨터에서 이 메뉴를 열고 「이 컴퓨터에서 수집하기」를 눌러요.</p>
         )}
+      </section>
+
+      <section aria-label="호출 시험" className={`${CARD} flex flex-wrap items-center gap-3 px-5 py-4`}>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-fluid-sm font-bold text-slate-900">호출 시험</h2>
+          <p className="text-fluid-xs text-slate-500">봇이 멈췄을 때(로그인 풀림 등) 오는 알림이 잘 오는지 나에게만 한 번 보내 봐요.</p>
+        </div>
+        <Button
+          disabled={busy}
+          onClick={() => {
+            const t = getToken();
+            if (!t) return;
+            void callAiBotHuman(t, { channel: 'soomgo', reason: 'login', brandName, test: true })
+              .then((r) => toast.success(r.sent ? '시험 호출을 보냈어요.' : '보낼 곳이 없어요.'))
+              .catch((e) => toast.error(e instanceof Error ? e.message : '호출을 보내지 못했어요.'));
+          }}
+        >
+          시험 호출 보내기
+        </Button>
       </section>
 
       <section aria-label="이 컴퓨터 이름" className={`${CARD} flex flex-col gap-2 px-5 py-4`}>

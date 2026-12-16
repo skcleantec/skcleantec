@@ -18,7 +18,6 @@ import {
   type AiBotRoomDetail,
   type AiBotRoomState,
   redraftAiBotRoom,
-  callAiBotHuman,
   syncAiBotRoom,
   type AiBotTurn,
 } from '../../../api/aiChatbot';
@@ -161,10 +160,21 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     ['idle', '고객 답 기다림', 'bg-slate-400'],
   ];
   const ext = soomgoExtensionVersion();
+  // 수집 상태 한 줄(점 + 글자)
+  const collect = (() => {
+    const r = pc?.runner;
+    if (!pc) return { dot: 'bg-slate-300', text: '수집 상태 확인 중…' };
+    if (!r) return { dot: 'bg-amber-500', text: '수집하는 컴퓨터를 정하지 않았어요' };
+    if (!r.on) return { dot: 'bg-slate-400', text: '봇 꺼짐' };
+    if (pc.mine) return { dot: 'bg-emerald-500', text: `이 컴퓨터(${r.name})에서 수집 중` };
+    const quietMin = Math.round((r.quietSec ?? 0) / 60);
+    if (r.quietSec == null || r.quietSec > 180) return { dot: 'bg-rose-500', text: `${r.name} · ${r.quietSec == null ? '소식 없음' : `${quietMin}분째 소식 없음`}` };
+    return { dot: 'bg-emerald-500', text: `${r.name}에서 수집 중` };
+  })();
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <SegmentedControl
           ariaLabel="채널"
           value={channel}
@@ -173,71 +183,54 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
             { value: 'all', label: '전체' },
             { value: 'soomgo', label: '숨고' },
             { value: 'miso', label: '미소' },
-            { value: 'kakao', label: '카카오', disabled: true },
           ]}
         />
         {brands.length > 1 ? (
           <SegmentedControl ariaLabel="브랜드" value={brandFilter} onChange={setBrandFilter} options={[{ value: 'all', label: '모든 브랜드' }, ...brands.map((b) => ({ value: b.id, label: b.name }))]} />
         ) : null}
         <span className="flex-1" />
-        {canEdit ? (
-          ext ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {pc?.runner ? (
-                <span className={`rounded-full px-2.5 py-1 text-fluid-2xs font-bold ${pc.mine ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-700'}`} title="숨고·미소 창을 움직여 고객 글을 모으는 컴퓨터예요. 한 대만 해요.">
-                  수집하는 컴퓨터: {pc.runner.name}
-                  {pc.mine ? ' (이 컴퓨터)' : ''}
-                  {!pc.mine && (pc.runner.quietSec ?? 0) > 180 ? ` · ${Math.round((pc.runner.quietSec ?? 0) / 60)}분째 소식 없음` : ''}
-                </span>
-              ) : null}
-              {running ? (
-                <span className="text-fluid-xs text-blue-800" aria-live="polite">
-                  {runLog || '시작하는 중…'}
-                  {misoLog ? <span className="block text-teal-800">{misoLog}</span> : null}
-                </span>
-              ) : (
-                <span className="text-fluid-xs text-slate-500">{pc && !pc.mine && pc.runner ? `수집은 「${pc.runner.name}」에서 해요. 이 컴퓨터는 보기만 해요.` : '봇이 꺼져 있어요. 「수집 설정」에서 켜요.'}</span>
-              )}
-              {running && runner.brandMismatch && runner.switchSoomgoBrand ? (
-                <Button
-                  variant="primary"
-                  onClick={() =>
-                    void (async () => {
-                      if (!(await confirmDialog({ title: `숨고 창을 ${brandName} 계정으로 바꿀까요?`, body: '지금 숨고 창의 로그인을 내보내고, 저장해 둔 이 브랜드의 숨고 계정으로 다시 로그인해요.', confirmLabel: '바꾸기' }))) return;
-                      const r = await runner.switchSoomgoBrand!();
-                      if (r.ok) toast.success(`숨고 창을 ${brandName} 계정으로 바꿨어요.`);
-                      else toast.error(r.error || '바꾸지 못했어요.');
-                    })()
-                  }
-                >
-                  숨고를 이 브랜드로 바꾸기
-                </Button>
-              ) : null}
-              <Button onClick={() => void openSoomgo()}>숨고 창 열기</Button>
-              {isMisoWebExtensionReady() ? <Button onClick={() => void openMiso()}>미소 창 열기</Button> : null}
-              <Button
-                variant="quiet"
-                size="sm"
-                onClick={() => {
-                  const t = getToken();
-                  if (!t) return;
-                  void callAiBotHuman(t, { channel: 'soomgo', reason: 'login', brandName, test: true })
-                    .then((r) => toast.success(r.sent ? '내 휴대폰(청소비서 앱)으로 시험 호출을 보냈어요.' : '보낼 곳이 없어요.'))
-                    .catch((e) => toast.error(e instanceof Error ? e.message : '호출을 보내지 못했어요.'));
-                }}
-              >
-                호출 시험
+        {/* 수집 상태 한 줄 — 점 + 글자. 켜고 끄기·컴퓨터 바꾸기는 「수집 설정」에서 */}
+        <span className="inline-flex items-center gap-1.5 text-fluid-xs text-slate-700" title="숨고·미소 창을 움직여 고객 글을 모으는 컴퓨터는 한 대예요.">
+          <span aria-hidden className={`size-2 rounded-full ${collect.dot}`} />
+          {collect.text}
+        </span>
+        {canEdit && ext && pc?.mine && running ? (
+          <>
+            <Button variant="quiet" size="sm" onClick={() => void openSoomgo()}>
+              숨고 창
+            </Button>
+            {isMisoWebExtensionReady() ? (
+              <Button variant="quiet" size="sm" onClick={() => void openMiso()}>
+                미소 창
               </Button>
-              <span className={`rounded-full px-2.5 py-1 text-fluid-2xs font-bold ${pc?.runner?.on ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-700'}`}>봇 {pc?.runner?.on ? '켜짐' : '꺼짐'}</span>
-              <Button variant="primary" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set('view', 'collect'); return n; })}>
-                수집 설정
-              </Button>
-            </div>
-          ) : (
-            <span className="text-fluid-xs text-slate-500">봇은 숨고 연동 확장이 있는 PC에서 돌려요 (여기서는 보기·개입만)</span>
-          )
+            ) : null}
+          </>
         ) : null}
+        {canEdit ? <Button onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set('view', 'collect'); return n; })}>수집 설정</Button> : null}
       </div>
+
+      {canEdit && pc?.mine && running ? (
+        <div className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-fluid-2xs text-slate-500" aria-live="polite">
+          <span>{runLog || '시작하는 중…'}</span>
+          {misoLog ? <span>{misoLog}</span> : null}
+          {runner.brandMismatch && runner.switchSoomgoBrand ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() =>
+                void (async () => {
+                  if (!(await confirmDialog({ title: `숨고 창을 ${brandName} 계정으로 바꿀까요?`, body: '지금 숨고 창의 로그인을 내보내고, 저장해 둔 이 브랜드의 숨고 계정으로 다시 로그인해요.', confirmLabel: '바꾸기' }))) return;
+                  const r = await runner.switchSoomgoBrand!();
+                  if (r.ok) toast.success(`숨고 창을 ${brandName} 계정으로 바꿨어요.`);
+                  else toast.error(r.error || '바꾸지 못했어요.');
+                })()
+              }
+            >
+              숨고를 이 브랜드로 바꾸기
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {running && health ? <HealthBar health={health} onBackToList={() => void soomgoExtRequest('backToList', null, 30000)} /> : null}
 
