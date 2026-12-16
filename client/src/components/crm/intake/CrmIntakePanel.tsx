@@ -4,6 +4,7 @@ import type { TelecrmCustomerCandidateDto, TelecrmCustomerLookupDto } from '../.
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
 import { emitCrmWorkAction } from '../../../hooks/useCrmWorkTracker';
 import { CrmLinkedCustomerPhones } from './CrmLinkedCustomerPhones';
+import { CrmBookedNoticeDialog, detectCrmBookedNotice, type CrmBookedNotice } from './CrmBookedNoticeDialog';
 import { buildCrmLookupApply } from '../../../utils/crmLookupApply';
 import type { TelecrmConsultationQuotePayload } from '@shared/telecrmConsultationQuote';
 import {
@@ -236,6 +237,8 @@ export function CrmIntakePanel({
   const token = getToken();
   const { userName } = useAdminStaffSession();
   const [searchMode, setSearchMode] = useState<CrmCustomerSearchMode>('phone');
+  /** 방에 들어가 고객이 채워진 직후 — 이미 서비스 접수에 있는 고객이면 먼저 알린다 */
+  const [bookedNotice, setBookedNotice] = useState<CrmBookedNotice | null>(null);
   const [hotSlotHost, setHotSlotHost] = useState<HTMLDivElement | null>(null);
   const [nameSlotHost, setNameSlotHost] = useState<HTMLDivElement | null>(null);
   const [nameSearch, setNameSearch] = useState('');
@@ -427,6 +430,7 @@ export function CrmIntakePanel({
     if (!dialKey || autoFilledKeyRef.current === key) return;
     applyLookupData(data);
     autoFilledKeyRef.current = key;
+    setBookedNotice(detectCrmBookedNotice(data));
   }, [mode, loading, data, searchMode, outboundPhone, nameSearch, followupImport?.key]);
 
   const handleSelectCandidate = (row: TelecrmCustomerCandidateDto) => {
@@ -843,6 +847,13 @@ export function CrmIntakePanel({
 
         <CrmCallMemoSection phone={outboundPhone} inquiryId={activeInquiryId} resetKey={formResetKey} />
       </div>
+      {bookedNotice ? (
+        <CrmBookedNoticeDialog
+          notice={bookedNotice}
+          onOpenInquiry={(id) => onOpenInquiryEdit(id)}
+          onClose={() => setBookedNotice(null)}
+        />
+      ) : null}
     </CrmColumn>
   );
 }
