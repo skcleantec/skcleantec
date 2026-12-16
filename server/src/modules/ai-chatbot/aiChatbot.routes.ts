@@ -8,7 +8,7 @@ import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
-import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
+import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
@@ -2065,6 +2065,13 @@ router.post('/telegram/test', async (req, res) => {
     return;
   }
   res.json({ sent: await telegramTest(tenantId, brandId, name) });
+});
+router.post('/telegram/power', async (req, res) => {
+  const tenantId = await telegramAdmin(req, res);
+  if (!tenantId) return;
+  await telegramSetOn(tenantId, req.body?.on === true);
+  broadcastJsonToStaff({ type: 'aibot:telegram' }, tenantId);
+  res.json(await telegramStatus(tenantId));
 });
 router.post('/telegram/unlink', async (req, res) => {
   const tenantId = await telegramAdmin(req, res);

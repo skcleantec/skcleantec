@@ -330,7 +330,7 @@ export async function fetchAiBotExampleStats(token: string, operatingCompanyId: 
   return jsonOrThrow(await fetch(`${API}/examples/stats?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '쌓인 답을 세지 못했어요.');
 }
 /** 텔레그램 알림 — 브랜드마다 연결한 방 */
-export type AiBotTelegramStatus = { token: boolean; bot: string | null; rooms: Record<string, { title: string; linkedAt: string; linkedBy: string }> };
+export type AiBotTelegramStatus = { token: boolean; bot: string | null; /** 텔레그램 보내기 켜짐 */ on: boolean; rooms: Record<string, { title: string; linkedAt: string; linkedBy: string }> };
 export async function fetchAiBotTelegram(token: string): Promise<AiBotTelegramStatus> {
   return jsonOrThrow(await fetch(`${API}/telegram`, { headers: auth(token) }), '텔레그램 연결 상태를 불러오지 못했어요.');
 }
@@ -339,6 +339,9 @@ export async function getAiBotTelegramCode(token: string, operatingCompanyId: st
 }
 export async function testAiBotTelegram(token: string, operatingCompanyId: string): Promise<{ sent: boolean }> {
   return jsonOrThrow(await fetch(`${API}/telegram/test`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '시험 알림을 보내지 못했어요.');
+}
+export async function setAiBotTelegramOn(token: string, on: boolean): Promise<AiBotTelegramStatus> {
+  return jsonOrThrow(await fetch(`${API}/telegram/power`, { method: 'POST', headers: auth(token), body: JSON.stringify({ on }) }), '텔레그램 알림을 켜거나 끄지 못했어요.');
 }
 export async function unlinkAiBotTelegram(token: string, operatingCompanyId: string): Promise<{ ok: boolean }> {
   return jsonOrThrow(await fetch(`${API}/telegram/unlink`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '연결을 끊지 못했어요.');

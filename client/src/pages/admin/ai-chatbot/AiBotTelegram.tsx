@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
-import { fetchAiBotTelegram, getAiBotTelegramCode, testAiBotTelegram, unlinkAiBotTelegram, type AiBotTelegramStatus } from '../../../api/aiChatbot';
+import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
+import { fetchAiBotTelegram, getAiBotTelegramCode, setAiBotTelegramOn, testAiBotTelegram, unlinkAiBotTelegram, type AiBotTelegramStatus } from '../../../api/aiChatbot';
 import { CARD, Chip } from './aiBotShared';
 
 /**
@@ -65,8 +66,23 @@ export function AiBotTelegram({ brands, canEdit }: { brands: { id: string; name:
     <section aria-label="텔레그램 알림" className={`${CARD} flex flex-col gap-3 px-5 py-4`}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-fluid-sm font-bold text-slate-900">텔레그램 알림</h2>
-        {st?.bot ? <Chip tone="on">@{st.bot}</Chip> : st && !st.token ? <Chip tone="warn">봇 열쇠 없음</Chip> : null}
+        {st?.bot ? <Chip tone="lock">@{st.bot}</Chip> : st && !st.token ? <Chip tone="warn">봇 열쇠 없음</Chip> : null}
+        <span className="flex-1" />
+        {st?.token ? (
+          <OnOffSwitch
+            checked={st.on}
+            disabled={!canEdit || busy !== ''}
+            label="텔레그램으로 보내기"
+            onChange={(v) =>
+              void run('power', async (t) => {
+                setSt(await setAiBotTelegramOn(t, v));
+                toast.success(v ? '텔레그램 알림을 켰어요.' : '텔레그램 알림을 껐어요. 연결한 방은 그대로예요.');
+              })
+            }
+          />
+        ) : null}
       </div>
+      {st?.token && !st.on ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-fluid-xs text-amber-900">지금은 텔레그램으로 알림을 보내지 않아요. 켜면 연결해 둔 방으로 다시 보내요. (이미 온 알림의 단추·답장은 그대로 쓸 수 있어요)</p> : null}
       <p className="text-fluid-xs leading-relaxed text-slate-500">
         봇이 답을 못 해 사람에게 넘긴 고객, 넘겼는데 15분 넘게 답이 안 나간 방, 봇이 멈춘 일(로그인 풀림 등)을 브랜드별 텔레그램 방으로 알려요. 알림 아래 단추로 초안을 보내거나 버리고, 알림에 답장으로 글을 쓰면 그 글이 고객에게 나가요.
       </p>

@@ -18,19 +18,20 @@ export const telegramHasToken = (): boolean => Boolean(token());
 /** 업체 설정에 저장하는 알림방 — 브랜드마다 하나 */
 const TG_KEY = 'aiChatbotTelegram';
 type TgRoom = { chatId: string; title: string; linkedAt: string; linkedBy: string };
-type TgConf = { rooms: Record<string, TgRoom> };
+/** off: 텔레그램 보내기를 꺼 둠(연결은 그대로 두고 알림만 멈춘다) */
+type TgConf = { rooms: Record<string, TgRoom>; off: boolean };
 const confCache = new Map<string, { at: number; conf: TgConf }>();
 async function loadConf(tenantId: string, fresh = false): Promise<TgConf> {
   const c = confCache.get(tenantId);
   if (!fresh && c && Date.now() - c.at < 30_000) return c.conf;
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
-  const raw = ((t?.config ?? {}) as Record<string, unknown>)[TG_KEY] as { rooms?: Record<string, Partial<TgRoom>> } | undefined;
+  const raw = ((t?.config ?? {}) as Record<string, unknown>)[TG_KEY] as { rooms?: Record<string, Partial<TgRoom>>; off?: unknown } | undefined;
   const rooms: Record<string, TgRoom> = {};
   for (const [k, v] of Object.entries(raw?.rooms ?? {})) {
     const id = String(v?.chatId ?? '').trim();
     if (/^-?\d{3,20}$/.test(id)) rooms[k] = { chatId: id, title: String(v?.title ?? '').slice(0, 80), linkedAt: String(v?.linkedAt ?? ''), linkedBy: String(v?.linkedBy ?? '').slice(0, 40) };
   }
-  const conf = { rooms };
+  const conf = { rooms, off: raw?.off === true };
   confCache.set(tenantId, { at: Date.now(), conf });
   return conf;
 }
@@ -38,30 +39,43 @@ async function saveRoom(tenantId: string, brandId: string, room: TgRoom | null):
   await prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
     const cfg = (t?.config ?? {}) as Record<string, unknown>;
-    const cur = ((cfg[TG_KEY] ?? {}) as { rooms?: Record<string, TgRoom> }).rooms ?? {};
-    const rooms = { ...cur };
+    const prev = (cfg[TG_KEY] ?? {}) as { rooms?: Record<string, TgRoom>; off?: boolean };
+    const rooms = { ...(prev.rooms ?? {}) };
     if (room) rooms[brandId] = room;
     else delete rooms[brandId];
-    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [TG_KEY]: { rooms } } as Prisma.InputJsonValue } });
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [TG_KEY]: { ...prev, rooms } } as Prisma.InputJsonValue } });
   });
   confCache.delete(tenantId);
 }
 /** 이 브랜드 알림을 보낼 방 — 그 브랜드 방, 없으면 연결된 다른 방, 그것도 없으면 예비(환경값) */
 async function roomFor(tenantId: string, brandId: string | null): Promise<string> {
-  const { rooms } = await loadConf(tenantId);
+  const { rooms, off } = await loadConf(tenantId);
+  if (off) return '';
   if (brandId && rooms[brandId]) return rooms[brandId].chatId;
   const any = Object.values(rooms)[0];
   return any?.chatId ?? chatId();
 }
 /** 이 업체가 알림을 받는 방 모두(봇이 멈췄을 때처럼 브랜드를 가리지 않는 알림) */
 async function allRooms(tenantId: string): Promise<string[]> {
-  const { rooms } = await loadConf(tenantId);
+  const { rooms, off } = await loadConf(tenantId);
+  if (off) return [];
   const ids = [...new Set(Object.values(rooms).map((r) => r.chatId))];
   return ids.length ? ids : chatId() ? [chatId()] : [];
 }
 /** 이 방이 그 업체의 알림방인가(단추·답장을 받아 줄지) */
 async function isTenantRoom(tenantId: string, from: string): Promise<boolean> {
-  return (await allRooms(tenantId)).includes(from);
+  const { rooms } = await loadConf(tenantId);
+  return Object.values(rooms).some((r) => r.chatId === from) || (Boolean(chatId()) && chatId() === from);
+}
+/** 텔레그램 보내기 켜기·끄기 */
+export async function telegramSetOn(tenantId: string, on: boolean): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const cfg = (t?.config ?? {}) as Record<string, unknown>;
+    const prev = (cfg[TG_KEY] ?? {}) as Record<string, unknown>;
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [TG_KEY]: { ...prev, off: !on } } as Prisma.InputJsonValue } });
+  });
+  confCache.delete(tenantId);
 }
 
 /** 연결 코드 — 화면에서 받은 6자리를 10분 안에 그 방에 `/link 코드` 로 보내면 그 방이 그 브랜드 알림방이 된다 */
@@ -75,16 +89,17 @@ export function telegramLinkCode(tenantId: string, brandId: string, brandName: s
   return code;
 }
 /** 화면에 보여 줄 연결 상태 */
-export async function telegramStatus(tenantId: string): Promise<{ token: boolean; bot: string | null; rooms: Record<string, { title: string; linkedAt: string; linkedBy: string }> }> {
-  const { rooms } = await loadConf(tenantId, true);
+export async function telegramStatus(tenantId: string): Promise<{ token: boolean; bot: string | null; on: boolean; rooms: Record<string, { title: string; linkedAt: string; linkedBy: string }> }> {
+  const { rooms, off } = await loadConf(tenantId, true);
   const me = token() ? await call<{ username?: string }>('getMe', {}) : null;
-  return { token: Boolean(token()), bot: me?.username ?? null, rooms: Object.fromEntries(Object.entries(rooms).map(([k, v]) => [k, { title: v.title, linkedAt: v.linkedAt, linkedBy: v.linkedBy }])) };
+  return { token: Boolean(token()), bot: me?.username ?? null, on: !off, rooms: Object.fromEntries(Object.entries(rooms).map(([k, v]) => [k, { title: v.title, linkedAt: v.linkedAt, linkedBy: v.linkedBy }])) };
 }
 export async function telegramUnlink(tenantId: string, brandId: string): Promise<void> {
   await saveRoom(tenantId, brandId, null);
 }
 export async function telegramTest(tenantId: string, brandId: string, brandName: string): Promise<boolean> {
-  const to = await roomFor(tenantId, brandId);
+  const { rooms } = await loadConf(tenantId);
+  const to = rooms[brandId]?.chatId ?? Object.values(rooms)[0]?.chatId ?? chatId();
   return to ? telegramSend(`✅ ${brandName} AI 상담봇 알림 시험이에요. 이 방으로 알림이 와요.`, undefined, to) : false;
 }
 /** 텔레그램이 우리 서버를 부를 때 같이 보내는 확인값 — 봇 열쇠에서 만든다(따로 정할 것 없음) */
