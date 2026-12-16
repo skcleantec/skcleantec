@@ -170,14 +170,14 @@ export async function listOrderFollowups(
     missingInquiryLink?: boolean;
     /** 1이면 같은 브랜드 예약 확정 고객도 목록에 포함한다. 없으면 목록에서만 뺀다 */
     includeBooked?: boolean;
-    /** 1이면 의심(suspect) 줄을 목록 맨 위로 */
+    /** 1이면 이번 페이지 안에서만 의심(suspect) 줄을 앞으로 */
     suspectFirst?: boolean;
     /** 유입 플랫폼 — 숨고·미소 */
     platform?: 'soomgo' | 'miso';
     limit?: number;
     offset?: number;
   }
-): Promise<{ items: OrderFollowupItem[]; total: number; hiddenBookedCount: number }> {
+): Promise<{ items: OrderFollowupItem[]; total: number; /** 이번 페이지에서 숨긴 같은 브랜드 예약 확정 수 */ hiddenBookedCount: number }> {
   const q = new URLSearchParams();
   if (opts?.includeFulfilled) q.set('includeFulfilled', '1');
   if (opts?.status) q.set('status', opts.status);
