@@ -15,6 +15,7 @@ export type CrmPyeongQuoteContext = {
   isOneRoom?: boolean;
   oneRoomLoft?: boolean | null;
   memoText?: string;
+  address?: string;
   operatingCompanyId?: string | null;
 };
 
@@ -92,6 +93,7 @@ export function CrmPyeongResolveHint({
             isOneRoom,
             oneRoomLoft: quoteContext?.oneRoomLoft,
             memoText: quoteContext?.memoText,
+            address: quoteContext?.address,
             propertyType: propertyType || null,
             operatingCompanyId: operatingCompanyId || null,
           });
@@ -109,7 +111,7 @@ export function CrmPyeongResolveHint({
     return () => {
       cancelled = true;
     };
-  }, [candidateKey, roomCount, bathroomCount, balconyCount, propertyType, isOneRoom, operatingCompanyId, quoteContext?.oneRoomLoft, quoteContext?.memoText]);
+  }, [candidateKey, roomCount, bathroomCount, balconyCount, propertyType, isOneRoom, operatingCompanyId, quoteContext?.oneRoomLoft, quoteContext?.memoText, quoteContext?.address]);
 
   if (!result) return null;
   if (result.status === '확정') {

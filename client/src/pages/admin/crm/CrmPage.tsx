@@ -879,6 +879,7 @@ export function CrmPage() {
         isOneRoom: intakeStructure.isOneRoom,
         oneRoomLoft: intakeStructure.oneRoomLoft,
         memoText: intakeStructure.requestMemo,
+        address: intakeIdentity.address,
         operatingCompanyId: activeOperatingCompanyId,
       }}
       onPick={pickAreaPyeong}
@@ -4209,6 +4210,7 @@ export function CrmPage() {
                 isOneRoom: intakeStructure.isOneRoom,
                 oneRoomLoft: intakeStructure.oneRoomLoft,
                 memoText: intakeStructure.requestMemo,
+                address: intakeIdentity.address,
                 operatingCompanyId: activeOperatingCompanyId ?? undefined,
               }}
               areaBasis={

@@ -34,7 +34,7 @@ import { loadActiveTelecrmAiQuoteRuleSpecs } from './telecrmAiQuoteRules.store.j
 import { loadTelecrmPropertyChoiceResolver } from './telecrmPropertyChoices.service.js';
 import { decorateAreaDraft, draftAreaTeaching, normalizeAreaRuleSpec } from './telecrmAreaResolve.js';
 
-const KINDS: TelecrmAiQuoteRuleActionKind[] = ['min', 'max', 'add', 'set', 'perPyeong'];
+const KINDS: TelecrmAiQuoteRuleActionKind[] = ['min', 'max', 'add', 'set', 'perPyeong', 'percent'];
 
 /** Claude가 실패했을 때 쓰는 기존 GPT 모델 */
 const GPT_RULE_FALLBACK_MODEL = 'gpt-6.1-terra';
@@ -67,6 +67,7 @@ export function describeTelecrmAiQuoteCondition(c: TelecrmAiQuoteRuleCondition):
   if (c.propertyType) parts.push(c.propertyType);
   if (c.keywords?.length) parts.push(`메모에 「${c.keywords.join('·')}」`);
   if (c.checks?.length) parts.push(c.checks.map((l) => `✔${l}`).join(' '));
+  if (c.regionKeywords?.length) parts.push(`지역 「${c.regionKeywords.join('·')}」`);
   return parts.length ? parts.join(' · ') : '모든 집';
 }
 
@@ -82,6 +83,12 @@ export function describeTelecrmAiQuoteAction(a: TelecrmAiQuoteRuleSpec['action']
       return `${man(a.amountWon)}으로 정하기`;
     case 'perPyeong':
       return `평수 × ${man(a.amountWon)}으로 계산`;
+    case 'percent': {
+      const pct = Number(a.amountPct) || 0;
+      const way = pct >= 0 ? `${pct}% 더하기` : `${Math.abs(pct)}% 빼기`;
+      const round = a.roundTo === 10000 ? '만원 단위 반올림' : '천원 단위 반올림';
+      return `${way} · ${round}`;
+    }
     default:
       return '';
   }
@@ -101,7 +108,9 @@ function summaryOf(spec: TelecrmAiQuoteRuleSpec): string {
             : man(a.amountWon)
           : a.kind === 'set'
             ? `${man(a.amountWon)}`
-            : `평당 ${man(a.amountWon)}`;
+            : a.kind === 'percent'
+              ? `${Number(a.amountPct) > 0 ? '+' : ''}${Number(a.amountPct) || 0}%`
+              : `평당 ${man(a.amountWon)}`;
   return `${cond} ${act}`.slice(0, 200);
 }
 
@@ -110,11 +119,21 @@ function normalizeSpec(raw: Record<string, unknown>, propertyLabels: string[]): 
   const c = (raw.condition ?? {}) as Record<string, unknown>;
   const a = (raw.action ?? {}) as Record<string, unknown>;
   const kind = String(a.kind ?? '') as TelecrmAiQuoteRuleActionKind;
-  if (!KINDS.includes(kind)) return '금액을 어떻게 바꿀지(최소·최대·더하기·빼기·정한 금액·평당)를 알아듣지 못했어요.';
-  const amount = Math.round(Number(a.amountWon));
-  if (!Number.isFinite(amount)) return '금액을 알아듣지 못했어요. 「25만원」처럼 적어 주세요.';
-  if (kind === 'add' ? Math.abs(amount) > 2_000_000 : amount <= 0 || amount > 10_000_000) {
-    return '금액이 너무 크거나 작아요. 다시 적어 주세요.';
+  if (!KINDS.includes(kind)) return '금액을 어떻게 바꿀지(최소·최대·더하기·빼기·정한 금액·평당·비율)를 알아듣지 못했어요.';
+  let amount = 0;
+  let amountPct: number | undefined;
+  let roundTo: 1000 | 10000 | undefined;
+  if (kind === 'percent') {
+    const pct = Number(a.amountPct);
+    if (!Number.isFinite(pct) || pct === 0 || Math.abs(pct) > 200) return '비율을 알아듣지 못했어요. 「10%」처럼 적어 주세요.';
+    amountPct = Math.round(pct * 10) / 10;
+    roundTo = Number(a.roundTo) === 10000 ? 10000 : 1000;
+  } else {
+    amount = Math.round(Number(a.amountWon));
+    if (!Number.isFinite(amount)) return '금액을 알아듣지 못했어요. 「25만원」처럼 적어 주세요.';
+    if (kind === 'add' ? Math.abs(amount) > 2_000_000 : amount <= 0 || amount > 10_000_000) {
+      return '금액이 너무 크거나 작아요. 다시 적어 주세요.';
+    }
   }
   let propertyType: string | null = null;
   if (typeof c.propertyType === 'string' && c.propertyType.trim()) {
@@ -139,10 +158,18 @@ function normalizeSpec(raw: Record<string, unknown>, propertyLabels: string[]): 
     : [];
   if (keywords.length) condition.keywords = keywords;
   if (checks.length) condition.checks = checks;
+  const regionKeywords = Array.isArray(c.regionKeywords)
+    ? [...new Set((c.regionKeywords as unknown[]).map((k) => String(k ?? '').trim().slice(0, 20)).filter((k) => k.replace(/\s/g, '').length >= 2))].slice(0, 8)
+    : [];
+  if (regionKeywords.length) condition.regionKeywords = regionKeywords;
   if (condition.pyeongMin != null && condition.pyeongMax != null && condition.pyeongMin > condition.pyeongMax) {
     return '평수 범위가 거꾸로예요. 다시 적어 주세요.';
   }
-  const spec: TelecrmAiQuoteRuleSpec = { condition, action: { kind, amountWon: amount }, summary: '' };
+  const spec: TelecrmAiQuoteRuleSpec = {
+    condition,
+    action: kind === 'percent' ? { kind, amountWon: 0, amountPct, roundTo } : { kind, amountWon: amount },
+    summary: '',
+  };
   spec.summary = summaryOf(spec);
   return spec;
 }
@@ -163,6 +190,7 @@ function exampleInputs(c: TelecrmAiQuoteRuleCondition) {
     balconyCount: c.balconyCount ?? null,
     isOneRoom: c.isOneRoom === true,
     propertyType: c.propertyType ?? null,
+    address: c.regionKeywords?.[0] ?? null,
     // 단어·체크 조건이 있으면 그 조건에 맞는 손님으로 계산해 본다
     memoText: [...(c.keywords?.length ? [c.keywords[0]] : []), ...(c.checks ?? []).map((l) => telecrmAiQuoteCheckTag(l))].join('\n') || null,
   }));
@@ -217,13 +245,15 @@ export async function parseTelecrmAiQuoteRule(
     'You convert a Korean cleaning company owner\'s pricing instruction into ONE structured rule for a quote calculator.',
     'Return JSON only: {"ok":true,"condition":{...},"action":{"kind":...,"amountWon":...}} or {"ok":false,"reason":"<Korean, short, friendly>"}.',
     'condition keys (omit or null = any): pyeongMin, pyeongMax (integers, 평), roomCount, bathroomCount, balconyCount (integers),',
-    `isOneRoom (boolean), propertyType (one of: ${propertyLabels.join(', ') || '아파트, 오피스텔, 빌라(연립), 상가, 기타'}).`,
-    'action.kind: "min" (at least this price), "max" (at most), "add" (add; negative for discounts like 빼줘/할인), "set" (exactly this price), "perPyeong" (평수 × amount).',
-    'action.amountWon: integer KRW (25만원 → 250000, 1만원 → 10000, 2만5천원 → 25000).',
+    `isOneRoom (boolean), propertyType (one of: ${propertyLabels.join(', ') || '아파트, 오피스텔, 빌라(연립), 상가, 기타'}), regionKeywords (시·도·구 이름 배열).`,
+    'action.kind: "min" (at least this price), "max" (at most), "add" (add; negative for discounts like 빼줘/할인), "set" (exactly this price), "perPyeong" (평수 × amount), "percent" (amountPct, roundTo 1000|10000).',
+    'action.amountWon: integer KRW (25만원 → 250000, 1만원 → 10000, 2만5천원 → 25000). For percent use amountPct instead (10 means +10%).',
+    'The calculator CAN see the intake address via condition.regionKeywords (대전, 충남, 충청남도, 구 이름).',
     'Examples: "방3 화2는 작아도 최소 25만원" → condition {roomCount:3,bathroomCount:2}, action {kind:"min",amountWon:250000}.',
     '"오피스텔은 1만원 빼줘" → condition {propertyType:"오피스텔"}, action {kind:"add",amountWon:-10000}.',
     '"40평 넘으면 평당 1만원" → condition {pyeongMin:41}, action {kind:"perPyeong",amountWon:10000}. "40평 이상" → pyeongMin 40.',
-    'If the instruction uses conditions this calculator cannot see (request text words like 베란다 확장/곰팡이, region, date, season, customer type) or contains several different rules,',
+    '"대전은 10% 더, 천원 단위" → condition {regionKeywords:["대전"]}, action {kind:"percent",amountPct:10,roundTo:1000}.',
+    'If the instruction uses conditions this calculator cannot see (date, season, customer type) or contains several different rules,',
     'return ok:false with a Korean reason: what is not supported yet, and suggest writing one rule using 평수·방·화장실·베란다·원룸·건물 유형.',
     'Never invent conditions that are not in the text.',
   ].join(' ');
@@ -435,11 +465,13 @@ export async function chatTelecrmAiQuoteRule(
     'You are the pricing assistant of a Korean cleaning company CRM. The owner teaches you pricing rules by chatting in Korean.',
     'Your job: turn what the owner wants into one or more structured rules, asking short clarifying questions when needed. Reply in friendly, short Korean (해요체).',
     'The quote calculator can ONLY see these facts about a house: 평수 (pyeong, integer), 방 수 (roomCount), 화장실 수 (bathroomCount), 베란다 수 (balconyCount),',
-    `원룸 여부 (isOneRoom, a checkbox the agent ticks), 건물 유형 (propertyType, one of: ${propertyLabels.join(', ') || '아파트, 오피스텔, 빌라(연립), 상가, 기타'}).`,
+    `원룸 여부 (isOneRoom, a checkbox the agent ticks), 건물 유형 (propertyType, one of: ${propertyLabels.join(', ') || '아파트, 오피스텔, 빌라(연립), 상가, 기타'}),`,
+    '주소(address) — condition.regionKeywords 로 시·도·구 이름 매칭 (대전 matches 대전광역시, 충남 matches 충청남도, and the same for every 시·도).',
     'It can ALSO see two free-form things: (1) words written in the request text / call memo — condition.keywords: ["곰팡이","시트지"] matches when ANY of the words is written as present (「곰팡이 없음」 or an answer 「아니요」 does not match);',
     '(2) check fields on the intake form (보조 체크 칸) that the agent ticks — condition.checks: ["확장형 베란다"] matches when ALL listed fields are ticked. A check field that does not exist yet is CREATED automatically when the rule is learned and then shows up as a checkbox on the intake form.',
     'Use checks when the owner says 체크·체크 칸·필드·칸을 만들어 or wants the agent to decide by ticking; use keywords when the owner says 메모·요청 내용·요청서에 ~라고 적혀 있으면. If it is unclear which one the owner wants, ask once with choices ["체크 칸으로 만들기", "메모에 그 말이 있으면 자동으로", "둘 다"]. For "둘 다" make two rules is WRONG (it would add twice) — instead make ONE rule with checks only and tell the owner the agent should tick it.',
-    'It can NOT see: LH/SH·임대·브랜드 아파트 여부, 지역, 날짜, 고객 유형 — for those, offer a new check field as the workaround.',
+    'It can NOT see: LH/SH·임대·브랜드 아파트 여부, 날짜, 고객 유형 — for those, offer a new check field as the workaround.',
+    'Region and a percent change ARE rules. Never answer that you cannot see the region or cannot calculate a percent. Never offer choices like "기능 추가 후 처리", "체크 칸으로 지역 구분", or "아직 비율은 못 해요" for 지역 or %. Return type "rules".',
     'Words that cannot become an exact condition→amount rule (오래된 집, 고객 태도, 할인 한도, 감으로 조정, and anything you would otherwise call unsupported) MUST be type "guideline", never "unsupported".',
     'If the words CAN be an exact rule, prefer type "rules" as before. If the owner says 그냥 기억해 or 말로 기억해, return type "guideline" even when a rough rule is possible.',
     'A guideline keeps the owner\'s words. Do not invent a formula. summary is 20 Korean characters or fewer.',
@@ -465,13 +497,14 @@ export async function chatTelecrmAiQuoteRule(
     'Do not end area talk with unsupported. Offer the closest area rule.',
     '{"type":"ask","reply":"<question>","choices":["..",".."]}',
     '{"type":"rules","reply":"<one short confirmation sentence>","rules":[{"condition":{...},"action":{"kind":..,"amountWon":..}}]}',
+    'Percent example: "대전은 10% 더, 충남·충북은 20% 더, 천원 단위 반올림" → rules two items {condition:{regionKeywords:["대전"]},action:{kind:"percent",amountPct:10,roundTo:1000}}, {condition:{regionKeywords:["충남","충북"]},action:{kind:"percent",amountPct:20,roundTo:1000}}.',
     '{"type":"areaRules","reply":"<preview>","rules":[{...}]}',
     '{"type":"guideline","reply":"<one short Korean confirmation>","guidelines":[{"text":"<the owner\'s words, cleaned but not a formula>","summary":"<20 characters or fewer>","operatingCompanyId":null}]} — use this instead of unsupported when the calculator cannot encode the words.',
     '{"type":"unsupported","reply":"<why, plus workarounds>"} — almost never; prefer "ask" or "guideline".',
     '{"type":"changes","reply":"<one short confirmation sentence>","rules":[<new rules, may be empty>],"edits":[{"op":"rule_update","ref":"R2","condition":{...},"action":{...}},{"op":"rule_toggle","ref":"R2","on":false},{"op":"rule_delete","ref":"R2"},{"op":"guideline_update","ref":"G1","text":"..."},{"op":"guideline_toggle","ref":"G1","on":false},{"op":"guideline_delete","ref":"G1"},{"op":"base_set","ref":"B3","amountWon":160000},{"op":"loft_set","amountWon":50000},{"op":"field_add","label":"확장형 베란다"},{"op":"field_remove","label":"확장형 베란다"}]} — use this whenever anything existing changes or a check field is added/removed without a rule.',
-    'condition keys (omit = any): pyeongMin, pyeongMax, roomCount, bathroomCount, balconyCount, isOneRoom (boolean), propertyType (exact label from the list), keywords (array of short Korean words), checks (array of check field names, short nouns like "확장형 베란다").',
+    'condition keys (omit = any): pyeongMin, pyeongMax, roomCount, bathroomCount, balconyCount, isOneRoom (boolean), propertyType (exact label from the list), keywords (array of short Korean words), checks (array of check field names, short nouns like "확장형 베란다"), regionKeywords (array of 시·도·구 names, e.g. ["대전"] or ["충남","충북"]).',
     'Example: "확장형 베란다 체크하면 2만원 더" → {"type":"rules","reply":"..","rules":[{"condition":{"checks":["확장형 베란다"]},"action":{"kind":"add","amountWon":20000}}]}. Example: "요청서에 곰팡이나 시트지 있으면 3만원 추가" → condition {"keywords":["곰팡이","시트지"]}, action add 30000.',
-    'action.kind: "min" (at least), "max" (at most), "add" (negative for 할인/빼기), "set" (exactly this price — 고정/딱/무조건), "perPyeong" (평수 × amount).',
+    'action.kind: "min" (at least), "max" (at most), "add" (negative for 할인/빼기), "set" (exactly this price — 고정/딱/무조건), "perPyeong" (평수 × amount), "percent" (then-current price × (1+amountPct/100); amountPct 10 = +10%, negative = discount; roundTo 1000 or 10000, default 1000).',
     'amountWon: integer KRW (20만원 → 200000, 1만2천원 → 12000). "15평 이상" → pyeongMin 15, "15평 넘으면" → pyeongMin 16, "15평 미만" → pyeongMax 14.',
     'Never invent conditions the owner did not imply.',
   ].join(' ');

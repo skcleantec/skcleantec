@@ -55,6 +55,7 @@ router.post('/prepare', requireStaffPermission('crm.view', 'crm.settings'), asyn
       balconyCount: num(b.balconyCount),
       oneRoomLoft: b.oneRoomLoft === true ? true : b.oneRoomLoft === false ? false : null,
       memoText: str(b.memoText, 4000),
+      address: str(b.address, 300),
       customerName: str(b.customerName, 64),
       nickname: str(b.nickname, 64),
       marketerName: me?.name ?? null,

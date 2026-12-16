@@ -21,6 +21,7 @@ export type TelecrmAiQuoteJudgeInput = {
   balconyCount: number | null;
   pyeong: number;
   memoText: string | null;
+  address?: string | null;
   base: TelecrmAiQuote;
   guidelines: TelecrmAiQuoteJudgeGuideline[];
   similar: TelecrmAiQuoteJudgeSimilar[];
@@ -123,6 +124,7 @@ function judgePrompt(input: TelecrmAiQuoteJudgeInput): { system: string; user: s
     `원룸: ${input.isOneRoom ? '예' : '아니오'}`,
     `방/화장실/베란다: ${input.roomCount ?? '-'} / ${input.bathroomCount ?? '-'} / ${input.balconyCount ?? '-'}`,
     `평수: ${input.pyeong}평`,
+    `주소: ${input.address?.trim().slice(0, 300) || '(없음)'}`,
     `메모·요청서: ${input.memoText?.trim().slice(0, 2000) || '(없음)'}`,
     `1층 금액: ${input.base.amountWon}원`,
     `1층 내역: ${parts}`,

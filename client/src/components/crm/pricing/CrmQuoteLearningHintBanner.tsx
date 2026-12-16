@@ -21,6 +21,8 @@ export type CrmQuoteLearningContext = {
   oneRoomLoft?: boolean | null;
   /** 통화 중 메모·숨고 고객요청 */
   memoText?: string;
+  /** 접수란 주소 — 지역 비율 규칙 */
+  address?: string;
   /** 작업 브랜드 — 브랜드 예약이 충분하면 그 브랜드 가격으로 배움 */
   operatingCompanyId?: string;
 };
@@ -140,6 +142,7 @@ export function CrmQuoteLearningHintBanner({
         context.isOneRoom ? '1' : '0',
         context.oneRoomLoft === true ? '1' : context.oneRoomLoft === false ? '0' : '',
         context.memoText ?? '',
+        context.address ?? '',
         context.operatingCompanyId ?? '',
       ].join('|'),
     [context],
@@ -179,6 +182,7 @@ export function CrmQuoteLearningHintBanner({
           isOneRoom: context.isOneRoom,
           oneRoomLoft: context.oneRoomLoft,
           memoText: context.memoText,
+          address: context.address,
           operatingCompanyId: context.operatingCompanyId,
         }),
         FETCH_TIMEOUT_MS,

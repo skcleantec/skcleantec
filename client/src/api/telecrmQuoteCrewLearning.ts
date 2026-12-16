@@ -43,6 +43,8 @@ export async function fetchTelecrmQuoteCrewLearningHints(
     isOneRoom?: boolean;
     oneRoomLoft?: boolean | null;
     memoText?: string;
+    /** 접수란 주소 — 지역 비율 규칙 */
+    address?: string;
     roomCount?: string;
     bathroomCount?: string;
     balconyCount?: string;
@@ -57,6 +59,7 @@ export async function fetchTelecrmQuoteCrewLearningHints(
   if (query.oneRoomLoft === true) params.set('oneRoomLoft', 'true');
   else if (query.oneRoomLoft === false) params.set('oneRoomLoft', 'false');
   if (query.memoText?.trim()) params.set('memoText', query.memoText.trim().slice(0, 2000));
+  if (query.address?.trim()) params.set('address', query.address.trim().slice(0, 300));
   if (query.roomCount?.trim()) params.set('roomCount', query.roomCount.trim());
   if (query.bathroomCount?.trim()) params.set('bathroomCount', query.bathroomCount.trim());
   if (query.balconyCount?.trim()) params.set('balconyCount', query.balconyCount.trim());
@@ -205,6 +208,7 @@ export async function previewTelecrmAiQuote(
     isOneRoom?: boolean;
     oneRoomLoft?: boolean | null;
     memoText?: string | null;
+    address?: string | null;
     propertyType?: string | null;
     operatingCompanyId?: string | null;
   },

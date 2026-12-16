@@ -1,7 +1,7 @@
 /**
  * 텔레CRM AI 견적 — 유형·구조를 먼저 보고, 기준표가 있으면 그 금액, 없으면 같은 구조의 가운데 금액.
  * 기준표에 없는 조합은 상담사가 보낸 기본청소 금액을 최근 것에 더 무게를 두어 쓴다.
- * 말로 넣은 규칙(최소·최대·더하기·지정·평당)은 그 위에 그대로 얹는다.
+ * 말로 넣은 규칙(최소·최대·더하기·지정·평당·지역 비율)은 그 위에 그대로 얹는다.
  * 평수 소수점은 버린다. 같은 구조 예약이 5건 미만일 때만 평수 곡선을 쓴다.
  */
 import { prisma } from '../../lib/prisma.js';
@@ -399,7 +399,53 @@ export type TelecrmAiQuoteInput = {
   oneRoomLoft?: boolean | null;
   /** 통화 중 메모와 숨고 고객요청을 이어 붙인 글 */
   memoText?: string | null;
+  /** 접수란 주소. 비어 있으면 지역 규칙은 메모에서 찾는다 */
+  address?: string | null;
 };
+
+/** 시·도 짧은 이름과 정식 이름. 주소에 어느 쪽이 있어도 같은 지역으로 본다 */
+const REGION_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ['서울', '서울특별시', '서울시'],
+  ['부산', '부산광역시', '부산시'],
+  ['대구', '대구광역시', '대구시'],
+  ['인천', '인천광역시', '인천시'],
+  ['광주', '광주광역시', '광주시'],
+  ['대전', '대전광역시', '대전시'],
+  ['울산', '울산광역시', '울산시'],
+  ['세종', '세종특별자치시', '세종시'],
+  ['경기', '경기도'],
+  ['강원', '강원도', '강원특별자치도'],
+  ['충북', '충청북도'],
+  ['충남', '충청남도'],
+  ['전북', '전라북도', '전북특별자치도'],
+  ['전남', '전라남도'],
+  ['경북', '경상북도'],
+  ['경남', '경상남도'],
+  ['제주', '제주도', '제주특별자치도'],
+];
+
+function regionForms(keyword: string): string[] {
+  const key = keyword.replace(/\s+/g, '');
+  if (key.length < 2) return [];
+  const group = REGION_ALIAS_GROUPS.find((aliases) => aliases.includes(key));
+  return group ? [...group] : [key];
+}
+
+/** 주소(또는 메모)에 지역 말이 있으면 그 말을 돌려준다 */
+export function matchedRegionKeyword(text: string | null | undefined, keywords: string[]): string | null {
+  const hay = String(text ?? '').replace(/\s+/g, '');
+  if (!hay) return null;
+  for (const keyword of keywords) {
+    const forms = regionForms(keyword);
+    if (forms.some((form) => hay.includes(form))) return keyword.trim();
+  }
+  return null;
+}
+
+function regionSource(input: TelecrmAiQuoteInput): string {
+  const address = String(input.address ?? '').trim();
+  return address || String(input.memoText ?? '');
+}
 
 /** 지금 배운 상태 — 설정 화면 「마지막 학습」 표시용 */
 export async function getTelecrmAiQuoteModelStatus(
@@ -432,6 +478,7 @@ function ruleMatches(
   // 요청 내용·메모의 단어(하나라도) / 접수란 보조 체크(모두)
   if (Array.isArray(c.keywords) && c.keywords.length > 0 && !c.keywords.some((k) => telecrmMemoHasKeyword(input.memoText, k))) return false;
   if (Array.isArray(c.checks) && c.checks.length > 0 && !c.checks.every((k) => telecrmMemoHasCheck(input.memoText, k))) return false;
+  if (Array.isArray(c.regionKeywords) && c.regionKeywords.length > 0 && !matchedRegionKeyword(regionSource(input), c.regionKeywords)) return false;
   return true;
 }
 
@@ -448,9 +495,55 @@ function ruleDelta(spec: TelecrmAiQuoteRuleSpec, current: number, p: number): nu
       return amt - current;
     case 'perPyeong':
       return p * amt - current;
+    case 'percent': {
+      const pct = Number(spec.action?.amountPct);
+      if (!Number.isFinite(pct) || pct === 0) return 0;
+      return Math.round(current * (1 + pct / 100)) - current;
+    }
     default:
       return 0;
   }
+}
+
+function wonDeltaText(delta: number): string {
+  const body = Math.abs(delta).toLocaleString('ko-KR');
+  return delta > 0 ? `+${body}원` : delta < 0 ? `−${body}원` : '0원';
+}
+
+function percentPartLabel(name: string, pct: number, delta: number): string {
+  const pctText = `${pct > 0 ? '+' : ''}${pct}%`;
+  const who = name.trim() || '비율';
+  return `규칙: ${who} ${pctText} (${wonDeltaText(delta)})`;
+}
+
+/** 규칙만 얹고, 비율이 하나라도 적용되면 천원(또는 규칙의 roundTo)으로, 아니면 만원으로 맞춘다 */
+export function applyTelecrmAiQuoteRules(
+  startWon: number,
+  rules: TelecrmAiQuoteRuleSpec[],
+  input: TelecrmAiQuoteInput,
+  opts?: { pyeong?: number; typeLabel?: string | null },
+): { amountWon: number; parts: TelecrmAiQuotePart[] } {
+  const p = opts?.pyeong ?? Math.floor(Number(input.areaPyeong) || 0);
+  const typeLabel = opts?.typeLabel ?? null;
+  const parts: TelecrmAiQuotePart[] = [];
+  let current = startWon;
+  let roundUnit = 10000;
+  for (const spec of rules) {
+    if (!ruleMatches(spec, input, p, typeLabel)) continue;
+    const delta = ruleDelta(spec, current, p);
+    if (delta === 0) continue;
+    if (spec.action.kind === 'percent') {
+      const pct = Number(spec.action.amountPct);
+      const name = matchedRegionKeyword(regionSource(input), spec.condition.regionKeywords ?? []) ?? spec.condition.regionKeywords?.[0] ?? '';
+      parts.push({ label: percentPartLabel(name, pct, delta), amountWon: delta, rule: true });
+      current += delta;
+      roundUnit = spec.action.roundTo === 10000 ? 10000 : 1000;
+      continue;
+    }
+    parts.push({ label: `규칙: ${spec.summary}`, amountWon: delta, rule: true });
+    current += delta;
+  }
+  return { amountWon: Math.max(10000, Math.round(current / roundUnit) * roundUnit), parts };
 }
 
 export async function predictTelecrmAiQuote(
@@ -515,19 +608,10 @@ export async function predictTelecrmAiQuote(
   });
   if (!core) return null;
 
-  const parts: TelecrmAiQuotePart[] = [{ label: core.label, amountWon: core.amountWon }];
-  const p = classified.pyeong;
   const rules = opts?.rulesOverride ?? (await loadActiveTelecrmAiQuoteRuleSpecs(tenantId));
-  let current = core.amountWon;
-  for (const spec of rules) {
-    if (!ruleMatches(spec, input, p, type?.label ?? null)) continue;
-    const delta = ruleDelta(spec, current, p);
-    if (delta === 0) continue;
-    parts.push({ label: `규칙: ${spec.summary}`, amountWon: delta, rule: true });
-    current += delta;
-  }
-
-  const baseWon = Math.max(10000, Math.round(current / 10000) * 10000);
+  const applied = applyTelecrmAiQuoteRules(core.amountWon, rules, input, { pyeong: classified.pyeong, typeLabel: type?.label ?? null });
+  const parts: TelecrmAiQuotePart[] = [{ label: core.label, amountWon: core.amountWon }, ...applied.parts];
+  const baseWon = applied.amountWon;
   const loftSetting = await getTelecrmAiQuoteLoftAmount(tenantId, brand).catch(() => 30000);
   const loftAdd = loftSurchargeForQuote(
     judgeTelecrmAiQuoteLoft({ oneRoomLoft: input.oneRoomLoft, text: input.memoText }),
@@ -558,6 +642,7 @@ export async function predictTelecrmAiQuote(
     balconyCount: input.balconyCount ?? null,
     pyeong: classified.pyeong,
     memoText: input.memoText ?? null,
+    address: input.address ?? null,
     base: quote,
     guidelines,
     similar,
