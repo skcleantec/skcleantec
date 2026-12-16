@@ -303,7 +303,7 @@ export function AiChatbotPage() {
         ) : view === 'control' ? (
           <AiBotControl ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
         ) : view === 'collect' ? (
-          <AiBotCollect ctx={ctx} runner={runner} />
+          <AiBotCollect ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} />
         ) : view === 'logs' ? (
           <AiBotHistory ctx={ctx} />
         ) : view === 'practice' ? (

@@ -7,11 +7,12 @@ import { callAiBotHuman, type AiBotRunnerView } from '../../../api/aiChatbot';
 import { botDeviceName, powerBotRunner, readBotRunner, setBotDeviceName, takeBotRunner } from './botSeat';
 import type { AiBotRunner } from './useAiBotRunner';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
+import { AiBotTelegram } from './AiBotTelegram';
 
 const quietText = (sec: number | null) => (sec == null ? '아직 소식이 없어요' : sec < 90 ? '방금 전' : `${Math.round(sec / 60)}분 전`);
 
 /** 수집 설정 — 어느 컴퓨터가 숨고·미소 창을 움직여 고객 글을 모을지, 봇을 켤지 끌지 */
-export function AiBotCollect({ ctx, runner }: { ctx: AiBotCtx; runner: AiBotRunner }) {
+export function AiBotCollect({ ctx, runner, brands }: { ctx: AiBotCtx; runner: AiBotRunner; brands: { id: string; name: string }[] }) {
   const { canEdit, brandName } = ctx;
   const [view, setView] = useState<AiBotRunnerView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -121,6 +122,8 @@ export function AiBotCollect({ ctx, runner }: { ctx: AiBotCtx; runner: AiBotRunn
           <p className="border-t border-slate-100 pt-3 text-fluid-xs leading-relaxed text-slate-500">이 화면(청소비서 AI 상담봇)을 닫으면 수집이 멈춰요. 다른 컴퓨터로 옮기려면 그 컴퓨터에서 이 메뉴를 열고 「이 컴퓨터에서 수집하기」를 눌러요.</p>
         )}
       </section>
+
+      <AiBotTelegram brands={brands} canEdit={canEdit} />
 
       <section aria-label="호출 시험" className={`${CARD} flex flex-wrap items-center gap-3 px-5 py-4`}>
         <div className="min-w-0 flex-1">

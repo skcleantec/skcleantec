@@ -2,7 +2,8 @@
  * AI 상담봇 → 텔레그램 알림 (SK클린텍 사내용).
  * - 사람이 봐야 하는 방(봇이 넘김)·봇이 멈춤(로그인 풀림 등)을 텔레그램 방으로 알린다.
  * - 알림 아래 단추로 「초안 보내기 / 버리기」, 알림에 답장으로 글을 쓰면 그 글이 고객에게 나간다.
- * 설정(서버 환경값): TELEGRAM_BOT_TOKEN(봇 열쇠) · TELEGRAM_CHAT_ID(알림 받을 방 번호). 둘 다 있어야 켜진다.
+ * 설정: 봇 열쇠는 서버 환경값 TELEGRAM_BOT_TOKEN. 알림 받을 방은 화면(수집 설정 › 텔레그램 알림)에서
+ * 「연결 코드 받기」 → 그 방에 `/link 123456` 을 보내 브랜드마다 연결한다(업체 설정에 저장). TELEGRAM_CHAT_ID 는 예비(연결한 방이 없을 때).
  */
 import { createHash } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
@@ -12,8 +13,80 @@ import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 
 const token = () => (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
 const chatId = () => (process.env.TELEGRAM_CHAT_ID ?? '').trim();
-export const telegramOn = (): boolean => Boolean(token() && chatId());
 export const telegramHasToken = (): boolean => Boolean(token());
+
+/** 업체 설정에 저장하는 알림방 — 브랜드마다 하나 */
+const TG_KEY = 'aiChatbotTelegram';
+type TgRoom = { chatId: string; title: string; linkedAt: string; linkedBy: string };
+type TgConf = { rooms: Record<string, TgRoom> };
+const confCache = new Map<string, { at: number; conf: TgConf }>();
+async function loadConf(tenantId: string, fresh = false): Promise<TgConf> {
+  const c = confCache.get(tenantId);
+  if (!fresh && c && Date.now() - c.at < 30_000) return c.conf;
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  const raw = ((t?.config ?? {}) as Record<string, unknown>)[TG_KEY] as { rooms?: Record<string, Partial<TgRoom>> } | undefined;
+  const rooms: Record<string, TgRoom> = {};
+  for (const [k, v] of Object.entries(raw?.rooms ?? {})) {
+    const id = String(v?.chatId ?? '').trim();
+    if (/^-?\d{3,20}$/.test(id)) rooms[k] = { chatId: id, title: String(v?.title ?? '').slice(0, 80), linkedAt: String(v?.linkedAt ?? ''), linkedBy: String(v?.linkedBy ?? '').slice(0, 40) };
+  }
+  const conf = { rooms };
+  confCache.set(tenantId, { at: Date.now(), conf });
+  return conf;
+}
+async function saveRoom(tenantId: string, brandId: string, room: TgRoom | null): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const cfg = (t?.config ?? {}) as Record<string, unknown>;
+    const cur = ((cfg[TG_KEY] ?? {}) as { rooms?: Record<string, TgRoom> }).rooms ?? {};
+    const rooms = { ...cur };
+    if (room) rooms[brandId] = room;
+    else delete rooms[brandId];
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [TG_KEY]: { rooms } } as Prisma.InputJsonValue } });
+  });
+  confCache.delete(tenantId);
+}
+/** 이 브랜드 알림을 보낼 방 — 그 브랜드 방, 없으면 연결된 다른 방, 그것도 없으면 예비(환경값) */
+async function roomFor(tenantId: string, brandId: string | null): Promise<string> {
+  const { rooms } = await loadConf(tenantId);
+  if (brandId && rooms[brandId]) return rooms[brandId].chatId;
+  const any = Object.values(rooms)[0];
+  return any?.chatId ?? chatId();
+}
+/** 이 업체가 알림을 받는 방 모두(봇이 멈췄을 때처럼 브랜드를 가리지 않는 알림) */
+async function allRooms(tenantId: string): Promise<string[]> {
+  const { rooms } = await loadConf(tenantId);
+  const ids = [...new Set(Object.values(rooms).map((r) => r.chatId))];
+  return ids.length ? ids : chatId() ? [chatId()] : [];
+}
+/** 이 방이 그 업체의 알림방인가(단추·답장을 받아 줄지) */
+async function isTenantRoom(tenantId: string, from: string): Promise<boolean> {
+  return (await allRooms(tenantId)).includes(from);
+}
+
+/** 연결 코드 — 화면에서 받은 6자리를 10분 안에 그 방에 `/link 코드` 로 보내면 그 방이 그 브랜드 알림방이 된다 */
+const linkCodes = new Map<string, { tenantId: string; brandId: string; brandName: string; by: string; exp: number }>();
+export function telegramLinkCode(tenantId: string, brandId: string, brandName: string, by: string): string {
+  for (const [k, v] of linkCodes) if (v.exp < Date.now() || (v.tenantId === tenantId && v.brandId === brandId)) linkCodes.delete(k);
+  let code = '';
+  do code = String(Math.floor(100000 + Math.random() * 900000));
+  while (linkCodes.has(code));
+  linkCodes.set(code, { tenantId, brandId, brandName, by, exp: Date.now() + 10 * 60_000 });
+  return code;
+}
+/** 화면에 보여 줄 연결 상태 */
+export async function telegramStatus(tenantId: string): Promise<{ token: boolean; bot: string | null; rooms: Record<string, { title: string; linkedAt: string; linkedBy: string }> }> {
+  const { rooms } = await loadConf(tenantId, true);
+  const me = token() ? await call<{ username?: string }>('getMe', {}) : null;
+  return { token: Boolean(token()), bot: me?.username ?? null, rooms: Object.fromEntries(Object.entries(rooms).map(([k, v]) => [k, { title: v.title, linkedAt: v.linkedAt, linkedBy: v.linkedBy }])) };
+}
+export async function telegramUnlink(tenantId: string, brandId: string): Promise<void> {
+  await saveRoom(tenantId, brandId, null);
+}
+export async function telegramTest(tenantId: string, brandId: string, brandName: string): Promise<boolean> {
+  const to = await roomFor(tenantId, brandId);
+  return to ? telegramSend(`✅ ${brandName} AI 상담봇 알림 시험이에요. 이 방으로 알림이 와요.`, undefined, to) : false;
+}
 /** 텔레그램이 우리 서버를 부를 때 같이 보내는 확인값 — 봇 열쇠에서 만든다(따로 정할 것 없음) */
 const hookSecret = () => createHash('sha256').update(`cb-aibot|${token()}`).digest('hex').slice(0, 40);
 
@@ -55,7 +128,9 @@ const reminded = new Map<string, { at: number; n: number }>();
 
 /** 봇이 사람에게 넘긴 방 — 고객 이름·브랜드·고객 번호·물어본 내용. again: 아직 답이 안 나간 방 다시 알림 */
 export async function telegramHandoff(d: HandoffDraft, again = 0): Promise<void> {
-  if (!telegramOn()) return;
+  if (!token()) return;
+  const to = await roomFor(d.tenantId, d.operatingCompanyId);
+  if (!to) return;
   const oc = d.operatingCompanyId ? await prisma.operatingCompany.findFirst({ where: { id: d.operatingCompanyId, tenantId: d.tenantId }, select: { name: true } }).catch(() => null) : null;
   const head = again ? `⏰ 아직 답이 안 나갔어요 (${again}번째 알림)` : '🙋 사람 확인이 필요해요';
   const lines = [
@@ -73,13 +148,13 @@ export async function telegramHandoff(d: HandoffDraft, again = 0): Promise<void>
   ];
   const url = controlUrl();
   const row: Button[] = [...(d.draftText.trim() ? [{ text: '✅ 초안 그대로 보내기', callback_data: `s:${d.id}` }] : []), { text: '🗑 버리기', callback_data: `x:${d.id}` }];
-  await telegramSend(lines.join('\n'), [row, ...(url ? [[{ text: '관제 열기', url }]] : [])]);
+  await telegramSend(lines.join('\n'), [row, ...(url ? [[{ text: '관제 열기', url }]] : [])], to);
   reminded.set(d.id, { at: Date.now(), n: again });
 }
 
 /** 넘겼는데 여전히 답이 안 나간 방 — 15분마다, 세 번까지 다시 알린다 */
 export async function telegramRemindHandoffs(tenantId: string): Promise<number> {
-  if (!telegramOn()) return 0;
+  if (!token() || !(await allRooms(tenantId)).length) return 0;
   const list = await prisma.aiChatbotDraft.findMany({
     where: { tenantId, status: 'PENDING', handoffReason: { not: null }, createdAt: { lt: new Date(Date.now() - 15 * 60_000), gt: new Date(Date.now() - 6 * 3600_000) } },
     orderBy: { createdAt: 'asc' },
@@ -98,10 +173,10 @@ export async function telegramRemindHandoffs(tenantId: string): Promise<number> 
 }
 
 /** 봇이 멈춤 — 로그인 풀림·창을 못 염 */
-export async function telegramBotStopped(title: string, body: string): Promise<void> {
-  if (!telegramOn()) return;
+export async function telegramBotStopped(tenantId: string, title: string, body: string): Promise<void> {
+  if (!token()) return;
   const url = controlUrl();
-  await telegramSend(`🚨 ${title}\n${body}`, url ? [[{ text: '관제 열기', url }]] : undefined);
+  for (const to of await allRooms(tenantId)) await telegramSend(`🚨 ${title}\n${body}`, url ? [[{ text: '관제 열기', url }]] : undefined, to);
 }
 
 const notifyBot = (tenantId: string, what: 'rooms' | 'outbox') => broadcastJsonToStaff({ type: 'aibot:changed', what }, tenantId);
@@ -156,19 +231,33 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
     const from = String(msg?.chat?.id ?? '');
     if (!from) return;
     const text = (u.message?.text ?? '').trim();
-    // 방 번호 알려 주기 — 처음 연결할 때
-    if (u.message && /^\/(start|id)\b/.test(text)) {
-      await telegramSend(from === chatId() ? '청소비서 AI 상담봇 알림이 이 방으로 와요. ✅' : `이 방 번호: ${from}\n이 번호를 서버 환경값 TELEGRAM_CHAT_ID 에 넣으면 알림이 이 방으로 와요.`, undefined, from);
+    // 방 연결 — 화면에서 받은 코드를 이 방에 `/link 123456` 으로 보낸다
+    const link = u.message ? /^\/link(?:@\w+)?\s+(\d{6})\b/.exec(text) : null;
+    if (link) {
+      const c = linkCodes.get(link[1]);
+      if (!c || c.exp < Date.now()) {
+        await telegramSend('연결 코드가 맞지 않거나 10분이 지났어요. 청소비서 「수집 설정 › 텔레그램 알림」에서 코드를 새로 받아 주세요.', undefined, from);
+        return;
+      }
+      linkCodes.delete(link[1]);
+      const chat = u.message?.chat as { title?: string; first_name?: string } | undefined;
+      await saveRoom(c.tenantId, c.brandId, { chatId: from, title: String(chat?.title ?? chat?.first_name ?? '').slice(0, 80), linkedAt: new Date().toISOString(), linkedBy: c.by });
+      broadcastJsonToStaff({ type: 'aibot:telegram' }, c.tenantId);
+      await telegramSend(`✅ 이 방은 이제 ${c.brandName} AI 상담봇 알림방이에요.\n사람 확인이 필요한 고객, 봇이 멈춘 일이 여기로 와요.`, undefined, from);
       return;
     }
-    if (from !== chatId()) return; // 등록한 방에서 온 것만 처리한다
+    if (u.message && /^\/(start|id)\b/.test(text)) {
+      await telegramSend('청소비서 AI 상담봇이에요.\n이 방에서 알림을 받으려면 청소비서 「AI 상담봇 › 수집 설정 › 텔레그램 알림」에서 「연결 코드 받기」를 누르고, 나온 `/link 123456` 을 이 방에 보내 주세요.', undefined, from);
+      return;
+    }
     const cq = u.callback_query;
     if (cq?.data) {
       const m = /^([sx]):([0-9a-f-]{36})$/.exec(cq.data);
       let note = '처리하지 못했어요.';
       if (m) {
         const d = await prisma.aiChatbotDraft.findUnique({ where: { id: m[2] }, select: { id: true, tenantId: true, draftText: true, customerLabel: true } });
-        if (d) {
+        // 그 업체가 연결한 방에서 누른 것만 받는다
+        if (d && (await isTenantRoom(d.tenantId, from))) {
           const r = await prisma.aiChatbotDraft.updateMany({
             where: { id: d.id, status: 'PENDING' },
             data: m[1] === 's' ? { status: 'APPROVED', finalText: d.draftText, decidedVia: 'telegram', decidedAt: new Date() } : { status: 'DISMISSED', decidedVia: 'telegram', decidedAt: new Date() },
@@ -189,6 +278,8 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
     // 알림에 답장으로 쓴 글 → 그 방 고객에게
     const tag = /#d_([0-9a-f]{32})/.exec(u.message?.reply_to_message?.text ?? '');
     if (u.message && tag && text && !text.startsWith('/')) {
+      const owner = await prisma.aiChatbotDraft.findUnique({ where: { id: uuidOf(tag[1]) }, select: { tenantId: true } });
+      if (!owner || !(await isTenantRoom(owner.tenantId, from))) return;
       const note = await sendFromTelegram(uuidOf(tag[1]), text.slice(0, 2000));
       await call('sendMessage', { chat_id: from, text: note, reply_to_message_id: u.message.message_id });
     }
@@ -197,11 +288,10 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
   }
 });
 
-/** 연결 맞추기 — 텔레그램에 우리 주소를 알리고 시험 글을 보낸다 */
-export async function telegramSetup(baseUrl: string): Promise<{ token: boolean; chat: boolean; bot: string | null; hook: boolean; test: boolean }> {
-  if (!token()) return { token: false, chat: Boolean(chatId()), bot: null, hook: false, test: false };
+/** 연결 맞추기 — 텔레그램에 우리 주소를 알린다(서버를 옮기거나 주소가 바뀌었을 때) */
+export async function telegramSetup(baseUrl: string): Promise<{ token: boolean; bot: string | null; hook: boolean }> {
+  if (!token()) return { token: false, bot: null, hook: false };
   const me = await call<{ username?: string }>('getMe', {});
   const hook = await call('setWebhook', { url: `${baseUrl.replace(/\/$/, '')}/api/aibot-telegram/webhook`, secret_token: hookSecret(), allowed_updates: ['message', 'callback_query'] });
-  const test = chatId() ? await telegramSend('청소비서 AI 상담봇 알림 연결 시험이에요. ✅') : false;
-  return { token: true, chat: Boolean(chatId()), bot: me?.username ?? null, hook: Boolean(hook), test };
+  return { token: true, bot: me?.username ?? null, hook: Boolean(hook) };
 }

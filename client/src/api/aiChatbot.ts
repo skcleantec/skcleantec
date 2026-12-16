@@ -329,6 +329,20 @@ export type AiBotLearnLine = { part: 'price' | 'extra' | 'explain'; key: string;
 export async function fetchAiBotExampleStats(token: string, operatingCompanyId: string): Promise<{ human: number; max: number; perDraft: number }> {
   return jsonOrThrow(await fetch(`${API}/examples/stats?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '쌓인 답을 세지 못했어요.');
 }
+/** 텔레그램 알림 — 브랜드마다 연결한 방 */
+export type AiBotTelegramStatus = { token: boolean; bot: string | null; rooms: Record<string, { title: string; linkedAt: string; linkedBy: string }> };
+export async function fetchAiBotTelegram(token: string): Promise<AiBotTelegramStatus> {
+  return jsonOrThrow(await fetch(`${API}/telegram`, { headers: auth(token) }), '텔레그램 연결 상태를 불러오지 못했어요.');
+}
+export async function getAiBotTelegramCode(token: string, operatingCompanyId: string): Promise<{ code: string; expiresInSec: number }> {
+  return jsonOrThrow(await fetch(`${API}/telegram/link-code`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '연결 코드를 받지 못했어요.');
+}
+export async function testAiBotTelegram(token: string, operatingCompanyId: string): Promise<{ sent: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/telegram/test`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '시험 알림을 보내지 못했어요.');
+}
+export async function unlinkAiBotTelegram(token: string, operatingCompanyId: string): Promise<{ ok: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/telegram/unlink`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '연결을 끊지 못했어요.');
+}
 export type AiBotLearnLog = { id: string; userName: string | null; source: string; instruction: string | null; lines: AiBotLearnLine[]; createdAt: string };
 export async function fetchAiBotLearnLog(token: string, operatingCompanyId: string): Promise<{ items: AiBotLearnLog[] }> {
   return jsonOrThrow(await fetch(`${API}/learn-log?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '학습 기록을 불러오지 못했어요.');

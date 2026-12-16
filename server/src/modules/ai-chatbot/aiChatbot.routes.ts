@@ -8,7 +8,7 @@ import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
-import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramRemindHandoffs, telegramSetup } from './aiChatbotTelegram.js';
+import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
@@ -1630,7 +1630,7 @@ const ALERT_EVERY_MS = 30 * 60_000;
 /** 사람 호출 — 관제를 보고 있는 화면에는 바로 띄우고, 휴대폰(청소비서 앱)으로도 알린다 */
 async function callHuman(tenantId: string, userIds: string[], title: string, body: string): Promise<number> {
   broadcastJsonToStaff({ type: 'aibot:alert', title, body }, tenantId);
-  void telegramBotStopped(title, body);
+  void telegramBotStopped(tenantId, title, body);
   const ids = [...new Set(userIds.filter(Boolean))];
   if (!ids.length) return 0;
   const push = Object.fromEntries(ids.map((id) => [id, { kind: 'message' as const, title, body, path: '/admin/ai-chatbot?view=control', tag: 'aibot-alert' }]));
@@ -1699,7 +1699,7 @@ router.post('/runner/seat', async (req, res) => {
     const quiet = Date.now() - (seen || BOOT_AT);
     if (pick.on && quiet > 5 * 60_000 && Date.now() - (runnerDownAlert.get(tenantId) ?? 0) > 30 * 60_000) {
       runnerDownAlert.set(tenantId, Date.now());
-      void telegramBotStopped('수집하는 컴퓨터가 멈춘 것 같아요', `「${pick.name}」에서 ${Math.round(quiet / 60_000)}분째 소식이 없어요. 그 컴퓨터의 관제 화면과 봇 스위치를 확인해 주세요.`);
+      void telegramBotStopped(tenantId, '수집하는 컴퓨터가 멈춘 것 같아요', `「${pick.name}」에서 ${Math.round(quiet / 60_000)}분째 소식이 없어요. 그 컴퓨터의 관제 화면과 봇 스위치를 확인해 주세요.`);
     }
   }
   res.json(runnerView(tenantId, pick, device));
@@ -2017,20 +2017,65 @@ router.post('/rooms/:id/say', async (req, res) => {
   res.json({ ok: true });
 });
 
-/** 텔레그램 알림 연결 — 텔레그램에 이 서버 주소를 알리고 시험 글을 보낸다(관리자) */
-router.post('/telegram/setup', async (req, res) => {
+/** 텔레그램 알림 — 관리자만. 상태 보기·연결 코드 받기·시험 알림·연결 끊기 */
+async function telegramAdmin(req: Request, res: Response): Promise<string | null> {
   const tenantId = requireTelecrmTenant(req, res);
-  if (!tenantId) return;
+  if (!tenantId) return null;
   if (!(await isAdmin(userOf(req)))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
-    return;
+    return null;
   }
+  return tenantId;
+}
+const publicBase = (req: Request) => (process.env.AIBOT_PUBLIC_URL ?? process.env.PUBLIC_APP_URL ?? '').trim() || `https://${req.get('x-forwarded-host') ?? req.get('host') ?? ''}`;
+async function brandNameOf(tenantId: string, brandId: string): Promise<string | null> {
+  const oc = await prisma.operatingCompany.findFirst({ where: { id: brandId, tenantId }, select: { name: true } });
+  return oc?.name ?? null;
+}
+router.get('/telegram', async (req, res) => {
+  const tenantId = await telegramAdmin(req, res);
+  if (!tenantId) return;
+  res.json(await telegramStatus(tenantId));
+});
+router.post('/telegram/link-code', async (req, res) => {
+  const tenantId = await telegramAdmin(req, res);
+  if (!tenantId) return;
   if (!telegramHasToken()) {
-    res.json({ token: false, chat: false, bot: null, hook: false, test: false });
+    res.status(400).json({ error: '텔레그램 봇 열쇠가 서버에 없어요.' });
     return;
   }
-  const base = (process.env.AIBOT_PUBLIC_URL ?? process.env.PUBLIC_APP_URL ?? '').trim() || `https://${req.get('x-forwarded-host') ?? req.get('host') ?? ''}`;
-  res.json(await telegramSetup(base));
+  const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId.trim() : '';
+  const name = brandId ? await brandNameOf(tenantId, brandId) : null;
+  if (!name) {
+    res.status(400).json({ error: '브랜드를 찾지 못했어요.' });
+    return;
+  }
+  // 텔레그램이 이 서버로 소식을 보내도록 한 번 더 맞춰 둔다(주소가 바뀌었을 수 있다)
+  await telegramSetup(publicBase(req));
+  const who = await prisma.user.findUnique({ where: { id: userOf(req).userId }, select: { name: true } }).catch(() => null);
+  res.json({ code: telegramLinkCode(tenantId, brandId, name, String(who?.name ?? '')), expiresInSec: 600 });
+});
+router.post('/telegram/test', async (req, res) => {
+  const tenantId = await telegramAdmin(req, res);
+  if (!tenantId) return;
+  const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId.trim() : '';
+  const name = brandId ? await brandNameOf(tenantId, brandId) : null;
+  if (!name) {
+    res.status(400).json({ error: '브랜드를 찾지 못했어요.' });
+    return;
+  }
+  res.json({ sent: await telegramTest(tenantId, brandId, name) });
+});
+router.post('/telegram/unlink', async (req, res) => {
+  const tenantId = await telegramAdmin(req, res);
+  if (!tenantId) return;
+  const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId.trim() : '';
+  if (!brandId) {
+    res.status(400).json({ error: '브랜드를 찾지 못했어요.' });
+    return;
+  }
+  await telegramUnlink(tenantId, brandId);
+  res.json({ ok: true });
 });
 
 export const aiChatbotRouter = router;
