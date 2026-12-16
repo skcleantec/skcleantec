@@ -299,6 +299,22 @@ export type TelecrmAiQuoteRuleCondition = {
   checks?: string[] | null;
   /** 접수란 주소(없으면 메모)에 이 말 가운데 하나라도 있으면 (예: 대전, 충남) */
   regionKeywords?: string[] | null;
+  /** 예외 — 이 가운데 하나라도 맞는 집에는 규칙을 적용하지 않는다 (예: 아파트가 아닌 원룸은 지역 할증 없음) */
+  unless?: TelecrmAiQuoteRuleUnless[] | null;
+};
+
+/** 규칙의 예외 한 줄 — 적힌 칸이 모두 맞아야 예외 */
+export type TelecrmAiQuoteRuleUnless = {
+  pyeongMin?: number | null;
+  pyeongMax?: number | null;
+  roomCount?: number | null;
+  bathroomCount?: number | null;
+  balconyCount?: number | null;
+  isOneRoom?: boolean | null;
+  /** 이 건물 유형일 때 */
+  propertyType?: string | null;
+  /** 이 건물 유형이 아닐 때 (유형을 안 골랐어도 「아님」으로 본다) */
+  propertyTypeNot?: string | null;
 };
 
 /** 접수란 보조 체크 칸 (AI 견적 규칙이 보는 체크) */

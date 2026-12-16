@@ -68,7 +68,32 @@ export function describeTelecrmAiQuoteCondition(c: TelecrmAiQuoteRuleCondition):
   if (c.keywords?.length) parts.push(`메모에 「${c.keywords.join('·')}」`);
   if (c.checks?.length) parts.push(c.checks.map((l) => `✔${l}`).join(' '));
   if (c.regionKeywords?.length) parts.push(`지역 「${c.regionKeywords.join('·')}」`);
-  return parts.length ? parts.join(' · ') : '모든 집';
+  const base = parts.length ? parts.join(' · ') : '모든 집';
+  const except = describeUnless(c.unless);
+  return except ? `${base} (${except} 제외)` : base;
+}
+
+function describeUnlessItem(u: NonNullable<TelecrmAiQuoteRuleCondition['unless']>[number]): string {
+  const bits: string[] = [];
+  if (u.propertyTypeNot) bits.push(`${u.propertyTypeNot} 아닌`);
+  if (u.propertyType) bits.push(u.propertyType);
+  if (u.pyeongMin != null && u.pyeongMax != null) bits.push(`${u.pyeongMin}~${u.pyeongMax}평`);
+  else if (u.pyeongMin != null) bits.push(`${u.pyeongMin}평 이상`);
+  else if (u.pyeongMax != null) bits.push(`${u.pyeongMax}평 이하`);
+  if (u.isOneRoom === true) bits.push('원룸');
+  if (u.isOneRoom === false) bits.push('원룸 아님');
+  const rb = [
+    u.roomCount != null ? `방${u.roomCount}` : null,
+    u.bathroomCount != null ? `화${u.bathroomCount}` : null,
+    u.balconyCount != null ? `베${u.balconyCount}` : null,
+  ].filter(Boolean).join('·');
+  if (rb) bits.push(rb);
+  return bits.join(' ');
+}
+
+function describeUnless(list: TelecrmAiQuoteRuleCondition['unless']): string {
+  if (!Array.isArray(list) || list.length === 0) return '';
+  return list.map(describeUnlessItem).filter(Boolean).join(', ');
 }
 
 export function describeTelecrmAiQuoteAction(a: TelecrmAiQuoteRuleSpec['action']): string {
@@ -162,6 +187,37 @@ function normalizeSpec(raw: Record<string, unknown>, propertyLabels: string[]): 
     ? [...new Set((c.regionKeywords as unknown[]).map((k) => String(k ?? '').trim().slice(0, 20)).filter((k) => k.replace(/\s/g, '').length >= 2))].slice(0, 8)
     : [];
   if (regionKeywords.length) condition.regionKeywords = regionKeywords;
+  if (Array.isArray(c.unless)) {
+    const pickType = (raw: unknown): string | null => {
+      if (typeof raw !== 'string' || !raw.trim()) return null;
+      const want = raw.replace(/\s+/g, '');
+      return propertyLabels.find((l) => l.replace(/\s+/g, '') === want) ?? propertyLabels.find((l) => l.replace(/\s+/g, '').includes(want)) ?? null;
+    };
+    const unless = (c.unless as unknown[])
+      .filter((u): u is Record<string, unknown> => Boolean(u) && typeof u === 'object')
+      .map((u) => {
+        const item: NonNullable<TelecrmAiQuoteRuleCondition['unless']>[number] = {};
+        const pMin = intOrNull(u.pyeongMin, 1, 300);
+        const pMax = intOrNull(u.pyeongMax, 1, 300);
+        const room = intOrNull(u.roomCount, 0, 10);
+        const bath = intOrNull(u.bathroomCount, 0, 10);
+        const balc = intOrNull(u.balconyCount, 0, 10);
+        if (pMin != null) item.pyeongMin = pMin;
+        if (pMax != null) item.pyeongMax = pMax;
+        if (room != null) item.roomCount = room;
+        if (bath != null) item.bathroomCount = bath;
+        if (balc != null) item.balconyCount = balc;
+        if (typeof u.isOneRoom === 'boolean') item.isOneRoom = u.isOneRoom;
+        const type = pickType(u.propertyType);
+        const typeNot = pickType(u.propertyTypeNot);
+        if (type) item.propertyType = type;
+        if (typeNot) item.propertyTypeNot = typeNot;
+        return item;
+      })
+      .filter((item) => Object.keys(item).length > 0)
+      .slice(0, 6);
+    if (unless.length) condition.unless = unless;
+  }
   if (condition.pyeongMin != null && condition.pyeongMax != null && condition.pyeongMin > condition.pyeongMax) {
     return '평수 범위가 거꾸로예요. 다시 적어 주세요.';
   }
@@ -502,8 +558,10 @@ export async function chatTelecrmAiQuoteRule(
     '{"type":"guideline","reply":"<one short Korean confirmation>","guidelines":[{"text":"<the owner\'s words, cleaned but not a formula>","summary":"<20 characters or fewer>","operatingCompanyId":null}]} — use this instead of unsupported when the calculator cannot encode the words.',
     '{"type":"unsupported","reply":"<why, plus workarounds>"} — almost never; prefer "ask" or "guideline".',
     '{"type":"changes","reply":"<one short confirmation sentence>","rules":[<new rules, may be empty>],"edits":[{"op":"rule_update","ref":"R2","condition":{...},"action":{...}},{"op":"rule_toggle","ref":"R2","on":false},{"op":"rule_delete","ref":"R2"},{"op":"guideline_update","ref":"G1","text":"..."},{"op":"guideline_toggle","ref":"G1","on":false},{"op":"guideline_delete","ref":"G1"},{"op":"base_set","ref":"B3","amountWon":160000},{"op":"loft_set","amountWon":50000},{"op":"field_add","label":"확장형 베란다"},{"op":"field_remove","label":"확장형 베란다"}]} — use this whenever anything existing changes or a check field is added/removed without a rule.',
-    'condition keys (omit = any): pyeongMin, pyeongMax, roomCount, bathroomCount, balconyCount, isOneRoom (boolean), propertyType (exact label from the list), keywords (array of short Korean words), checks (array of check field names, short nouns like "확장형 베란다"), regionKeywords (array of 시·도·구 names, e.g. ["대전"] or ["충남","충북"]).',
+    'condition keys (omit = any): pyeongMin, pyeongMax, roomCount, bathroomCount, balconyCount, isOneRoom (boolean), propertyType (exact label from the list), keywords (array of short Korean words), checks (array of check field names, short nouns like "확장형 베란다"), regionKeywords (array of 시·도·구 names, e.g. ["대전"] or ["충남","충북"]), unless (array of exception objects, see EXCEPTIONS).',
     'Example: "확장형 베란다 체크하면 2만원 더" → {"type":"rules","reply":"..","rules":[{"condition":{"checks":["확장형 베란다"]},"action":{"kind":"add","amountWon":20000}}]}. Example: "요청서에 곰팡이나 시트지 있으면 3만원 추가" → condition {"keywords":["곰팡이","시트지"]}, action add 30000.',
+    'EXCEPTIONS: a rule can carry condition.unless — an array of exception objects; the rule is SKIPPED for a house that matches ANY of them (inside one object every listed key must match). unless keys: pyeongMin, pyeongMax, roomCount, bathroomCount, balconyCount, isOneRoom (boolean), propertyType (is this type), propertyTypeNot (is NOT this type; a house with no type chosen counts as NOT). So "~는 빼고 / ~는 제외 / ~는 올리지 마 / ~는 원래 견적 그대로" IS possible exactly — never answer that an exception is hard, never propose a check field for it.',
+    'Exception example: "대전 10%·충남·충북 20% 규칙에서 아파트가 아닌 원룸(방1·화1·베1)은 올리지 마" → type "changes" with one rule_update per existing region rule, keeping its regionKeywords and action and adding condition.unless [{"propertyTypeNot":"아파트","isOneRoom":true},{"propertyTypeNot":"아파트","roomCount":1,"bathroomCount":1,"balconyCount":1}] (the first covers 원룸 체크, the second covers 방1·화1·베1 without the 체크). If the region rules do not exist yet, create them with the same unless.',
     'action.kind: "min" (at least), "max" (at most), "add" (negative for 할인/빼기), "set" (exactly this price — 고정/딱/무조건), "perPyeong" (평수 × amount), "percent" (then-current price × (1+amountPct/100); amountPct 10 = +10%, negative = discount; roundTo 1000 or 10000, default 1000).',
     'amountWon: integer KRW (20만원 → 200000, 1만2천원 → 12000). "15평 이상" → pyeongMin 15, "15평 넘으면" → pyeongMin 16, "15평 미만" → pyeongMax 14.',
     'Never invent conditions the owner did not imply.',
