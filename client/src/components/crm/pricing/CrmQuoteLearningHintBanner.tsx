@@ -31,6 +31,8 @@ export type CrmQuoteLearningContext = {
 export type CrmQuoteAreaBasis = { wrote: string; asked?: string; buildingType: string; pyeong: string; reason: string };
 
 const FETCH_DEBOUNCE_MS = 400;
+/** 빠른 답 뒤, 지침 반영 답을 부르기까지 기다리는 시간 — 글자를 치는 동안 Claude를 부르지 않게 */
+const JUDGE_DELAY_MS = 700;
 const LOADING_UI_DELAY_MS = 280;
 const FETCH_TIMEOUT_MS = 12000;
 
@@ -131,6 +133,8 @@ export function CrmQuoteLearningHintBanner({
   const [fetched, setFetched] = useState(false);
   /** 조건이 바뀌어 새 답을 기다리는 중 — 앞 견적은 흐리게 두고 「넣기」는 잠근다 */
   const [pending, setPending] = useState(false);
+  /** 1층 금액은 떴고, 지침(2층) 반영 답을 기다리는 중 */
+  const [judging, setJudging] = useState(false);
 
   const queryKey = useMemo(
     () =>
@@ -168,40 +172,64 @@ export function CrmQuoteLearningHintBanner({
     setShowLoadingUi(false);
     setPending(true);
 
+    setJudging(false);
+    let judgeTimer: number | undefined;
+    const query = {
+      pyeong: context.pyeong,
+      roomCount: context.roomCount,
+      bathroomCount: context.bathroomCount,
+      balconyCount: context.balconyCount,
+      propertyType: context.propertyType,
+      buildingType: context.buildingType,
+      isOneRoom: context.isOneRoom,
+      oneRoomLoft: context.oneRoomLoft,
+      memoText: context.memoText,
+      address: context.address,
+      operatingCompanyId: context.operatingCompanyId,
+    };
+
     const debounceTimer = window.setTimeout(() => {
       let loadingUiTimer: number | undefined;
       loadingUiTimer = window.setTimeout(() => {
         if (!cancelled) setShowLoadingUi(true);
       }, LOADING_UI_DELAY_MS);
 
-      void withTimeout(
-        fetchTelecrmQuoteCrewLearningHints(token, {
-          pyeong: context.pyeong,
-          roomCount: context.roomCount,
-          bathroomCount: context.bathroomCount,
-          balconyCount: context.balconyCount,
-          propertyType: context.propertyType,
-          buildingType: context.buildingType,
-          isOneRoom: context.isOneRoom,
-          oneRoomLoft: context.oneRoomLoft,
-          memoText: context.memoText,
-          address: context.address,
-          operatingCompanyId: context.operatingCompanyId,
-        }),
-        FETCH_TIMEOUT_MS,
-      )
+      // 1) 빠른 답(기준표·규칙) 먼저 — 지침(Claude 판단)은 기다리지 않는다
+      void withTimeout(fetchTelecrmQuoteCrewLearningHints(token, { ...query, judge: false }), FETCH_TIMEOUT_MS)
         .then((data) => {
-          if (!cancelled) setHints(data);
+          if (cancelled) return;
+          setHints(data);
+          if (!data.quote?.judgePending) {
+            setPending(false);
+            return;
+          }
+          // 2) 지침이 있으면 입력이 잠잠해진 뒤 한 번만 반영 답을 받아 온다 (그동안 「넣기」는 잠금)
+          setJudging(true);
+          judgeTimer = window.setTimeout(() => {
+            void withTimeout(fetchTelecrmQuoteCrewLearningHints(token, query), FETCH_TIMEOUT_MS)
+              .then((full) => {
+                if (!cancelled) setHints(full);
+              })
+              .catch(() => undefined)
+              .finally(() => {
+                if (!cancelled) {
+                  setJudging(false);
+                  setPending(false);
+                }
+              });
+          }, JUDGE_DELAY_MS);
         })
         .catch(() => {
-          if (!cancelled) setHints(null);
+          if (!cancelled) {
+            setHints(null);
+            setPending(false);
+          }
         })
         .finally(() => {
           if (loadingUiTimer != null) window.clearTimeout(loadingUiTimer);
           if (!cancelled) {
             setShowLoadingUi(false);
             setFetched(true);
-            setPending(false);
           }
         });
     }, FETCH_DEBOUNCE_MS);
@@ -209,6 +237,7 @@ export function CrmQuoteLearningHintBanner({
     return () => {
       cancelled = true;
       window.clearTimeout(debounceTimer);
+      if (judgeTimer != null) window.clearTimeout(judgeTimer);
       setShowLoadingUi(false);
     };
     // context 는 화면이 다시 그려질 때마다 새 객체라 deps 에 넣으면 디바운스가 계속 취소돼 조회가 안 됨 → 값 묶음(queryKey)만 봄
@@ -250,7 +279,7 @@ export function CrmQuoteLearningHintBanner({
 
   return (
     <div
-      className={`rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-emerald-900 transition-opacity ${pending ? 'opacity-60' : ''}`}
+      className={`rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-emerald-900 transition-opacity ${pending && !judging ? 'opacity-60' : ''}`}
       aria-busy={pending}
     >
       {fixedAmountWon != null ? (
@@ -261,6 +290,7 @@ export function CrmQuoteLearningHintBanner({
       ) : null}
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="shrink-0 font-semibold">AI 견적</span>
+        {judging ? <span className="shrink-0 text-slate-500">지침 반영 중…</span> : null}
         <span className="shrink-0 text-fluid-base font-bold tabular-nums text-slate-900">{formatWon(recommendedAmount)}</span>
         {diff != null ? (
           <span className="min-w-0 truncate text-slate-600" title="업체 평당 기준가로 계산한 금액과 비교">
