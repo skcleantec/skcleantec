@@ -392,6 +392,7 @@ model Tenant {
   telecrmConsultationQuotes TelecrmConsultationQuote[]
   telecrmQuoteCrewLearningSnapshots TelecrmQuoteCrewLearningSnapshot[]
   telecrmAiQuoteRules TelecrmAiQuoteRule[]
+  telecrmAiQuoteGuidelines TelecrmAiQuoteGuideline[]
   telecrmAiQuoteBaseRows TelecrmAiQuoteBaseRow[]
   telecrmAiQuoteLoftSettings TelecrmAiQuoteLoftSetting[]
   telecrmAiQuoteCorrections TelecrmAiQuoteCorrection[]
@@ -5851,6 +5852,27 @@ model TelecrmAiQuoteRule {
 
   @@index([tenantId, sortOrder])
   @@map("telecrm_ai_quote_rules")
+}
+
+/// 텔레CRM AI 견적 — 규칙(조건→금액)으로 못 바꾸는 말. 사람이 적은 글 그대로 기억하고, 견적 2층이 읽어 판단한다.
+model TelecrmAiQuoteGuideline {
+  id                 String   @id @default(uuid())
+  tenantId           String   @map("tenant_id")
+  tenant             Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// null 이면 모든 브랜드 공통
+  operatingCompanyId String?  @map("operating_company_id")
+  /// 사람이 적은 말 그대로
+  text               String   @db.Text
+  summary            String   @db.VarChar(200)
+  isActive           Boolean  @default(true) @map("is_active")
+  sortOrder          Int      @default(0) @map("sort_order")
+  createdById        String?  @map("created_by_id")
+  createdByName      String?  @map("created_by_name") @db.VarChar(120)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([tenantId, sortOrder])
+  @@map("telecrm_ai_quote_guidelines")
 }
 
 /// 텔레CRM AI 견적 기준표. 위에서부터 처음 맞는 줄의 금액.

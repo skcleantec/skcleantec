@@ -42,6 +42,13 @@ import {
   updateTelecrmAiQuoteRule,
 } from './telecrmAiQuoteRules.store.js';
 import {
+  createTelecrmAiQuoteGuideline,
+  deleteTelecrmAiQuoteGuideline,
+  listTelecrmAiQuoteGuidelines,
+  updateTelecrmAiQuoteGuideline,
+} from './telecrmAiQuoteGuidelines.store.js';
+import { assertOperatingCompanyForTenant } from './telecrmBrand.helpers.js';
+import {
   backfillTelecrmQuoteCrewLearningSnapshots,
   getTelecrmPropertyChoiceOptions,
   getTelecrmQuoteCrewLearningHints,
@@ -251,6 +258,93 @@ router.delete('/ai-quote/rules/:id', requireStaffPermission('crm.settings'), asy
   } catch (e) {
     console.error('[telecrm-ai-quote] rule delete failed', e instanceof Error ? e.message : e);
     res.status(500).json({ error: '규칙을 지우지 못했어요.' });
+  }
+});
+
+router.get('/ai-quote/guidelines', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    res.json({ items: await listTelecrmAiQuoteGuidelines(tenantId, brandOf(req)) });
+  } catch (e) {
+    console.error('[telecrm-ai-quote] guidelines list failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '지침을 불러올 수 없습니다.' });
+  }
+});
+
+router.post('/ai-quote/guidelines', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const user = (req as unknown as { user: AuthPayload }).user;
+  const text = String((req.body as { text?: unknown } | undefined)?.text ?? '').trim();
+  if (!text) {
+    res.status(400).json({ error: '지침 문장이 비어 있어요.' });
+    return;
+  }
+  const brand = brandOf(req);
+  try {
+    if (brand) await assertOperatingCompanyForTenant(tenantId, brand);
+    const me = await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null);
+    const item = await createTelecrmAiQuoteGuideline(tenantId, {
+      text,
+      operatingCompanyId: brand,
+      createdById: user.userId,
+      createdByName: me?.name?.trim() || null,
+    });
+    await learnLog(req, tenantId, [{ part: 'guideline', key: item.id, text: item.summary }], undefined, text);
+    res.status(201).json({ item });
+  } catch (e) {
+    if (e instanceof Error && e.message === 'INVALID_BRAND') {
+      res.status(400).json({ error: '브랜드를 찾을 수 없어요.' });
+      return;
+    }
+    console.error('[telecrm-ai-quote] guideline save failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '지침을 저장하지 못했어요.' });
+  }
+});
+
+router.patch('/ai-quote/guidelines/:id', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const body = (req.body ?? {}) as { text?: unknown; isActive?: unknown; sortOrder?: unknown };
+  const text = typeof body.text === 'string' ? body.text.trim() : undefined;
+  if (text === '') {
+    res.status(400).json({ error: '지침 문장이 비어 있어요.' });
+    return;
+  }
+  try {
+    const item = await updateTelecrmAiQuoteGuideline(tenantId, String(req.params.id), {
+      text,
+      isActive: typeof body.isActive === 'boolean' ? body.isActive : undefined,
+      sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : undefined,
+    });
+    if (!item) {
+      res.status(404).json({ error: '지침을 찾을 수 없어요.' });
+      return;
+    }
+    await learnLog(req, tenantId, [{ part: 'guideline', key: item.id, text: item.summary }]);
+    res.json({ item });
+  } catch (e) {
+    console.error('[telecrm-ai-quote] guideline update failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '지침을 바꾸지 못했어요.' });
+  }
+});
+
+router.delete('/ai-quote/guidelines/:id', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    const gone = (await listTelecrmAiQuoteGuidelines(tenantId).catch(() => [])).find((row) => row.id === String(req.params.id));
+    const ok = await deleteTelecrmAiQuoteGuideline(tenantId, String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: '지침을 찾을 수 없어요.' });
+      return;
+    }
+    if (gone) await learnLog(req, tenantId, [{ part: 'guideline', key: gone.id, text: gone.summary }]);
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('[telecrm-ai-quote] guideline delete failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: '지침을 지우지 못했어요.' });
   }
 });
 

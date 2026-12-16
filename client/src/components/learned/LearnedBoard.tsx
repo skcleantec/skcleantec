@@ -3,7 +3,7 @@ import { Button } from '../ui/Button';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { toast } from '../ui/Toast';
 
-export type LearnedPart = 'price' | 'extra' | 'explain';
+export type LearnedPart = 'price' | 'extra' | 'explain' | 'guideline';
 /** 정리표 한 줄 */
 export type LearnedRow = {
   key: string;
@@ -20,8 +20,8 @@ export type LearnedLog = { id: string; userName: string | null; source: string; 
 /** 「이렇게 바꿔 줘」에 대한 답 — changes 가 있으면 적용할 수 있다 */
 export type LearnedProposal<P> = { reply: string; changes: string[]; choices?: string[]; payload: P };
 
-const PART_LABEL: Record<LearnedPart, string> = { price: '가격', extra: '추가', explain: '설명' };
-const PART_TONE: Record<LearnedPart, string> = { price: 'bg-blue-50 text-blue-900', extra: 'bg-amber-50 text-amber-900', explain: 'bg-slate-100 text-slate-700' };
+const PART_LABEL: Record<LearnedPart, string> = { price: '가격', extra: '추가', explain: '설명', guideline: '지침' };
+const PART_TONE: Record<LearnedPart, string> = { price: 'bg-blue-50 text-blue-900', extra: 'bg-amber-50 text-amber-900', explain: 'bg-slate-100 text-slate-700', guideline: 'bg-violet-50 text-violet-900' };
 
 function fmtWhen(iso: string): string {
   return new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
