@@ -4,7 +4,7 @@ import { getToken } from '../../../stores/auth';
 import { toast } from '../../../components/ui/Toast';
 import { LearnedBoard, type LearnedRow } from '../../../components/learned/LearnedBoard';
 import { AI_CHATBOT_RULE_KIND_LABEL, aiChatbotExtraAmountText, describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
-import { fetchAiBotLearnLog, teachAiBot, type AiBotLearnLog } from '../../../api/aiChatbot';
+import { fetchAiBotExampleStats, fetchAiBotLearnLog, teachAiBot, type AiBotLearnLog } from '../../../api/aiChatbot';
 import { CARD, type AiBotCtx } from './aiBotShared';
 
 function won(n: number): string {
@@ -47,9 +47,30 @@ export function AiBotLearned({ ctx }: { ctx: AiBotCtx }) {
     return out;
   }, [brand]);
 
+  // 상담사 답이 몇 건 쌓였는지
+  const [human, setHuman] = useState<number | null>(null);
+  useEffect(() => {
+    const t = getToken();
+    if (!t || !brandId) return;
+    let alive = true;
+    void fetchAiBotExampleStats(t, brandId)
+      .then((r) => {
+        if (alive) setHuman(r.human);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [brandId]);
+
   return (
     <section className={`${CARD} flex flex-col gap-3 p-5`}>
       <h2 className="text-fluid-base font-bold text-slate-900">{brandName} 봇이 지금 배운 내용</h2>
+      {human != null ? (
+        <p className="text-fluid-xs leading-relaxed text-slate-700">
+          상담사가 직접 보낸 답 <b className="tabular-nums text-slate-900">{human.toLocaleString('ko-KR')}건</b>이 쌓여 있어요. 봇은 초안을 쓸 때마다 이 가운데 지금 고객 말과 가장 비슷한 답 30건을 골라 본보기로 참고해요. 답은 지워지지 않고 계속 쌓여요.
+        </p>
+      ) : null}
       <LearnedBoard<AiChatbotChange[]>
         rows={rows}
         logs={logs}

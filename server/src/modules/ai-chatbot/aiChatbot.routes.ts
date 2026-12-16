@@ -531,7 +531,84 @@ router.post('/compare/:id/vote', async (req, res) => {
 
 
 // ───────────── 봇 엔진: 지침 만들기 (시험·연습·초안이 함께 쓴다) ─────────────
-async function loadBotSetup(tenantId: string, brandId: string | null) {
+/**
+ * 상담사가 실제로 보낸 답 모음 — 봇 초안 대신 직접 답한 것(PASSED)과 초안을 고쳐서 보낸 것(SENT). 「배우지 않기」(skip)·검토한 것은 뺀다.
+ * 답은 초안 기록에 그대로 남아 쌓인다(지우지 않는다). 초안을 쓸 때마다 다시 읽지 않게 1분 동안 기억해 둔다.
+ */
+type HumanAnswer = { customer: string; answer: string; grams: string[] };
+const HUMAN_POOL_MAX = 3000;
+const humanPools = new Map<string, { at: number; list: HumanAnswer[] }>();
+const gramsOf = (text: string): string[] => {
+  const t = text.replace(/[^0-9A-Za-z가-힣]/g, '');
+  const out = new Set<string>();
+  for (let i = 0; i + 1 < t.length && out.size < 400; i++) out.add(t.slice(i, i + 2));
+  return [...out];
+};
+async function humanAnswerPool(tenantId: string, brandId: string | null): Promise<HumanAnswer[]> {
+  const key = `${tenantId}|${brandId ?? ''}`;
+  const hit = humanPools.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.list;
+  const rows = await prisma.aiChatbotDraft.findMany({
+    where: { tenantId, review: null, status: { in: ['PASSED', 'SENT'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
+    orderBy: { createdAt: 'desc' },
+    take: HUMAN_POOL_MAX,
+    select: { status: true, customerMessage: true, draftText: true, finalText: true, humanReply: true },
+  });
+  const list: HumanAnswer[] = [];
+  const seen = new Set<string>();
+  for (const d of rows) {
+    const answer = (d.status === 'PASSED' ? d.humanReply : d.finalText && d.finalText.trim() !== d.draftText.trim() ? d.finalText : '') ?? '';
+    // 사진·서식만 보낸 것, 너무 짧은 맞장구는 본보기로 쓰지 않는다
+    const plain = answer.replace(/\[(사진|견적서)[^\]]*\]/g, '').trim();
+    if (plain.length < 15 || !d.customerMessage.trim() || d.customerMessage.startsWith('(고객 답 없음')) continue;
+    const k = squash(plain).slice(0, 80);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    list.push({ customer: d.customerMessage, answer: plain.slice(0, 1200), grams: gramsOf(d.customerMessage) });
+  }
+  humanPools.set(key, { at: Date.now(), list });
+  return list;
+}
+/** 지금 고객 말과 비슷한 답 24개 + 가장 최근 답 6개(겹치면 채워 넣는다). 물을 말이 없으면 최근 30개 */
+function pickHumanExamples(pool: HumanAnswer[], query: string, similar = 24, total = 30): HumanAnswer[] {
+  if (pool.length <= total) return pool;
+  const q = gramsOf(query);
+  if (!q.length) return pool.slice(0, total);
+  // 드문 글자 조각일수록 무겁게 — 「안녕하세요」 같은 흔한 말로 뽑히지 않게
+  const df = new Map<string, number>();
+  for (const e of pool) for (const g of e.grams) df.set(g, (df.get(g) ?? 0) + 1);
+  const w = (g: string) => Math.log(1 + pool.length / (1 + (df.get(g) ?? 0)));
+  const qs = new Set(q);
+  const scored = pool.map((e, i) => {
+    let hit = 0;
+    let all = 0;
+    for (const g of e.grams) {
+      const x = w(g);
+      all += x;
+      if (qs.has(g)) hit += x;
+    }
+    return { i, score: all > 0 ? hit / Math.sqrt(all) : 0 };
+  });
+  const top = scored
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, similar)
+    .map((x) => x.i);
+  const picked = new Set(top);
+  for (let i = 0; i < pool.length && picked.size < total; i++) picked.add(i);
+  return [...picked].sort((a, b) => a - b).map((i) => pool[i]);
+}
+
+/** 상담사 답이 몇 건 쌓였는지 — 학습 내용 화면에 보여 준다 */
+router.get('/examples/stats', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const brandId = typeof req.query.operatingCompanyId === 'string' && req.query.operatingCompanyId ? req.query.operatingCompanyId : null;
+  const pool = await humanAnswerPool(tenantId, brandId);
+  res.json({ human: pool.length, max: HUMAN_POOL_MAX, perDraft: 30 });
+});
+
+async function loadBotSetup(tenantId: string, brandId: string | null, query?: string) {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
   const settings = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
   const brand = (brandId && settings.brands[brandId]) || DEFAULT_AI_CHATBOT_BRAND;
@@ -556,30 +633,8 @@ async function loadBotSetup(tenantId: string, brandId: string | null) {
         : { customer: d.customerMessage, answer: d.draftText },
     )
     .filter((e) => e.customer.trim() && e.answer.trim() && !e.customer.startsWith('(고객 답 없음'));
-  // 상담사가 실제로 보낸 답 — 자동으로 배운다. 봇 초안 대신 직접 답한 것(PASSED)과, 초안을 고쳐서 보낸 것(SENT). 「배우지 않기」(skip)는 뺀다
-  const human = await prisma.aiChatbotDraft.findMany({
-    where: {
-      tenantId,
-      review: null,
-      status: { in: ['PASSED', 'SENT'] },
-      ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}),
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 80,
-    select: { status: true, customerMessage: true, draftText: true, finalText: true, humanReply: true },
-  });
-  const seenAuto = new Set<string>();
-  for (const d of human) {
-    const answer = (d.status === 'PASSED' ? d.humanReply : d.finalText && d.finalText.trim() !== d.draftText.trim() ? d.finalText : '') ?? '';
-    // 사진·서식만 보낸 것, 너무 짧은 맞장구는 본보기로 쓰지 않는다
-    const plain = answer.replace(/\[(사진|견적서)[^\]]*\]/g, '').trim();
-    if (plain.length < 15 || !d.customerMessage.trim() || d.customerMessage.startsWith('(고객 답 없음')) continue;
-    const key = squash(plain).slice(0, 80);
-    if (seenAuto.has(key)) continue;
-    seenAuto.add(key);
-    examples.push({ customer: d.customerMessage, answer: plain, auto: true });
-    if (seenAuto.size >= 30) break;
-  }
+  // 상담사가 실제로 보낸 답 — 자동으로 배운다. 쌓인 답 전체에서 지금 고객 말과 가장 비슷한 것을 골라 본보기로 넣는다
+  for (const e of pickHumanExamples(await humanAnswerPool(tenantId, brandId), query ?? '')) examples.push({ customer: e.customer, answer: e.answer, auto: true });
   return { settings, brand, system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge, examples }) };
 }
 function cleanTurns(raw: unknown, max = 80): BotTurn[] {
@@ -702,7 +757,7 @@ router.post('/practice', async (req, res) => {
     res.status(400).json({ error: '고객 말을 먼저 적어 주세요.' });
     return;
   }
-  const { settings, brand, system } = await loadBotSetup(tenantId, brandId);
+  const { settings, brand, system } = await loadBotSetup(tenantId, brandId, scene.customerMessage);
   const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, brand, context: scene.context, customerMessage: scene.customerMessage });
   if ('error' in out) {
     res.status(502).json({ error: `답을 쓰지 못했어요 — ${out.error}` });
@@ -871,7 +926,13 @@ type MakeDraftResult = { item: unknown; step: number; end: boolean } | { skipped
 async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean; /** soomgo(기본) · miso */ channel?: string }): Promise<MakeDraftResult> {
   const { tenantId, brandId, chatId } = args;
   const channel = args.channel === 'miso' ? 'miso' : 'soomgo';
-  const setup = await loadBotSetup(tenantId, brandId);
+  // 상담사 답 본보기를 고를 때 쓸 말 — 고객이 가장 최근에 한 말 세 마디
+  const askText = cleanTurns(args.rawMessages)
+    .filter((t) => t.from === 'c')
+    .slice(-3)
+    .map((t) => t.text)
+    .join(' ');
+  const setup = await loadBotSetup(tenantId, brandId, askText);
   const { settings, brand } = setup;
   // 미소 방이면 지침의 채널 이름만 바꾼다(규칙·금액·자료는 같다)
   const system = channel === 'miso' ? setup.system.replace('의 숨고 채팅 상담을 돕는', '의 미소 채팅 상담을 돕는') : setup.system;

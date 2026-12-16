@@ -325,6 +325,10 @@ export async function reviewAiBotDraft(token: string, id: string, verdict: 'good
 
 /** 학습 기록 한 번 — 무엇이 어떻게 바뀌었는지 */
 export type AiBotLearnLine = { part: 'price' | 'extra' | 'explain'; key: string; text: string };
+/** 상담사가 실제로 보낸 답이 몇 건 쌓였는지 */
+export async function fetchAiBotExampleStats(token: string, operatingCompanyId: string): Promise<{ human: number; max: number; perDraft: number }> {
+  return jsonOrThrow(await fetch(`${API}/examples/stats?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '쌓인 답을 세지 못했어요.');
+}
 export type AiBotLearnLog = { id: string; userName: string | null; source: string; instruction: string | null; lines: AiBotLearnLine[]; createdAt: string };
 export async function fetchAiBotLearnLog(token: string, operatingCompanyId: string): Promise<{ items: AiBotLearnLog[] }> {
   return jsonOrThrow(await fetch(`${API}/learn-log?operatingCompanyId=${encodeURIComponent(operatingCompanyId)}`, { headers: auth(token) }), '학습 기록을 불러오지 못했어요.');

@@ -196,6 +196,22 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
   const [newPrice, setNewPrice] = useState('');
   const [newNote, setNewNote] = useState('');
   const delayBad = d.replyDelayMaxSec < d.replyDelayMinSec;
+  // 긴 내용은 한 줄 목록으로 접어 두고, 누른 것만 펼친다
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const isOpen = (id: string) => openIds.has(id);
+  const toggle = (id: string) =>
+    setOpenIds((p) => {
+      const n = new Set(p);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const FOLD_BTN = 'flex min-w-0 flex-1 items-center gap-2 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500';
+  const arrow = (open: boolean) => (
+    <span aria-hidden className={`shrink-0 text-fluid-2xs text-slate-500 transition-transform ${open ? 'rotate-90' : ''}`}>
+      ▶
+    </span>
+  );
 
   const save = async () => {
     setSaving(true);
@@ -288,24 +304,27 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
         <h3 className="text-fluid-sm font-bold text-slate-900">말로 가르친 것 {taught.length}번</h3>
         <p className="text-fluid-xs leading-relaxed text-slate-500">「말로 가르치기」에서 「적용」을 누른 것이 새것부터 모여요. 가르친 말은 알맞은 곳(규칙·견적 금액·추가 요금)에 들어가고, 무엇이 어떻게 바뀌었는지 여기서 볼 수 있어요.</p>
         {taught.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 말로 가르쳐서 적용한 것이 없어요.</p> : null}
-        {taught.map((x) => (
-          <div key={x.id} className="flex flex-col gap-1.5 rounded-xl bg-slate-50 px-4 py-3">
-            <div className="flex items-baseline gap-2">
-              <span className="min-w-0 flex-1 whitespace-pre-wrap text-fluid-xs font-bold leading-relaxed text-slate-900">{x.instruction || '(가르친 말 없음)'}</span>
-              <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">
-                {new Date(x.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                {x.userName ? ` · ${x.userName}` : ''}
-              </span>
+        <div className="flex flex-col gap-1">
+          {taught.map((x) => (
+            <div key={x.id} className="rounded-xl bg-slate-50 px-3 py-2">
+              <button type="button" aria-expanded={isOpen(x.id)} onClick={() => toggle(x.id)} className={`${FOLD_BTN} w-full`}>
+                {arrow(isOpen(x.id))}
+                <span className={`min-w-0 flex-1 text-fluid-xs text-slate-900 ${isOpen(x.id) ? 'whitespace-pre-wrap font-bold leading-relaxed' : 'truncate'}`}>{x.instruction || '(가르친 말 없음)'}</span>
+                <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{new Date(x.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+              </button>
+              {isOpen(x.id) ? (
+                <ul className="mt-2 flex flex-col gap-1 border-t border-slate-200 pt-2 pl-5">
+                  {x.lines.map((l, k) => (
+                    <li key={k} className="whitespace-pre-wrap text-fluid-2xs leading-relaxed text-slate-700">
+                      → {l.text}
+                    </li>
+                  ))}
+                  {x.userName ? <li className="text-fluid-2xs text-slate-500">{x.userName} 님이 가르침</li> : null}
+                </ul>
+              ) : null}
             </div>
-            <ul className="flex flex-col gap-1">
-              {x.lines.map((l, i) => (
-                <li key={i} className="whitespace-pre-wrap text-fluid-2xs leading-relaxed text-slate-700">
-                  → {l.text}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+          ))}
+        </div>
         <h3 className="mt-2 text-fluid-sm font-bold text-slate-900">따로 적어 둔 것 {d.notes.length}개</h3>
         <p className="text-fluid-xs leading-relaxed text-slate-500">규칙으로 나누기 애매한 내용을 한 줄씩 적어 두는 곳이에요. 봇이 꼭 따라요.</p>
         {d.notes.map((n) => (
@@ -371,9 +390,12 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
         {d.forms.map((f) => (
           <div key={f.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-fluid-sm font-bold text-slate-900">{f.name}</span>
-              <span className="text-fluid-2xs text-slate-500">{f.when || '언제 보내는지 적어 주세요'}</span>
-              <span className="line-clamp-2 whitespace-pre-wrap text-fluid-xs leading-relaxed text-slate-700">{f.body}</span>
+              <button type="button" aria-expanded={isOpen(f.id)} onClick={() => toggle(f.id)} className={FOLD_BTN}>
+                {arrow(isOpen(f.id))}
+                <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{f.name}</span>
+                <span className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-500">{f.when || '언제 보내는지 적어 주세요'}</span>
+              </button>
+              {isOpen(f.id) ? <span className="whitespace-pre-wrap pl-5 text-fluid-xs leading-relaxed text-slate-700">{f.body}</span> : null}
             </div>
             {canEdit ? (
               <>
@@ -457,7 +479,7 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
           </div>
         ) : null}
         {list.map((r) => (
-          <div key={r.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
+          <div key={r.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-2.5">
             {editId === r.id ? (
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <input type="text" aria-label="규칙 제목" maxLength={80} value={r.title} onChange={(e) => setRule(r.id, { title: e.target.value })} className={`${FIELD_INPUT} w-full bg-white`} />
@@ -473,8 +495,11 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
               </div>
             ) : (
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-fluid-sm font-bold text-slate-900">{r.title}</span>
-                <span className="text-fluid-xs leading-relaxed text-slate-700">{r.body}</span>
+                <button type="button" aria-expanded={isOpen(r.id)} onClick={() => toggle(r.id)} className={FOLD_BTN}>
+                  {arrow(isOpen(r.id))}
+                  <span className={`min-w-0 flex-1 text-fluid-sm font-bold ${r.on ? 'text-slate-900' : 'text-slate-500'}`}>{r.title}</span>
+                </button>
+                {isOpen(r.id) ? <span className="whitespace-pre-wrap pl-5 text-fluid-xs leading-relaxed text-slate-700">{r.body || '내용을 적지 않았어요.'}</span> : null}
               </div>
             )}
             {r.locked ? (
