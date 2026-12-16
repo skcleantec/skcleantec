@@ -446,7 +446,17 @@ export type TelecrmAiQuoteChatReply =
       }[];
     }
   | { type: 'edits'; reply: string; edits: TelecrmAiQuoteEdit[]; rules: TelecrmAiQuoteRuleDraft[]; newFields?: string[] }
+  | { type: 'guideline'; reply: string; guidelines: TelecrmAiQuoteGuidelineDraft[] }
   | { type: 'unsupported'; reply: string };
+
+/** 규칙으로 못 바꾸는 말 — 확인을 누르기 전의 지침 초안 */
+export type TelecrmAiQuoteGuidelineDraft = {
+  text: string;
+  /** 20자 이내 */
+  summary: string;
+  /** null 이면 모든 브랜드 공통 */
+  operatingCompanyId: string | null;
+};
 
 /** 대화로 고치는 것 하나 — describe 는 화면에 보일 한 줄 */
 export type TelecrmAiQuoteEdit =
@@ -456,7 +466,10 @@ export type TelecrmAiQuoteEdit =
   | { op: 'base_set'; rowId: string; amountWon: number; describe: string }
   | { op: 'loft_set'; amountWon: number; describe: string }
   | { op: 'field_add'; label: string; describe: string }
-  | { op: 'field_remove'; label: string; describe: string };
+  | { op: 'field_remove'; label: string; describe: string }
+  | { op: 'guideline_update'; guidelineId: string; text: string; describe: string }
+  | { op: 'guideline_toggle'; guidelineId: string; on: boolean; describe: string }
+  | { op: 'guideline_delete'; guidelineId: string; describe: string };
 
 /** AI 견적 학습 기록 — 한 줄(가격·추가·설명 가운데 어디가, 어떻게 바뀌었는지) */
 export type TelecrmAiQuoteGuidelineDto = {

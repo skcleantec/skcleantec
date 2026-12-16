@@ -408,17 +408,18 @@ export async function removeTelecrmAiQuoteCheckField(token: string, id: string) 
   return parseJson<{ ok: true }>(res);
 }
 
-/** 대화에서 정한 바꾸기(규칙 고치기·끄기·지우기, 기준표·복층 금액, 체크 칸)를 적용 */
+/** 대화에서 정한 바꾸기(규칙·지침 고치기·끄기·지우기, 기준표·복층 금액, 체크 칸)와 새 지침을 적용 */
 export async function applyTelecrmAiQuoteEdits(
   token: string,
   edits: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteEdit[],
   operatingCompanyId?: string | null,
   learn?: { learnSource?: string; instruction?: string },
+  guidelines?: import('@shared/telecrmQuoteCrewLearning').TelecrmAiQuoteGuidelineDraft[],
 ) {
   const res = await fetch(`${API}/quote-learning/ai-quote/chat/apply${brandQs(operatingCompanyId)}`, {
     method: 'POST',
     headers: jsonHeaders(token),
-    body: JSON.stringify({ edits, ...(learn ?? {}) }),
+    body: JSON.stringify({ edits, ...(guidelines?.length ? { guidelines } : {}), ...(learn ?? {}) }),
   });
   return parseJson<{ applied: string[]; failed: string[]; status: TelecrmAiQuoteModelStatus }>(res);
 }

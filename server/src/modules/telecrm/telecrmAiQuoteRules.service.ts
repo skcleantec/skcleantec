@@ -21,7 +21,14 @@ import type {
   TelecrmAiQuoteRuleParseResult,
   TelecrmAiQuoteRuleSpec,
 } from '../../lib/telecrmQuoteCrewLearning.js';
-import { callOpenAiJson } from '../ai/aiProvider.service.js';
+import { callOpenAiJson, type OpenAiJsonResult } from '../ai/aiProvider.service.js';
+import { anthropicKey, callBotModel } from '../ai-chatbot/aiChatbotEngine.js';
+import {
+  createTelecrmAiQuoteGuideline,
+  deleteTelecrmAiQuoteGuideline,
+  listTelecrmAiQuoteGuidelines,
+  updateTelecrmAiQuoteGuideline,
+} from './telecrmAiQuoteGuidelines.store.js';
 import { getTelecrmAiQuoteModelStatus, predictTelecrmAiQuote } from './telecrmAiQuoteModel.service.js';
 import { loadActiveTelecrmAiQuoteRuleSpecs } from './telecrmAiQuoteRules.store.js';
 import { loadTelecrmPropertyChoiceResolver } from './telecrmPropertyChoices.service.js';
@@ -29,8 +36,9 @@ import { decorateAreaDraft, draftAreaTeaching, normalizeAreaRuleSpec } from './t
 
 const KINDS: TelecrmAiQuoteRuleActionKind[] = ['min', 'max', 'add', 'set', 'perPyeong'];
 
-/** AI 견적 가르치기(대화) 기본 모델 — 상담·판단이 필요해서 평소 요약 모델보다 똑똑한 모델 */
-const DEFAULT_RULE_MODEL = 'gpt-6.1-terra';
+/** Claude가 실패했을 때 쓰는 기존 GPT 모델 */
+const GPT_RULE_FALLBACK_MODEL = 'gpt-6.1-terra';
+const CLAUDE_RULE_TIMEOUT_MS = 20_000;
 
 function man(won: number): string {
   const abs = Math.abs(won);
@@ -251,6 +259,133 @@ export async function parseTelecrmAiQuoteRule(
   };
 }
 
+/** 설명·코드펜스가 섞여 있어도 첫 JSON 객체만 꺼낸다 */
+export function firstJsonObject(text: string): Record<string, unknown> | null {
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === '{') depth += 1;
+    else if (c === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const parsed = JSON.parse(text.slice(start, i + 1)) as unknown;
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function resolveGuidelineBrand(
+  raw: unknown,
+  brands: { id: string; name: string }[],
+  activeOperatingCompanyId: string | null,
+): string | null {
+  if (raw == null) return null;
+  const text = String(raw).trim();
+  if (!text || text === 'null' || text === '공통') return null;
+  const byId = brands.find((b) => b.id === text);
+  if (byId) return byId.id;
+  const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+  const want = norm(text);
+  const byName = brands.find((b) => {
+    const name = norm(b.name);
+    return name === want || (want.length >= 2 && (name.includes(want) || want.includes(name)));
+  });
+  if (byName) return byName.id;
+  if (activeOperatingCompanyId && (text === activeOperatingCompanyId || want === '현재' || want === '이브랜드')) return activeOperatingCompanyId;
+  return null;
+}
+
+type ClaudeRuleCaller = (input: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[] }) => Promise<{ text: string; error?: string }>;
+
+async function defaultClaudeRuleCaller(input: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[] }): Promise<{ text: string; error?: string }> {
+  if (/^claude/i.test(input.model) && !anthropicKey()) return { text: '', error: 'Claude 키가 없어요.' };
+  const answer = await callBotModel({ model: input.model, system: input.system, messages: input.messages, maxTokens: 1200 });
+  return { text: answer.text, error: answer.error };
+}
+
+/**
+ * 가르치기 대화 — Claude를 먼저 부르고, 키 없음·오류·20초 초과·JSON이 아니면 기존 GPT 경로로 한 번 더.
+ * 시험에서는 callClaude·callGpt·claudeTimeoutMs 를 넣어 네트워크 없이 확인한다.
+ */
+export async function requestTelecrmAiQuoteRuleChatJson(args: {
+  system: string;
+  transcript: string;
+  messages: { role: 'user' | 'assistant'; content: string }[];
+  tenantId: string;
+  userId: string;
+  callClaude?: ClaudeRuleCaller;
+  callGpt?: (model?: string) => Promise<OpenAiJsonResult>;
+  claudeTimeoutMs?: number;
+}): Promise<{ json: Record<string, unknown> | null; failed: boolean; failKind?: string; via: 'claude' | 'gpt' | 'none' }> {
+  const claudeModel = process.env.TELECRM_AI_RULE_MODEL?.trim() || 'claude-sonnet-5-5';
+  const callClaude = args.callClaude ?? defaultClaudeRuleCaller;
+  try {
+    const answer = await withTimeout(
+      callClaude({ model: claudeModel, system: args.system, messages: args.messages }),
+      args.claudeTimeoutMs ?? CLAUDE_RULE_TIMEOUT_MS,
+    );
+    if (!answer.error && answer.text) {
+      const json = firstJsonObject(answer.text);
+      if (json) return { json, failed: false, via: 'claude' };
+    }
+    console.warn('[telecrm-ai-quote] claude rule chat failed — fallback to GPT', answer.error || 'json');
+  } catch (e) {
+    const reason = e instanceof Error && e.message === 'timeout' ? 'timeout' : 'error';
+    console.warn('[telecrm-ai-quote] claude rule chat failed — fallback to GPT', reason);
+  }
+  const callGpt =
+    args.callGpt ??
+    ((model?: string) =>
+      callOpenAiJson({
+        product: 'telecrm_summary',
+        system: args.system,
+        user: args.transcript,
+        temperature: 0,
+        timeoutMs: 60_000,
+        model,
+        logContext: { tenantId: args.tenantId, userId: args.userId, chatId: null, inquiryId: null, source: 'quote_rule_chat' },
+      }));
+  let gpt = await callGpt(GPT_RULE_FALLBACK_MODEL);
+  if (gpt.failed && (gpt.failKind === 'bad_request' || gpt.failKind === 'timeout' || gpt.failKind === 'server')) {
+    console.warn(`[telecrm-ai-quote] rule model ${GPT_RULE_FALLBACK_MODEL} failed (${gpt.failKind}) — fallback to default model`);
+    gpt = await callGpt(undefined);
+  }
+  return { json: gpt.json, failed: gpt.failed || !gpt.json, failKind: gpt.failKind, via: gpt.failed || !gpt.json ? 'none' : 'gpt' };
+}
+
 /**
  * 대화로 가르치기 — 애매한 말(1.5룸·LH 아파트 등)은 되묻고, 정리되면 규칙(여러 개 가능)으로 바꿔 넣기 전·후 금액까지 보여 준다.
  */
@@ -274,21 +409,26 @@ export async function chatTelecrmAiQuoteRule(
   const propertyLabels = resolver.options.propertyTypes.map((o) => o.label).filter(Boolean);
   const userTurns = history.filter((m) => m.role === 'user').length;
   // 지금 상태 — 대화로 고치기·끄기·지우기를 하려면 AI가 무엇이 있는지 알아야 한다
-  const [ruleRows, baseRows, checkFields, loftWon] = await Promise.all([
+  const [ruleRows, baseRows, checkFields, loftWon, guidelineRows, brands] = await Promise.all([
     listTelecrmAiQuoteRules(tenantId).catch(() => []),
     listTelecrmAiQuoteBaseRowDtos(tenantId).catch(() => []),
     listTelecrmAiQuoteCheckFields(tenantId),
     operatingCompanyId ? getTelecrmAiQuoteLoftAmount(tenantId, operatingCompanyId).catch(() => DEFAULT_LOFT_SURCHARGE_WON) : Promise.resolve(DEFAULT_LOFT_SURCHARGE_WON),
+    listTelecrmAiQuoteGuidelines(tenantId).catch(() => []),
+    prisma.operatingCompany.findMany({ where: { tenantId, isActive: true }, select: { id: true, name: true }, orderBy: { sortOrder: 'asc' } }),
   ]);
   const ruleRefs = ruleRows.slice(0, 40).map((r, i) => ({ ref: `R${i + 1}`, row: r }));
   const baseRefs = baseRows.filter((r) => r.id).slice(0, 40).map((r, i) => ({ ref: `B${i + 1}`, row: r }));
+  const guidelineRefs = guidelineRows.slice(0, 40).map((g, i) => ({ ref: `G${i + 1}`, row: g }));
   const fieldLabels = checkFields.filter((f) => f.isActive).map((f) => f.label);
   const stateText = [
-    'CURRENT STATE (what already exists — use the ref only inside the JSON "ref" field; NEVER write refs like R1 or B2 in the Korean reply, name the item in words instead):',
+    'CURRENT STATE (what already exists — use the ref only inside the JSON "ref" field; NEVER write refs like R1, B2 or G3 in the Korean reply, name the item in words instead):',
     `learned rules: ${ruleRefs.length ? ruleRefs.map(({ ref, row }) => `${ref} [${row.isActive ? 'on' : 'off'}] ${row.summary} = ${JSON.stringify({ condition: row.spec.condition, action: row.spec.action })}`).join(' | ') : '(none)'}.`,
+    `guidelines (free text, refs G1..): ${guidelineRefs.length ? guidelineRefs.map(({ ref, row }) => `${ref} [${row.isActive ? 'on' : 'off'}] ${row.operatingCompanyId ? `brand ${brands.find((b) => b.id === row.operatingCompanyId)?.name ?? row.operatingCompanyId}` : 'common'} ${row.summary} :: ${row.text.slice(0, 180)}`).join(' | ') : '(none)'}.`,
     `base price table: ${baseRefs.length ? baseRefs.map(({ ref, row }) => `${ref} ${row.label} (${row.condition}) ${row.amountWon}원${row.isActive ? '' : ' [off]'}`).join(' | ') : '(none)'}.`,
     `복층 추가금: ${loftWon}원.`,
     `check fields on the intake form (보조 체크 칸): ${fieldLabels.length ? fieldLabels.join(', ') : '(none)'}.`,
+    `brands: ${brands.length ? brands.map((b) => `${b.name}=${b.id}${b.id === operatingCompanyId ? ' (active)' : ''}`).join(' | ') : '(none)'}.`,
   ].join(' ');
 
   const system = [
@@ -300,6 +440,10 @@ export async function chatTelecrmAiQuoteRule(
     '(2) check fields on the intake form (보조 체크 칸) that the agent ticks — condition.checks: ["확장형 베란다"] matches when ALL listed fields are ticked. A check field that does not exist yet is CREATED automatically when the rule is learned and then shows up as a checkbox on the intake form.',
     'Use checks when the owner says 체크·체크 칸·필드·칸을 만들어 or wants the agent to decide by ticking; use keywords when the owner says 메모·요청 내용·요청서에 ~라고 적혀 있으면. If it is unclear which one the owner wants, ask once with choices ["체크 칸으로 만들기", "메모에 그 말이 있으면 자동으로", "둘 다"]. For "둘 다" make two rules is WRONG (it would add twice) — instead make ONE rule with checks only and tell the owner the agent should tick it.',
     'It can NOT see: LH/SH·임대·브랜드 아파트 여부, 지역, 날짜, 고객 유형 — for those, offer a new check field as the workaround.',
+    'Words that cannot become an exact condition→amount rule (오래된 집, 고객 태도, 할인 한도, 감으로 조정, and anything you would otherwise call unsupported) MUST be type "guideline", never "unsupported".',
+    'If the words CAN be an exact rule, prefer type "rules" as before. If the owner says 그냥 기억해 or 말로 기억해, return type "guideline" even when a rough rule is possible.',
+    'A guideline keeps the owner\'s words. Do not invent a formula. summary is 20 Korean characters or fewer.',
+    'If the owner names a brand, set operatingCompanyId to that brand id (name match, or the active brand when they mean the current one). Otherwise operatingCompanyId is null (every brand).',
     stateText,
     'You can also CHANGE what exists: edit a learned rule (rule_update with the FULL new condition and action), turn it off/on (rule_toggle), delete it (rule_delete), change one base price table row amount (base_set), change 복층 추가금 (loft_set, 0 = 끔), add or remove a check field (field_add / field_remove).',
     'When the owner asks to change something that already exists, NEVER add a duplicate rule — use an edit on its ref. When the owner asks what you know / what rules exist, answer with type "ask" and a short Korean summary of the CURRENT STATE (no choices needed).',
@@ -313,7 +457,7 @@ export async function chatTelecrmAiQuoteRule(
     '- "LH·SH 아파트인지는 접수 정보에 없어서 구분이 안 돼요. 아파트 + 원룸 + 15평 이상이면 모두 같은 가격으로 할까요?" choices ["네, 그렇게 해요", "아니요, 다르게 할게요"]',
     'When you have enough, return the rules. One owner sentence may need several rules (e.g. 원룸 and 1.5룸 both → two rules).',
     `After ${userTurns >= 3 ? 'this many turns, stop asking and' : 'at most 3 questions,'} return your best rules with a reply that states your assumptions.`,
-    'Return JSON only, one of:',
+    'Reply with exactly one JSON object and nothing else. No markdown code fence and no sentence before or after the JSON. One of:',
     'If the owner is teaching HOW TO READ AREA (공급/전용/평/㎡/평형/단지), that is NOT a price rule.',
     'Return {"type":"areaRules","reply":"<Korean preview asking 맞아요?>","rules":[{"kind":"assume"|"confirmBand"|"complex"|"ratio"|"basis", ...}]}.',
     'area rule kinds: assume {buildingType,pyeongMin,pyeongMax,assume:전용|공급}, confirmBand {buildingType,pyeongMin,pyeongMax,requireConfirm},',
@@ -322,8 +466,9 @@ export async function chatTelecrmAiQuoteRule(
     '{"type":"ask","reply":"<question>","choices":["..",".."]}',
     '{"type":"rules","reply":"<one short confirmation sentence>","rules":[{"condition":{...},"action":{"kind":..,"amountWon":..}}]}',
     '{"type":"areaRules","reply":"<preview>","rules":[{...}]}',
-    '{"type":"unsupported","reply":"<why, plus workarounds>"} — almost never; prefer "ask" with workaround choices.',
-    '{"type":"changes","reply":"<one short confirmation sentence>","rules":[<new rules, may be empty>],"edits":[{"op":"rule_update","ref":"R2","condition":{...},"action":{...}},{"op":"rule_toggle","ref":"R2","on":false},{"op":"rule_delete","ref":"R2"},{"op":"base_set","ref":"B3","amountWon":160000},{"op":"loft_set","amountWon":50000},{"op":"field_add","label":"확장형 베란다"},{"op":"field_remove","label":"확장형 베란다"}]} — use this whenever anything existing changes or a check field is added/removed without a rule.',
+    '{"type":"guideline","reply":"<one short Korean confirmation>","guidelines":[{"text":"<the owner\'s words, cleaned but not a formula>","summary":"<20 characters or fewer>","operatingCompanyId":null}]} — use this instead of unsupported when the calculator cannot encode the words.',
+    '{"type":"unsupported","reply":"<why, plus workarounds>"} — almost never; prefer "ask" or "guideline".',
+    '{"type":"changes","reply":"<one short confirmation sentence>","rules":[<new rules, may be empty>],"edits":[{"op":"rule_update","ref":"R2","condition":{...},"action":{...}},{"op":"rule_toggle","ref":"R2","on":false},{"op":"rule_delete","ref":"R2"},{"op":"guideline_update","ref":"G1","text":"..."},{"op":"guideline_toggle","ref":"G1","on":false},{"op":"guideline_delete","ref":"G1"},{"op":"base_set","ref":"B3","amountWon":160000},{"op":"loft_set","amountWon":50000},{"op":"field_add","label":"확장형 베란다"},{"op":"field_remove","label":"확장형 베란다"}]} — use this whenever anything existing changes or a check field is added/removed without a rule.',
     'condition keys (omit = any): pyeongMin, pyeongMax, roomCount, bathroomCount, balconyCount, isOneRoom (boolean), propertyType (exact label from the list), keywords (array of short Korean words), checks (array of check field names, short nouns like "확장형 베란다").',
     'Example: "확장형 베란다 체크하면 2만원 더" → {"type":"rules","reply":"..","rules":[{"condition":{"checks":["확장형 베란다"]},"action":{"kind":"add","amountWon":20000}}]}. Example: "요청서에 곰팡이나 시트지 있으면 3만원 추가" → condition {"keywords":["곰팡이","시트지"]}, action add 30000.',
     'action.kind: "min" (at least), "max" (at most), "add" (negative for 할인/빼기), "set" (exactly this price — 고정/딱/무조건), "perPyeong" (평수 × amount).',
@@ -332,24 +477,8 @@ export async function chatTelecrmAiQuoteRule(
   ].join(' ');
 
   const transcript = history.map((m) => `${m.role === 'user' ? '사장님' : 'AI'}: ${m.text}`).join('\n');
-  // 가르치기는 가끔만 쓰는 상담이라 더 똑똑한 모델을 씀 (TELECRM_AI_RULE_MODEL 로 바꿀 수 있음).
-  // 그 모델을 못 쓰면(권한·이름 문제) 평소 모델로 한 번 더.
-  const callChat = (model?: string) =>
-    callOpenAiJson({
-      product: 'telecrm_summary',
-      system,
-      user: transcript,
-      temperature: 0,
-      timeoutMs: 60_000,
-      model,
-      logContext: { tenantId, userId, chatId: null, inquiryId: null, source: 'quote_rule_chat' },
-    });
-  const ruleModel = process.env.TELECRM_AI_RULE_MODEL?.trim() || DEFAULT_RULE_MODEL;
-  let { json, failed, failKind } = await callChat(ruleModel);
-  if (failed && (failKind === 'bad_request' || failKind === 'timeout' || failKind === 'server')) {
-    console.warn(`[telecrm-ai-quote] rule model ${ruleModel} failed (${failKind}) — fallback to default model`);
-    ({ json, failed, failKind } = await callChat(undefined));
-  }
+  const claudeMessages = history.map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), content: m.text }));
+  const { json, failed, failKind } = await requestTelecrmAiQuoteRuleChatJson({ system, transcript, messages: claudeMessages, tenantId, userId });
   if (failed || !json) {
     return {
       type: 'unsupported',
@@ -431,6 +560,19 @@ export async function chatTelecrmAiQuoteRule(
         const label = cleanTelecrmAiQuoteCheckLabel(e.label);
         if (label.length < 2) problems.push('체크 칸 이름을 알아듣지 못했어요.');
         else drafts.edits.push({ op, label, describe: op === 'field_add' ? `접수란에 체크 칸 만들기: 「${label}」` : `접수란 체크 칸 없애기: 「${label}」` });
+      } else if (op === 'guideline_update' || op === 'guideline_toggle' || op === 'guideline_delete') {
+        const guideline = guidelineRefs.find((r) => r.ref === ref)?.row;
+        if (!guideline) problems.push('고칠 지침을 찾지 못했어요.');
+        else if (op === 'guideline_update') {
+          const text = String(e.text ?? '').trim().slice(0, 4000);
+          if (!text) problems.push('지침 문장이 비어 있어요.');
+          else drafts.edits.push({ op, guidelineId: guideline.id, text, describe: `지침 고치기: 「${guideline.summary}」` });
+        } else if (op === 'guideline_toggle') {
+          const on = e.on === true;
+          drafts.edits.push({ op, guidelineId: guideline.id, on, describe: `지침 ${on ? '켜기' : '끄기'}: 「${guideline.summary}」` });
+        } else {
+          drafts.edits.push({ op, guidelineId: guideline.id, describe: `지침 지우기: 「${guideline.summary}」` });
+        }
       } else {
         problems.push('바꿀 대상을 찾지 못한 것이 있어요.');
       }
@@ -442,6 +584,17 @@ export async function chatTelecrmAiQuoteRule(
     if (problems.length) drafts.reply = `${drafts.reply} (일부는 못 바꿨어요: ${problems[0]})`;
     if (drafts.edits.length === 0) return { type: 'rules', reply: drafts.reply, rules: drafts.rules, newFields: drafts.newFields };
     return drafts;
+  }
+  if (type === 'guideline' && Array.isArray(json.guidelines)) {
+    const guidelines: { text: string; summary: string; operatingCompanyId: string | null }[] = [];
+    for (const raw of (json.guidelines as unknown[]).slice(0, 6)) {
+      const row = (raw ?? {}) as Record<string, unknown>;
+      const text = String(row.text ?? '').trim().slice(0, 4000);
+      if (!text) continue;
+      const summary = String(row.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 20) || text.replace(/\s+/g, ' ').trim().slice(0, 20) || '지침';
+      guidelines.push({ text, summary, operatingCompanyId: resolveGuidelineBrand(row.operatingCompanyId, brands, operatingCompanyId) });
+    }
+    if (guidelines.length) return { type: 'guideline', reply: reply || '이 말은 지침으로 기억할게요. 확인을 누르면 저장해요.', guidelines };
   }
   if (type === 'areaRules' && Array.isArray(json.rules)) {
     const rules = (json.rules as unknown[])
@@ -489,6 +642,7 @@ export async function applyTelecrmAiQuoteEdits(
   tenantId: string,
   operatingCompanyId: string | null,
   rawEdits: unknown,
+  extra?: { guidelines?: unknown; createdById?: string | null; createdByName?: string | null },
 ): Promise<{ applied: string[]; failed: string[]; lines: TelecrmAiQuoteLearnLine[] }> {
   const applied: string[] = [];
   const failed: string[] = [];
@@ -548,12 +702,57 @@ export async function applyTelecrmAiQuoteEdits(
       } else if (e.op === 'field_remove') {
         if (await removeTelecrmAiQuoteCheckField(tenantId, String(e.label ?? ''))) ok(describe, 'extra', `field:${cleanTelecrmAiQuoteCheckLabel(e.label).replace(/\s+/g, '')}`);
         else failed.push(`${describe} — 그 체크 칸을 찾지 못했어요`);
+      } else if (e.op === 'guideline_update') {
+        const text = String(e.text ?? '').trim().slice(0, 4000);
+        if (!text) failed.push(`${describe} — 지침 문장이 비어 있어요`);
+        else {
+          const row = await updateTelecrmAiQuoteGuideline(tenantId, String(e.guidelineId ?? ''), { text });
+          if (!row) failed.push(`${describe} — 지침을 찾지 못했어요`);
+          else ok(`지침 고치기: 「${row.summary}」`, 'guideline', row.id);
+        }
+      } else if (e.op === 'guideline_toggle') {
+        const row = await updateTelecrmAiQuoteGuideline(tenantId, String(e.guidelineId ?? ''), { isActive: e.on === true });
+        if (!row) failed.push(`${describe} — 지침을 찾지 못했어요`);
+        else ok(`지침 ${row.isActive ? '켜기' : '끄기'}: 「${row.summary}」`, 'guideline', row.id);
+      } else if (e.op === 'guideline_delete') {
+        const id = String(e.guidelineId ?? '');
+        const gone = (await listTelecrmAiQuoteGuidelines(tenantId).catch(() => [])).find((row) => row.id === id);
+        if (await deleteTelecrmAiQuoteGuideline(tenantId, id)) ok(describe || `지침 지우기: 「${gone?.summary ?? ''}」`, 'guideline', id);
+        else failed.push(`${describe} — 지침을 찾지 못했어요`);
       } else {
         failed.push(`${describe} — 알 수 없는 바꾸기`);
       }
     } catch (err) {
       console.error('[telecrm-ai-quote] edit apply failed', err instanceof Error ? err.message : err);
       failed.push(`${describe} — 저장하지 못했어요`);
+    }
+  }
+  const drafts = Array.isArray(extra?.guidelines) ? extra.guidelines : [];
+  if (drafts.length) {
+    const brandIds = new Set((await prisma.operatingCompany.findMany({ where: { tenantId }, select: { id: true } })).map((b) => b.id));
+    for (const raw of drafts.slice(0, 6)) {
+      const row = (raw ?? {}) as Record<string, unknown>;
+      const text = String(row.text ?? '').trim().slice(0, 4000);
+      const summary = String(row.summary ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const brand = typeof row.operatingCompanyId === 'string' && brandIds.has(row.operatingCompanyId) ? row.operatingCompanyId : null;
+      if (!text) {
+        failed.push('지침 문장이 비어 있어요.');
+        continue;
+      }
+      try {
+        const saved = await createTelecrmAiQuoteGuideline(tenantId, {
+          text,
+          summary,
+          operatingCompanyId: brand,
+          createdById: extra?.createdById ?? null,
+          createdByName: extra?.createdByName ?? null,
+        });
+        applied.push(`지침 기억: 「${saved.summary}」`);
+        lines.push({ part: 'guideline', key: saved.id, text: saved.summary });
+      } catch (err) {
+        console.error('[telecrm-ai-quote] guideline apply failed', err instanceof Error ? err.message : err);
+        failed.push('지침을 저장하지 못했어요');
+      }
     }
   }
   return { applied, failed, lines };
