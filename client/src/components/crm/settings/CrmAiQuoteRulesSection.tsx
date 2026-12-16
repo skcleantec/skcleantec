@@ -213,6 +213,35 @@ export function CrmAiQuoteRulesSection() {
     }
   };
 
+  /** 규칙으로 못 만드는 말 — 지침(자유 글)으로 저장 */
+  const applyGuidelines = async (turnIndex: number) => {
+    const turn = thread[turnIndex];
+    if (!token || !turn?.reply || turn.reply.type !== 'guideline' || turn.saved) return;
+    const reply = turn.reply;
+    const sourceText = thread.filter((t) => t.role === 'user').map((t) => t.text).join(' / ').slice(0, 1800);
+    setBusy(true);
+    try {
+      const res = await applyTelecrmAiQuoteEdits(token, [], activeOperatingCompanyId, { instruction: sourceText }, reply.guidelines);
+      await load();
+      setThread((prev) => [
+        ...prev.map((t, i) => (i === turnIndex ? { ...t, saved: true } : t)),
+        {
+          role: 'ai',
+          text: [
+            res.applied.length ? `✓ 지침으로 기억했어요 — 다음 견적부터 참고해요.\n${res.applied.map((d) => `· ${d}`).join('\n')}` : '',
+            res.failed.length ? `기억하지 못한 것:\n${res.failed.map((d) => `· ${d}`).join('\n')}` : '',
+          ].filter(Boolean).join('\n\n') || '기억한 것이 없어요.',
+        },
+      ]);
+      if (res.applied.length) toastOk('지침으로 기억했어요! 다음 견적부터 참고해요.');
+      else toast.error('기억하지 못했어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '기억하지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addField = async () => {
     const label = newField.trim();
     if (!token || !label) return;
@@ -551,6 +580,32 @@ export function CrmAiQuoteRulesSection() {
                             이대로 바꾸기
                           </Button>
                           <span className="self-center text-fluid-2xs text-slate-500">다르면 아래에 고칠 점을 말해 주세요</span>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                  {turn.reply?.type === 'guideline' ? (
+                    <div className="mt-1.5 space-y-1.5">
+                      <ul className="space-y-1 rounded-lg border border-violet-200 bg-white px-2.5 py-1.5">
+                        {turn.reply.guidelines.map((g, k) => (
+                          <li key={k} className="text-slate-800">
+                            <span className="mr-1 rounded bg-violet-50 px-1 text-fluid-3xs font-semibold text-violet-700">지침</span>
+                            {g.summary}
+                            <span className="ml-1 text-fluid-2xs text-slate-500">
+                              — {g.text}
+                              {g.operatingCompanyId ? '' : ' · 모든 브랜드'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {turn.saved ? (
+                        <p className="text-fluid-2xs font-semibold text-emerald-700">✓ 기억한 내용이에요</p>
+                      ) : (
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button size="sm" variant="primary" disabled={busy} onClick={() => void applyGuidelines(i)}>
+                            {turn.reply.guidelines.length > 1 ? `${turn.reply.guidelines.length}개 다 기억하기` : '이대로 기억하기'}
+                          </Button>
+                          <span className="self-center text-fluid-2xs text-slate-500">견적 낼 때 AI가 이 지침을 참고해 금액을 정해요</span>
                         </div>
                       )}
                     </div>
