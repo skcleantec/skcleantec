@@ -268,6 +268,10 @@ async function handle(msg) {
       const tab = await findMisoTab();
       return { ok: true, version, misoOpen: Boolean(tab) };
     }
+    case 'setRole':
+      // AI 상담봇이 이 미소 창을 쓰는 동안 창 맨 위에 「상담봇」을 붙인다(봇이 1분마다 다시 알린다 — 3분 넘게 소식이 없으면 떼어진다)
+      await chrome.storage.local.set({ cbBotRole: msg.args && msg.args.role === 'bot' ? { at: Date.now() } : null });
+      return { ok: true, version };
     case 'place': {
       const r = await placeMisoWindow(msg.args);
       // 미소 창을 새로 띄우거나 옮기면 윈도우가 다른 크롬 창을 앞으로 올릴 때가 있다 — CRM 창을 다시 앞으로
@@ -345,6 +349,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (/\/admin\/crm/.test(sender.tab.url || '')) rememberCrmWindow(sender.tab.windowId).catch(() => {});
     }
     handle(msg).then(sendResponse, (e) => sendResponse({ ok: false, code: 'EXT_ERROR', error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg.kind === 'whoami') {
+    // 이 미소 화면이 CRM·상담봇이 쓰는 그 미소 창인지(오토봇 전용 창·일반 탭이 아닌지)
+    findMisoTab().then((t) => sendResponse({ mine: Boolean(t && sender && sender.tab && t.id === sender.tab.id) }), () => sendResponse({ mine: false }));
     return true;
   }
   if (msg.kind === 'marks-post') {

@@ -1,14 +1,15 @@
-import { holdAiBotRunnerSeat } from '../../../api/aiChatbot';
+import { chooseAiBotRunner, fetchAiBotRunner, holdAiBotRunnerSeat, type AiBotRunnerView } from '../../../api/aiChatbot';
 
 /**
- * 봇 돌리는 자리 — 컴퓨터가 달라도 한 대만 봇을 돌리게 한다.
+ * 수집하는 컴퓨터 — 업체마다 한 대를 정해 두고 그 컴퓨터만 봇(숨고·미소 창 움직이기)을 돌린다.
  * (같은 브라우저 안의 여러 창은 브라우저 잠금으로 막지만, 컴퓨터가 다르면 서로 모른다.)
- * 20초마다 서버에 알리고, 다른 컴퓨터가 돌리고 있으면 false — 그 컴퓨터는 보기만 한다.
+ * 20초마다 서버에 묻고, 이 컴퓨터가 「수집하는 컴퓨터」가 아니면 false — 보기만 한다.
  */
 const CHECK_MS = 20_000;
-const seats = new Map<string, { at: number; mine: boolean }>();
+let last: { at: number; view: AiBotRunnerView } | null = null;
+let asking: Promise<AiBotRunnerView | null> | null = null;
 
-function deviceId(): string {
+export function botDeviceId(): string {
   try {
     let v = localStorage.getItem('cb_aibot_device');
     if (!v) {
@@ -21,28 +22,65 @@ function deviceId(): string {
   }
 }
 
-/** 이 컴퓨터가 봇을 돌려도 되는가. 서버에 못 물어봤으면 직전 답을 따른다(처음이면 돌린다 — 서버가 잠깐 끊겨도 봇이 서지 않게) */
-export async function holdBotSeat(token: string, channel: 'soomgo' | 'miso', brandId: string): Promise<boolean> {
-  const key = `${channel}|${brandId}`;
-  const cur = seats.get(key);
-  if (cur && Date.now() - cur.at < CHECK_MS) return cur.mine;
-  seats.set(key, { at: Date.now(), mine: cur ? cur.mine : true });
+/** 이 컴퓨터 이름 — 따로 정하지 않았으면 「맥 (abc)」「윈도우 PC (abc)」 */
+export function botDeviceName(): string {
   try {
-    const r = await holdAiBotRunnerSeat(token, { channel, brandId, device: deviceId() });
-    seats.set(key, { at: Date.now(), mine: r.mine });
-    return r.mine;
+    const saved = (localStorage.getItem('cb_aibot_device_name') ?? '').trim();
+    if (saved) return saved.slice(0, 30);
   } catch {
-    return cur ? cur.mine : true;
+    /* 넘어간다 */
+  }
+  const ua = navigator.userAgent;
+  const kind = /Mac/i.test(ua) ? '맥' : /Windows/i.test(ua) ? '윈도우 PC' : '컴퓨터';
+  return `${kind} (${botDeviceId().slice(-3)})`;
+}
+export function setBotDeviceName(name: string): void {
+  try {
+    localStorage.setItem('cb_aibot_device_name', name.trim().slice(0, 30));
+  } catch {
+    /* 넘어간다 */
   }
 }
 
-/** 봇을 끄거나 화면을 닫을 때 자리를 내놓는다 — 다른 컴퓨터가 바로 이어받게 */
-export function releaseBotSeat(token: string | null, channel: 'soomgo' | 'miso', brandId: string): void {
-  const key = `${channel}|${brandId}`;
-  const cur = seats.get(key);
-  seats.delete(key);
-  if (!token || !cur?.mine) return;
-  void holdAiBotRunnerSeat(token, { channel, brandId, device: deviceId(), release: true }).catch(() => undefined);
+/** 이 컴퓨터가 봇을 돌려도 되는가. 서버에 못 물어봤으면 직전 답을 따른다(한 번도 못 물어봤으면 돌리지 않는다 — 두 컴퓨터가 같이 도는 것보다 낫다) */
+export async function holdBotSeat(token: string, channel: 'soomgo' | 'miso', _brandId: string): Promise<boolean> {
+  if (last && Date.now() - last.at < CHECK_MS) return last.view.mine;
+  if (!asking) {
+    asking = holdAiBotRunnerSeat(token, { channel, device: botDeviceId(), name: botDeviceName() })
+      .then((view) => {
+        last = { at: Date.now(), view };
+        return view;
+      })
+      .catch(() => null)
+      .finally(() => {
+        asking = null;
+      });
+  }
+  const view = await asking;
+  return view ? view.mine : Boolean(last?.view.mine);
 }
 
-export const OTHER_PC_NOTE = '다른 컴퓨터에서 봇을 돌리고 있어요. 이 컴퓨터는 보기만 해요.';
+/** 예전에는 자리를 내놓았다 — 이제 수집하는 컴퓨터는 사람이 바꿀 때만 바뀐다 */
+export function releaseBotSeat(_token: string | null, _channel: 'soomgo' | 'miso', _brandId: string): void {
+  /* 할 일 없음 */
+}
+
+/** 보기만 하는 컴퓨터에 보여 줄 한 줄 */
+export function otherPcNote(): string {
+  const name = last?.view.runner?.name;
+  return name ? `수집은 「${name}」에서 해요. 이 컴퓨터는 보기만 해요.` : '다른 컴퓨터에서 봇을 돌리고 있어요. 이 컴퓨터는 보기만 해요.';
+}
+
+/** 지금 어느 컴퓨터가 수집하는지(관제 화면 표시용) */
+export async function readBotRunner(token: string): Promise<AiBotRunnerView> {
+  const view = await fetchAiBotRunner(token, botDeviceId());
+  last = { at: last?.at ?? 0, view };
+  return view;
+}
+
+/** 「이 컴퓨터에서 수집하기」 */
+export async function takeBotRunner(token: string): Promise<AiBotRunnerView> {
+  const view = await chooseAiBotRunner(token, { device: botDeviceId(), name: botDeviceName() });
+  last = { at: Date.now(), view };
+  return view;
+}

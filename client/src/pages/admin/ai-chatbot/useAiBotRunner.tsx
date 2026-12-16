@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
 import { botEvery, botSleep } from './botTimers';
-import { holdBotSeat, releaseBotSeat, OTHER_PC_NOTE } from './botSeat';
+import { holdBotSeat, releaseBotSeat, otherPcNote } from './botSeat';
 import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
@@ -141,6 +141,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
   const startedRef = useRef(readRun(brandId));
   const tickingRef = useRef(false);
   const lockRef = useRef(false);
+  const roleAtRef = useRef(0);
   const againRef = useRef(false);
   const runningRef = useRef(running);
   runningRef.current = running;
@@ -179,7 +180,12 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
     // 이 브라우저의 다른 창이 봇을 돌리고 있으면 이 창은 쉰다
     if (!lockRef.current) return setRunLog('다른 창에서 봇을 돌리고 있어요. 이 창은 보기만 해요.');
     // 다른 컴퓨터가 봇을 돌리고 있으면 이 컴퓨터는 쉰다
-    if (!(await holdBotSeat(t, 'soomgo', brandId))) return setRunLog(OTHER_PC_NOTE);
+    if (!(await holdBotSeat(t, 'soomgo', brandId))) return setRunLog(otherPcNote());
+    // 숨고 창 제목줄에 「상담봇」 표시 — 재접촉·견적접촉 창이나 사람이 켠 창과 헷갈리지 않게(1분마다 다시 알린다)
+    if (Date.now() - roleAtRef.current > 60_000) {
+      roleAtRef.current = Date.now();
+      void soomgoExtRequest('setRole', { role: 'bot' }, 5000).catch(() => undefined);
+    }
     if (tickingRef.current) {
       againRef.current = true; // 도는 중에 새 알림이 오면 끝나자마자 한 바퀴 더
       return;

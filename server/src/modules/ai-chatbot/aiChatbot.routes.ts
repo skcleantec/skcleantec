@@ -1537,37 +1537,98 @@ async function callHuman(tenantId: string, userIds: string[], title: string, bod
   return ids.length;
 }
 
-/** 봇 돌리는 자리 — 업체·채널마다 컴퓨터 한 대만. 75초 동안 소식이 없으면 자리가 빈다 */
-const runnerSeats = new Map<string, { device: string; at: number }>();
-const RUNNER_SEAT_MS = 75_000;
 /**
- * 봇을 돌리는 컴퓨터가 20초마다 「내가 돌리고 있어요」 하고 알린다. 다른 컴퓨터가 이미 돌리고 있으면 mine:false —
- * 그 컴퓨터는 보기만 한다(같은 숨고·미소 계정을 두 컴퓨터가 같이 움직이면 서로 화면을 뺏는다). release:true 는 자리 내놓기.
+ * 수집하는 컴퓨터 — 업체마다 한 대를 정해 두고 그 컴퓨터만 봇(숨고·미소 창 움직이기)을 돌린다.
+ * 정한 값은 업체 설정에 저장한다(서버를 다시 켜도 그대로). 아직 정한 적이 없으면 처음 봇을 돌린 컴퓨터로 잡는다.
+ * 다른 컴퓨터는 관제를 열어도 보기만 한다 — 「이 컴퓨터에서 수집하기」를 눌러야 바뀐다.
  */
+const RUNNER_KEY = 'aiChatbotRunner';
+type RunnerPick = { deviceId: string; name: string; setAt: string };
+const runnerPicks = new Map<string, { at: number; pick: RunnerPick | null }>();
+/** 컴퓨터마다 마지막으로 소식이 온 때(서버 메모리) */
+const runnerSeen = new Map<string, number>();
+const runnerDownAlert = new Map<string, number>();
+const cleanDevice = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) : '');
+const cleanDeviceName = (v: unknown) => (typeof v === 'string' ? v.replace(/[\r\n\t]/g, ' ').trim().slice(0, 30) : '') || '이름 없는 컴퓨터';
+async function loadRunnerPick(tenantId: string, fresh = false): Promise<RunnerPick | null> {
+  const c = runnerPicks.get(tenantId);
+  if (!fresh && c && Date.now() - c.at < 15_000) return c.pick;
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  const raw = ((t?.config ?? {}) as Record<string, unknown>)[RUNNER_KEY] as Partial<RunnerPick> | undefined;
+  const pick = raw && cleanDevice(raw.deviceId) ? { deviceId: cleanDevice(raw.deviceId), name: cleanDeviceName(raw.name), setAt: String(raw.setAt ?? '') } : null;
+  runnerPicks.set(tenantId, { at: Date.now(), pick });
+  return pick;
+}
+async function saveRunnerPick(tenantId: string, deviceId: string, name: string): Promise<RunnerPick> {
+  const pick: RunnerPick = { deviceId, name, setAt: new Date().toISOString() };
+  await prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...((t?.config ?? {}) as Record<string, unknown>), [RUNNER_KEY]: pick } as Prisma.InputJsonValue } });
+  });
+  runnerPicks.set(tenantId, { at: Date.now(), pick });
+  return pick;
+}
+const runnerView = (tenantId: string, pick: RunnerPick | null, device: string) => {
+  const seen = pick ? runnerSeen.get(`${tenantId}|${pick.deviceId}`) : undefined;
+  return { mine: Boolean(pick && device && pick.deviceId === device), runner: pick ? { name: pick.name, setAt: pick.setAt, quietSec: seen ? Math.round((Date.now() - seen) / 1000) : null } : null };
+};
+
+/** 봇을 돌리려는 컴퓨터가 20초마다 묻는다 — 「수집하는 컴퓨터」로 정해진 컴퓨터만 mine:true */
 router.post('/runner/seat', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
-  const b = (req.body ?? {}) as { channel?: unknown; brandId?: unknown; device?: unknown; release?: unknown };
-  const channel = b.channel === 'miso' ? 'miso' : 'soomgo';
-  const device = typeof b.device === 'string' ? b.device.trim().slice(0, 60) : '';
-  const brand = typeof b.brandId === 'string' ? b.brandId.trim().slice(0, 60) : '';
+  const b = (req.body ?? {}) as { device?: unknown; name?: unknown; release?: unknown };
+  const device = cleanDevice(b.device);
   if (!device) {
     res.status(400).json({ error: '컴퓨터 표시가 없어요.' });
     return;
   }
-  // 브랜드가 달라도 한 자리 — 봇 컴퓨터 한 대가 모든 브랜드를 맡는다(다른 컴퓨터에서 다른 브랜드를 열어도 보기만)
-  void brand;
-  const key = `${tenantId}|${channel}`;
-  const now = Date.now();
-  const cur = runnerSeats.get(key);
-  const free = !cur || cur.device === device || now - cur.at > RUNNER_SEAT_MS;
+  let pick = await loadRunnerPick(tenantId);
   if (b.release === true) {
-    if (cur && cur.device === device) runnerSeats.delete(key);
-    res.json({ mine: false });
+    res.json(runnerView(tenantId, pick, ''));
     return;
   }
-  if (free) runnerSeats.set(key, { device, at: now });
-  res.json({ mine: free });
+  // 아직 정한 적이 없으면 처음 봇을 돌린 컴퓨터로 잡는다(관리자만)
+  if (!pick && (await isAdmin(userOf(req)))) pick = await saveRunnerPick(tenantId, device, cleanDeviceName(b.name));
+  if (pick && pick.deviceId === device) {
+    runnerSeen.set(`${tenantId}|${device}`, Date.now());
+  } else if (pick) {
+    // 다른 컴퓨터가 물어 왔는데 수집하는 컴퓨터가 5분 넘게 소식이 없으면 사람을 부른다(30분에 한 번)
+    const seen = runnerSeen.get(`${tenantId}|${pick.deviceId}`) ?? 0;
+    const quiet = Date.now() - (seen || BOOT_AT);
+    if (quiet > 5 * 60_000 && Date.now() - (runnerDownAlert.get(tenantId) ?? 0) > 30 * 60_000) {
+      runnerDownAlert.set(tenantId, Date.now());
+      void telegramBotStopped('수집하는 컴퓨터가 멈춘 것 같아요', `「${pick.name}」에서 ${Math.round(quiet / 60_000)}분째 소식이 없어요. 그 컴퓨터의 관제 화면과 봇 스위치를 확인해 주세요.`);
+    }
+  }
+  res.json(runnerView(tenantId, pick, device));
+});
+const BOOT_AT = Date.now();
+
+/** 지금 어느 컴퓨터가 수집하는지 */
+router.get('/runner', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  res.json(runnerView(tenantId, await loadRunnerPick(tenantId), cleanDevice(req.query.device)));
+});
+
+/** 「이 컴퓨터에서 수집하기」 — 수집하는 컴퓨터를 바꾼다(관리자) */
+router.post('/runner/choose', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const device = cleanDevice(req.body?.device);
+  if (!device) {
+    res.status(400).json({ error: '컴퓨터 표시가 없어요.' });
+    return;
+  }
+  const pick = await saveRunnerPick(tenantId, device, cleanDeviceName(req.body?.name));
+  runnerSeen.set(`${tenantId}|${device}`, Date.now());
+  notifyBot(tenantId, 'rooms');
+  res.json(runnerView(tenantId, pick, device));
 });
 
 /**

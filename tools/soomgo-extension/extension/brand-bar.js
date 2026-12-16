@@ -61,6 +61,11 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
   let mine = false;
   let brand = null;
   let update = null;
+  // AI 상담봇이 쓰는 창이면 맨 앞에 「상담봇」을 붙인다 — 재접촉·견적접촉 창, 사람이 켠 창과 헷갈리지 않게
+  let botRole = null;
+  const isBot = () => Boolean(botRole && Date.now() - (Number(botRole.at) || 0) < 3 * 60 * 1000);
+  const BOT_TAG = '🤖 상담봇';
+  const wantTitle = () => (brand?.name ? `${isBot() ? `${BOT_TAG} · ` : ''}[${brand.name}] 숨고` : isBot() ? `${BOT_TAG} · 숨고` : '');
 
   function render() {
     if (!mine) {
@@ -72,7 +77,7 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     document.documentElement.classList.add('cb-sg-on');
     schedulePush();
     bar.style.background = brand ? colorFor(brand) : '#475569';
-    nameEl.textContent = brand?.name ? `${brand.name} 숨고` : '브랜드 미선택 — CRM에서 숨고 연동을 켜 주세요';
+    nameEl.textContent = (isBot() ? `${BOT_TAG} · ` : '') + (brand?.name ? `${brand.name} 숨고` : isBot() ? '브랜드를 연결하는 중…' : '브랜드 미선택 — CRM에서 숨고 연동을 켜 주세요');
     let running = '';
     try {
       running = chrome.runtime.getManifest().version;
@@ -84,7 +89,7 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     btn.textContent = has ? '업데이트' : '새로고침';
     btn.title = has ? `새 버전 ${update.latest} — 누르면 숨고 창과 CRM 이 함께 새로 읽힙니다` : '확장·숨고 창·CRM 을 함께 새로 읽습니다';
     verEl.textContent = has ? `숨고 연동 ${running} → ${update.latest}` : `숨고 연동 ${running}`;
-    document.title = brand?.name ? `[${brand.name}] 숨고` : document.title;
+    if (wantTitle() && document.title !== wantTitle()) document.title = wantTitle();
   }
 
   btn.addEventListener('click', () => {
@@ -234,7 +239,8 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     try {
       const me = await chrome.runtime.sendMessage({ kind: 'whoami' });
       mine = Boolean(me && me.mine);
-      const v = await chrome.storage.local.get(['currentBrand', 'soomgoUpdate', 'soomgoPhoneRequested', 'soomgoConsultDone']);
+      const v = await chrome.storage.local.get(['currentBrand', 'soomgoUpdate', 'soomgoPhoneRequested', 'soomgoConsultDone', 'cbBotRole']);
+      botRole = v.cbBotRole || null;
       doneIds = v.soomgoConsultDone && typeof v.soomgoConsultDone === 'object' ? v.soomgoConsultDone : {};
       brand = v.currentBrand || null;
       update = v.soomgoUpdate || null;
@@ -248,7 +254,8 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
     if (area !== 'local') return;
     if (ch.currentBrand) brand = ch.currentBrand.newValue || null;
     if (ch.soomgoUpdate) update = ch.soomgoUpdate.newValue || null;
-    if (ch.currentBrand || ch.soomgoUpdate) render();
+    if (ch.cbBotRole) botRole = ch.cbBotRole.newValue || null;
+    if (ch.currentBrand || ch.soomgoUpdate || ch.cbBotRole) render();
     if (ch.soomgoConsultDone) {
       doneIds = ch.soomgoConsultDone.newValue && typeof ch.soomgoConsultDone.newValue === 'object' ? ch.soomgoConsultDone.newValue : {};
       renderDone();
@@ -425,7 +432,8 @@ html.cb-sg-on body{margin-top:${H}px!important}`;
   // 숨고는 화면 이동 때 페이지를 새로 읽지 않으므로 가끔 제목·줄을 다시 맞춘다
   setInterval(() => {
     if (mine && !bar.isConnected) render();
-    if (mine && brand?.name && !document.title.startsWith(`[${brand.name}]`)) render();
+    if (mine && wantTitle() && document.title !== wantTitle()) render();
+    if (mine && nameEl.textContent.startsWith(BOT_TAG) !== isBot()) render();
     if (mine) {
       pushDown();
       fixUnderBar();

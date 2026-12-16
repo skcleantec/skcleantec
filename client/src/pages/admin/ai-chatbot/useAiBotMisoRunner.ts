@@ -6,7 +6,8 @@ import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot'
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { botEvery, botSleep } from './botTimers';
-import { holdBotSeat, releaseBotSeat, OTHER_PC_NOTE } from './botSeat';
+import { holdBotSeat, releaseBotSeat, otherPcNote } from './botSeat';
+import { misoWebRequest } from '../../../api/misoWeb';
 
 /** 목록 다시 보기 — 방을 열지 않는 가벼운 확인이라 자주 본다(새 글은 미소 창이 알려 줄 때 바로 읽는다) */
 const TICK_MS = 5_000;
@@ -79,6 +80,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
   const [log, setLog] = useState('');
   const on = running && brandOf(settings, brandId).channels.miso;
   const lockRef = useRef(false);
+  const roleAtRef = useRef(0);
   const busyRef = useRef(false);
   const againRef = useRef(false);
   const onRef = useRef(on);
@@ -117,7 +119,12 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
     const t = getToken();
     if (!t || !onRef.current || !lockRef.current) return;
     // 다른 컴퓨터가 봇을 돌리고 있으면 이 컴퓨터는 쉰다
-    if (!(await holdBotSeat(t, 'miso', brandId))) return setLog(OTHER_PC_NOTE);
+    if (!(await holdBotSeat(t, 'miso', brandId))) return setLog(otherPcNote());
+    // 미소 창 제목줄에 「상담봇」 표시 — 재접촉·견적접촉 창이나 사람이 켠 창과 헷갈리지 않게(1분마다 다시 알린다)
+    if (Date.now() - roleAtRef.current > 60_000) {
+      roleAtRef.current = Date.now();
+      void misoWebRequest('setRole', { role: 'bot' }, 5000).catch(() => undefined);
+    }
     if (busyRef.current) {
       againRef.current = true;
       return;

@@ -74,6 +74,54 @@
   } catch (e) {
     showLink(null);
   }
+  // AI 상담봇이 쓰는 창이면 맨 앞에 「상담봇」을 붙인다 — 재접촉·견적접촉 창, 사람이 켠 창과 헷갈리지 않게
+  (() => {
+    const BOT_TAG = '🤖 상담봇';
+    let botRole = null;
+    // 상담봇이 쓰는 그 미소 창에서만 붙인다(오토봇 재접촉·견적접촉 창, 일반 탭에 연 미소에는 붙이지 않는다)
+    let mine = false;
+    const askMine = () => {
+      try {
+        chrome.runtime.sendMessage({ kind: 'whoami' }, (r) => {
+          void chrome.runtime.lastError;
+          const next = Boolean(r && r.mine);
+          if (next !== mine) {
+            mine = next;
+            showRole();
+          }
+        });
+      } catch (e) {
+        /* 확장이 바뀜 */
+      }
+    };
+    const isBot = () => mine && Boolean(botRole && Date.now() - (Number(botRole.at) || 0) < 3 * 60 * 1000);
+    const nameEl = bar.querySelector('.cb-ext-name');
+    function showRole() {
+      const on = isBot();
+      bar.classList.toggle('cb-bot', on);
+      if (nameEl) nameEl.textContent = on ? `${BOT_TAG} · 청소비서 미소 연동` : '청소비서 미소 연동';
+      const t = document.title || '미소';
+      if (on && !t.startsWith(BOT_TAG)) document.title = `${BOT_TAG} · ${t}`;
+      else if (!on && t.startsWith(BOT_TAG)) document.title = t.slice(BOT_TAG.length).replace(/^\s*·\s*/, '') || '미소';
+    }
+    try {
+      chrome.storage.local.get('cbBotRole', (v) => {
+        botRole = (v && v.cbBotRole) || null;
+        showRole();
+      });
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area === 'local' && ch.cbBotRole) {
+          botRole = ch.cbBotRole.newValue || null;
+          showRole();
+        }
+      });
+      setInterval(showRole, 2000); // 미소가 화면을 바꾸며 제목을 되돌려도 다시 붙인다
+      askMine();
+      setInterval(askMine, 15000);
+    } catch (e) {
+      /* ignore */
+    }
+  })();
   bar.querySelector('.cb-ext-reload').addEventListener('click', () => {
     const btn = bar.querySelector('.cb-ext-reload');
     btn.disabled = true;

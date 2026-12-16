@@ -26,6 +26,8 @@ import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
 import { CARD, TurnBubble, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
+import { botDeviceName, readBotRunner, takeBotRunner } from './botSeat';
+import type { AiBotRunnerView } from '../../../api/aiChatbot';
 import { PhraseModal } from './AiBotPhrases';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
@@ -68,6 +70,26 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   const { brandName, canEdit } = ctx;
   const { running, setRunning, runLog, health, misoLog } = runner;
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
+  // 수집하는 컴퓨터(한 대) — 20초마다 다시 본다
+  const [pc, setPc] = useState<AiBotRunnerView | null>(null);
+  useEffect(() => {
+    let gone = false;
+    const read = () => {
+      const t = getToken();
+      if (!t) return;
+      void readBotRunner(t)
+        .then((v) => {
+          if (!gone) setPc(v);
+        })
+        .catch(() => undefined);
+    };
+    read();
+    const id = window.setInterval(read, 20_000);
+    return () => {
+      gone = true;
+      window.clearInterval(id);
+    };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
   const [channel, setChannel] = useState('all');
@@ -157,6 +179,32 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
         {canEdit ? (
           ext ? (
             <div className="flex flex-wrap items-center gap-2">
+              {pc?.runner ? (
+                <span className={`rounded-full px-2.5 py-1 text-fluid-2xs font-bold ${pc.mine ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-700'}`} title="숨고·미소 창을 움직여 고객 글을 모으는 컴퓨터예요. 한 대만 해요.">
+                  수집하는 컴퓨터: {pc.runner.name}
+                  {pc.mine ? ' (이 컴퓨터)' : ''}
+                  {!pc.mine && (pc.runner.quietSec ?? 0) > 180 ? ` · ${Math.round((pc.runner.quietSec ?? 0) / 60)}분째 소식 없음` : ''}
+                </span>
+              ) : null}
+              {pc && !pc.mine ? (
+                <Button
+                  onClick={() =>
+                    void (async () => {
+                      const t = getToken();
+                      if (!t) return;
+                      if (!(await confirmDialog({ title: '이 컴퓨터에서 수집할까요?', body: `지금은 「${pc.runner?.name ?? '정해지지 않음'}」에서 수집하고 있어요. 바꾸면 그 컴퓨터는 보기만 하고, 이 컴퓨터(${botDeviceName()})가 숨고·미소 창을 움직여 고객 글을 모아요.`, confirmLabel: '이 컴퓨터로 바꾸기' }))) return;
+                      try {
+                        setPc(await takeBotRunner(t));
+                        toast.success('이제 이 컴퓨터에서 수집해요.');
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
+                      }
+                    })()
+                  }
+                >
+                  이 컴퓨터에서 수집하기
+                </Button>
+              ) : null}
               {running ? (
                 <span className="text-fluid-xs text-blue-800" aria-live="polite">
                   {runLog || '시작하는 중…'}

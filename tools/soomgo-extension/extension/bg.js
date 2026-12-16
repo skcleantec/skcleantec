@@ -2004,6 +2004,10 @@ async function handle(msg) {
     }
     case 'useBrand':
       return useBrand(a);
+    case 'setRole':
+      // AI 상담봇이 이 숨고 창을 쓰는 동안 창 맨 위에 「상담봇」을 붙인다(봇이 1분마다 다시 알린다 — 3분 넘게 소식이 없으면 떼어진다)
+      await chrome.storage.local.set({ cbBotRole: a && a.role === 'bot' ? { at: Date.now() } : null });
+      return { ok: true };
     case 'lastLogin':
       return { ok: true, ...(await chrome.storage.session.get(['lastUseBrand', 'lastFill', 'lastLoginError'])) };
     case 'resetBrands':
