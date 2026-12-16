@@ -347,13 +347,17 @@ export async function markAiBotRoomLeft(token: string, chatId: string, channel: 
 }
 
 /** 수집하는 컴퓨터 — mine: 이 컴퓨터가 그 컴퓨터인지. quietSec: 그 컴퓨터에서 마지막 소식이 온 지 몇 초(서버를 다시 켠 뒤 아직 소식이 없으면 null) */
-export type AiBotRunnerView = { mine: boolean; runner: { name: string; setAt: string; quietSec: number | null } | null };
+export type AiBotRunnerView = { mine: boolean; runner: { name: string; setAt: string; /** 봇 켜짐 */ on: boolean; quietSec: number | null } | null };
 /** 봇을 돌려도 되는지 묻기 — 「수집하는 컴퓨터」로 정해진 컴퓨터만 mine:true */
 export async function holdAiBotRunnerSeat(token: string, body: { channel: 'soomgo' | 'miso'; device: string; name: string }): Promise<AiBotRunnerView> {
   return jsonOrThrow(await fetch(`${API}/runner/seat`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '수집하는 컴퓨터를 확인하지 못했어요.');
 }
 export async function fetchAiBotRunner(token: string, device: string): Promise<AiBotRunnerView> {
   return jsonOrThrow(await fetch(`${API}/runner?device=${encodeURIComponent(device)}`, { headers: auth(token) }), '수집하는 컴퓨터를 확인하지 못했어요.');
+}
+/** 봇 켜기·끄기 — 어느 컴퓨터에서 눌러도 수집하는 컴퓨터가 따른다 */
+export async function setAiBotRunnerPower(token: string, body: { on: boolean; device: string }): Promise<AiBotRunnerView> {
+  return jsonOrThrow(await fetch(`${API}/runner/power`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '봇을 켜거나 끄지 못했어요.');
 }
 export async function chooseAiBotRunner(token: string, body: { device: string; name: string }): Promise<AiBotRunnerView> {
   return jsonOrThrow(await fetch(`${API}/runner/choose`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '수집하는 컴퓨터를 바꾸지 못했어요.');

@@ -26,7 +26,8 @@ import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
 import { CARD, TurnBubble, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
-import { botDeviceName, readBotRunner, takeBotRunner } from './botSeat';
+import { readBotRunner } from './botSeat';
+import { useSearchParams } from 'react-router-dom';
 import type { AiBotRunnerView } from '../../../api/aiChatbot';
 import { PhraseModal } from './AiBotPhrases';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
@@ -68,10 +69,11 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
  */
 export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; runner: AiBotRunner; onPending?: (n: number) => void }) {
   const { brandName, canEdit } = ctx;
-  const { running, setRunning, runLog, health, misoLog } = runner;
+  const { running, runLog, health, misoLog } = runner;
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   // 수집하는 컴퓨터(한 대) — 20초마다 다시 본다
   const [pc, setPc] = useState<AiBotRunnerView | null>(null);
+  const [, setParams] = useSearchParams();
   useEffect(() => {
     let gone = false;
     const read = () => {
@@ -85,9 +87,11 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     };
     read();
     const id = window.setInterval(read, 20_000);
+    window.addEventListener('cb-aibot-runner', read);
     return () => {
       gone = true;
       window.clearInterval(id);
+      window.removeEventListener('cb-aibot-runner', read);
     };
   }, []);
   const [loading, setLoading] = useState(true);
@@ -186,32 +190,13 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                   {!pc.mine && (pc.runner.quietSec ?? 0) > 180 ? ` · ${Math.round((pc.runner.quietSec ?? 0) / 60)}분째 소식 없음` : ''}
                 </span>
               ) : null}
-              {pc && !pc.mine ? (
-                <Button
-                  onClick={() =>
-                    void (async () => {
-                      const t = getToken();
-                      if (!t) return;
-                      if (!(await confirmDialog({ title: '이 컴퓨터에서 수집할까요?', body: `지금은 「${pc.runner?.name ?? '정해지지 않음'}」에서 수집하고 있어요. 바꾸면 그 컴퓨터는 보기만 하고, 이 컴퓨터(${botDeviceName()})가 숨고·미소 창을 움직여 고객 글을 모아요.`, confirmLabel: '이 컴퓨터로 바꾸기' }))) return;
-                      try {
-                        setPc(await takeBotRunner(t));
-                        toast.success('이제 이 컴퓨터에서 수집해요.');
-                      } catch (e) {
-                        toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
-                      }
-                    })()
-                  }
-                >
-                  이 컴퓨터에서 수집하기
-                </Button>
-              ) : null}
               {running ? (
                 <span className="text-fluid-xs text-blue-800" aria-live="polite">
                   {runLog || '시작하는 중…'}
                   {misoLog ? <span className="block text-teal-800">{misoLog}</span> : null}
                 </span>
               ) : (
-                <span className="text-fluid-xs text-slate-500">이 PC에서 {brandName} 봇 돌리기</span>
+                <span className="text-fluid-xs text-slate-500">{pc && !pc.mine && pc.runner ? `수집은 「${pc.runner.name}」에서 해요. 이 컴퓨터는 보기만 해요.` : '봇이 꺼져 있어요. 「수집 설정」에서 켜요.'}</span>
               )}
               {running && runner.brandMismatch && runner.switchSoomgoBrand ? (
                 <Button
@@ -243,7 +228,10 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
               >
                 호출 시험
               </Button>
-              <OnOffSwitch checked={running} onChange={setRunning} />
+              <span className={`rounded-full px-2.5 py-1 text-fluid-2xs font-bold ${pc?.runner?.on ? 'bg-emerald-100 text-emerald-900' : 'bg-slate-200 text-slate-700'}`}>봇 {pc?.runner?.on ? '켜짐' : '꺼짐'}</span>
+              <Button variant="primary" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set('view', 'collect'); return n; })}>
+                수집 설정
+              </Button>
             </div>
           ) : (
             <span className="text-fluid-xs text-slate-500">봇은 숨고 연동 확장이 있는 PC에서 돌려요 (여기서는 보기·개입만)</span>

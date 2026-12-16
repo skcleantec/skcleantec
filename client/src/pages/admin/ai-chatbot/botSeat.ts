@@ -1,4 +1,4 @@
-import { chooseAiBotRunner, fetchAiBotRunner, holdAiBotRunnerSeat, type AiBotRunnerView } from '../../../api/aiChatbot';
+import { chooseAiBotRunner, fetchAiBotRunner, holdAiBotRunnerSeat, setAiBotRunnerPower, type AiBotRunnerView } from '../../../api/aiChatbot';
 
 /**
  * 수집하는 컴퓨터 — 업체마다 한 대를 정해 두고 그 컴퓨터만 봇(숨고·미소 창 움직이기)을 돌린다.
@@ -44,7 +44,7 @@ export function setBotDeviceName(name: string): void {
 
 /** 이 컴퓨터가 봇을 돌려도 되는가. 서버에 못 물어봤으면 직전 답을 따른다(한 번도 못 물어봤으면 돌리지 않는다 — 두 컴퓨터가 같이 도는 것보다 낫다) */
 export async function holdBotSeat(token: string, channel: 'soomgo' | 'miso', _brandId: string): Promise<boolean> {
-  if (last && Date.now() - last.at < CHECK_MS) return last.view.mine;
+  if (last && Date.now() - last.at < CHECK_MS) return last.view.mine && last.view.runner?.on !== false;
   if (!asking) {
     asking = holdAiBotRunnerSeat(token, { channel, device: botDeviceId(), name: botDeviceName() })
       .then((view) => {
@@ -57,7 +57,8 @@ export async function holdBotSeat(token: string, channel: 'soomgo' | 'miso', _br
       });
   }
   const view = await asking;
-  return view ? view.mine : Boolean(last?.view.mine);
+  const v = view ?? last?.view ?? null;
+  return Boolean(v && v.mine && v.runner?.on !== false);
 }
 
 /** 예전에는 자리를 내놓았다 — 이제 수집하는 컴퓨터는 사람이 바꿀 때만 바뀐다 */
@@ -82,5 +83,19 @@ export async function readBotRunner(token: string): Promise<AiBotRunnerView> {
 export async function takeBotRunner(token: string): Promise<AiBotRunnerView> {
   const view = await chooseAiBotRunner(token, { device: botDeviceId(), name: botDeviceName() });
   last = { at: Date.now(), view };
+  notifyRunnerChanged();
   return view;
+}
+
+/** 봇 켜기·끄기 */
+export async function powerBotRunner(token: string, on: boolean): Promise<AiBotRunnerView> {
+  const view = await setAiBotRunnerPower(token, { on, device: botDeviceId() });
+  last = { at: Date.now(), view };
+  notifyRunnerChanged();
+  return view;
+}
+
+/** 수집 설정이 바뀌었음을 이 화면의 봇에게 바로 알린다(20초를 기다리지 않게) */
+export function notifyRunnerChanged(): void {
+  window.dispatchEvent(new Event('cb-aibot-runner'));
 }

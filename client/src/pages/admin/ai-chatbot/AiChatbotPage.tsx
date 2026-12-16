@@ -14,6 +14,7 @@ import { AiBotSchedule } from './AiBotSchedule';
 import { AiBotRules } from './AiBotRules';
 import { AiBotCompare } from './AiBotCompare';
 import { AiBotControl } from './AiBotControl';
+import { AiBotCollect } from './AiBotCollect';
 import { useAiBotRunner } from './useAiBotRunner';
 import { useAiBotMisoRunner } from './useAiBotMisoRunner';
 import { useAiBotPassiveSync } from './useAiBotPassiveSync';
@@ -23,13 +24,14 @@ import { AiBotHistory } from './AiBotHistory';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
-type View = 'dashboard' | 'control' | 'schedule' | 'knowledge' | 'rules' | 'learned' | 'compare' | 'practice' | 'logs' | 'results';
+type View = 'dashboard' | 'control' | 'collect' | 'schedule' | 'knowledge' | 'rules' | 'learned' | 'compare' | 'practice' | 'logs' | 'results';
 const NAV: { group: string; items: { view: View; label: string; soon?: string }[] }[] = [
   {
     group: '운영',
     items: [
       { view: 'dashboard', label: '대시보드' },
       { view: 'control', label: '관제' },
+      { view: 'collect', label: '수집 설정' },
       { view: 'schedule', label: '근무 일정' },
     ],
   },
@@ -275,6 +277,8 @@ export function AiChatbotPage() {
           <AiBotLearned ctx={ctx} />
         ) : view === 'control' ? (
           <AiBotControl ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
+        ) : view === 'collect' ? (
+          <AiBotCollect ctx={ctx} runner={runner} />
         ) : view === 'logs' ? (
           <AiBotHistory ctx={ctx} />
         ) : view === 'practice' ? (

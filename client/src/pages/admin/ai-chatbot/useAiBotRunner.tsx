@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
 import { botEvery, botSleep } from './botTimers';
-import { holdBotSeat, releaseBotSeat, otherPcNote } from './botSeat';
+import { holdBotSeat, releaseBotSeat, otherPcNote, readBotRunner } from './botSeat';
 import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
@@ -165,6 +165,33 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
     },
     [brandId],
   );
+
+  // 수집 설정(서버)에 맞춘다 — 이 컴퓨터가 「수집하는 컴퓨터」이고 봇이 켜져 있을 때만 돈다.
+  // 다른 컴퓨터에서 봇을 켜고 꺼도, 수집하는 컴퓨터를 바꿔도 20초 안에 따라간다.
+  const setRunningRef = useRef(setRunning);
+  setRunningRef.current = setRunning;
+  useEffect(() => {
+    let gone = false;
+    const sync = () => {
+      const t = getToken();
+      if (!t) return;
+      void readBotRunner(t)
+        .then((v) => {
+          if (gone || !v.runner) return;
+          const want = v.mine && v.runner.on;
+          if (want !== runningRef.current) setRunningRef.current(want);
+        })
+        .catch(() => undefined);
+    };
+    sync();
+    const stop = botEvery(20_000, sync);
+    window.addEventListener('cb-aibot-runner', sync);
+    return () => {
+      gone = true;
+      stop();
+      window.removeEventListener('cb-aibot-runner', sync);
+    };
+  }, [brandId]);
 
   // 브랜드를 바꾸면 그 브랜드에 켜 둔 상태를 따른다
   useEffect(() => {
