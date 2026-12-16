@@ -31,6 +31,8 @@ export type MobileQuotePrepareInput = {
   balconyCount?: number | null;
   oneRoomLoft?: boolean | null;
   memoText?: string | null;
+  /** 접수란 주소 — 지역 비율 규칙 */
+  address?: string | null;
   customerName?: string | null;
   nickname?: string | null;
   marketerName?: string | null;
@@ -69,6 +71,7 @@ export async function prepareMobileQuote(
     balconyCount: input.balconyCount ?? null,
     oneRoomLoft: input.oneRoomLoft ?? null,
     memoText: input.memoText ?? null,
+    address: input.address ?? null,
   }).catch(() => null);
 
   let totalWon = ai?.amountWon ?? 0;

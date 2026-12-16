@@ -481,6 +481,7 @@ export async function getTelecrmQuoteCrewLearningHints(
         ? false
         : null,
     memoText: typeof query.memoText === 'string' ? query.memoText : null,
+    address: typeof query.address === 'string' ? query.address : null,
   }).catch((e) => {
     console.error('[telecrm-ai-quote] predict failed', e instanceof Error ? e.message : e);
     return null;

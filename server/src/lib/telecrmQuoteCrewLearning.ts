@@ -300,6 +300,8 @@ export type TelecrmAiQuoteRuleCondition = {
   keywords?: string[] | null;
   /** 접수란 보조 체크 칸 이름 — 적힌 칸이 모두 체크돼 있으면 (예: 확장형 베란다) */
   checks?: string[] | null;
+  /** 접수란 주소(없으면 메모)에 이 말 가운데 하나라도 있으면 (예: 대전, 충남) */
+  regionKeywords?: string[] | null;
 };
 
 /** 접수란 보조 체크 칸 (AI 견적 규칙이 보는 체크) */
@@ -386,12 +388,20 @@ export function telecrmMemoHasKeyword(memo: string | null | undefined, keyword: 
   return false;
 }
 
-/** min: 이 금액보다 낮으면 올림 / max: 높으면 내림 / add: 더하기(빼기는 음수) / set: 이 금액으로 / perPyeong: 평수 × 금액 */
-export type TelecrmAiQuoteRuleActionKind = 'min' | 'max' | 'add' | 'set' | 'perPyeong';
+/** min: 이 금액보다 낮으면 올림 / max: 높으면 내림 / add: 더하기(빼기는 음수) / set: 이 금액으로 / perPyeong: 평수 × 금액 / percent: 그때까지 금액 × (1+비율) */
+export type TelecrmAiQuoteRuleActionKind = 'min' | 'max' | 'add' | 'set' | 'perPyeong' | 'percent';
 
 export type TelecrmAiQuoteRuleSpec = {
   condition: TelecrmAiQuoteRuleCondition;
-  action: { kind: TelecrmAiQuoteRuleActionKind; amountWon: number };
+  action: {
+    kind: TelecrmAiQuoteRuleActionKind;
+    /** percent 가 아니면 필수. percent 는 0 으로 둔다 */
+    amountWon: number;
+    /** kind percent. 10 이면 10% 추가, 음수면 할인 */
+    amountPct?: number;
+    /** kind percent 가 적용된 견적의 마지막 반올림. 없으면 천원 */
+    roundTo?: 1000 | 10000;
+  };
   /** 화면용 짧은 이름 (예: 「방3·화2 최소 25만원」) */
   summary: string;
 };

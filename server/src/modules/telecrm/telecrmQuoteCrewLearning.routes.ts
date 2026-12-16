@@ -578,6 +578,7 @@ router.post('/ai-quote/preview', requireStaffPermission('crm.view', 'crm.setting
       balconyCount: num(b.balconyCount),
       oneRoomLoft: b.oneRoomLoft === true ? true : b.oneRoomLoft === false ? false : null,
       memoText: typeof b.memoText === 'string' ? b.memoText : null,
+      address: typeof b.address === 'string' ? b.address : null,
     });
     res.json({ quote });
   } catch (e) {
