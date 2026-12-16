@@ -14,6 +14,7 @@ export const REVIEW_PAYBACK_INCLUDE = {
       customerName: true,
       customerPhone: true,
       createdAt: true,
+      operatingCompany: { select: { slug: true } },
     },
   },
   inquiry: {
@@ -52,6 +53,8 @@ export function serializeReviewPayback(row: ReviewPaybackWithRelations, opts?: {
           customerName: row.orderForm.customerName,
           customerPhone: row.orderForm.customerPhone,
           createdAt: row.orderForm.createdAt.toISOString(),
+          /** 영업 브랜드 slug — 고객 링크 `?brand=` */
+          brandSlug: row.orderForm.operatingCompany?.slug ?? null,
         }
       : null,
     inquiry: row.inquiry

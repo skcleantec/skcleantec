@@ -43,13 +43,14 @@ function CustomerLinksModal({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const brandSlug = row.orderForm?.brandSlug ?? null;
   const links = [
     row.orderForm?.token
       ? {
           key: 'order',
           label: '발주서 링크',
           desc: '고객이 받은 발주서 화면',
-          url: getOrderFormPublicUrl(row.orderForm.token, undefined, tenantSlug || null),
+          url: getOrderFormPublicUrl(row.orderForm.token, undefined, tenantSlug || null, brandSlug),
         }
       : null,
     row.orderForm?.reviewPaybackToken
@@ -57,7 +58,7 @@ function CustomerLinksModal({
           key: 'payback',
           label: '페이백 신청 링크',
           desc: '리뷰 캡처·계좌를 등록하는 화면',
-          url: getReviewPaybackPublicUrl(row.orderForm.reviewPaybackToken, undefined, tenantSlug || null),
+          url: getReviewPaybackPublicUrl(row.orderForm.reviewPaybackToken, undefined, tenantSlug || null, brandSlug),
         }
       : null,
   ].filter((v): v is { key: string; label: string; desc: string; url: string } => v != null);
