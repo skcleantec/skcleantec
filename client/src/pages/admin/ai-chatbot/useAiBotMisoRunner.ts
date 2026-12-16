@@ -62,7 +62,7 @@ export function reloadIfExtensionReloaded(code: string | undefined): boolean {
     /* 저장이 안 돼도 새로 연다 */
   }
   // 고치던 글이 있으면(대화 창이 열려 있으면) 날리지 않는다
-  if (document.querySelector('[role="dialog"] textarea')) return false;
+  if (document.querySelector('[role="dialog"] textarea, [data-cb-keep]')) return false;
   window.location.reload();
   return true;
 }

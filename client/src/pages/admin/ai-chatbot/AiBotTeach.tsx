@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { Button } from '../../../components/ui/Button';
-import { applyAiChatbotChanges, describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
+import { describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
 import { teachAiBot } from '../../../api/aiChatbot';
 import type { AiBotCtx } from './aiBotShared';
 import fabIcon from '../../../assets/ai-teach-fab.webp';
@@ -14,10 +14,24 @@ const HINTS = ['공급 35평 아파트는 38만 원으로 해 줘', '이번 주 
  * 말로 가르치기 — 화면 아래에 늘 떠 있는 단추. 열어서 말로 시키면 「이렇게 바꿀게요」를 보여 주고,
  * 「적용」을 눌러야 저장된다.
  */
+const TALK_KEY = 'cb_aibot_teach_';
+function loadTalk(brandId: string): Msg[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TALK_KEY + brandId) || '[]');
+    return Array.isArray(raw) ? (raw as Msg[]).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.text === 'string').slice(-40) : [];
+  } catch {
+    return [];
+  }
+}
+/** 바뀐 것이 어느 화면에 들어갔는지 — 「응대 규칙」「견적 금액·페이백」… */
+function placesOf(changes: AiChatbotChange[]): string {
+  const where = (op: string) => (op.startsWith('rule') ? '응대 규칙 › 규칙' : op.startsWith('extra') ? '응대 규칙 › 추가 요금' : op.startsWith('note') ? '응대 규칙 › 가르친 것' : op.startsWith('form') ? '응대 규칙 › 정해진 서식' : op.startsWith('pric') || op.startsWith('payback') ? '응대 규칙 › 견적 금액·페이백' : op.startsWith('booking') ? '근무 일정' : '응대 규칙');
+  return [...new Set(changes.map((c) => where(c.op)))].join(', ');
+}
 export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
-  const { brand, brandId, brandName, saveBrand } = ctx;
+  const { brand, brandId, brandName, applyChanges } = ctx;
   const [open, setOpen] = useState(false);
-  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [msgs, setMsgs] = useState<Msg[]>(() => loadTalk(brandId));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -31,10 +45,22 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
     if (open) inputRef.current?.focus();
   }, [open]);
   // 브랜드를 바꾸면 대화를 새로 시작한다(다른 브랜드 설정에 잘못 적용하지 않게)
+  const brandRef = useRef(brandId);
   useEffect(() => {
-    setMsgs([]);
+    if (brandRef.current === brandId) return;
+    brandRef.current = brandId;
+    setMsgs(loadTalk(brandId));
     setError('');
   }, [brandId]);
+  // 나눈 말을 이 컴퓨터에 남겨 둔다 — 화면이 새로 열려도(프로그램 업데이트 등) 아직 「적용」하지 않은 것이 사라지지 않게
+  useEffect(() => {
+    try {
+      localStorage.setItem(TALK_KEY + brandRef.current, JSON.stringify(msgs.slice(-40)));
+    } catch {
+      /* 못 남겨도 그대로 쓴다 */
+    }
+  }, [msgs]);
+  const waiting = msgs.filter((m) => m.changes && !m.state).length;
 
   const send = async (raw?: string) => {
     const body = (raw ?? text).trim();
@@ -66,7 +92,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
       setBusy(true);
       // 이 변경을 시킨 말(바로 앞의 내 말)을 학습 기록에 같이 남긴다
       const said = [...msgs.slice(0, i)].reverse().find((x) => x.role === 'user')?.text;
-      const ok = await saveBrand(applyAiChatbotChanges(brand, m.changes), `${brandName} 설정에 적용했어요.`, { source: '말로 가르치기', instruction: said });
+      const ok = await applyChanges(m.changes, `${brandName} 설정에 적용했어요.`, { source: '말로 가르치기', instruction: said });
       setBusy(false);
       if (!ok) return;
     }
@@ -78,6 +104,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
       {open ? (
         <section
           aria-label="말로 가르치기"
+          data-cb-keep
           className="fixed z-[700] flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200"
           style={{
             right: 'max(16px, env(safe-area-inset-right, 0px))',
@@ -89,7 +116,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
           <header className="flex items-center gap-2 bg-slate-900 px-4 py-3 text-white">
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-fluid-sm font-bold">말로 가르치기</span>
-              <span className="truncate text-fluid-2xs text-slate-300">{brandName} 봇 · 적용을 눌러야 저장돼요</span>
+              <span className="truncate text-fluid-2xs text-slate-300">{brandName} 봇 · 적용을 눌러야 저장돼요{waiting ? ` · 아직 적용 안 한 것 ${waiting}개` : ''}</span>
             </div>
             <button type="button" aria-label="닫기" onClick={() => setOpen(false)} className="rounded-lg px-2 py-1 text-fluid-sm text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
               닫기
@@ -120,7 +147,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
                       ))}
                     </ul>
                     {m.state ? (
-                      <span className={`text-fluid-2xs font-bold ${m.state === 'applied' ? 'text-emerald-800' : 'text-slate-500'}`}>{m.state === 'applied' ? '적용했어요' : '적용하지 않았어요'}</span>
+                      <span className={`text-fluid-2xs font-bold ${m.state === 'applied' ? 'text-emerald-800' : 'text-slate-500'}`}>{m.state === 'applied' ? `적용했어요 — ${placesOf(m.changes)}에 들어갔어요` : '적용하지 않았어요'}</span>
                     ) : (
                       <div className="flex gap-2">
                         <Button variant="primary" size="sm" disabled={busy} onClick={() => void decide(i, true)}>

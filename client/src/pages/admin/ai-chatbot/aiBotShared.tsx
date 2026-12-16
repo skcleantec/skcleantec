@@ -7,6 +7,7 @@ import {
   type AiChatbotDayPlan,
   type AiChatbotSettings,
 } from '@shared/aiChatbot';
+import type { AiChatbotChange } from '@shared/aiChatbot';
 
 /** AI 상담봇 화면들이 함께 쓰는 값 — 고른 브랜드와 저장 */
 export type AiBotCtx = {
@@ -17,6 +18,8 @@ export type AiBotCtx = {
   canEdit: boolean;
   /** 고른 브랜드 설정을 바꿔 저장한다. 성공하면 true */
   saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => Promise<boolean>;
+  /** 바뀔 것만 서버의 지금 설정에 얹어 저장한다 — 말로 가르치기·학습 내용 고치기 */
+  applyChanges: (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }) => Promise<boolean>;
   /** 답을 쓰는 AI 모델을 바꾼다 (모든 브랜드 공통) */
   saveModel: (model: string) => Promise<boolean>;
 };

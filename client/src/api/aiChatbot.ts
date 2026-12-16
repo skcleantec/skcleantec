@@ -42,6 +42,13 @@ export async function saveAiChatbotSettings(token: string, settings: AiChatbotSe
   return sanitizeAiChatbotSettings(((await res.json()) as { settings?: unknown }).settings);
 }
 
+/** 말로 가르친 것 적용 — 서버의 지금 설정에 바뀔 것만 얹는다(이 화면이 들고 있던 옛 설정으로 덮어쓰지 않는다) */
+export async function applyAiBotChanges(token: string, operatingCompanyId: string, changes: unknown[], learn?: AiBotLearnMeta): Promise<AiChatbotSettings> {
+  const res = await fetch(`${API}/teach/apply`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ operatingCompanyId, changes, ...(learn ? { learn } : {}) }) });
+  if (!res.ok) await fail(res, '적용하지 못했어요.');
+  return sanitizeAiChatbotSettings(((await res.json()) as { settings?: unknown }).settings);
+}
+
 export async function fetchAiChatbotDocs(token: string): Promise<{ items: AiChatbotDocSummary[]; totalChars: number; canEdit: boolean }> {
   const res = await fetch(`${API}/knowledge`, { headers: authHeaders(token) });
   if (!res.ok) await fail(res, '학습 자료를 불러오지 못했어요.');

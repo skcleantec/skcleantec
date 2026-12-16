@@ -6,8 +6,8 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePageTitle';
 import { fetchMyOperatingCompanies, type MyOperatingCompanyItem } from '../../../api/operatingCompanies';
-import { fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
-import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotSettings } from '@shared/aiChatbot';
+import { applyAiBotChanges, fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
+import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotChange, type AiChatbotSettings } from '@shared/aiChatbot';
 import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
 import { AiBotSchedule } from './AiBotSchedule';
@@ -132,6 +132,19 @@ export function AiChatbotPage() {
     }
   }, []);
 
+  // 다른 컴퓨터·다른 창에서 설정을 바꾸면 바로 다시 읽는다 — 옛 설정을 들고 있다가 덮어쓰지 않게
+  useEffect(() => {
+    const onChanged = () => {
+      const t = getToken();
+      if (!t) return;
+      void fetchAiChatbotSettings(t)
+        .then((s) => setSettings(s.settings))
+        .catch(() => undefined);
+    };
+    window.addEventListener('cb-aibot-settings', onChanged);
+    return () => window.removeEventListener('cb-aibot-settings', onChanged);
+  }, []);
+
   const brand = brandOf(settings, brandId);
   // 봇 돌리기는 메뉴 전체에서 살아 있다 — 다른 화면(근무 일정·응대 규칙 등)을 봐도 멈추지 않는다
   const soomgoRunner = useAiBotRunner(brandId, settings, brands.find((b) => b.operatingCompanyId === brandId)?.displayName ?? null);
@@ -163,6 +176,18 @@ export function AiChatbotPage() {
       brandName,
       brand,
       canEdit,
+      applyChanges: async (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }) => {
+        const t = getToken();
+        if (!t) return false;
+        try {
+          setSettings(await applyAiBotChanges(t, brandId, changes, learn));
+          toast.success(doneMessage ?? '적용했어요.');
+          return true;
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : '적용하지 못했어요.');
+          return false;
+        }
+      },
       saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage, learn),
       saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),

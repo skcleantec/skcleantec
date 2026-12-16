@@ -10,7 +10,7 @@ import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
 import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramRemindHandoffs, telegramSetup } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
-import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -64,6 +64,26 @@ router.get('/settings', async (req, res) => {
   res.json({ settings: sanitizeAiChatbotSettings(cfg[KEY]), canEdit: await isAdmin(userOf(req)) });
 });
 
+/** 배운 것(가격·추가·설명)이 바뀌었으면 학습 기록에 남긴다 — 기록을 못 남겨도 저장은 된 것으로 본다 */
+async function writeLearnLog(req: Request, tenantId: string, before: AiChatbotSettings | null, settings: AiChatbotSettings, learn: { source?: unknown; instruction?: unknown }): Promise<void> {
+  try {
+    const source = typeof learn.source === 'string' && learn.source.trim() ? learn.source.trim().slice(0, 30) : '설정 화면';
+    const instruction = typeof learn.instruction === 'string' && learn.instruction.trim() ? maskPhones(learn.instruction.trim()).slice(0, 2000) : null;
+    const user = userOf(req);
+    const me = user.userId ? await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null) : null;
+    const old = before as AiChatbotSettings | null;
+    for (const [bid, next] of Object.entries(settings.brands)) {
+      const lines = learnDiffLines(old?.brands[bid] ?? DEFAULT_AI_CHATBOT_BRAND, next);
+      if (!lines.length) continue;
+      await prisma.aiChatbotLearnLog.create({
+        data: { tenantId, operatingCompanyId: bid, userId: user.userId ?? null, userName: me?.name?.trim().slice(0, 120) || null, source, instruction, lines: lines as unknown as Prisma.InputJsonValue },
+      });
+    }
+  } catch (e) {
+    console.error('[ai-chatbot] learn log failed', e instanceof Error ? e.message : e);
+  }
+}
+
 router.put('/settings', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
@@ -80,24 +100,44 @@ router.put('/settings', async (req, res) => {
     const cfg = { ...((t?.config ?? {}) as Record<string, unknown>), [KEY]: settings };
     await tx.tenant.update({ where: { id: tenantId }, data: { config: cfg as Prisma.InputJsonValue } });
   });
-  // 배운 것(가격·추가·설명)이 바뀌었으면 학습 기록에 남긴다 — 기록을 못 남겨도 저장은 된 것으로 본다
-  try {
-    const learn = (req.body?.learn ?? {}) as { source?: unknown; instruction?: unknown };
-    const source = typeof learn.source === 'string' && learn.source.trim() ? learn.source.trim().slice(0, 30) : '설정 화면';
-    const instruction = typeof learn.instruction === 'string' && learn.instruction.trim() ? maskPhones(learn.instruction.trim()).slice(0, 2000) : null;
-    const user = userOf(req);
-    const me = user.userId ? await prisma.user.findUnique({ where: { id: user.userId }, select: { name: true } }).catch(() => null) : null;
-    const old = before as AiChatbotSettings | null;
-    for (const [bid, next] of Object.entries(settings.brands)) {
-      const lines = learnDiffLines(old?.brands[bid] ?? DEFAULT_AI_CHATBOT_BRAND, next);
-      if (!lines.length) continue;
-      await prisma.aiChatbotLearnLog.create({
-        data: { tenantId, operatingCompanyId: bid, userId: user.userId ?? null, userName: me?.name?.trim().slice(0, 120) || null, source, instruction, lines: lines as unknown as Prisma.InputJsonValue },
-      });
-    }
-  } catch (e) {
-    console.error('[ai-chatbot] learn log failed', e instanceof Error ? e.message : e);
+  await writeLearnLog(req, tenantId, before, settings, (req.body?.learn ?? {}) as { source?: unknown; instruction?: unknown });
+  // 다른 컴퓨터·다른 창이 옛 설정을 들고 있다가 덮어쓰지 않게 바로 알린다
+  broadcastJsonToStaff({ type: 'aibot:settings' }, tenantId);
+  res.json({ settings, canEdit: true });
+});
+
+/**
+ * 말로 가르친 것 적용 — 화면이 들고 있던 설정이 아니라 서버의 「지금 설정」에 바뀔 것만 얹는다.
+ * (두 컴퓨터가 같이 열려 있을 때 한쪽의 옛 설정이 다른 쪽에서 가르친 것을 덮어쓰지 않게)
+ */
+router.post('/teach/apply', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: 'AI 상담봇 설정은 관리자만 바꿀 수 있어요.' });
+    return;
   }
+  const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId.trim() : '';
+  const changes = sanitizeAiChatbotChanges(req.body?.changes);
+  if (!brandId || !changes.length) {
+    res.status(400).json({ error: '바꿀 것이 없어요.' });
+    return;
+  }
+  let before: AiChatbotSettings | null = null;
+  let settings: AiChatbotSettings | null = null;
+  await prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    before = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
+    const cur = before.brands[brandId] ?? DEFAULT_AI_CHATBOT_BRAND;
+    settings = sanitizeAiChatbotSettings({ ...before, brands: { ...before.brands, [brandId]: applyAiChatbotChanges(cur, changes) } });
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...((t?.config ?? {}) as Record<string, unknown>), [KEY]: settings } as Prisma.InputJsonValue } });
+  });
+  if (!settings) {
+    res.status(500).json({ error: '저장하지 못했어요.' });
+    return;
+  }
+  await writeLearnLog(req, tenantId, before, settings, (req.body?.learn ?? {}) as { source?: unknown; instruction?: unknown });
+  broadcastJsonToStaff({ type: 'aibot:settings' }, tenantId);
   res.json({ settings, canEdit: true });
 });
 

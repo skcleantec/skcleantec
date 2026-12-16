@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { getToken } from '../../../stores/auth';
 import { toast } from '../../../components/ui/Toast';
 import { LearnedBoard, type LearnedRow } from '../../../components/learned/LearnedBoard';
-import { AI_CHATBOT_RULE_KIND_LABEL, aiChatbotExtraAmountText, applyAiChatbotChanges, describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
+import { AI_CHATBOT_RULE_KIND_LABEL, aiChatbotExtraAmountText, describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
 import { fetchAiBotLearnLog, teachAiBot, type AiBotLearnLog } from '../../../api/aiChatbot';
 import { CARD, type AiBotCtx } from './aiBotShared';
 
@@ -16,7 +16,7 @@ function won(n: number): string {
  * 표의 줄을 누르면 팝업에서 「이렇게 바꿔 줘」로 고치고, 그 항목이 바뀌어 온 기록을 본다.
  */
 export function AiBotLearned({ ctx }: { ctx: AiBotCtx }) {
-  const { brand, brandId, brandName, canEdit, saveBrand } = ctx;
+  const { brand, brandId, brandName, canEdit, applyChanges } = ctx;
   const [logs, setLogs] = useState<AiBotLearnLog[]>([]);
 
   const reload = useCallback(async () => {
@@ -62,7 +62,7 @@ export function AiBotLearned({ ctx }: { ctx: AiBotCtx }) {
           const r = await teachAiBot(t, brandId, [{ role: 'user', text: ask }]);
           return { reply: r.reply, changes: r.changes.map((c) => describeAiChatbotChange(c, brand)), payload: r.changes };
         }}
-        apply={(row, changes, instruction) => saveBrand(applyAiChatbotChanges(brand, changes), '고친 내용을 적용했어요.', { source: '학습 내용', instruction: `${row.name}${row.amount ? ` ${row.amount}` : ''} → ${instruction}` })}
+        apply={(row, changes, instruction) => applyChanges(changes, '고친 내용을 적용했어요.', { source: '학습 내용', instruction: `${row.name}${row.amount ? ` ${row.amount}` : ''} → ${instruction}` })}
         footer={
           <p className="text-fluid-2xs text-slate-500">
             CRM 견적 봇(AI 견적)이 배운 내용은{' '}
