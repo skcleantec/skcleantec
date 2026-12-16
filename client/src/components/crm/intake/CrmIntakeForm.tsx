@@ -2,6 +2,7 @@ import { CrmAreaCalcButton } from '../CrmAreaCalcButton';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { getToken } from '../../../stores/auth';
+import { CrmDateAvailabilityHint } from './CrmDateAvailabilityHint';
 import { ORDER_FOLLOWUP_STATUS_LABEL } from '../../../constants/orderFollowupStatus';
 import { INQUIRY_STATUS_LABELS } from '../../inquiries/inquiriesUiParts';
 import type { TelecrmConsultationQuotePayload } from '@shared/telecrmConsultationQuote';
@@ -941,6 +942,11 @@ export function CrmIntakeForm({
               disabled={saving}
             />
           </label>
+          <CrmDateAvailabilityHint
+            ymd={preferredMoveInCleanYmd.trim()}
+            onPickDate={setPreferredMoveInCleanYmd}
+            disabled={saving}
+          />
           <CrmRequestMemoField
             value={requestMemo}
             onChange={setRequestMemo}
