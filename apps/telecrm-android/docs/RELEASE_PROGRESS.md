@@ -11,8 +11,8 @@
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 75 |
-| **최신 versionName** | `0.9.35-internal` |
+| **최신 versionCode** | 76 (Play AAB) · sideload는 75 유지 |
+| **최신 versionName** | `0.9.36-internal` (Play) · sideload `0.9.35-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
 | **Play 내부 테스트** | **v57 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
@@ -52,9 +52,23 @@
 
 ## 버전 로그 (최신 → 과거)
 
+### v76 · `0.9.36-internal` — 2026-12-16
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.36-internal-76.aab` |
+| **SHA256** | `859b53af27a782c1f895b89605717aca1510b82b56df7dd91733f431e7cd64da` |
+| **mapping** | `dist/telecrm-play-0.9.36-internal-76-mapping.txt` |
+| **Git** | staging — 마케터 앱 0.9.36(76): Play 업로드용 AAB (0.9.35와 같은 코드) |
+| **변경 요약** | 0.9.35와 동일 코드, Play 번들 번호만 올림 |
+| **서버/CRM** | 설치용 APK·GitHub Release·Railway `TELECRM_APP_*` 변경 없음. 설치 페이지는 0.9.35(75) |
+| **검증** | AAB 매니페스트에 `FOREGROUND_SERVICE_REMOTE_MESSAGING` 있음 · `FOREGROUND_SERVICE_DATA_SYNC` 없음 · R8 minify 유지 |
+| **메모** | Play 0.9.35(75)는 번들 추가가 없어 거절됨. 75번은 재사용 불가 |
+
 ### v75 · `0.9.35-internal` — 2026-12-16
 
-잠금화면 PC 통화 수신 안정화(원격 메시지 서비스·배터리 설정 경고·타임아웃 복구) + 견적·내 문구 문자로 보내기 보강. sideload APK SHA256 `177dcbd0a46b77972e951d8536c6e5d9d3db9b40339ee79977a97252126b98c0` · Release `telecrm-v0.9.35-internal` · Railway `TELECRM_APP_*` staging+production.
+잠금화면 PC 통화 수신 안정화(원격 메시지 서비스·배터리 설정 경고·타임아웃 복구) + 견적·내 문구 문자로 보내기 보강. sideload APK SHA256 `177dcbd0a46b77972e951d8536c6e5d9d3db9b40339ee79977a97252126b98c0` · Play 테스트용 AAB `dist/telecrm-play-0.9.35-internal-75.aab` SHA256 `9e555934fe909d470cfc5046d2e58c033120f445001dbe4c6f7180e2a1f2c081` · mapping `dist/telecrm-play-0.9.35-internal-75-mapping.txt` · Play Console 업로드는 별도 · Release `telecrm-v0.9.35-internal` · Railway `TELECRM_APP_*` staging+production.
 
 ### v57 · `0.9.17-internal` — 2026-12-04
 
