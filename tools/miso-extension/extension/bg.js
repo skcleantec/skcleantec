@@ -263,6 +263,8 @@ async function fetchImage(args) {
 
 async function handle(msg) {
   const version = chrome.runtime.getManifest().version;
+  // 방을 열거나 글을 보내는 등 「일하는 중」 표시 — 그동안에는 스스로 다시 읽지 않는다
+  if (!['ping', 'status', 'list', 'listSnapshot', 'setRole', 'updateStatus'].includes(msg.cmd)) lastWorkAt = Date.now();
   switch (msg.cmd) {
     case 'ping': {
       const tab = await findMisoTab();
@@ -577,12 +579,26 @@ async function setUpdate(latest) {
 chrome.runtime.onUpdateAvailable.addListener((details) => {
   void setUpdate(details && details.version);
 });
+// AI 상담봇 전용 컴퓨터에는 「업데이트」를 눌러 줄 사람이 없다 — 새 판이 폴더에 받아져 있고, 상담봇이 이 창을 쓰는 중이며(cbBotRole),
+// 방을 열거나 글을 보내는 일이 30초 넘게 없을 때 스스로 다시 읽는다. 사람이 쓰는 PC(상담봇 표시 없음)는 지금처럼 「업데이트」를 눌러야 바뀐다.
+let lastWorkAt = 0;
+let autoApplying = false;
+async function autoApplyOnBotPc(diskVersion) {
+  if (autoApplying || !diskVersion || chrome.runtime.getManifest().update_url) return;
+  if (verNum(diskVersion) <= verNum(chrome.runtime.getManifest().version)) return;
+  if (Date.now() - lastWorkAt < 30000) return;
+  const v = await chrome.storage.local.get('cbBotRole');
+  if (!v.cbBotRole || Date.now() - (Number(v.cbBotRole.at) || 0) > 3 * 60 * 1000) return;
+  autoApplying = true;
+  setTimeout(() => chrome.runtime.reload(), 150);
+}
 async function checkFolderVersion() {
   if (chrome.runtime.getManifest().update_url) return; // 스토어 확장
   try {
     const res = await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' });
     const m = await res.json();
     await setUpdate(m && m.version);
+    await autoApplyOnBotPc(m && m.version);
   } catch (e) {
     /* ignore */
   }
@@ -1023,9 +1039,9 @@ async function checkRemote() {
         const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) continue;
         const b = await res.json();
+        // 여러 곳 가운데 가장 높은 판을 쓴다 — 오토봇 서버가 새 판을 몇십 분 늦게 알려 줄 때가 있다
         if (b && typeof b.version === 'string' && typeof b.zip === 'string' && /^[0-9a-f]{64}$/i.test(String(b.sha256 || ''))) {
-          j = b;
-          break;
+          if (!j || verNum(b.version) > verNum(j.version)) j = b;
         }
       } catch (e) {
         /* 다음 곳 */
