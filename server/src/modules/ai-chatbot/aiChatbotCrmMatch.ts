@@ -4,6 +4,7 @@ import { prisma } from '../../lib/prisma.js';
  * 상담봇 채팅방 ↔ 서비스접수·부재보류 맞추기.
  * 채팅방 고객 이름(숨고 닉네임)과 같은 브랜드의 접수·부재보류 닉네임(또는 고객명)이 같으면 같은 고객으로 본다.
  * 채팅방 지역(meta)과 접수 주소가 둘 다 있는데 시·구가 하나도 겹치지 않으면 「비슷한 고객」(weak)으로만 본다.
+ * 시기도 맞아야 한다 — 채팅 시작 2주 전 이후의 기록이거나 청소일이 아직 안 지난 기록만(흔한 이름의 옛 고객과 섞이지 않게).
  * 채팅방은 전화번호를 가려 저장하므로 전화번호로는 맞추지 않는다.
  */
 export type RoomCrmMatch = {
@@ -70,7 +71,7 @@ const LOOKBACK_MS = 120 * 24 * 3600_000;
 /** 여러 방을 한 번에 맞춘다 — 키: 방 id */
 export async function matchRoomsToCrm(
   tenantId: string,
-  rooms: { id: string; operatingCompanyId: string | null; customerLabel: string; meta: string | null }[],
+  rooms: { id: string; operatingCompanyId: string | null; customerLabel: string; meta: string | null; createdAt?: Date | null }[],
 ): Promise<Map<string, RoomCrmMatch>> {
   const out = new Map<string, RoomCrmMatch>();
   const named = rooms.filter((r) => r.operatingCompanyId && norm(r.customerLabel).length >= 2 && r.customerLabel !== '고객');
@@ -91,11 +92,16 @@ export async function matchRoomsToCrm(
       take: 600,
     }),
   ]);
+  const today = ymd(new Date()) ?? '';
   for (const r of named) {
     const key = norm(r.customerLabel);
     const same = (n: string | null, c: string | null) => norm(n) === key || norm(c) === key;
+    // 같은 이름이라도 시기가 맞아야 같은 고객 — 이 채팅이 시작되기 2주 전 이후에 만든 접수, 또는 청소일이 아직 안 지난 접수만
+    const since = (r.createdAt ?? new Date()).getTime() - 14 * 24 * 3600_000;
+    const inqFresh = (i: { createdAt: Date; preferredDate: Date | null }) => i.createdAt.getTime() >= since || (ymd(i.preferredDate) ?? '') >= today;
+    const fuFresh = (f: { updatedAt: Date; preferredMoveInCleaningDate: string | null }) => f.updatedAt.getTime() >= since || (f.preferredMoveInCleaningDate ?? '') >= today;
     // 접수가 있으면 접수가 먼저(더 나아간 단계), 없으면 부재보류
-    const inq = inqs.filter((i) => i.operatingCompanyId === r.operatingCompanyId && same(i.nickname, i.customerName));
+    const inq = inqs.filter((i) => i.operatingCompanyId === r.operatingCompanyId && same(i.nickname, i.customerName) && inqFresh(i));
     const strongInq = inq.find((i) => placeOk(r.meta, i.address));
     const pickInq = strongInq ?? inq[0];
     if (pickInq) {
@@ -114,7 +120,7 @@ export async function matchRoomsToCrm(
       });
       continue;
     }
-    const fu = fus.filter((f) => f.operatingCompanyId === r.operatingCompanyId && same(f.nickname, f.customerName));
+    const fu = fus.filter((f) => f.operatingCompanyId === r.operatingCompanyId && same(f.nickname, f.customerName) && fuFresh(f));
     const strongFu = fu.find((f) => placeOk(r.meta, f.address));
     const pickFu = strongFu ?? fu[0];
     if (pickFu) {

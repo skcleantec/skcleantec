@@ -990,9 +990,9 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     }
   }
   // 고객이 요청서에 적은 내용 — 이미 적힌 것(평수 등)을 다시 묻지 않게 알려 준다(이름·연락처는 가린다)
-  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { id: true, requestInfo: true, customerLabel: true, meta: true, operatingCompanyId: true } });
+  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { id: true, requestInfo: true, customerLabel: true, meta: true, operatingCompanyId: true, createdAt: true } });
   // 서비스접수·부재보류에 같은 고객이 있으면 봇에게 알려 준다(예약된 고객에게 견적을 처음부터 다시 안내하지 않게)
-  const crm = roomInfo ? (await matchRoomsToCrm(tenantId, [{ id: roomInfo.id, operatingCompanyId: roomInfo.operatingCompanyId ?? brandId, customerLabel: roomInfo.customerLabel || nameToHide || '고객', meta: roomInfo.meta }]).catch(() => new Map())).get(roomInfo.id) : undefined;
+  const crm = roomInfo ? (await matchRoomsToCrm(tenantId, [{ id: roomInfo.id, operatingCompanyId: roomInfo.operatingCompanyId ?? brandId, customerLabel: roomInfo.customerLabel || nameToHide || '고객', meta: roomInfo.meta, createdAt: roomInfo.createdAt }]).catch(() => new Map())).get(roomInfo.id) : undefined;
   const crmNote = crm && !crm.weak ? `\n\n## 우리 업체 기록 (서비스접수·부재보류)\n- ${crm.botNote}\n- 이 기록은 고객에게 「기록을 봤다」고 말하지 않는다. 자연스럽게 그 상황에 맞춰 답한다.` : '';
   let reqInfo = maskPhones(roomInfo?.requestInfo ?? '').trim();
   if (nameToHide.length >= 2) reqInfo = reqInfo.split(nameToHide).join('○○');
