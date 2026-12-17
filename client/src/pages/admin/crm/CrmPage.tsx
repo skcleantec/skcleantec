@@ -3763,7 +3763,7 @@ export function CrmPage() {
             ) : undefined
           }
           header={
-            <header ref={setCrmHeaderEl} data-crm-app-header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-white/10 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-3 py-2.5 text-white shadow-lg sm:gap-x-3 sm:px-4 sm:py-3 lg:flex-nowrap">
+            <header ref={setCrmHeaderEl} data-crm-app-header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-white/10 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-3 py-2.5 text-white shadow-lg sm:gap-x-3 sm:px-4 sm:py-3 md:flex-nowrap">
               <div data-crm-header-brand className="flex min-w-0 shrink-0 items-center gap-3 sm:gap-3.5">
                 <span
                   className="inline-flex h-9 w-9 shrink-0 select-none items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 shadow-md shadow-indigo-900/40 pointer-events-none"
@@ -3798,7 +3798,7 @@ export function CrmPage() {
                 onOpenHotFollowups={openHotFollowups}
                 onOpenQuickSchedule={handleOpenQuickSchedule}
               />
-              <div data-crm-header-actions className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 lg:ml-0 lg:flex-nowrap">
+              <div data-crm-header-actions className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 md:ml-0 md:flex-nowrap">
                 {/* 휴대폰 마케터 앱 연결 상태 — 앱 안에서 연 CRM에서는 숨김 */}
                 <CrmAppConnectBadge hidden={isMobileApp} />
                 {isMobileApp ? (
