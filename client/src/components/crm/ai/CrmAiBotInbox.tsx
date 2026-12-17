@@ -49,6 +49,8 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
   const [allowed, setAllowed] = useState(false);
   const [me, setMe] = useState<string | null>(null);
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
+  // 처음 한 번 불러오기 전에는 알리지 않는다(열자마자 전부 「새로」로 뜨지 않게)
+  const [loaded, setLoaded] = useState(false);
   const seen = useRef<Set<string> | null>(null);
   /** 새 대화 알림 — 팝업 대신 위쪽 띠로 잠깐 보였다 들어간다(상담 중인 화면을 가리지 않게) */
   const [notice, setNotice] = useState<{ text: string; roomId: string | null; at: number } | null>(null);
@@ -76,6 +78,7 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
     try {
       const r = await fetchAiBotRooms(t);
       setRooms(r.items);
+      setLoaded(true);
     } catch {
       /* 잠깐 못 불러오면 다음에 다시 — CRM 일을 방해하지 않게 조용히 */
     }
@@ -99,9 +102,9 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
 
   // 사람이 볼 대화가 새로 생기면 알린다(처음 불러올 때는 조용히)
   useEffect(() => {
-    if (!allowed || !notify) return;
+    if (!allowed || !loaded) return;
     const key = (r: AiBotRoomCard) => `${r.id}|${r.state}|${r.lastCustomerAt ?? ''}`;
-    if (seen.current) {
+    if (seen.current && notify) {
       const fresh = needs.filter((r) => !seen.current!.has(key(r)));
       if (fresh.length === 1) {
         const r = fresh[0];
@@ -111,7 +114,7 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
       }
     }
     seen.current = new Set(needs.map(key));
-  }, [needs, allowed, notify]);
+  }, [needs, allowed, notify, loaded]);
 
   return { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice: () => setNotice(null) };
 }
