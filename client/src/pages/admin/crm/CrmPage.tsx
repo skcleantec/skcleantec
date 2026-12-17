@@ -46,6 +46,7 @@ import {
 } from '../../../components/crm/memo/CrmSharedMemo';
 import { CrmSoomgoDrawer } from '../../../components/crm/soomgo/CrmSoomgoDrawer';
 import { CrmSoomgoStaleCleanupModal } from '../../../components/crm/soomgo/CrmSoomgoStaleCleanupModal';
+import { CrmCustomerFetchPanel, CrmIconCustomerFetch, useCrmCustomerFetch } from '../../../components/crm/fetch/CrmCustomerFetchPanel';
 import { CrmSoomgoAlertDrawer, CrmIconBell } from '../../../components/crm/soomgo/CrmSoomgoAlertDrawer';
 import { CrmMisoAlertDrawer } from '../../../components/crm/miso/CrmMisoAlertDrawer';
 import { formatSoomgoInboxCustomerName, isSoomgoCustomerWrittenAlert } from '../../../utils/crmSoomgoChatInbox';
@@ -435,6 +436,9 @@ export function CrmPage() {
   const [misoDrawerOpen, setMisoDrawerOpen] = useState(false);
   const [soomgoAlertDrawerOpen, setSoomgoAlertDrawerOpen] = useState(false);
   const [soomgoStaleCleanupOpen, setSoomgoStaleCleanupOpen] = useState(false);
+  /** 왼쪽 메뉴 「고객 갖고오기」 — 숨고 목록을 훑어 뽑아 둔 접촉 대상 */
+  const [customerFetchOpen, setCustomerFetchOpen] = useState(false);
+  const customerFetch = useCrmCustomerFetch(activeOperatingCompanyId ?? null, !isMobileApp && soomgoPlatformEnabled);
   const [soomgoStaleCleanupRunning, setSoomgoStaleCleanupRunning] = useState(false);
   const [soomgoInboxItems, setSoomgoInboxItems] = useState<CrmSoomgoInboxItem[]>([]);
   const [soomgoInboxRefreshing, setSoomgoInboxRefreshing] = useState(false);
@@ -2734,6 +2738,21 @@ export function CrmPage() {
     [handleDismissSoomgoInbox, handleRefreshSoomgoInbox, openChatRoomAndExtract, soomgoWebMode, showDispatchNotice],
   );
 
+  /** 고객 갖고오기 목록에서 「열기」 — 방을 열고 접수란에 불러온다(알림함 정리는 건드리지 않음) */
+  const handleOpenSoomgoChatFromFetch = useCallback(
+    (chatId: string) => {
+      void (async () => {
+        if (soomgoWebMode) {
+          const r = await soomgoExtRequest('openRoom', { chatId }, 45000);
+          if (!r.ok) showDispatchNotice(r.error ?? '숨고 채팅방을 열지 못했습니다.');
+          return;
+        }
+        await openChatRoomAndExtract(chatId);
+      })();
+    },
+    [openChatRoomAndExtract, soomgoWebMode, showDispatchNotice],
+  );
+
   // 숨고 모드와 미소 모드는 하나만 — 한쪽을 켜면 다른 쪽 바·메뉴는 숨긴다
   const handleToggleSoomgoBar = useCallback(() => {
     const next = !soomgoBarOpen;
@@ -3975,6 +3994,14 @@ export function CrmPage() {
                   ...(soomgoPlatformEnabled && !misoModeOn
                     ? [
                         {
+                          id: 'customer-fetch',
+                          label: '고객 갖고오기',
+                          icon: <CrmIconCustomerFetch />,
+                          active: customerFetchOpen,
+                          badgeCount: customerFetch.todoCount,
+                          onClick: () => setCustomerFetchOpen((v) => !v),
+                        },
+                        {
                           id: 'soomgo-call',
                           label: '숨고 안심번호',
                           icon: <CrmIconPhone />,
@@ -4426,6 +4453,15 @@ export function CrmPage() {
                         }
                       : undefined
                   }
+                />
+                <CrmCustomerFetchPanel
+                  open={customerFetchOpen}
+                  onClose={() => setCustomerFetchOpen(false)}
+                  store={customerFetch}
+                  operatingCompanyId={activeOperatingCompanyId ?? null}
+                  brandName={workBrandActive?.displayName ?? null}
+                  canScan={soomgoWebMode}
+                  onOpenChat={handleOpenSoomgoChatFromFetch}
                 />
                 <CrmSoomgoStaleCleanupModal
                   open={soomgoStaleCleanupOpen}

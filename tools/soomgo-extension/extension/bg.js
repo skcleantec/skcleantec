@@ -983,9 +983,15 @@ function learnRowsInPage(max) {
       preview = ln;
       break;
     }
+    // 목록에 보이는 마지막 대화 시각(오전 10:51 · 어제 · 12월 3일 …)
+    var timeText = null;
+    for (var k4 = 0; k4 < lines.length; k4++) {
+      if (/^(오전|오후)\s?\d|^어제$|^\d{1,2}월\s?\d|^\d{4}\.|^\d+(분|시간|일) 전$|^방금/.test(lines[k4]) && lines[k4].length < 16) { timeText = lines[k4]; break; }
+    }
     out.push({
       chatId: m[1],
       customerName: name,
+      timeText: timeText,
       unreadCount: unread,
       hiredMe: txt.indexOf('내 고용') >= 0,
       hiredOther: txt.indexOf('다른 고수를 고용함') >= 0,
