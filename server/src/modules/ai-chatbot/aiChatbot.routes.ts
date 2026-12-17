@@ -1368,13 +1368,25 @@ async function appendOurMessages(tenantId: string, channel: string, chatId: stri
   await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { messages: [...cur, ...add].slice(-60) as unknown as Prisma.InputJsonValue, lastOurAt: new Date() } });
 }
 
-function roomState(room: { humanTakeover: boolean; lastOurAt: Date | null; lastCustomerAt: Date | null }, hasPending: boolean): 'wait' | 'human' | 'bot' | 'idle' {
+type RoomState = 'wait' | 'human' | 'turn' | 'bot' | 'marketer' | 'idle';
+/** 우리 쪽 마지막 답을 누가 보냈는지 — 봇(초안·서식) / 사람(직접 씀·내 문구·사진·CRM·숨고에서 직접) */
+type LastBy = { who: 'bot' | 'person'; name: string | null; how: string | null };
+const BOT_KINDS = new Set(['bot', 'botEdit', 'form']);
+/**
+ * 관제 카드 상태
+ * - human 마케터가 맡음(봇이 손 뗌) · wait 봇 초안·넘김 확인 기다림
+ * - turn 고객이 마지막으로 말했고 아직 아무도 답 안 함
+ * - bot / marketer 우리가 답한 지 10분 안 — 마지막 답을 봇이 보냈는지 사람이 보냈는지
+ * - idle 우리가 답하고 10분이 지나 고객 답을 기다림
+ */
+function roomState(room: { humanTakeover: boolean; lastOurAt: Date | null; lastCustomerAt: Date | null }, hasPending: boolean, lastBy: LastBy | null): RoomState {
   if (room.humanTakeover) return 'human';
   if (hasPending) return 'wait';
   const our = room.lastOurAt?.getTime() ?? 0;
   const cus = room.lastCustomerAt?.getTime() ?? 0;
-  // 우리가 답하고 10분이 지나면 「고객 답 기다림」, 그 전에는 「응대 중」
-  return our >= cus && Date.now() - our > 10 * 60 * 1000 ? 'idle' : 'bot';
+  if (cus > our) return 'turn';
+  if (Date.now() - our > 10 * 60 * 1000) return 'idle';
+  return lastBy?.who === 'bot' ? 'bot' : 'marketer';
 }
 
 /** 봇을 돌리는 PC 가 방의 대화를 올린다 → 방을 갱신하고, 답할 차례면 초안을 쓴다 */
@@ -1837,12 +1849,32 @@ router.get('/rooms', async (req, res) => {
     orderBy: { createdAt: 'desc' },
     select: DRAFT_SELECT,
   });
+  // 우리 쪽 마지막 답을 누가 보냈는지 찾으려고 보낸 기록을 함께 읽는다
+  const logs = rooms.length
+    ? await prisma.chatSentLog.findMany({
+        where: { tenantId, chatId: { in: rooms.map((r) => r.chatId) } },
+        orderBy: { createdAt: 'desc' },
+        take: 3000,
+        select: { channel: true, chatId: true, userName: true, kind: true, text: true },
+      })
+    : [];
+  const lastByOf = (channel: string, chatId: string, text: string): LastBy => {
+    const t = squash(text);
+    const head = t.slice(0, 40);
+    const hit =
+      logs.find((l) => l.channel === channel && l.chatId === chatId && squash(l.text) === t) ??
+      (head.length >= 12 ? logs.find((l) => l.channel === channel && l.chatId === chatId && squash(l.text).startsWith(head)) : undefined);
+    // 기록이 없으면 숨고·미소 창에서 사람이 바로 보낸 글
+    if (!hit) return { who: 'person', name: null, how: null };
+    return { who: BOT_KINDS.has(hit.kind) ? 'bot' : 'person', name: hit.userName || null, how: hit.kind };
+  };
   const items = rooms.map((r) => {
     const msgs = Array.isArray(r.messages) ? (r.messages as unknown as BotTurn[]) : [];
     const draft = drafts.find((d) => d.chatId === r.chatId && d.channel === r.channel && d.status === 'PENDING') ?? null;
     const sending = drafts.some((d) => d.chatId === r.chatId && d.channel === r.channel && d.status === 'APPROVED');
     const lastC = [...msgs].reverse().find((m) => m.from === 'c');
     const lastP = [...msgs].reverse().find((m) => m.from === 'p');
+    const lastBy = lastP ? lastByOf(r.channel, r.chatId, lastP.text) : null;
     return {
       id: r.id,
       operatingCompanyId: r.operatingCompanyId,
@@ -1851,7 +1883,8 @@ router.get('/rooms', async (req, res) => {
       customerLabel: r.customerLabel,
       meta: r.meta,
       step: r.step,
-      state: roomState(r, Boolean(draft)),
+      state: roomState(r, Boolean(draft), lastBy),
+      lastBy,
       humanTakeover: r.humanTakeover,
       sending,
       lastCustomer: lastC?.text.slice(0, 160) ?? null,

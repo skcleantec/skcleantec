@@ -215,7 +215,10 @@ export async function reportAiBotDraftResult(token: string, id: string, ok: bool
 }
 
 // ───────────── 관제 ─────────────
-export type AiBotRoomState = 'wait' | 'human' | 'bot' | 'idle';
+/** wait 확인 기다림 · human 마케터가 맡음 · turn 답할 차례 · bot 봇 응대 중 · marketer 마케터 응대 중 · idle 고객 답 기다림 */
+export type AiBotRoomState = 'wait' | 'human' | 'turn' | 'bot' | 'marketer' | 'idle';
+/** 우리 쪽 마지막 답을 보낸 쪽 — name 이 없고 how 도 없으면 숨고·미소 창에서 바로 보낸 글 */
+export type AiBotLastBy = { who: 'bot' | 'person'; name: string | null; how: string | null };
 export type AiBotRoomCard = {
   id: string;
   operatingCompanyId: string | null;
@@ -225,6 +228,7 @@ export type AiBotRoomCard = {
   meta: string | null;
   step: number;
   state: AiBotRoomState;
+  lastBy: AiBotLastBy | null;
   humanTakeover: boolean;
   sending: boolean;
   lastCustomer: string | null;

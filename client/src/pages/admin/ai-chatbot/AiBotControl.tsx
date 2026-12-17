@@ -17,6 +17,7 @@ import {
   type AiBotRoomCard,
   type AiBotRoomDetail,
   type AiBotRoomState,
+  type AiBotLastBy,
   redraftAiBotRoom,
   syncAiBotRoom,
   type AiBotTurn,
@@ -36,10 +37,19 @@ import { requestInfoText, type AiBotHealth, type AiBotRequestInfo, type AiBotRun
 
 const STATE: Record<AiBotRoomState, { label: string; dot: string; chip: string }> = {
   wait: { label: '확인 기다림', dot: 'bg-amber-600', chip: 'bg-amber-100 text-amber-900' },
+  turn: { label: '답할 차례', dot: 'bg-rose-600', chip: 'bg-rose-100 text-rose-900' },
   bot: { label: '봇 응대 중', dot: 'bg-blue-700', chip: 'bg-blue-100 text-blue-900' },
-  human: { label: '사람이 응대', dot: 'bg-violet-600', chip: 'bg-violet-100 text-violet-900' },
+  marketer: { label: '마케터 응대 중', dot: 'bg-violet-600', chip: 'bg-violet-100 text-violet-900' },
+  human: { label: '마케터가 맡음', dot: 'bg-violet-900', chip: 'bg-violet-200 text-violet-950' },
   idle: { label: '고객 답 기다림', dot: 'bg-slate-400', chip: 'bg-slate-200 text-slate-700' },
 };
+/** 카드의 우리 말풍선 위에 붙는 한 줄 — 마지막 답을 누가 보냈는지 */
+function lastByText(b: AiBotLastBy | null, channel: string): string {
+  if (!b) return '';
+  if (b.who === 'bot') return b.how === 'botEdit' ? `봇 초안 · ${b.name || '직원'} 님이 고쳐 보냄` : '봇이 보냄';
+  if (!b.how) return `마케터 · ${channel === 'miso' ? '미소' : '숨고'}에서 직접`;
+  return `마케터 · ${b.name || '직원'}`;
+}
 const STEPS = ['견적', '예약', '입금', '발주서'];
 /** 채널 이름표 — 색으로 바로 구분 */
 const CHANNEL: Record<string, { label: string; cls: string }> = {
@@ -150,14 +160,11 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   };
 
   const scoped = useMemo(() => rooms.filter((r) => (channel === 'all' || r.channel === channel) && (brandFilter === 'all' || r.operatingCompanyId === brandFilter)), [rooms, channel, brandFilter]);
-  const order: AiBotRoomState[] = ['wait', 'human', 'bot', 'idle'];
+  const order: AiBotRoomState[] = ['wait', 'turn', 'human', 'marketer', 'bot', 'idle'];
   const shown = scoped.filter((r) => filter === 'all' || r.state === filter).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
   const counts: [AiBotRoomState | 'all', string, string][] = [
     ['all', '전체', 'bg-slate-900'],
-    ['wait', '확인 기다림', 'bg-amber-600'],
-    ['bot', '봇 응대 중', 'bg-blue-700'],
-    ['human', '사람이 응대', 'bg-violet-600'],
-    ['idle', '고객 답 기다림', 'bg-slate-400'],
+    ...order.map((k) => [k, STATE[k].label, STATE[k].dot] as [AiBotRoomState, string, string]),
   ];
   const ext = soomgoExtensionVersion();
   // 수집 상태 한 줄(점 + 글자)
@@ -234,7 +241,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
       {running && health ? <HealthBar health={health} onBackToList={() => void soomgoExtRequest('backToList', null, 30000)} /> : null}
 
-      <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
         {counts.map(([k, label, dot]) => (
           <button
             key={k}
@@ -266,7 +273,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
             const bt = brandTag(r.operatingCompanyId);
             const quietMs = r.lastOurAt && (!r.lastCustomerAt || r.lastOurAt >= r.lastCustomerAt) ? Date.now() - new Date(r.lastCustomerAt ?? r.lastOurAt).getTime() : 0;
             const time = r.state === 'wait' && r.draft ? `${ago(r.draft.createdAt)} 기다림` : r.state === 'idle' ? `답 없음 ${ago(r.lastCustomerAt ?? r.lastOurAt)}` : ago(r.lastOurAt && r.lastCustomerAt ? (r.lastOurAt > r.lastCustomerAt ? r.lastOurAt : r.lastCustomerAt) : (r.lastCustomerAt ?? r.lastOurAt));
-            const urgent = r.state === 'wait' || quietMs > 2 * 3600 * 1000;
+            const urgent = r.state === 'wait' || r.state === 'turn' || quietMs > 2 * 3600 * 1000;
+            const byLine = r.draft ? '' : lastByText(r.lastBy, r.channel);
             const botLine = r.draft ? (r.draft.handoffReason ? `사람에게 넘김: ${r.draft.handoffReason}` : `초안: ${r.draft.draftText}`) : r.lastOur;
             return (
               <button
@@ -290,15 +298,19 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                 </span>
                 <span className="flex min-h-[84px] flex-col gap-1.5">
                   {r.lastCustomer ? <span className="line-clamp-2 max-w-[88%] self-start rounded-xl bg-slate-100 px-2.5 py-1.5 text-fluid-xs leading-relaxed text-slate-900">{r.lastCustomer}</span> : null}
-                  {botLine ? (
-                    <span
-                      className={`line-clamp-2 max-w-[88%] self-end rounded-xl px-2.5 py-1.5 text-fluid-xs leading-relaxed ${
-                        r.state === 'wait' ? 'bg-white text-slate-900 ring-1 ring-inset ring-amber-500' : r.state === 'human' ? 'bg-violet-800 text-white' : 'bg-slate-900 text-white'
-                      }`}
-                    >
-                      {botLine}
+                  {botLine && r.state !== 'turn' ? (
+                    <span className="flex max-w-[88%] flex-col items-end gap-0.5 self-end">
+                      {byLine ? <span className={`text-fluid-2xs font-bold ${r.lastBy?.who === 'bot' ? 'text-blue-800' : 'text-violet-800'}`}>{byLine}</span> : null}
+                      <span
+                        className={`line-clamp-2 rounded-xl px-2.5 py-1.5 text-fluid-xs leading-relaxed ${
+                          r.state === 'wait' ? 'bg-white text-slate-900 ring-1 ring-inset ring-amber-500' : r.lastBy?.who === 'person' ? 'bg-violet-800 text-white' : 'bg-slate-900 text-white'
+                        }`}
+                      >
+                        {botLine}
+                      </span>
                     </span>
                   ) : null}
+                  {r.state === 'turn' ? <span className="self-end text-fluid-2xs font-bold text-rose-700">아직 아무도 답하지 않았어요</span> : null}
                 </span>
                 <span className="flex flex-col gap-1.5">
                   <span aria-hidden className="grid grid-cols-4 gap-1">
