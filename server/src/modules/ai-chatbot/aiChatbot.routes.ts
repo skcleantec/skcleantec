@@ -9,7 +9,7 @@ import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
@@ -896,6 +896,9 @@ router.post('/teach', async (req, res) => {
  * 상담사 답에서 응대 규칙 후보 찾기 — 봇 초안과 상담사가 실제로 보낸 답이 다른 건을 모아,
  * 되풀이되는 차이를 「봇이 앞으로 지킬 규칙」 후보로 뽑는다. 적용은 사람이 하나씩 고른다(이 부름은 아무것도 바꾸지 않는다).
  */
+/** 규칙 후보 찾기는 1~2분 걸린다 — 뒤에서 돌리고 화면은 몇 초마다 묻는다(서버 응답 시간 제한에 걸리지 않게) */
+type SuggestJob = { tenantId: string; at: number; done: boolean; result?: unknown; error?: string };
+const suggestJobs = new Map<string, SuggestJob>();
 router.post('/rules/suggest', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
@@ -908,6 +911,35 @@ router.post('/rules/suggest', async (req, res) => {
     res.status(400).json({ error: '브랜드를 골라 주세요.' });
     return;
   }
+  for (const [k, j] of suggestJobs) if (Date.now() - j.at > 30 * 60_000) suggestJobs.delete(k);
+  const jobId = randomUUID();
+  const job: SuggestJob = { tenantId, at: Date.now(), done: false };
+  suggestJobs.set(jobId, job);
+  void suggestRules(tenantId, brandId)
+    .then((r) => Object.assign(job, { done: true, result: r }))
+    .catch((e) => Object.assign(job, { done: true, error: e instanceof Error ? e.message : '분석하지 못했어요.' }));
+  res.json({ jobId });
+});
+router.get('/rules/suggest/:jobId', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const job = suggestJobs.get(req.params.jobId);
+  if (!job || job.tenantId !== tenantId) {
+    res.status(404).json({ error: '찾는 일이 없어요. 다시 눌러 주세요.' });
+    return;
+  }
+  if (!job.done) {
+    res.json({ done: false, sec: Math.round((Date.now() - job.at) / 1000) });
+    return;
+  }
+  if (job.error) {
+    res.status(502).json({ error: job.error });
+    return;
+  }
+  res.json({ done: true, ...(job.result as object) });
+});
+
+async function suggestRules(tenantId: string, brandId: string): Promise<{ items: unknown[]; pairs: number; note?: string }> {
   const since = new Date(Date.now() - 45 * 24 * 3600_000);
   const rows = await prisma.aiChatbotDraft.findMany({
     where: {
@@ -925,11 +957,8 @@ router.post('/rules/suggest', async (req, res) => {
   const pairs = rows
     .map((r) => ({ c: r.customerMessage, bot: r.draftText, human: r.status === 'PASSED' ? (r.humanReply ?? '') : (r.finalText ?? '') }))
     .filter((p) => p.human.trim() && squashT(p.human) !== squashT(p.bot))
-    .slice(0, 70);
-  if (pairs.length < 3) {
-    res.json({ items: [], pairs: pairs.length, note: '비교할 건이 아직 적어요(봇 초안과 다르게 보낸 상담사 답이 3건 이상 필요해요).' });
-    return;
-  }
+    .slice(0, 50);
+  if (pairs.length < 3) return { items: [], pairs: pairs.length, note: '비교할 건이 아직 적어요(봇 초안과 다르게 보낸 상담사 답이 3건 이상 필요해요).' };
   const { settings, brand } = await loadBotSetup(tenantId, brandId);
   const clip = (t: string, n: number) => maskPhones(squashT(t)).slice(0, n);
   const sample = pairs.map((p, i) => `#${i + 1}\n고객: ${clip(p.c, 220)}\n봇 초안: ${clip(p.bot, 320)}\n상담사 실제 답: ${clip(p.human, 320)}`).join('\n\n');
@@ -947,10 +976,7 @@ router.post('/rules/suggest', async (req, res) => {
     ...brand.rules.filter((r) => r.on).map((r) => `- ${r.title} — ${r.body.slice(0, 160)}`),
   ].join('\n');
   const ans = await callBotModel({ model: anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model, system, messages: [{ role: 'user', content: sample }], maxTokens: 3000 });
-  if (ans.error || !ans.text) {
-    res.status(502).json({ error: `분석하지 못했어요 — ${ans.error ?? '빈 답'}` });
-    return;
-  }
+  if (ans.error || !ans.text) throw new Error(`분석하지 못했어요 — ${ans.error ?? '빈 답'}`);
   let raw: unknown = [];
   const a = ans.text.indexOf('[');
   const b = ans.text.lastIndexOf(']');
@@ -975,8 +1001,8 @@ router.post('/rules/suggest', async (req, res) => {
         examples: ex.map((n) => ({ customer: clip(pairs[n - 1].c, 160), bot: clip(pairs[n - 1].bot, 220), human: clip(pairs[n - 1].human, 220) })),
       };
     });
-  res.json({ items, pairs: pairs.length });
-});
+  return { items, pairs: pairs.length };
+}
 
 // ───────────── 초안함 ─────────────
 const DRAFT_SELECT = {

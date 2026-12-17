@@ -315,8 +315,16 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
 
 /** 상담사 답에서 찾은 응대 규칙 후보 */
 export type AiBotRuleSuggestion = { title: string; body: string; why: string; count: number; examples: { customer: string; bot: string; human: string }[] };
-export async function suggestAiBotRules(token: string, operatingCompanyId: string): Promise<{ items: AiBotRuleSuggestion[]; pairs: number; note?: string }> {
-  return jsonOrThrow(await fetch(`${API}/rules/suggest`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '규칙 후보를 찾지 못했어요.');
+/** 1~2분 걸린다 — 시작한 뒤 3초마다 다 됐는지 묻는다 */
+export async function suggestAiBotRules(token: string, operatingCompanyId: string, onWait?: (sec: number) => void): Promise<{ items: AiBotRuleSuggestion[]; pairs: number; note?: string }> {
+  const { jobId } = await jsonOrThrow<{ jobId: string }>(await fetch(`${API}/rules/suggest`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '규칙 후보 찾기를 시작하지 못했어요.');
+  for (let i = 0; i < 100; i++) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const r = await jsonOrThrow<{ done: boolean; sec?: number; items?: AiBotRuleSuggestion[]; pairs?: number; note?: string }>(await fetch(`${API}/rules/suggest/${jobId}`, { headers: auth(token) }), '규칙 후보를 찾지 못했어요.');
+    if (r.done) return { items: r.items ?? [], pairs: r.pairs ?? 0, note: r.note };
+    onWait?.(r.sec ?? 0);
+  }
+  throw new Error('너무 오래 걸려요. 잠시 뒤 다시 눌러 주세요.');
 }
 
 /** 숨고 창으로 직접 보낸 것(내 문구·사진)을 관제 대화에 적어 둔다 */

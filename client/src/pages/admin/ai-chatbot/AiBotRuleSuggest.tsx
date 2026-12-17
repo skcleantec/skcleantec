@@ -19,6 +19,7 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [meta, setMeta] = useState<{ pairs: number; note?: string } | null>(null);
+  const [waited, setWaited] = useState(0);
 
   const find = async () => {
     const t = getToken();
@@ -28,7 +29,8 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
     setRows([]);
     setMeta(null);
     try {
-      const r = await suggestAiBotRules(t, brandId);
+      setWaited(0);
+      const r = await suggestAiBotRules(t, brandId, setWaited);
       setRows(r.items.map((x) => ({ ...x, state: 'idle' })));
       setMeta({ pairs: r.pairs, note: r.note });
     } catch (e) {
@@ -76,7 +78,7 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
         <Modal title={`${brandName} 규칙 후보`} onClose={() => setOpen(false)}>
           <div className="flex flex-col gap-3 py-1">
             {loading ? (
-              <p className="py-10 text-center text-fluid-sm text-slate-500">상담사 답을 견주는 중이에요… (30초쯤 걸려요)</p>
+              <p className="py-10 text-center text-fluid-sm text-slate-500">상담사 답을 견주는 중이에요… 1~2분 걸려요{waited ? ` (${waited}초)` : ''}</p>
             ) : rows.length === 0 ? (
               <p className="py-8 text-center text-fluid-sm text-slate-500">{meta?.note ?? '되풀이되는 차이를 찾지 못했어요.'}</p>
             ) : (
