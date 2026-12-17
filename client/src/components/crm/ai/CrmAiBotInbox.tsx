@@ -147,12 +147,15 @@ function InboxList({
   myContacts,
   onOpen,
   layout = 'list',
+  cols = 0,
 }: {
   mine: AiBotRoomCard[];
   needs: AiBotRoomCard[];
   myContacts: AiBotRoomCard[];
   onOpen: (id: string) => void;
   layout?: 'list' | 'grid';
+  /** 카드 보기에서 한 줄에 놓을 카드 수 — 0 이면 창 폭에 맞춰 자동 */
+  cols?: number;
 }) {
   const [tab, setTab] = useState<Tab>('needs');
   const src = tab === 'needs' ? needs : tab === 'mine' ? myContacts : mine;
@@ -181,7 +184,10 @@ function InboxList({
       {list.length === 0 ? (
         <p className="flex-1 px-4 py-10 text-center text-fluid-sm text-slate-500">{empty}</p>
       ) : layout === 'grid' ? (
-        <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-3 overflow-y-auto px-5 py-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        <ul
+          className={`grid min-h-0 flex-1 auto-rows-min gap-3 overflow-y-auto px-5 py-4 ${cols ? '' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'}`}
+          style={cols ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}
+        >
           {list.map((r) => {
             const s = STATE[r.state];
             const who = whoLine(r);
@@ -321,20 +327,105 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
   );
 }
 
-/** 새 창 — 목록만 세로로 길게. 대화를 누르면 같은 창에 대화 창이 뜬다 */
+const VIEW_KEY = 'cb_aibot_window_view';
+type WindowView = { layout: 'grid' | 'list'; cols: number };
+function readWindowView(): WindowView {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) || 'null') as Partial<WindowView> | null;
+    return { layout: v?.layout === 'list' ? 'list' : 'grid', cols: typeof v?.cols === 'number' && v.cols >= 0 && v.cols <= 8 ? v.cols : 0 };
+  } catch {
+    return { layout: 'grid', cols: 0 };
+  }
+}
+
+/** 보기 설정(톱니바퀴) — 카드/목록, 한 줄에 몇 개. 이 컴퓨터에 기억한다 */
+function WindowViewMenu({ view, onChange }: { view: WindowView; onChange: (v: WindowView) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', off);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('mousedown', off);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const pill = (on: boolean) => `rounded-lg px-2.5 py-1 text-fluid-xs ${on ? 'bg-slate-900 font-bold text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`;
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label="보기 설정"
+        title="보기 설정"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex size-8 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 ${open ? 'bg-slate-100' : ''}`}
+      >
+        <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
+      {open ? (
+        <div role="dialog" aria-label="보기 설정" className="absolute right-0 top-10 z-[700] flex w-72 flex-col gap-3 rounded-2xl bg-white p-4 shadow-xl ring-1 ring-slate-200">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-fluid-xs font-bold text-slate-700">보기 방식</span>
+            <div className="flex gap-1">
+              <button type="button" aria-pressed={view.layout === 'grid'} className={pill(view.layout === 'grid')} onClick={() => onChange({ ...view, layout: 'grid' })}>
+                카드
+              </button>
+              <button type="button" aria-pressed={view.layout === 'list'} className={pill(view.layout === 'list')} onClick={() => onChange({ ...view, layout: 'list' })}>
+                목록(촘촘하게)
+              </button>
+            </div>
+          </div>
+          {view.layout === 'grid' ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-fluid-xs font-bold text-slate-700">한 줄에 몇 개</span>
+              <div className="flex flex-wrap gap-1">
+                {[0, 2, 3, 4, 5, 6].map((n) => (
+                  <button key={n} type="button" aria-pressed={view.cols === n} className={pill(view.cols === n)} onClick={() => onChange({ ...view, cols: n })}>
+                    {n ? `${n}개` : '자동'}
+                  </button>
+                ))}
+              </div>
+              <span className="text-fluid-2xs text-slate-500">자동은 창 폭에 맞춰 바뀌어요. 이 컴퓨터에 기억해요.</span>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 새 창 — 관제처럼 크게. 대화를 누르면 같은 창에 대화 창이 뜬다 */
 export function CrmAiBotWindowPage() {
   const params = new URLSearchParams(window.location.search);
   const brandId = params.get('brand');
   const brandName = params.get('name');
   const { enabled, allowed, mine, needs, myContacts, reload } = useAiBotInbox(brandId, true);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [view, setView] = useState<WindowView>(readWindowView);
   const ctx = useWorkCtx(brandId, brandName);
   useEffect(() => {
     document.title = `상담봇 대화${brandName ? ` · ${brandName}` : ''} (${needs.length})`;
   }, [needs.length, brandName]);
+  const changeView = (v: WindowView) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+    } catch {
+      /* 기억 못 해도 지금 창에는 적용 */
+    }
+  };
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas text-slate-900" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+    <div className={`flex h-dvh flex-col text-slate-900 ${view.layout === 'grid' ? 'bg-canvas' : 'bg-white'}`} style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
       <header className="flex shrink-0 items-center gap-1.5 border-b border-slate-200 bg-white px-5 py-3">
         <h1 className="text-fluid-lg font-bold">상담봇 대화</h1>
         {brandName ? <span className="truncate text-fluid-2xs text-slate-500">{brandName}</span> : null}
@@ -342,11 +433,12 @@ export function CrmAiBotWindowPage() {
         <button type="button" onClick={() => void reload()} className="rounded-lg px-2 py-1 text-fluid-xs text-slate-700 hover:bg-slate-100">
           새로고침
         </button>
+        <WindowViewMenu view={view} onChange={changeView} />
       </header>
       {!enabled || !allowed ? (
         <p className="p-6 text-center text-fluid-sm text-slate-500">{enabled ? '관리자가 CRM 상담봇 알림을 꺼 두었어요.' : 'AI 상담봇을 쓰는 업체만 볼 수 있어요.'}</p>
       ) : (
-        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout="grid" />
+        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout={view.layout} cols={view.cols} />
       )}
       {openId ? <RoomModal id={openId} ctx={ctx} runner={NOOP_RUNNER} brandTag={() => null} claimOnOpen onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
