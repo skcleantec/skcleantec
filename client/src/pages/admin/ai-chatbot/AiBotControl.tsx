@@ -26,7 +26,7 @@ import {
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
-import { CARD, TurnBubble, type AiBotCtx } from './aiBotShared';
+import { CARD, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
@@ -139,9 +139,14 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     };
   }, [ctx.brandId]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
-  const [channel, setChannel] = useState('all');
-  const [brandFilter, setBrandFilter] = useState('all');
+  // 상태·플랫폼·브랜드 필터 — 이 컴퓨터에 기억해서 다른 방·메뉴에 다녀와도 바꿀 때까지 그대로
+  const [saved, setSaved] = usePersistentState<{ state: AiBotRoomState | 'all'; channel: string; brand: string }>('cb_aibot_f_control', { state: 'all', channel: 'all', brand: 'all' });
+  const filter = saved.state;
+  const channel = saved.channel;
+  const brandFilter = saved.brand !== 'all' && !brands.some((b) => b.id === saved.brand) ? 'all' : saved.brand;
+  const setFilter = (v: AiBotRoomState | 'all') => setSaved({ ...saved, state: v });
+  const setChannel = (v: string) => setSaved({ ...saved, channel: v });
+  const setBrandFilter = (v: string) => setSaved({ ...saved, brand: v });
   const [openId, setOpenId] = useState<string | null>(null);
 
   const brandTag = useCallback(

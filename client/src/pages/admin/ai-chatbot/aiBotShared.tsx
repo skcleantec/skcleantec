@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   AI_CHATBOT_WORK_STAGE_SHORT,
   DEFAULT_AI_CHATBOT_BRAND,
@@ -33,6 +33,39 @@ export function brandOf(settings: AiChatbotSettings, brandId: string): AiChatbot
 }
 
 export const CARD = 'rounded-2xl bg-white shadow-card';
+
+/**
+ * 이 컴퓨터에 기억하는 화면 상태(필터 등) — 다른 방에 다녀오거나 창을 닫았다 열어도 바꿀 때까지 그대로.
+ * 같은 열쇠를 쓰는 다른 창(CRM·새 창)과도 바로 맞춰진다.
+ */
+export function usePersistentState<T>(key: string, initial: T): [T, (next: T) => void] {
+  const read = (): T => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? ({ ...(initial as object), ...(JSON.parse(raw) as object) } as T) : initial;
+    } catch {
+      return initial;
+    }
+  };
+  const [v, setV] = useState<T>(read);
+  useEffect(() => {
+    const on = (e: StorageEvent) => {
+      if (e.key === key) setV(read());
+    };
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const set = (next: T) => {
+    setV(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      /* 기억 못 해도 지금 화면에는 적용 */
+    }
+  };
+  return [v, set];
+}
 export const FIELD_INPUT =
   'h-9 rounded-lg bg-field px-3 text-fluid-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
