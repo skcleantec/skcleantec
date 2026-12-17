@@ -6,7 +6,7 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { fetchAiBotRooms, fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiChatbot';
 import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
-import { RoomModal } from '../../../pages/admin/ai-chatbot/AiBotControl';
+import { CrmMatchTag, RoomModal } from '../../../pages/admin/ai-chatbot/AiBotControl';
 import type { AiBotCtx } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import type { AiBotRunner } from '../../../pages/admin/ai-chatbot/useAiBotRunner';
 
@@ -213,6 +213,8 @@ function InboxList({
                   <span className="flex min-w-0 items-baseline gap-2">
                     <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
                     <span className="truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
+                    <span className="flex-1" />
+                    <CrmMatchTag crm={r.crm} size="xs" />
                   </span>
                   {r.lastCustomer ? <span className="line-clamp-2 self-start rounded-xl bg-slate-100 px-2.5 py-1.5 text-fluid-xs leading-relaxed text-slate-900">{r.lastCustomer}</span> : null}
                   {ours && r.state !== 'turn' ? (
@@ -241,6 +243,7 @@ function InboxList({
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className={`shrink-0 rounded px-1.5 text-fluid-2xs font-bold leading-5 ${s.chip}`}>{s.label}</span>
                     <span className="truncate text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
+                    <CrmMatchTag crm={r.crm} size="xs" />
                     {r.channel !== 'soomgo' ? <span className="shrink-0 text-fluid-2xs text-slate-500">{CHANNEL[r.channel] ?? r.channel}</span> : null}
                     <span className="flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>

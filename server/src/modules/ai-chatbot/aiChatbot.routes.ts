@@ -5,6 +5,7 @@ import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
+import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
@@ -989,13 +990,16 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     }
   }
   // 고객이 요청서에 적은 내용 — 이미 적힌 것(평수 등)을 다시 묻지 않게 알려 준다(이름·연락처는 가린다)
-  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { requestInfo: true } });
+  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { id: true, requestInfo: true, customerLabel: true, meta: true, operatingCompanyId: true } });
+  // 서비스접수·부재보류에 같은 고객이 있으면 봇에게 알려 준다(예약된 고객에게 견적을 처음부터 다시 안내하지 않게)
+  const crm = roomInfo ? (await matchRoomsToCrm(tenantId, [{ id: roomInfo.id, operatingCompanyId: roomInfo.operatingCompanyId ?? brandId, customerLabel: roomInfo.customerLabel || nameToHide || '고객', meta: roomInfo.meta }]).catch(() => new Map())).get(roomInfo.id) : undefined;
+  const crmNote = crm && !crm.weak ? `\n\n## 우리 업체 기록 (서비스접수·부재보류)\n- ${crm.botNote}\n- 이 기록은 고객에게 「기록을 봤다」고 말하지 않는다. 자연스럽게 그 상황에 맞춰 답한다.` : '';
   let reqInfo = maskPhones(roomInfo?.requestInfo ?? '').trim();
   if (nameToHide.length >= 2) reqInfo = reqInfo.split(nameToHide).join('○○');
   const systemWithRequest = reqInfo
     ? `${system}\n\n## 이 고객이 견적 요청서에 이미 적은 내용\n${reqInfo}\n- 위에 적힌 것은 고객이 이미 알려 준 것이다. 다시 묻지 않고 그대로 쓴다. 평수가 적혀 있으면 「요청서에 적어 주신 ○○평 기준으로」라고 하며 바로 금액을 안내한다.`
     : `${system}\n\n## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest, brand, context, customerMessage, systemNote });
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest + crmNote, brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { text, handoffReason, forms, order, note, end } = out;
   if (!text && !forms.length) return { error: '답을 쓰지 못했어요 — 빈 답' };
@@ -1839,6 +1843,9 @@ router.post('/rooms/tick', async (req, res) => {
     }
     const due = Math.min(2, Math.floor(quiet / NUDGE_EVERY_MS));
     if (due > room.nudges && nudged < 2 && room.operatingCompanyId) {
+      // 이미 예약된(또는 취소한) 고객에게는 「답이 없으세요?」를 묻지 않는다
+      const crm = (await matchRoomsToCrm(tenantId, [room]).catch(() => new Map())).get(room.id);
+      if (crmMatchIsBooked(crm)) continue;
       const pending = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: { in: ['PENDING', 'APPROVED'] } } });
       if (pending) continue;
       const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, nudgeHours: due, channel: room.channel });
@@ -1883,7 +1890,10 @@ router.get('/rooms', async (req, res) => {
     if (!hit) return { who: 'person', name: null, how: null };
     return { who: BOT_KINDS.has(hit.kind) ? 'bot' : 'person', name: hit.userName || null, how: hit.kind };
   };
+  // 서비스접수·부재보류에 같은 고객이 있으면 상태 이름표·진행 단계를 맞춘다
+  const crmBy = await matchRoomsToCrm(tenantId, rooms).catch(() => new Map<string, Awaited<ReturnType<typeof matchRoomsToCrm>> extends Map<string, infer V> ? V : never>());
   const items = rooms.map((r) => {
+    const crm = crmBy.get(r.id) ?? null;
     const msgs = Array.isArray(r.messages) ? (r.messages as unknown as BotTurn[]) : [];
     const draft = drafts.find((d) => d.chatId === r.chatId && d.channel === r.channel && d.status === 'PENDING') ?? null;
     const sending = drafts.some((d) => d.chatId === r.chatId && d.channel === r.channel && d.status === 'APPROVED');
@@ -1897,7 +1907,8 @@ router.get('/rooms', async (req, res) => {
       chatId: r.chatId,
       customerLabel: r.customerLabel,
       meta: r.meta,
-      step: r.step,
+      step: crm?.step != null ? Math.max(r.step, crm.step) : r.step,
+      crm,
       state: roomState(r, Boolean(draft), lastBy),
       lastBy,
       takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null,
@@ -1933,8 +1944,9 @@ router.get('/rooms/:id', async (req, res) => {
     const hit = byText.get(squash(m.text));
     return hit ? { ...m, by: hit.userName || null, how: hit.kind, at: hit.at } : m;
   });
+  const crm = (await matchRoomsToCrm(tenantId, [r]).catch(() => new Map())).get(r.id);
   res.json({
-    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, step: r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
+    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
     drafts,
   });
 });

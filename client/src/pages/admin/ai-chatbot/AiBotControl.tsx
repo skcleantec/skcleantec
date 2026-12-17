@@ -19,6 +19,7 @@ import {
   type AiBotRoomDetail,
   type AiBotRoomState,
   type AiBotLastBy,
+  type AiBotCrmMatch,
   redraftAiBotRoom,
   syncAiBotRoom,
   type AiBotTurn,
@@ -61,6 +62,37 @@ const CHANNEL: Record<string, { label: string; cls: string }> = {
 };
 /** 브랜드 이름표 — 브랜드마다 다른 색(순서대로) */
 const BRAND_TONES = ['bg-blue-700 text-white', 'bg-emerald-600 text-white', 'bg-rose-600 text-white', 'bg-orange-500 text-white', 'bg-slate-700 text-white'];
+
+/** 서비스접수·부재보류에서 찾은 같은 고객 이름표 — 누르면 그 접수(또는 부재보류)를 새 탭으로 연다 */
+export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | undefined; size?: 'sm' | 'xs' }) {
+  if (!crm) return null;
+  const href = crm.kind === 'inquiry' ? `/admin/inquiries?openInquiry=${encodeURIComponent(crm.id)}` : `/admin/crm?panel=followup&followupId=${encodeURIComponent(crm.id)}`;
+  const where = crm.kind === 'inquiry' ? '서비스접수' : '부재·보류';
+  const tone = crm.weak
+    ? 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-dashed ring-slate-400'
+    : crm.kind === 'inquiry'
+      ? 'bg-emerald-100 text-emerald-900'
+      : 'bg-sky-100 text-sky-900';
+  const text = crm.weak ? `비슷한 고객 · ${where} ${crm.label}` : `${crm.kind === 'inquiry' ? '' : '부재보류 · '}${crm.label}${crm.date ? ` ${crm.date.slice(5).replace('-', '/')}` : ''}`;
+  // 카드(단추) 안에도 들어가므로 링크 대신 눌리는 글자로 — 누르면 카드가 열리지 않고 접수 화면이 새 탭으로 열린다
+  const open = (e: { stopPropagation: () => void; preventDefault: () => void }) => {
+    e.stopPropagation();
+    e.preventDefault();
+    window.open(href, '_blank', 'noopener');
+  };
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && open(e)}
+      title={crm.weak ? `이름은 같지만 지역이 달라요 — ${where}에서 확인해 보세요` : `${where}에서 찾은 같은 고객 — 눌러서 열기`}
+      className={`inline-flex shrink-0 cursor-pointer items-center rounded-lg px-1.5 py-0.5 font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${size === 'xs' ? 'text-fluid-2xs' : 'text-fluid-xs'} ${tone}`}
+    >
+      {text}
+    </span>
+  );
+}
 
 function ago(iso: string | null): string {
   if (!iso) return '';
@@ -298,6 +330,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
                   <span className="truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
+                  <span className="flex-1" />
+                  <CrmMatchTag crm={r.crm} size="xs" />
                 </span>
                 <span className="flex min-h-[84px] flex-col gap-1.5">
                   {r.lastCustomer ? <span className="line-clamp-2 max-w-[88%] self-start rounded-xl bg-slate-100 px-2.5 py-1.5 text-fluid-xs leading-relaxed text-slate-900">{r.lastCustomer}</span> : null}
@@ -667,6 +701,7 @@ export function RoomModal({
               {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
               {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
               <span className="text-fluid-xs text-slate-500">{room.meta ?? ''}</span>
+              <CrmMatchTag crm={room.crm} />
               <span className="flex-1" />
               {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
                 <>

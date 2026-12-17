@@ -224,6 +224,8 @@ export async function reportAiBotDraftResult(token: string, id: string, ok: bool
 }
 
 // ───────────── 관제 ─────────────
+/** 서비스접수·부재보류에서 찾은 같은 고객 — weak 면 지역이 달라 「비슷한 고객」으로만 본다 */
+export type AiBotCrmMatch = { kind: 'inquiry' | 'followup'; id: string; status: string; label: string; step: number | null; date: string | null; weak: boolean };
 /** wait 확인 기다림 · human 마케터가 맡음 · turn 답할 차례 · bot 봇 응대 중 · marketer 마케터 응대 중 · idle 고객 답 기다림 */
 export type AiBotRoomState = 'wait' | 'human' | 'turn' | 'bot' | 'marketer' | 'idle';
 /** 우리 쪽 마지막 답을 보낸 쪽 — name 이 없고 how 도 없으면 숨고·미소 창에서 바로 보낸 글 */
@@ -237,6 +239,7 @@ export type AiBotRoomCard = {
   meta: string | null;
   step: number;
   state: AiBotRoomState;
+  crm?: AiBotCrmMatch | null;
   lastBy: AiBotLastBy | null;
   humanTakeover: boolean;
   /** 맡은 사람 이름(맡았을 때만) — 「○○ 접촉 중」 */
@@ -259,6 +262,7 @@ export type AiBotRoomDetail = {
   meta: string | null;
   /** 고객이 견적 요청서에 적은 내용(평수·날짜·요청 사항) — 아직 못 읽었으면 null */
   requestInfo: string | null;
+  crm?: AiBotCrmMatch | null;
   step: number;
   humanTakeover: boolean;
   takeoverBy?: string | null;
