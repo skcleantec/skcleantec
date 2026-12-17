@@ -183,6 +183,7 @@ import {
 import { arrangeSoomgoBridgeLayout, setSoomgoTransport } from '../../../api/soomgoBridge';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import { useAiBotPassiveSync } from '../ai-chatbot/useAiBotPassiveSync';
+import { CrmAiBotInbox } from '../../../components/crm/ai/CrmAiBotInbox';
 import { lookupSoomgoCustomers } from '../../../api/soomgoCustomers';
 import { useCrmWorkBrand } from '../../../hooks/useCrmWorkBrand';
 import { CrmWorkBrandBar } from '../../../components/crm/workBrand/CrmWorkBrandBar';
@@ -3842,6 +3843,7 @@ export function CrmPage() {
                     미소 연동
                   </button>
                 ) : null}
+                {!isMobileApp ? <CrmAiBotInbox brandId={activeOperatingCompanyId ?? null} brandName={workBrandActive?.displayName ?? null} /> : null}
                 {canFollowupEdit ? (
                   <button
                     type="button"

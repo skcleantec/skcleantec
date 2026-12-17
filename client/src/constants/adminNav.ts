@@ -48,7 +48,7 @@ export function canShowAdminNavItem(id: AdminNavId, ctx: AdminNavContext | boole
   const d = ADMIN_NAV_DEF[id];
   if (d.adminOnly && !isAdmin && role !== 'ADMIN') return false;
 
-  // AI 상담봇: 텔레CRM 을 쓰면서 플랫폼이 켜 준 업체의 관리자만 (기능 목록을 받기 전에는 숨긴다)
+  // AI 상담봇: 텔레CRM 을 쓰면서 플랫폼이 켜 준 업체의 관리자·마케터 (기능 목록을 받기 전에는 숨긴다). 마케터에게 보일 화면은 상담봇 메뉴의 「마케터 화면 설정」
   // 텔레CRM 설정(AI 견적 학습 등): 텔레CRM 을 쓰는 업체의 관리자만 — 마케터는 CRM 창의 「설정」으로 들어간다
   // → 상단 메뉴에서는 빼고 대시보드 「텔레CRM」 상자 안 「CRM 설정」 단추로 옮겼다 (주소는 그대로)
   if (id === 'crm-settings') return false;
@@ -98,7 +98,7 @@ export const ADMIN_NAV_DEF: Record<
   /** 텔레CRM + 플랫폼에서 켠 업체의 관리자만 */
   /** 텔레CRM 을 쓰는 업체의 관리자만 */
   'crm-settings': { to: '/admin/crm/settings/quote-learning', label: 'CRM 설정', adminOnly: true },
-  'ai-chatbot': { to: '/admin/ai-chatbot', label: 'AI 상담봇', adminOnly: true },
+  'ai-chatbot': { to: '/admin/ai-chatbot', label: 'AI 상담봇' },
 };
 
 const STORAGE_ADMIN = 'sk_admin_nav_order_v1_admin';
@@ -125,6 +125,7 @@ export const DEFAULT_NON_ADMIN_NAV_ORDER: AdminNavId[] = [
   'db-marketplace',
   'advertising',
   'messages',
+  'ai-chatbot',
 ];
 
 

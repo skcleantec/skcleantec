@@ -11,6 +11,7 @@ import {
   fetchAiBotRoom,
   fetchAiBotRooms,
   patchAiBotRoom,
+  AiBotRoomTakenError,
   reportAiBotRoomSent,
   sayInAiBotRoom,
   type AiBotDraft,
@@ -288,6 +289,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                     <span aria-hidden className={`size-1.5 rounded-full ${s.dot}`} />
                     {s.label}
                   </span>
+                  {r.takeoverBy ? <span className="truncate text-fluid-2xs font-bold text-violet-800">{r.takeoverBy} 접촉 중</span> : null}
                   <span className="flex-1" />
                   <Tag cls={ch.cls}>{ch.label}</Tag>
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
@@ -361,8 +363,26 @@ function senderLabel(m: { by?: string | null; how?: string }, channel?: string):
   }
 }
 
-function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: string; ctx: AiBotCtx; runner: AiBotRunner; brandTag: (id: string | null) => { name: string; cls: string } | null; onClose: () => void; onChanged: () => Promise<void> }) {
-  const { canEdit } = ctx;
+export function RoomModal({
+  id,
+  ctx,
+  runner,
+  brandTag,
+  onClose,
+  onChanged,
+  claimOnOpen,
+}: {
+  id: string;
+  ctx: AiBotCtx;
+  runner: AiBotRunner;
+  brandTag: (id: string | null) => { name: string; cls: string } | null;
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+  /** CRM 에서 열었을 때 — 숨고·미소 창에서 방을 열면 이 방을 내가 맡은 것으로 한다(봇이 끼어들지 않게) */
+  claimOnOpen?: boolean;
+}) {
+  // 채팅방 안의 일은 마케터도 한다
+  const canEdit = ctx.canWork ?? ctx.canEdit;
   const [room, setRoom] = useState<AiBotRoomDetail | null>(null);
   const [drafts, setDrafts] = useState<AiBotDraft[]>([]);
   const [text, setText] = useState('');
@@ -551,17 +571,49 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
       setRedrafting(false);
     }
   };
+  /** 이 방을 내가 맡는다 — 다른 사람이 맡고 있으면 한 번 더 묻는다 */
+  const takeOver = async (opts: { keepDraft?: boolean; quiet?: boolean } = {}): Promise<boolean> => {
+    const t = getToken();
+    if (!t || !room) return false;
+    try {
+      await patchAiBotRoom(t, room.id, { humanTakeover: true, keepDraft: opts.keepDraft });
+      return true;
+    } catch (e) {
+      if (e instanceof AiBotRoomTakenError) {
+        if (opts.quiet) return false;
+        const ok = await confirmDialog({ title: `${e.takenBy || '다른 직원'} 님이 접촉 중이에요`, body: '이 방을 내가 맡을까요? 관제와 CRM 에 내 이름으로 바뀌어 보여요.', confirmLabel: '내가 맡기' });
+        if (!ok) return false;
+        await patchAiBotRoom(t, room.id, { humanTakeover: true, keepDraft: opts.keepDraft, force: true });
+        return true;
+      }
+      throw e;
+    }
+  };
+  const claimAfterOpen = async () => {
+    if (!claimOnOpen || !room || room.humanTakeover) return;
+    try {
+      if (await takeOver({ keepDraft: true, quiet: true })) {
+        toast.success('이 방은 내가 맡았어요. 봇은 이 방에 초안을 쓰지 않아요.');
+        await load();
+        await onChanged();
+      }
+    } catch {
+      /* 맡기를 못 해도 방은 열어 둔다 */
+    }
+  };
   const openInMiso = async () => {
     if (!room) return;
     const r = await misoWebOpenRoom(room.chatId);
     if (!r.ok) return void toast.error(r.error || '미소 채팅방을 열지 못했어요.');
     await misoWebShow();
+    await claimAfterOpen();
   };
   const openInSoomgo = async () => {
     if (!room) return;
     const r = await soomgoExtRequest('openRoom', { chatId: room.chatId }, 40000);
     if (!r.ok) return void toast.error(r.error || '숨고 채팅방을 열지 못했어요.');
     await soomgoExtRequest('place', { focus: true, here: true }, 25000);
+    await claimAfterOpen();
   };
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' });
@@ -638,6 +690,11 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
                 </Button>
               ) : null}
             </div>
+            {room.humanTakeover ? (
+              <p className="rounded-xl bg-violet-100 px-3 py-2 text-fluid-xs font-bold text-violet-950">
+                {room.takeoverBy ? `${room.takeoverBy} 님이 접촉 중이에요` : '사람이 맡은 방이에요'} — 봇은 이 방에 초안을 쓰지 않아요.
+              </p>
+            ) : null}
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
               {room.messages.map((m, i) => (
                 <div key={i} className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
@@ -724,7 +781,19 @@ function RoomModal({ id, ctx, runner, brandTag, onClose, onChanged }: { id: stri
                     </>
                   ) : null}
                   <span className="flex-1" />
-                  <OnOffSwitch checked={room.humanTakeover} disabled={busy} label="이 방은 내가 맡기" showState={false} onChange={(v) => void run((t) => patchAiBotRoom(t, room.id, { humanTakeover: v }), v ? '이 방은 봇이 초안을 쓰지 않아요.' : '다시 봇이 초안을 써요.')} />
+                  <OnOffSwitch
+                    checked={room.humanTakeover}
+                    disabled={busy}
+                    label={room.humanTakeover && room.takeoverBy ? `${room.takeoverBy} 님이 맡음` : '이 방은 내가 맡기'}
+                    showState={false}
+                    onChange={(v) =>
+                      void run(async (t) => {
+                        if (v) {
+                          if (!(await takeOver())) throw new Error('맡지 않았어요.');
+                        } else await patchAiBotRoom(t, room.id, { humanTakeover: false });
+                      }, v ? '이 방은 내가 맡았어요. 봇은 초안을 쓰지 않아요.' : '봇에게 돌려줬어요. 다시 봇이 초안을 써요.')
+                    }
+                  />
                 </div>
               </div>
             ) : null}

@@ -7107,6 +7107,10 @@ model AiChatbotRoom {
   step               Int       @default(0)
   /// 사람이 맡은 방(봇이 초안을 쓰지 않는다)
   humanTakeover      Boolean   @default(false) @map("human_takeover")
+  /// 맡은 사람(마케터·관리자) — 관제·CRM 에 「○○ 접촉 중」으로 보인다
+  takeoverById       String?   @map("takeover_by_id")
+  takeoverByName     String?   @map("takeover_by_name") @db.VarChar(60)
+  takeoverAt         DateTime? @map("takeover_at")
   lastCustomerAt     DateTime? @map("last_customer_at")
   lastOurAt          DateTime? @map("last_our_at")
   /// 답 없는 고객에게 여쭌 횟수(고객이 답하면 0으로)

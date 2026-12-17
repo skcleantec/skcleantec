@@ -44,6 +44,10 @@ const MAX_BODY = 600_000;
 async function isAdmin(user: AuthPayload): Promise<boolean> {
   return user.role === 'ADMIN' || (await userHasStaffAdminAccess(user).catch(() => false));
 }
+/** 채팅방 안의 일(초안 보내기·버리기·직접 답·맡기·끝내기·사진·문구) — 관리자와 마케터 모두 */
+async function canWorkRoom(user: AuthPayload): Promise<boolean> {
+  return user.role === 'MARKETER' || (await isAdmin(user));
+}
 function userOf(req: unknown): AuthPayload {
   return (req as { user: AuthPayload }).user;
 }
@@ -61,7 +65,7 @@ router.get('/settings', async (req, res) => {
   if (!tenantId) return;
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
   const cfg = (t?.config ?? {}) as Record<string, unknown>;
-  res.json({ settings: sanitizeAiChatbotSettings(cfg[KEY]), canEdit: await isAdmin(userOf(req)) });
+  res.json({ settings: sanitizeAiChatbotSettings(cfg[KEY]), canEdit: await isAdmin(userOf(req)), canWork: await canWorkRoom(userOf(req)), me: userOf(req).userId ?? null });
 });
 
 /** 배운 것(가격·추가·설명)이 바뀌었으면 학습 기록에 남긴다 — 기록을 못 남겨도 저장은 된 것으로 본다 */
@@ -1090,7 +1094,7 @@ router.post('/drafts/:id/decide', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const user = userOf(req);
-  if (!(await isAdmin(user))) {
+  if (!(await canWorkRoom(user))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
@@ -1315,7 +1319,7 @@ router.post('/drafts/:id/review', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const user = userOf(req);
-  if (!(await isAdmin(user))) {
+  if (!(await canWorkRoom(user))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
@@ -1896,6 +1900,8 @@ router.get('/rooms', async (req, res) => {
       step: r.step,
       state: roomState(r, Boolean(draft), lastBy),
       lastBy,
+      takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null,
+      takeoverAt: r.humanTakeover ? r.takeoverAt : null,
       humanTakeover: r.humanTakeover,
       sending,
       lastCustomer: lastC?.text.slice(0, 160) ?? null,
@@ -1905,7 +1911,7 @@ router.get('/rooms', async (req, res) => {
       draft,
     };
   });
-  res.json({ items, canEdit: await isAdmin(userOf(req)) });
+  res.json({ items, canEdit: await isAdmin(userOf(req)), canWork: await canWorkRoom(userOf(req)) });
 });
 
 router.get('/rooms/:id', async (req, res) => {
@@ -1927,7 +1933,7 @@ router.get('/rooms/:id', async (req, res) => {
     return hit ? { ...m, by: hit.userName || null, how: hit.kind, at: hit.at } : m;
   });
   res.json({
-    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, step: r.step, humanTakeover: r.humanTakeover, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
+    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, step: r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
     drafts,
   });
 });
@@ -1936,7 +1942,7 @@ router.get('/rooms/:id', async (req, res) => {
 router.post('/rooms/:id/sent', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
-  if (!(await isAdmin(userOf(req)))) {
+  if (!(await canWorkRoom(userOf(req)))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
@@ -1952,15 +1958,29 @@ router.post('/rooms/:id/sent', async (req, res) => {
   await appendOurMessages(tenantId, room.channel, room.chatId, texts);
   const sentKind: SentKind = req.body?.kind === 'photo' ? 'photo' : req.body?.kind === 'action' ? 'action' : 'phrase';
   await logSent(tenantId, room.channel, room.chatId, userOf(req).userId, texts.map((t) => ({ kind: /^\(사진 \d+장\)$/.test(t) ? ('photo' as const) : sentKind, text: t })));
+  if (sentKind !== 'action') await autoTakeover(tenantId, room.id, userOf(req).userId);
   notifyBot(tenantId, 'rooms');
   res.json({ ok: true });
 });
+
+/**
+ * 사람이 직접 답하면(직접 쓴 글·내 문구·사진) 그 방은 그 사람이 맡은 것으로 적는다 — 봇이 끼어들지 않고, 다른 마케터에게 「○○ 접촉 중」으로 보인다.
+ * 이미 누가 맡았으면 그대로 둔다.
+ */
+async function autoTakeover(tenantId: string, roomId: string, userId: string | null | undefined): Promise<void> {
+  if (!userId) return;
+  const u = await prisma.user.findFirst({ where: { id: userId, tenantId }, select: { name: true } });
+  await prisma.aiChatbotRoom.updateMany({
+    where: { id: roomId, tenantId, OR: [{ humanTakeover: false }, { takeoverById: null }] },
+    data: { humanTakeover: true, takeoverById: userId, takeoverByName: (u?.name ?? '').slice(0, 60) || null, takeoverAt: new Date() },
+  });
+}
 
 /** 내가 맡기 / 봇에게 돌려주기 / 상담 끝내기 */
 router.patch('/rooms/:id', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
-  if (!(await isAdmin(userOf(req)))) {
+  if (!(await canWorkRoom(userOf(req)))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
@@ -1971,12 +1991,24 @@ router.patch('/rooms/:id', async (req, res) => {
   }
   const takeover = typeof req.body?.humanTakeover === 'boolean' ? (req.body.humanTakeover as boolean) : undefined;
   const end = req.body?.end === true;
+  const me = userOf(req);
+  // 다른 사람이 맡은 방을 가져오려면 force 로 한 번 더 확인받는다
+  if (takeover === true && room.humanTakeover && room.takeoverById && room.takeoverById !== me.userId && req.body?.force !== true) {
+    res.status(409).json({ error: `${room.takeoverByName || '다른 직원'} 님이 맡고 있는 방이에요.`, takenBy: room.takeoverByName ?? null });
+    return;
+  }
+  const meName = takeover === true ? ((await prisma.user.findFirst({ where: { id: me.userId, tenantId }, select: { name: true } }))?.name ?? '').slice(0, 60) : '';
   await prisma.aiChatbotRoom.update({
     where: { id: room.id },
-    data: { ...(takeover !== undefined ? { humanTakeover: takeover } : {}), ...(end ? { endedAt: new Date(), endedReason: 'staff' } : {}) },
+    data: {
+      ...(takeover === true ? { humanTakeover: true, takeoverById: me.userId ?? null, takeoverByName: meName || null, takeoverAt: new Date() } : {}),
+      ...(takeover === false ? { humanTakeover: false, takeoverById: null, takeoverByName: null, takeoverAt: null } : {}),
+      ...(end ? { endedAt: new Date(), endedReason: 'staff' } : {}),
+    },
   });
   // 내가 맡거나 끝내면 기다리던 초안은 버린다
-  if (takeover === true || end) {
+  // keepDraft: 숨고 창을 열며 자동으로 맡을 때는 봇 초안을 남겨 둔다(그대로 보낼 수도 있게)
+  if ((takeover === true && req.body?.keepDraft !== true) || end) {
     await prisma.aiChatbotDraft.updateMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'crm', decidedAt: new Date() } });
   }
   notifyBot(tenantId, 'rooms');
@@ -1992,7 +2024,7 @@ router.post('/rooms/:id/redraft', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const user = userOf(req);
-  if (!(await isAdmin(user))) {
+  if (!(await canWorkRoom(user))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
@@ -2027,7 +2059,7 @@ router.post('/rooms/:id/say', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const user = userOf(req);
-  if (!(await isAdmin(user))) {
+  if (!(await canWorkRoom(user))) {
     res.status(403).json({ error: '관리자만 할 수 있어요.' });
     return;
   }
@@ -2057,8 +2089,40 @@ router.post('/rooms/:id/say', async (req, res) => {
       decidedAt: new Date(),
     },
   });
+  await autoTakeover(tenantId, room.id, user.userId);
   notifyBot(tenantId, 'outbox');
+  notifyBot(tenantId, 'rooms');
   res.json({ ok: true });
+});
+
+/** 마케터에게 보일 AI 상담봇 화면 · CRM 알림 — 관리자가 정한다(처음에는 모두 보임) */
+const STAFF_VIEW_KEY = 'aiChatbotStaffView';
+const STAFF_VIEWS = ['dashboard', 'control', 'collect', 'schedule', 'knowledge', 'rules', 'learned', 'compare', 'practice', 'logs', 'results'];
+function cleanStaffView(raw: unknown): { hide: string[]; crm: boolean } {
+  const o = (raw ?? {}) as { hide?: unknown; crm?: unknown };
+  const hide = Array.isArray(o.hide) ? [...new Set(o.hide.filter((v): v is string => typeof v === 'string' && STAFF_VIEWS.includes(v)))] : [];
+  return { hide, crm: o.crm !== false };
+}
+router.get('/staff-view', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  res.json({ ...cleanStaffView(((t?.config ?? {}) as Record<string, unknown>)[STAFF_VIEW_KEY]), canEdit: await isAdmin(userOf(req)), canWork: await canWorkRoom(userOf(req)) });
+});
+router.put('/staff-view', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const next = cleanStaffView(req.body);
+  await prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...((t?.config ?? {}) as Record<string, unknown>), [STAFF_VIEW_KEY]: next } as Prisma.InputJsonValue } });
+  });
+  broadcastJsonToStaff({ type: 'aibot:settings' }, tenantId);
+  res.json(next);
 });
 
 /** 텔레그램 알림 — 관리자만. 상태 보기·연결 코드 받기·시험 알림·연결 끊기 */

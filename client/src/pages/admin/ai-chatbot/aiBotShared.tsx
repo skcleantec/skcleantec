@@ -16,6 +16,8 @@ export type AiBotCtx = {
   brandName: string;
   brand: AiChatbotBrandSettings;
   canEdit: boolean;
+  /** 채팅방 안의 일(보내기·버리기·맡기·사진·문구) — 관리자와 마케터 */
+  canWork?: boolean;
   /** 고른 브랜드 설정을 바꿔 저장한다. 성공하면 true */
   saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => Promise<boolean>;
   /** 바뀔 것만 서버의 지금 설정에 얹어 저장한다 — 말로 가르치기·학습 내용 고치기 */

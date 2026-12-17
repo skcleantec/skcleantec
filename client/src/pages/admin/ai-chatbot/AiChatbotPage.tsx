@@ -6,7 +6,8 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePageTitle';
 import { fetchMyOperatingCompanies, type MyOperatingCompanyItem } from '../../../api/operatingCompanies';
-import { applyAiBotChanges, fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
+import { applyAiBotChanges, fetchAiBotStaffView, fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
+import { AiBotStaffViewModal } from './AiBotStaffView';
 import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotChange, type AiChatbotSettings } from '@shared/aiChatbot';
 import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
@@ -74,6 +75,10 @@ export function AiChatbotPage() {
   const [docs, setDocs] = useState<AiChatbotDocSummary[]>([]);
   const [totalChars, setTotalChars] = useState(0);
   const [canEdit, setCanEdit] = useState(false);
+  const [canWork, setCanWork] = useState(false);
+  // 마케터에게 숨길 화면 · CRM 알림(관리자가 정한다)
+  const [staffView, setStaffView] = useState<{ hide: string[]; crm: boolean }>({ hide: [], crm: true });
+  const [staffViewOpen, setStaffViewOpen] = useState(false);
   const [settings, setSettings] = useState<AiChatbotSettings>({ brands: {}, paused: false, model: AI_CHATBOT_DEFAULT_MODEL });
   const [brands, setBrands] = useState<MyOperatingCompanyItem[]>([]);
   const [brandId, setBrandId] = useState('');
@@ -100,6 +105,7 @@ export function AiChatbotPage() {
         setDocs(d.items);
         setTotalChars(d.totalChars);
         setCanEdit(d.canEdit && s.canEdit);
+        setCanWork(s.canWork);
         setSettings(s.settings);
         setBrands(active);
         // 마지막에 보던 브랜드를 다시 연다(이 PC에서만 기억)
@@ -134,12 +140,21 @@ export function AiChatbotPage() {
 
   // 다른 컴퓨터·다른 창에서 설정을 바꾸면 바로 다시 읽는다 — 옛 설정을 들고 있다가 덮어쓰지 않게
   useEffect(() => {
+    const readStaff = () => {
+      const t = getToken();
+      if (!t) return;
+      void fetchAiBotStaffView(t)
+        .then((v) => setStaffView({ hide: v.hide, crm: v.crm }))
+        .catch(() => undefined);
+    };
+    readStaff();
     const onChanged = () => {
       const t = getToken();
       if (!t) return;
       void fetchAiChatbotSettings(t)
         .then((s) => setSettings(s.settings))
         .catch(() => undefined);
+      readStaff();
     };
     window.addEventListener('cb-aibot-settings', onChanged);
     return () => window.removeEventListener('cb-aibot-settings', onChanged);
@@ -176,6 +191,7 @@ export function AiChatbotPage() {
       brandName,
       brand,
       canEdit,
+      canWork: canWork || canEdit,
       applyChanges: async (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }) => {
         const t = getToken();
         if (!t) return false;
@@ -191,7 +207,7 @@ export function AiChatbotPage() {
       saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage, learn),
       saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),
-    [settings, brandId, brandName, brand, canEdit, save],
+    [settings, brandId, brandName, brand, canEdit, canWork, save],
   );
 
   const togglePause = async () => {
@@ -216,7 +232,14 @@ export function AiChatbotPage() {
       : active
         ? { dot: 'bg-emerald-500', text: `지금 근무 시간 · ${todayPlan.to} 까지`, cls: 'text-emerald-700' }
         : { dot: 'bg-slate-400', text: '지금은 쉬는 시간', cls: 'text-slate-600' };
+  // 마케터에게는 관리자가 켠 화면만 보인다(관리자는 모두)
+  const nav = canEdit ? NAV : NAV.map((g) => ({ ...g, items: g.items.filter((it) => !staffView.hide.includes(it.view)) })).filter((g) => g.items.length);
+  const shownViews = nav.flatMap((g) => g.items);
+  const blocked = !loading && !canEdit && !shownViews.some((v) => v.view === view);
   const current = VIEWS.find((v) => v.view === view)!;
+  useEffect(() => {
+    if (blocked && shownViews[0]) go(shownViews[0].view);
+  }, [blocked, shownViews, go]);
 
   return (
     <div className="flex min-w-0 w-full flex-col gap-4 lg:flex-row lg:items-start">
@@ -231,7 +254,7 @@ export function AiChatbotPage() {
           </span>
         </div>
         <div className="flex gap-4 overflow-x-auto lg:flex-col lg:gap-4">
-          {NAV.map((g) => (
+          {nav.map((g) => (
             <div key={g.group} className="flex shrink-0 flex-col gap-0.5">
               <span className="px-2.5 pb-1 text-fluid-2xs text-slate-500">{g.group}</span>
               {g.items.map((it) => (
@@ -252,6 +275,14 @@ export function AiChatbotPage() {
             </div>
           ))}
         </div>
+        {canEdit ? (
+          <div className="mt-3 border-t border-slate-200 pt-3">
+            <button type="button" onClick={() => setStaffViewOpen(true)} className="w-full rounded-lg px-2.5 py-2 text-left text-fluid-xs text-slate-600 hover:bg-slate-50">
+              마케터 화면 설정
+              <span className="block text-fluid-2xs text-slate-400">{staffView.hide.length ? `${VIEWS.length - staffView.hide.length}개 화면 보임` : '모든 화면 보임'} · CRM 알림 {staffView.crm ? '켜짐' : '꺼짐'}</span>
+            </button>
+          </div>
+        ) : null}
       </nav>
 
       <div className="flex min-w-0 flex-1 flex-col gap-4 lg:max-w-[1120px]">
@@ -292,6 +323,8 @@ export function AiChatbotPage() {
           <p className="py-10 text-center text-fluid-sm text-slate-400">불러오는 중…</p>
         ) : !brandId ? (
           <p className={`${CARD} p-6 text-fluid-sm text-slate-600`}>영업 브랜드가 없어요. 관리자 전용 → 영업브랜드에서 먼저 만들어 주세요.</p>
+        ) : blocked ? (
+          <p className={`${CARD} p-6 text-fluid-sm text-slate-600`}>{shownViews.length ? '불러오는 중…' : '관리자가 마케터에게 보일 화면을 아직 켜지 않았어요.'}</p>
         ) : view === 'dashboard' ? (
           <AiBotDashboard ctx={ctx} docs={docs} totalChars={totalChars} onGo={(v) => go(v)} />
         ) : view === 'schedule' ? (
@@ -322,6 +355,7 @@ export function AiChatbotPage() {
         )}
       </div>
       {canEdit && brandId && !loading && !loadError ? <AiBotTeach ctx={ctx} /> : null}
+      {staffViewOpen ? <AiBotStaffViewModal groups={NAV} hide={staffView.hide} crm={staffView.crm} onClose={() => setStaffViewOpen(false)} onSaved={setStaffView} /> : null}
     </div>
   );
 }

@@ -27,11 +27,20 @@ export type AiChatbotDocSummary = {
 };
 export type AiChatbotDoc = AiChatbotDocSummary & { body: string };
 
-export async function fetchAiChatbotSettings(token: string): Promise<{ settings: AiChatbotSettings; canEdit: boolean }> {
+export async function fetchAiChatbotSettings(token: string): Promise<{ settings: AiChatbotSettings; canEdit: boolean; canWork: boolean }> {
   const res = await fetch(`${API}/settings`, { headers: authHeaders(token) });
   if (!res.ok) await fail(res, 'AI 상담봇 설정을 불러오지 못했어요.');
-  const j = (await res.json()) as { settings?: unknown; canEdit?: boolean };
-  return { settings: sanitizeAiChatbotSettings(j.settings), canEdit: j.canEdit === true };
+  const j = (await res.json()) as { settings?: unknown; canEdit?: boolean; canWork?: boolean };
+  return { settings: sanitizeAiChatbotSettings(j.settings), canEdit: j.canEdit === true, canWork: j.canWork === true || j.canEdit === true };
+}
+
+/** 마케터에게 보일 AI 상담봇 화면(hide 에 든 화면은 마케터에게 안 보임) · CRM 에 상담봇 알림을 띄울지 */
+export type AiBotStaffView = { hide: string[]; crm: boolean; canEdit: boolean; canWork: boolean };
+export async function fetchAiBotStaffView(token: string): Promise<AiBotStaffView> {
+  return jsonOrThrow(await fetch(`${API}/staff-view`, { headers: authHeaders(token) }), '마케터 화면 설정을 불러오지 못했어요.');
+}
+export async function saveAiBotStaffView(token: string, body: { hide: string[]; crm: boolean }): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/staff-view`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(body) }), '저장하지 못했어요.');
 }
 
 /** 학습 기록에 함께 남길 것 — 어디서 바꿨는지, 사람이 시킨 말 */
@@ -230,6 +239,9 @@ export type AiBotRoomCard = {
   state: AiBotRoomState;
   lastBy: AiBotLastBy | null;
   humanTakeover: boolean;
+  /** 맡은 사람 이름(맡았을 때만) — 「○○ 접촉 중」 */
+  takeoverBy: string | null;
+  takeoverAt: string | null;
   sending: boolean;
   lastCustomer: string | null;
   lastOur: string | null;
@@ -248,6 +260,7 @@ export type AiBotRoomDetail = {
   requestInfo: string | null;
   step: number;
   humanTakeover: boolean;
+  takeoverBy?: string | null;
   /** 우리가 보낸 글에는 보낸 사람(by)·방법(how)이 붙는다 — 기록이 없으면 숨고에서 직접 보낸 것 */
   messages: (AiBotTurn & { by?: string | null; how?: string; at?: string })[];
   lastCustomerAt: string | null;
@@ -255,14 +268,27 @@ export type AiBotRoomDetail = {
   nudges: number;
   endedAt: string | null;
 };
-export async function fetchAiBotRooms(token: string): Promise<{ items: AiBotRoomCard[]; canEdit: boolean }> {
+export async function fetchAiBotRooms(token: string): Promise<{ items: AiBotRoomCard[]; canEdit: boolean; canWork?: boolean }> {
   return jsonOrThrow(await fetch(`${API}/rooms`, { headers: auth(token) }), '대화 목록을 불러오지 못했어요.');
 }
 export async function fetchAiBotRoom(token: string, id: string): Promise<{ room: AiBotRoomDetail; drafts: AiBotDraft[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/${id}`, { headers: auth(token) }), '대화를 불러오지 못했어요.');
 }
-export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean }): Promise<void> {
-  await jsonOrThrow(await fetch(`${API}/rooms/${id}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify(body) }), '바꾸지 못했어요.');
+/** 다른 사람이 맡은 방을 가져오려 하면 TakenError(이름 포함) — force 로 다시 부르면 가져온다 */
+export class AiBotRoomTakenError extends Error {
+  takenBy: string | null;
+  constructor(message: string, takenBy: string | null) {
+    super(message);
+    this.takenBy = takenBy;
+  }
+}
+export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; force?: boolean; keepDraft?: boolean }): Promise<void> {
+  const res = await fetch(`${API}/rooms/${id}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify(body) });
+  if (res.status === 409) {
+    const j = (await res.json().catch(() => ({}))) as { error?: string; takenBy?: string | null };
+    throw new AiBotRoomTakenError(j.error || '다른 직원이 맡고 있는 방이에요.', j.takenBy ?? null);
+  }
+  await jsonOrThrow(res, '바꾸지 못했어요.');
 }
 export async function sayInAiBotRoom(token: string, id: string, text: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/rooms/${id}/say`, { method: 'POST', headers: auth(token), body: JSON.stringify({ text }) }), '보내지 못했어요.');
