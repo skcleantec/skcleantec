@@ -988,9 +988,17 @@ function learnRowsInPage(max) {
     for (var k4 = 0; k4 < lines.length; k4++) {
       if (/^(오전|오후)\s?\d|^어제$|^\d{1,2}월\s?\d|^\d{4}\.|^\d+(분|시간|일) 전$|^방금/.test(lines[k4]) && lines[k4].length < 16) { timeText = lines[k4]; break; }
     }
+    // 그림으로 그려진 이모지는 글자로 안 읽힌다 — 그림 설명(alt)에 든 이모지를 따로 모은다
+    var emoji = '';
+    var imgs = row.querySelectorAll('img[alt]');
+    for (var q = 0; q < imgs.length; q++) {
+      var alt = (imgs[q].getAttribute('alt') || '').trim();
+      if (alt && alt.length <= 8 && /[^\x00-\x7F]/.test(alt) && !/[가-힣]/.test(alt)) emoji += alt;
+    }
     out.push({
       chatId: m[1],
       customerName: name,
+      emoji: emoji || null,
       timeText: timeText,
       unreadCount: unread,
       hiredMe: txt.indexOf('내 고용') >= 0,

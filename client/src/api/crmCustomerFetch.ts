@@ -92,14 +92,22 @@ export function clearCustomerFetch(token: string, operatingCompanyId: string | n
   return call<CustomerFetchState>(token, '/clear', { method: 'POST', body: JSON.stringify({ operatingCompanyId, scope }) });
 }
 
+/**
+ * 비교용으로 다듬기 — 같은 이모지도 「모양 고르기」 표시(U+FE0F 등)가 붙었다 안 붙었다 해서
+ * ☎️ 를 넣어도 목록의 ☎ 와 다르다고 나온다. 그 표시와 띄어쓰기 차이를 없애고 비교한다.
+ */
+export function normForMatch(s: string): string {
+  return s.replace(/[\uFE0E\uFE0F\u200D]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 /** 숨고 목록 한 줄 */
-export type SoomgoListRow = { chatId: string; customerName?: string | null; preview?: string | null; region?: string | null; timeText?: string | null; unreadCount?: number };
+export type SoomgoListRow = { chatId: string; customerName?: string | null; preview?: string | null; region?: string | null; timeText?: string | null; unreadCount?: number; /** 그림으로 그려진 이모지(글자로는 안 읽히는 것) */ emoji?: string | null };
 
 /** 목록 한 줄이 조건에 걸리는지 — 걸린 말들을 돌려준다(없으면 빈 배열) */
 export function matchCustomerFetchRow(row: SoomgoListRow, config: CustomerFetchConfig): string[] {
-  const text = [row.customerName, row.preview, row.region].filter(Boolean).join(' ').toLowerCase();
-  if (config.exclude.some((w) => w.trim() && text.includes(w.trim().toLowerCase()))) return [];
-  const hit = config.include.map((w) => w.trim()).filter((w) => w && text.includes(w.toLowerCase()));
+  const text = normForMatch([row.customerName, row.preview, row.region, row.emoji].filter(Boolean).join(' '));
+  if (config.exclude.some((w) => normForMatch(w) && text.includes(normForMatch(w)))) return [];
+  const hit = config.include.map((w) => w.trim()).filter((w) => normForMatch(w) && text.includes(normForMatch(w)));
   if (config.photo && /사진|이미지/.test(row.preview ?? '')) hit.push('📷 사진 보냄');
   if (config.unread && (row.unreadCount ?? 0) > 0) hit.push('안 읽음');
   return Array.from(new Set(hit));

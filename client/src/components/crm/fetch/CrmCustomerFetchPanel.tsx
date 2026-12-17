@@ -65,7 +65,8 @@ function escapeRe(s: string) {
 function highlight(text: string, words: string[]): ReactNode {
   const list = words.filter((w) => w && !w.startsWith('📷') && w !== '안 읽음');
   if (!list.length) return text;
-  const re = new RegExp(`(${list.map(escapeRe).join('|')})`, 'gi');
+  // 이모지는 「모양 고르기」 표시가 있든 없든 칠해지게
+  const re = new RegExp(`(${list.map((w) => [...w.replace(/[\uFE0E\uFE0F]/g, '')].map((ch) => `${escapeRe(ch)}[\\uFE0E\\uFE0F]?`).join('')).join('|')})`, 'gi');
   return text.split(re).map((part, i) =>
     i % 2 === 1 ? (
       <mark key={i} className="rounded-sm bg-amber-200 px-0.5 text-amber-900">
@@ -178,7 +179,11 @@ export function CrmCustomerFetchPanel({
       if (my !== scanRun.current) return;
       setState(next);
       setTab('todo');
-      setNotice(`${rows.length}개 방을 훑어 ${matched.length}명이 걸렸고, 새로 ${next.added ?? 0}명을 넣었어요.`);
+      setNotice(
+        matched.length === 0
+          ? `${rows.length}개 방을 훑었는데 조건에 걸린 사람이 없어요. 조건의 말·이모지를 숨고 목록에 보이는 그대로 넣었는지 확인해 주세요.`
+          : `${rows.length}개 방을 훑어 ${matched.length}명이 걸렸고, 새로 ${next.added ?? 0}명을 넣었어요.`,
+      );
     } catch (e) {
       if (my === scanRun.current) setError(e instanceof Error ? e.message : '스캔하지 못했어요.');
     } finally {
