@@ -31,6 +31,7 @@ import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
 import type { AiBotRunnerView } from '../../../api/aiChatbot';
 import { PhraseModal } from './AiBotPhrases';
+import { AiBotRoomQuote } from './AiBotRoomQuote';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
 import { requestInfoText, type AiBotHealth, type AiBotRequestInfo, type AiBotRunner } from './useAiBotRunner';
@@ -815,6 +816,16 @@ export function RoomModal({
                 <p className="text-fluid-xs leading-relaxed text-slate-500">{room.channel === 'miso' ? '아직 읽어 온 주문 정보가 없어요. 미소 방을 읽을 때 평수·서비스·주소를 자동으로 가져와요.' : '아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.'}</p>
               )}
             </div>
+            {canEdit && hasExt && room.channel === 'soomgo' ? (
+              <AiBotRoomQuote
+                brandId={room.operatingCompanyId}
+                customerLabel={room.customerLabel}
+                requestInfo={room.requestInfo}
+                meta={room.meta}
+                busy={busy}
+                onSend={(steps, done) => sendSteps(steps, done)}
+              />
+            ) : null}
             <div className="flex flex-col gap-2.5">
               <h3 className="text-fluid-sm font-bold text-slate-900">진행 단계</h3>
               {STEPS.map((name, i) => (

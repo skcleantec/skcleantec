@@ -184,6 +184,7 @@ import {
   TelecrmAppInstallPage,
   CrmPopupEntry,
   CrmQuickScheduleWindowEntry,
+  CrmAiBotWindowEntry,
   CrmSoomgoCompanionEntry,
   TelecrmSettingsLayout,
   AiChatbotPage,
@@ -620,6 +621,14 @@ function App() {
           <Route index element={<Navigate to="dashboard" replace />} />
         </Route>
         <Route path="/crm" element={<CrmShortcutEntry />} />
+        <Route
+          path="/admin/crm/aibot-window"
+          element={
+            <SuspensePage>
+              <CrmAiBotWindowEntry />
+            </SuspensePage>
+          }
+        />
         <Route
           path="/admin/crm/quick-schedule-window"
           element={

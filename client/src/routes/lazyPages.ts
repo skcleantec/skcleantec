@@ -612,6 +612,9 @@ export const CrmPage = lazyWithRetry(() =>
 export const CrmPopupEntry = lazyWithRetry(() =>
   import('../pages/admin/crm/CrmPopupEntry').then((m) => ({ default: m.CrmPopupEntry }))
 );
+export const CrmAiBotWindowEntry = lazyWithRetry(() =>
+  import('../pages/admin/crm/CrmAiBotWindowEntry').then((m) => ({ default: m.CrmAiBotWindowEntry }))
+);
 export const CrmQuickScheduleWindowEntry = lazyWithRetry(() =>
   import('../pages/admin/crm/CrmQuickScheduleWindowEntry').then((m) => ({ default: m.CrmQuickScheduleWindowEntry }))
 );
