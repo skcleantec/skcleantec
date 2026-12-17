@@ -50,6 +50,8 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
   const [me, setMe] = useState<string | null>(null);
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   const seen = useRef<Set<string> | null>(null);
+  /** 새 대화 알림 — 팝업 대신 위쪽 띠로 잠깐 보였다 들어간다(상담 중인 화면을 가리지 않게) */
+  const [notice, setNotice] = useState<{ text: string; roomId: string | null; at: number } | null>(null);
 
   // 관리자가 「CRM 에 상담봇 알림 띄우기」를 켰는지
   const readAllowed = useCallback(() => {
@@ -103,15 +105,15 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
       const fresh = needs.filter((r) => !seen.current!.has(key(r)));
       if (fresh.length === 1) {
         const r = fresh[0];
-        toast.info(`상담봇 · ${r.customerLabel} 님 — ${r.draft?.handoffReason ? `봇이 넘겼어요: ${r.draft.handoffReason}` : STATE[r.state].label}`);
+        setNotice({ text: `${r.customerLabel} 님 — ${r.draft?.handoffReason ? `봇이 넘겼어요: ${r.draft.handoffReason}` : r.lastCustomer ?? STATE[r.state].label}`, roomId: r.id, at: Date.now() });
       } else if (fresh.length > 1) {
-        toast.info(`상담봇 · 사람이 볼 대화 ${fresh.length}개가 새로 생겼어요.`);
+        setNotice({ text: `사람이 볼 대화 ${fresh.length}개가 새로 생겼어요.`, roomId: null, at: Date.now() });
       }
     }
     seen.current = new Set(needs.map(key));
   }, [needs, allowed, notify]);
 
-  return { enabled, allowed, mine, needs, myContacts, reload };
+  return { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice: () => setNotice(null) };
 }
 
 function useWorkCtx(brandId: string | null, brandName: string | null): AiBotCtx {
@@ -251,6 +253,55 @@ function InboxList({
   );
 }
 
+/** 새 대화 알림 띠 — 화면 위쪽 가운데에서 내려왔다가 6초 뒤 들어간다. 누르면 그 대화를 연다 */
+function NoticeBar({ notice, onOpen, onClose }: { notice: { text: string; roomId: string | null; at: number } | null; onOpen: (roomId: string | null) => void; onClose: () => void }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!notice) return;
+    setShown(true);
+    const hide = window.setTimeout(() => setShown(false), 6000);
+    const gone = window.setTimeout(onClose, 6500);
+    return () => {
+      window.clearTimeout(hide);
+      window.clearTimeout(gone);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notice?.at]);
+  if (!notice) return null;
+  return createPortal(
+    <div
+      role="status"
+      aria-live="polite"
+      className={`pointer-events-none fixed inset-x-0 top-0 z-[950] flex justify-center px-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${shown ? 'translate-y-0' : '-translate-y-full'}`}
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 6px)' }}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          onOpen(notice.roomId);
+          setShown(false);
+        }}
+        className="pointer-events-auto flex max-w-[560px] items-center gap-2 rounded-full bg-slate-900/95 px-4 py-1.5 text-left text-fluid-xs text-white shadow-lg ring-1 ring-amber-400/60"
+      >
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-amber-400" />
+        <span className="shrink-0 font-bold text-amber-300">상담봇</span>
+        <span className="truncate">{notice.text}</span>
+      </button>
+    </div>,
+    document.body,
+  );
+}
+
+/** 이 마케터가 상담봇 알림을 받을지 — 서버·수집은 그대로, 내 화면에만 적용(이 컴퓨터에 기억) */
+const PERSONAL_KEY = (me: string | null) => `cb_aibot_crm_on_${me ?? 'anon'}`;
+function readPersonalOn(me: string | null): boolean {
+  try {
+    return localStorage.getItem(PERSONAL_KEY(me)) !== '0';
+  } catch {
+    return true;
+  }
+}
+
 /** 새 창으로 열기 — 듀얼 모니터 옆 화면에 세로로 길게 */
 function openAiBotWindow(brandId: string | null, brandName: string | null) {
   const q = new URLSearchParams();
@@ -271,27 +322,62 @@ function openAiBotWindow(brandId: string | null, brandName: string | null) {
  * 그 창에서 숨고·미소 방을 열면 그 방은 이 마케터가 맡은 것으로 바뀐다(봇이 끼어들지 않게).
  */
 export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; brandName: string | null }) {
-  const { enabled, allowed, mine, needs, myContacts, reload } = useAiBotInbox(brandId, true);
+  const [personalOn, setPersonalOn] = useState(true);
+  const { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(brandId, personalOn);
   const [open, setOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const ctx = useWorkCtx(brandId, brandName);
+  useEffect(() => setPersonalOn(readPersonalOn(me)), [me]);
+  const togglePersonal = (on: boolean) => {
+    setPersonalOn(on);
+    try {
+      localStorage.setItem(PERSONAL_KEY(me), on ? '1' : '0');
+    } catch {
+      /* 기억 못 해도 지금 화면에는 적용 */
+    }
+    if (!on) {
+      clearNotice();
+      setOpen(false);
+    }
+  };
 
   if (!enabled || !allowed) return null;
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        title="AI 상담봇 관제에 올라온 고객 대화"
-        className={`relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-fluid-xs font-semibold whitespace-nowrap ${
-          needs.length ? 'border-amber-300/70 bg-amber-500/25 text-amber-50 hover:bg-amber-500/35' : 'border-slate-400/40 bg-white/10 text-slate-100 hover:bg-white/20'
+      <span
+        className={`inline-flex h-8 shrink-0 items-center gap-2 rounded-xl border pl-2 pr-1 text-fluid-xs whitespace-nowrap ${
+          !personalOn ? 'border-slate-500/50 bg-white/5 text-slate-300' : needs.length ? 'border-amber-300/70 bg-amber-500/25 text-amber-50' : 'border-slate-400/40 bg-white/10 text-slate-100'
         }`}
       >
-        상담봇
-        {needs.length ? <span className="rounded-full bg-amber-300 px-1.5 text-fluid-2xs font-bold tabular-nums text-slate-900">{needs.length}</span> : null}
-      </button>
+        <span className="inline-flex items-center gap-1.5">
+          <span aria-hidden className={`size-2 rounded-full ${personalOn ? 'bg-emerald-400' : 'bg-slate-400'}`} />
+          {personalOn ? '받는 중' : '안 받음'}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={personalOn}
+          aria-label="상담봇 대화 받기"
+          title={personalOn ? '나는 상담봇 대화를 받지 않기(봇은 계속 돌아요)' : '상담봇 대화 다시 받기'}
+          onClick={() => togglePersonal(!personalOn)}
+          className={`relative h-5 w-9 shrink-0 rounded-full transition-colors motion-reduce:transition-none ${personalOn ? 'bg-emerald-500' : 'bg-slate-500'}`}
+        >
+          <span className={`absolute top-0.5 size-4 rounded-full bg-white transition-[left] motion-reduce:transition-none ${personalOn ? 'left-[18px]' : 'left-0.5'}`} />
+        </button>
+        <span aria-hidden className="h-4 w-px bg-current opacity-30" />
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          title="AI 상담봇 관제에 올라온 고객 대화"
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 font-semibold hover:bg-white/10"
+        >
+          상담봇
+          {personalOn && needs.length ? <span className="rounded-full bg-amber-300 px-1.5 text-fluid-2xs font-bold tabular-nums text-slate-900">{needs.length}</span> : null}
+        </button>
+      </span>
+      {personalOn ? <NoticeBar notice={notice} onClose={clearNotice} onOpen={(id) => (id ? setOpenId(id) : setOpen(true))} /> : null}
       {open
         ? createPortal(
             <aside
@@ -317,6 +403,7 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
                   닫기
                 </button>
               </header>
+              {!personalOn ? <p className="shrink-0 bg-slate-100 px-3 py-1.5 text-fluid-2xs text-slate-600">지금은 「안 받음」이라 새 대화 알림이 오지 않아요. 목록은 볼 수 있어요.</p> : null}
               <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} />
             </aside>,
             document.body,
@@ -408,7 +495,9 @@ export function CrmAiBotWindowPage() {
   const params = new URLSearchParams(window.location.search);
   const brandId = params.get('brand');
   const brandName = params.get('name');
-  const { enabled, allowed, mine, needs, myContacts, reload } = useAiBotInbox(brandId, true);
+  const [personalOn, setPersonalOn] = useState(true);
+  const { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(brandId, personalOn);
+  useEffect(() => setPersonalOn(readPersonalOn(me)), [me]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [view, setView] = useState<WindowView>(readWindowView);
   const ctx = useWorkCtx(brandId, brandName);
@@ -440,6 +529,7 @@ export function CrmAiBotWindowPage() {
       ) : (
         <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout={view.layout} cols={view.cols} />
       )}
+      {personalOn ? <NoticeBar notice={notice} onClose={clearNotice} onOpen={(id) => id && setOpenId(id)} /> : null}
       {openId ? <RoomModal id={openId} ctx={ctx} runner={NOOP_RUNNER} brandTag={() => null} claimOnOpen onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
   );
