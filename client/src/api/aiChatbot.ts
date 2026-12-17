@@ -313,6 +313,15 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
   return jsonOrThrow(await fetch(`${API}/teach`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId, messages }) }), '답을 받지 못했어요.');
 }
 
+/** 브랜드별 미소 계정(비밀번호는 저장됐는지만) */
+export type AiBotMisoAccount = { brandId: string; loginId: string; hasPassword: boolean; setAt: string; setBy: string };
+export async function fetchAiBotMisoAccounts(token: string): Promise<{ items: AiBotMisoAccount[] }> {
+  return jsonOrThrow(await fetch(`${API}/accounts/miso`, { headers: auth(token) }), '미소 계정을 불러오지 못했어요.');
+}
+export async function saveAiBotMisoAccount(token: string, brandId: string, body: { loginId: string; password?: string; actorPassword?: string; clear?: boolean }): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/accounts/miso/${encodeURIComponent(brandId)}`, { method: 'PUT', headers: auth(token), body: JSON.stringify(body) }), '미소 계정을 저장하지 못했어요.');
+}
+
 /** 상담사 답에서 찾은 응대 규칙 후보 */
 export type AiBotRuleSuggestion = { title: string; body: string; why: string; count: number; examples: { customer: string; bot: string; human: string }[] };
 /** 1~2분 걸린다 — 시작한 뒤 3초마다 다 됐는지 묻는다 */

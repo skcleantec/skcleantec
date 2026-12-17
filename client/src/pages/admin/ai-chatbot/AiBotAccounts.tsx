@@ -1,0 +1,159 @@
+import { useCallback, useEffect, useState } from 'react';
+import { getToken } from '../../../stores/auth';
+import { toast } from '../../../components/ui/Toast';
+import { Button } from '../../../components/ui/Button';
+import { fetchTelecrmSoomgoBrandConfigs, updateTelecrmSoomgoBrandConfig, type SoomgoLoginMode, type TelecrmSoomgoBrandConfigDto } from '../../../api/telecrmSoomgo';
+import { fetchAiBotMisoAccounts, saveAiBotMisoAccount, type AiBotMisoAccount } from '../../../api/aiChatbot';
+import { Modal } from './AiChatbotKnowledge';
+import { CARD, Chip, FIELD_INPUT } from './aiBotShared';
+
+type Edit = { brandId: string; brandName: string; kind: 'soomgo' | 'miso'; loginId: string; loginMode: SoomgoLoginMode; hasPassword: boolean; enabled: boolean };
+
+/**
+ * 브랜드별 계정 — 숨고·미소 아이디와 비밀번호를 여기서 저장한다.
+ * 숨고 계정은 CRM 숨고 연동과 같은 곳에 저장된다(봇 창이 로그인이 풀리면 이 계정으로 다시 로그인).
+ * 비밀번호는 암호화해 두고 화면에는 「저장됨」만 보인다. 바꿀 때는 내 청소비서 비밀번호로 한 번 더 확인한다.
+ */
+export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name: string }[]; canEdit: boolean }) {
+  const [soomgo, setSoomgo] = useState<TelecrmSoomgoBrandConfigDto[]>([]);
+  const [miso, setMiso] = useState<AiBotMisoAccount[]>([]);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [pw, setPw] = useState('');
+  const [mine, setMine] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    const t = getToken();
+    if (!t || !canEdit) return;
+    void fetchTelecrmSoomgoBrandConfigs(t)
+      .then(setSoomgo)
+      .catch(() => undefined);
+    void fetchAiBotMisoAccounts(t)
+      .then((r) => setMiso(r.items))
+      .catch(() => undefined);
+  }, [canEdit]);
+  useEffect(load, [load]);
+
+  if (!canEdit) return null;
+
+  const open = (e: Edit) => {
+    setEdit(e);
+    setPw('');
+    setMine('');
+  };
+  const save = async () => {
+    const t = getToken();
+    if (!t || !edit) return;
+    if (pw && !mine) return void toast.error('비밀번호를 바꾸려면 내 청소비서 비밀번호를 넣어 주세요.');
+    setBusy(true);
+    try {
+      if (edit.kind === 'soomgo') {
+        await updateTelecrmSoomgoBrandConfig(t, edit.brandId, { email: edit.loginId.trim(), enabled: edit.enabled, loginMode: edit.loginMode, ...(pw ? { password: pw, actorPassword: mine } : {}) });
+      } else {
+        await saveAiBotMisoAccount(t, edit.brandId, { loginId: edit.loginId.trim(), ...(pw ? { password: pw, actorPassword: mine } : {}) });
+      }
+      toast.success(`${edit.brandName} ${edit.kind === 'soomgo' ? '숨고' : '미소'} 계정을 저장했어요.`);
+      setEdit(null);
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '저장하지 못했어요.');
+    } finally {
+      setBusy(false);
+      setPw('');
+      setMine('');
+    }
+  };
+
+  return (
+    <section aria-label="브랜드별 계정" className={`${CARD} flex flex-col gap-3 px-5 py-4`}>
+      <h2 className="text-fluid-sm font-bold text-slate-900">브랜드별 계정</h2>
+      <p className="text-fluid-xs leading-relaxed text-slate-600">
+        봇 창이 로그인이 풀리면 여기 저장한 숨고 계정으로 다시 로그인해요(CRM 숨고 연동과 같은 계정이에요). 비밀번호는 암호화해 두고, 화면에는 저장됐는지만 보여요.
+      </p>
+      <ul className="flex flex-col divide-y divide-slate-100">
+        {brands.map((b) => {
+          const sg = soomgo.find((x) => x.id === b.id)?.soomgo;
+          const ms = miso.find((x) => x.brandId === b.id);
+          return (
+            <li key={b.id} className="flex flex-col gap-2 py-2.5">
+              <span className="text-fluid-sm font-bold text-slate-900">{b.name}</span>
+              <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
+                <span className="w-10 shrink-0 font-bold text-violet-800">숨고</span>
+                <span className="min-w-0 flex-1 truncate text-slate-700">{sg?.loginMode === 'kakao' ? '카카오로 로그인' : sg?.email || '없음'}</span>
+                {sg ? <Chip tone={sg.hasPassword || sg.loginMode === 'kakao' ? 'on' : 'warn'}>{sg.loginMode === 'kakao' ? '카카오' : sg.hasPassword ? '비밀번호 저장됨' : '비밀번호 없음'}</Chip> : <Chip tone="warn">없음</Chip>}
+                <Button size="sm" onClick={() => open({ brandId: b.id, brandName: b.name, kind: 'soomgo', loginId: sg?.email ?? '', loginMode: sg?.loginMode ?? 'email', hasPassword: Boolean(sg?.hasPassword), enabled: sg?.enabled ?? true })}>
+                  {sg?.email || sg?.hasPassword ? '바꾸기' : '넣기'}
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
+                <span className="w-10 shrink-0 font-bold text-teal-800">미소</span>
+                <span className="min-w-0 flex-1 truncate text-slate-700">{ms?.loginId || '없음'}</span>
+                {ms ? <Chip tone={ms.hasPassword ? 'on' : 'warn'}>{ms.hasPassword ? '비밀번호 저장됨' : '비밀번호 없음'}</Chip> : <Chip tone="lock">없음</Chip>}
+                <Button size="sm" onClick={() => open({ brandId: b.id, brandName: b.name, kind: 'miso', loginId: ms?.loginId ?? '', loginMode: 'email', hasPassword: Boolean(ms?.hasPassword), enabled: true })}>
+                  {ms ? '바꾸기' : '넣기'}
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-fluid-2xs text-slate-500">미소 계정은 지금은 저장만 돼요. 미소 창 자동 로그인은 미소 확장을 고친 뒤 붙여요.</p>
+
+      {edit ? (
+        <Modal
+          narrow
+          title={`${edit.brandName} ${edit.kind === 'soomgo' ? '숨고' : '미소'} 계정`}
+          onClose={() => setEdit(null)}
+          footer={
+            <>
+              <Button onClick={() => setEdit(null)}>닫기</Button>
+              <Button variant="primary" disabled={busy} onClick={() => void save()}>
+                {busy ? '저장하는 중…' : '저장'}
+              </Button>
+            </>
+          }
+        >
+          <form
+            className="flex flex-col gap-3 py-1"
+            autoComplete="off"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            {edit.kind === 'soomgo' ? (
+              <fieldset className="flex gap-1.5">
+                <legend className="pb-1 text-fluid-xs font-bold text-slate-700">로그인 방식</legend>
+                {(['email', 'kakao'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={edit.loginMode === m}
+                    onClick={() => setEdit({ ...edit, loginMode: m })}
+                    className={`rounded-lg px-3 py-1.5 text-fluid-xs ${edit.loginMode === m ? 'bg-slate-900 font-bold text-white' : 'bg-slate-100 text-slate-700'}`}
+                  >
+                    {m === 'email' ? '이메일' : '카카오'}
+                  </button>
+                ))}
+              </fieldset>
+            ) : null}
+            <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
+              {edit.kind === 'soomgo' ? '숨고 이메일' : '미소 아이디'}
+              <input value={edit.loginId} onChange={(e) => setEdit({ ...edit, loginId: e.target.value })} autoComplete="off" className={FIELD_INPUT} />
+            </label>
+            <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
+              {edit.kind === 'soomgo' ? '숨고' : '미소'} 비밀번호 {edit.hasPassword ? <span className="font-normal text-slate-500">(저장돼 있어요 — 바꿀 때만 넣어 주세요)</span> : null}
+              <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" className={FIELD_INPUT} />
+            </label>
+            {pw ? (
+              <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
+                내 청소비서 비밀번호 (확인용)
+                <input type="password" value={mine} onChange={(e) => setMine(e.target.value)} autoComplete="current-password" className={FIELD_INPUT} />
+              </label>
+            ) : null}
+          </form>
+        </Modal>
+      ) : null}
+    </section>
+  );
+}

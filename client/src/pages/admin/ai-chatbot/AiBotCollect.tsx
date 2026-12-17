@@ -6,6 +6,7 @@ import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { callAiBotHuman, type AiBotRunnerView } from '../../../api/aiChatbot';
 import { botDeviceName, powerBotRunner, readBotRunner, setBotDeviceName, takeBotRunner } from './botSeat';
 import type { AiBotRunner } from './useAiBotRunner';
+import { AiBotAccounts } from './AiBotAccounts';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
 import { AiBotTelegram } from './AiBotTelegram';
 
@@ -168,6 +169,8 @@ export function AiBotCollect({ ctx, runner, brands }: { ctx: AiBotCtx; runner: A
           })}
         </ul>
       </section>
+
+      <AiBotAccounts brands={brands} canEdit={canEdit} />
 
       <AiBotTelegram brands={brands} canEdit={canEdit} />
 

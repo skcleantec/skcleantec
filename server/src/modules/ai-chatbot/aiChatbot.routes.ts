@@ -3,9 +3,10 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
 import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
-import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
+import { requireTelecrmActorPassword, requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
+import { encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
@@ -2339,6 +2340,64 @@ router.get('/events', async (req, res) => {
     take: chatId ? 100 : 500,
   });
   res.json({ items });
+});
+
+/**
+ * 브랜드별 미소 계정 — 상담봇 수집 설정에서 저장한다. 비밀번호는 암호화해 두고 화면에는 「저장됨」만 보인다.
+ * (숨고 계정은 원래 있던 브랜드별 숨고 설정을 그대로 쓴다)
+ */
+const MISO_ACCOUNTS_KEY = 'aiChatbotMisoAccounts';
+type MisoAccount = { loginId: string; passwordEnc: string; setAt: string; setBy: string };
+async function loadMisoAccounts(tenantId: string): Promise<Record<string, MisoAccount>> {
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  const raw = ((t?.config ?? {}) as Record<string, unknown>)[MISO_ACCOUNTS_KEY];
+  return raw && typeof raw === 'object' ? (raw as Record<string, MisoAccount>) : {};
+}
+router.get('/accounts/miso', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 볼 수 있어요.' });
+    return;
+  }
+  const all = await loadMisoAccounts(tenantId);
+  res.json({ items: Object.entries(all).map(([brandId, a]) => ({ brandId, loginId: a.loginId, hasPassword: Boolean(a.passwordEnc), setAt: a.setAt, setBy: a.setBy })) });
+});
+router.put('/accounts/miso/:brandId', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const user = userOf(req);
+  if (!(await isAdmin(user))) {
+    res.status(403).json({ error: '관리자만 바꿀 수 있어요.' });
+    return;
+  }
+  const brandId = String(req.params.brandId ?? '').trim();
+  const oc = await prisma.operatingCompany.findFirst({ where: { id: brandId, tenantId }, select: { id: true } });
+  if (!oc) {
+    res.status(404).json({ error: '브랜드를 찾지 못했어요.' });
+    return;
+  }
+  const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().slice(0, 120) : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const clear = req.body?.clear === true;
+  // 비밀번호를 넣거나 지울 때는 내 청소비서 비밀번호로 한 번 더 확인한다
+  if (password || clear) {
+    const ok = await requireTelecrmActorPassword(res, user.userId, tenantId, req.body?.actorPassword);
+    if (!ok) return;
+  }
+  const me = await prisma.user.findFirst({ where: { id: user.userId, tenantId }, select: { name: true } });
+  await prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    const cfg = (t?.config ?? {}) as Record<string, unknown>;
+    const all = { ...((cfg[MISO_ACCOUNTS_KEY] as Record<string, MisoAccount> | undefined) ?? {}) };
+    if (clear) delete all[brandId];
+    else {
+      const old = all[brandId];
+      all[brandId] = { loginId: loginId || old?.loginId || '', passwordEnc: password ? encryptTenantSecret(password) : (old?.passwordEnc ?? ''), setAt: new Date().toISOString(), setBy: (me?.name ?? '').slice(0, 60) };
+    }
+    await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [MISO_ACCOUNTS_KEY]: all } as Prisma.InputJsonValue } });
+  });
+  res.json({ ok: true });
 });
 
 /** 텔레그램 알림 — 관리자만. 상태 보기·연결 코드 받기·시험 알림·연결 끊기 */
