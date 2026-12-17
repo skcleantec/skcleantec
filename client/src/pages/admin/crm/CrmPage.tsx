@@ -46,6 +46,7 @@ import {
 } from '../../../components/crm/memo/CrmSharedMemo';
 import { CrmSoomgoDrawer } from '../../../components/crm/soomgo/CrmSoomgoDrawer';
 import { CrmSoomgoStaleCleanupModal } from '../../../components/crm/soomgo/CrmSoomgoStaleCleanupModal';
+import { CrmIconHotFollowups } from '../../../components/ui/FollowupHotMarkUi';
 import { useCrmHeaderFit } from '../../../components/crm/layout/useCrmHeaderFit';
 import { CrmCustomerFetchPanel, CrmIconCustomerFetch, useCrmCustomerFetch } from '../../../components/crm/fetch/CrmCustomerFetchPanel';
 import { CrmSoomgoAlertDrawer, CrmIconBell } from '../../../components/crm/soomgo/CrmSoomgoAlertDrawer';
@@ -436,6 +437,8 @@ export function CrmPage() {
   const [soomgoStaleCleanupOpen, setSoomgoStaleCleanupOpen] = useState(false);
   /** 왼쪽 메뉴 「고객 갖고오기」 — 숨고 목록을 훑어 뽑아 둔 접촉 대상 */
   const [customerFetchOpen, setCustomerFetchOpen] = useState(false);
+  /** 왼쪽 메뉴 「내 가망」 숫자 — 내가 표시해 두고 아직 끝나지 않은 가망 전체 */
+  const [hotSummary, setHotSummary] = useState<{ today: number; overdue: number; open: number } | null>(null);
   /** 상단 바 — 창이 좁아지면 단추·업무 현황을 같이 줄인다 */
   const [crmHeaderEl, setCrmHeaderEl] = useState<HTMLElement | null>(null);
   useCrmHeaderFit(crmHeaderEl, !isMobileApp);
@@ -3792,6 +3795,7 @@ export function CrmPage() {
                 refreshKey={statsRefreshKey}
                 operatingCompanyId={activeOperatingCompanyId}
                 onOpenHotFollowups={openHotFollowups}
+                onHotSummary={setHotSummary}
                 onOpenQuickSchedule={handleOpenQuickSchedule}
               />
               <div data-crm-header-actions className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 md:ml-0 md:flex-nowrap">
@@ -3932,6 +3936,14 @@ export function CrmPage() {
                       setWorkHistoryRefreshKey((k) => k + 1);
                       setWorkHistoryOpen(true);
                     },
+                  },
+                  {
+                    id: 'hot-followups',
+                    label: '내 가망',
+                    icon: <CrmIconHotFollowups />,
+                    active: false,
+                    badgeCount: hotSummary?.open ?? 0,
+                    onClick: openHotFollowups,
                   },
                   {
                     id: 'sms',

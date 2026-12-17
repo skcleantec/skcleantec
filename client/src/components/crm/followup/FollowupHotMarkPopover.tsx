@@ -6,10 +6,10 @@ import {
   type OrderFollowupHotMark,
 } from '../../../api/orderFollowups';
 import { HotChipButton, HotTextButton } from '../../ui/FollowupHotMarkUi';
-import { HOT_MARK_REASONS, type HotMarkReasonId, hotWhenPresets } from '../../../utils/orderFollowupHotMark';
+import { HOT_MARK_REASONS, HOT_MARK_REASON_NONE, type HotMarkReasonId, hotWhenPresets } from '../../../utils/orderFollowupHotMark';
 
 export type HotMarkDraft = {
-  reason: HotMarkReasonId;
+  reason: HotMarkReasonId | typeof HOT_MARK_REASON_NONE;
   memo: string | null;
   nextContactAt: string | null;
 };
@@ -60,14 +60,11 @@ export function FollowupHotMarkPopover({
   };
 
   const save = async () => {
-    if (!reason) {
-      setError('이유를 선택해 주세요.');
-      return;
-    }
     setBusy(true);
     setError(null);
     const draft: HotMarkDraft = {
-      reason,
+      // 이유는 안 골라도 저장된다
+      reason: reason || HOT_MARK_REASON_NONE,
       memo: memo.trim() || null,
       nextContactAt: nextContactAt(),
     };
@@ -122,10 +119,12 @@ export function FollowupHotMarkPopover({
         role="dialog"
         aria-label="내 가망 표시"
       >
-        <p className="px-0.5 text-fluid-2xs font-semibold text-slate-500">이유</p>
+        <p className="px-0.5 text-fluid-2xs font-semibold text-slate-500">
+          이유 <span className="font-normal text-slate-400">(안 골라도 돼요)</span>
+        </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {HOT_MARK_REASONS.map((row) => (
-            <HotChipButton key={row.id} active={reason === row.id} onClick={() => setReason(row.id)}>
+            <HotChipButton key={row.id} active={reason === row.id} onClick={() => setReason((prev) => (prev === row.id ? '' : row.id))}>
               {row.label}
             </HotChipButton>
           ))}
