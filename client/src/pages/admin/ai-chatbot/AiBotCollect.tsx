@@ -142,7 +142,7 @@ export function AiBotCollect({ ctx, runner, brands }: { ctx: AiBotCtx; runner: A
                   {own ? <b className="text-slate-900">{own.name}</b> : <span>기본 컴퓨터({view?.base?.name ?? '—'})</span>}
                   {mineHere ? <span className="ml-1.5 font-bold text-emerald-700">· 이 컴퓨터(프로필)</span> : <span className={`ml-1.5 ${stale ? 'text-rose-700' : 'text-slate-500'}`}>· {quietText(q)}</span>}
                 </span>
-                {canEdit && here && !(own && own.mine) ? (
+                {canEdit && here && !mineHere ? (
                   <Button
                     size="sm"
                     variant="primary"
