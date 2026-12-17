@@ -50,9 +50,8 @@ export function canShowAdminNavItem(id: AdminNavId, ctx: AdminNavContext | boole
 
   // AI 상담봇: 텔레CRM 을 쓰면서 플랫폼이 켜 준 업체의 관리자만 (기능 목록을 받기 전에는 숨긴다)
   // 텔레CRM 설정(AI 견적 학습 등): 텔레CRM 을 쓰는 업체의 관리자만 — 마케터는 CRM 창의 「설정」으로 들어간다
-  if (id === 'crm-settings') {
-    return Boolean(enabledModules && hasFeature(enabledModules, 'mod_telecrm'));
-  }
+  // → 상단 메뉴에서는 빼고 대시보드 「텔레CRM」 상자 안 「CRM 설정」 단추로 옮겼다 (주소는 그대로)
+  if (id === 'crm-settings') return false;
   if (id === 'ai-chatbot') {
     return Boolean(enabledModules && hasFeature(enabledModules, 'mod_telecrm') && hasFeature(enabledModules, 'mod_ai_chatbot'));
   }

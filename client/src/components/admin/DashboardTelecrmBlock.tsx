@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAdminStaffSession } from '../../hooks/useAdminStaffSession';
 import { getToken } from '../../stores/auth';
 import { openTelecrmWindow } from '../../utils/openTelecrmWindow';
 import { DashboardTopCard } from './dashboard/DashboardTopCard';
@@ -8,6 +10,8 @@ import { useTenantCapabilities } from '../../hooks/useTenantCapabilities';
 import { canAccessTelecrm } from '../../utils/telecrmDashboardAccess';
 import { TelecrmAccessModal } from './TelecrmAccessModal';
 import type { TelecrmAccessDenyReason } from '@shared/telecrmTenantPolicy';
+
+const CRM_SETTINGS_PATH = '/admin/crm/settings/quote-learning';
 
 function TelecrmPhoneIcon({ className }: { className?: string }) {
   return (
@@ -31,6 +35,9 @@ export function DashboardTelecrmBlock({ variant = 'card' }: { variant?: Dashboar
   const { telecrm } = useTenantCapabilities();
   const [openError, setOpenError] = useState<string | null>(null);
   const [accessModal, setAccessModal] = useState<TelecrmAccessDenyReason | null>(null);
+  const { canCrmSettings } = useAdminStaffSession();
+  /** 상단 메뉴에 있던 「CRM 설정」 — 텔레CRM 을 쓰는 업체에서 설정 권한이 있는 사람에게만 */
+  const showCrmSettings = canCrmSettings && canAccessTelecrm(telecrm);
 
   const handleOpenTelecrm = useCallback(() => {
     setOpenError(null);
@@ -89,6 +96,14 @@ export function DashboardTelecrmBlock({ variant = 'card' }: { variant?: Dashboar
           >
             App
           </a>
+          {showCrmSettings ? (
+            <Link
+              to={CRM_SETTINGS_PATH}
+              className={`${compactBtn} border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`}
+            >
+              설정
+            </Link>
+          ) : null}
         </div>
         {accessModalEl}
       </>
@@ -134,6 +149,14 @@ export function DashboardTelecrmBlock({ variant = 'card' }: { variant?: Dashboar
           >
             App 설치
           </a>
+          {showCrmSettings ? (
+            <Link
+              to={CRM_SETTINGS_PATH}
+              className="rounded-xl border border-slate-300 bg-white/80 px-4 py-2 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              CRM 설정
+            </Link>
+          ) : null}
         </div>
       </DashboardTopCard>
       {accessModalEl}
