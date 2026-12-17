@@ -1379,10 +1379,20 @@ const BOT_KINDS = new Set(['bot', 'botEdit', 'form']);
  * - bot / marketer 우리가 답한 지 10분 안 — 마지막 답을 봇이 보냈는지 사람이 보냈는지
  * - idle 우리가 답하고 10분이 지나 고객 답을 기다림
  */
-function roomState(room: { humanTakeover: boolean; lastOurAt: Date | null; lastCustomerAt: Date | null }, hasPending: boolean, lastBy: LastBy | null): RoomState {
+/** 우리가 마지막으로 답한 때 — 대화 마지막 말이 우리 것인데 시간이 고객 말보다 앞이면(예전 기록) 고객 말 뒤로 본다 */
+function ourAt(room: { lastOurAt: Date | null; lastCustomerAt: Date | null; messages: unknown }): number {
+  const our = room.lastOurAt?.getTime() ?? 0;
+  const cus = room.lastCustomerAt?.getTime() ?? 0;
+  const msgs = Array.isArray(room.messages) ? (room.messages as { from?: string }[]) : [];
+  const last = msgs.length ? msgs[msgs.length - 1].from : null;
+  if (last === 'p' && our <= cus) return cus + 1000;
+  if (last === 'c' && our > cus) return Math.min(our, cus - 1);
+  return our;
+}
+function roomState(room: { humanTakeover: boolean; lastOurAt: Date | null; lastCustomerAt: Date | null; messages: unknown }, hasPending: boolean, lastBy: LastBy | null): RoomState {
   if (room.humanTakeover) return 'human';
   if (hasPending) return 'wait';
-  const our = room.lastOurAt?.getTime() ?? 0;
+  const our = ourAt(room);
   const cus = room.lastCustomerAt?.getTime() ?? 0;
   if (cus > our) return 'turn';
   if (Date.now() - our > 10 * 60 * 1000) return 'idle';
@@ -1490,7 +1500,8 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
     messages: masked as unknown as Prisma.InputJsonValue,
     ...(typeof req.body?.requestInfo === 'string' && req.body.requestInfo.trim() ? { requestInfo: req.body.requestInfo.trim().slice(0, 1900) } : {}),
     ...(newCustomer ? { lastCustomerAt: now, nudges: 0 } : {}),
-    ...(lastFrom === 'p' && !existing?.lastOurAt ? { lastOurAt: now } : {}),
+    // 우리 말(봇·마케터가 숨고에서 바로 보낸 것 포함)이 새로 붙으면 그때를 「우리가 마지막으로 답한 때」로 적는다
+    ...(lastFrom === 'p' && (!existing?.lastOurAt || masked.length !== prevCount) ? { lastOurAt: now } : {}),
     // 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다
     ...(ended ? { endedAt: existing?.endedAt ?? now, endedReason: ended } : newCustomer ? { endedAt: null, endedReason: null } : {}),
   };
@@ -1581,7 +1592,7 @@ router.post('/rooms/live', async (req, res) => {
           data: {
             messages: merged as unknown as Prisma.InputJsonValue,
             ...(gotCustomer ? { lastCustomerAt: now, nudges: 0 } : {}),
-            ...(fresh.some((t) => t.from === 'p') && !room.lastOurAt ? { lastOurAt: now } : {}),
+            ...(fresh.some((t) => t.from === 'p') ? { lastOurAt: now } : {}),
           },
         });
         const label = room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : name;
@@ -1810,7 +1821,7 @@ router.post('/rooms/tick', async (req, res) => {
   let ended = 0;
   let nudged = 0;
   for (const room of rooms) {
-    const our = room.lastOurAt!.getTime();
+    const our = ourAt(room);
     const cus = room.lastCustomerAt?.getTime() ?? 0;
     if (cus > our) continue; // 고객이 마지막으로 말한 방은 우리가 답할 차례
     // 고객이 마지막으로 말한 뒤(없으면 우리가 처음 답한 뒤) 얼마나 조용했는지
