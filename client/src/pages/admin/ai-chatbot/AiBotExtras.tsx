@@ -1,3 +1,4 @@
+import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { useMemo, useState } from 'react';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
@@ -30,7 +31,36 @@ const toForm = (x: AiChatbotExtra): Form => ({
 });
 
 /** 추가 요금 — 항목마다 받는 방식(정해진 금액·수량마다·범위·현장 확인)과 「봇이 먼저 여쭙기」를 정한다 */
-export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiChatbotExtra[]; canEdit: boolean; onChange: (next: AiChatbotExtra[]) => void }) {
+export function AiBotExtrasEditor({
+  extras,
+  canEdit,
+  onChange,
+  others = [],
+}: {
+  extras: AiChatbotExtra[];
+  canEdit: boolean;
+  onChange: (next: AiChatbotExtra[]) => void;
+  /** 다른 브랜드의 추가 요금표 — 「다른 브랜드에서 가져오기」 */
+  others?: { id: string; name: string; extras: AiChatbotExtra[] }[];
+}) {
+  /** 다른 브랜드 표를 가져온다 — 이름이 같은 항목은 그대로 두고 없는 것만 더한다(저장을 눌러야 바뀐다) */
+  const importFrom = async (o: { name: string; extras: AiChatbotExtra[] }) => {
+    const have = new Set(extras.map((x) => x.when.replace(/\s+/g, '')));
+    const add = o.extras.filter((x) => !have.has(x.when.replace(/\s+/g, '')));
+    if (!add.length) {
+      toast.info(`${o.name}에 있는 항목은 모두 이미 있어요.`);
+      return;
+    }
+    const ok = await confirmDialog({
+      title: `${o.name} 추가 요금 ${add.length}가지를 가져올까요?`,
+      body: `같은 이름의 항목(${o.extras.length - add.length}가지)은 그대로 두고, 없는 것만 더해요. 금액은 이 브랜드에 맞게 고친 뒤 「저장」을 눌러야 바뀌어요.`,
+      confirmLabel: '가져오기',
+    });
+    if (!ok) return;
+    const stamp = Date.now().toString(36);
+    onChange([...extras, ...add.map((x, i) => ({ ...x, id: `${x.id.slice(0, 20)}-${stamp}${i}` }))]);
+    toast.success(`${add.length}가지를 가져왔어요. 금액을 확인하고 「저장」을 눌러 주세요.`);
+  };
   const [form, setForm] = useState<Form | null>(null);
   const groups = useMemo(() => {
     const names: string[] = [];
@@ -119,6 +149,13 @@ export function AiBotExtrasEditor({ extras, canEdit, onChange }: { extras: AiCha
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone={extras.filter((x) => x.on).length ? 'on' : 'lock'}>켜진 것 {extras.filter((x) => x.on).length}가지</Chip>
         <span className="flex-1" />
+        {canEdit && !form
+          ? others.map((o) => (
+              <Button key={o.id} onClick={() => void importFrom(o)} title={`${o.name}의 추가 요금 ${o.extras.length}가지 중 없는 것만 가져와요`}>
+                {o.name}에서 가져오기
+              </Button>
+            ))
+          : null}
         {canEdit && !form ? (
           <Button variant="primary" onClick={() => setForm(blank())}>
             추가 요금 넣기

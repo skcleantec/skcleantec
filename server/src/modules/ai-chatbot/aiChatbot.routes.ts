@@ -892,6 +892,92 @@ router.post('/teach', async (req, res) => {
   res.json({ reply: (cut >= 0 ? ans.text.slice(0, cut) : ans.text).trim(), changes: sanitizeAiChatbotChanges(changes) });
 });
 
+/**
+ * 상담사 답에서 응대 규칙 후보 찾기 — 봇 초안과 상담사가 실제로 보낸 답이 다른 건을 모아,
+ * 되풀이되는 차이를 「봇이 앞으로 지킬 규칙」 후보로 뽑는다. 적용은 사람이 하나씩 고른다(이 부름은 아무것도 바꾸지 않는다).
+ */
+router.post('/rules/suggest', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const brandId = typeof req.body?.operatingCompanyId === 'string' && req.body.operatingCompanyId ? req.body.operatingCompanyId : null;
+  if (!brandId) {
+    res.status(400).json({ error: '브랜드를 골라 주세요.' });
+    return;
+  }
+  const since = new Date(Date.now() - 45 * 24 * 3600_000);
+  const rows = await prisma.aiChatbotDraft.findMany({
+    where: {
+      tenantId,
+      operatingCompanyId: brandId,
+      createdAt: { gte: since },
+      model: { not: 'manual' },
+      OR: [{ status: 'PASSED', humanReply: { not: null } }, { status: 'SENT', finalText: { not: null } }],
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+    select: { customerMessage: true, draftText: true, finalText: true, humanReply: true, status: true },
+  });
+  const squashT = (t: string) => t.replace(/\s+/g, ' ').trim();
+  const pairs = rows
+    .map((r) => ({ c: r.customerMessage, bot: r.draftText, human: r.status === 'PASSED' ? (r.humanReply ?? '') : (r.finalText ?? '') }))
+    .filter((p) => p.human.trim() && squashT(p.human) !== squashT(p.bot))
+    .slice(0, 70);
+  if (pairs.length < 3) {
+    res.json({ items: [], pairs: pairs.length, note: '비교할 건이 아직 적어요(봇 초안과 다르게 보낸 상담사 답이 3건 이상 필요해요).' });
+    return;
+  }
+  const { settings, brand } = await loadBotSetup(tenantId, brandId);
+  const clip = (t: string, n: number) => maskPhones(squashT(t)).slice(0, n);
+  const sample = pairs.map((p, i) => `#${i + 1}\n고객: ${clip(p.c, 220)}\n봇 초안: ${clip(p.bot, 320)}\n상담사 실제 답: ${clip(p.human, 320)}`).join('\n\n');
+  const system = [
+    '너는 청소 업체 채팅 상담봇의 코치다. 아래는 봇이 쓴 초안과, 상담사가 그 대신 실제로 고객에게 보낸 답을 나란히 놓은 것이다.',
+    '여러 건에서 되풀이되는 차이(말투, 순서, 먼저 묻는 것, 금액 안내 방식, 피하는 말, 꼭 넣는 안내 등)를 찾아, 봇이 앞으로 지킬 응대 규칙 후보를 만든다.',
+    '- 한 건에만 있는 차이, 그 고객에게만 맞는 내용, 개인 정보는 규칙으로 만들지 않는다.',
+    '- 이미 있는 규칙과 같은 내용은 빼고, 이미 있는 규칙을 바꿔야 하면 그렇게 적는다.',
+    '- 규칙 한 개는 봇이 바로 따를 수 있게 짧고 분명하게 쓴다(무엇을 언제 어떻게).',
+    '- 많아야 8개. 근거가 많은 것부터.',
+    '답은 아래 JSON 배열만 쓴다(다른 글 없이):',
+    '[{"title":"짧은 제목","body":"규칙 내용","count":근거_건수,"examples":[건_번호,...],"why":"상담사 답에서 본 차이 한 줄"}]',
+    '',
+    '## 지금 있는 규칙',
+    ...brand.rules.filter((r) => r.on).map((r) => `- ${r.title} — ${r.body.slice(0, 160)}`),
+  ].join('\n');
+  const ans = await callBotModel({ model: anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model, system, messages: [{ role: 'user', content: sample }], maxTokens: 3000 });
+  if (ans.error || !ans.text) {
+    res.status(502).json({ error: `분석하지 못했어요 — ${ans.error ?? '빈 답'}` });
+    return;
+  }
+  let raw: unknown = [];
+  const a = ans.text.indexOf('[');
+  const b = ans.text.lastIndexOf(']');
+  if (a >= 0 && b > a) {
+    try {
+      raw = JSON.parse(ans.text.slice(a, b + 1));
+    } catch {
+      raw = [];
+    }
+  }
+  const items = (Array.isArray(raw) ? raw : [])
+    .map((x) => x as { title?: unknown; body?: unknown; count?: unknown; examples?: unknown; why?: unknown })
+    .filter((x) => typeof x.title === 'string' && typeof x.body === 'string' && x.body.trim())
+    .slice(0, 8)
+    .map((x) => {
+      const ex = (Array.isArray(x.examples) ? x.examples : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= pairs.length).slice(0, 2);
+      return {
+        title: String(x.title).slice(0, 60),
+        body: maskPhones(String(x.body)).slice(0, 500),
+        why: typeof x.why === 'string' ? maskPhones(x.why).slice(0, 200) : '',
+        count: Math.max(1, Math.min(pairs.length, Number(x.count) || 1)),
+        examples: ex.map((n) => ({ customer: clip(pairs[n - 1].c, 160), bot: clip(pairs[n - 1].bot, 220), human: clip(pairs[n - 1].human, 220) })),
+      };
+    });
+  res.json({ items, pairs: pairs.length });
+});
+
 // ───────────── 초안함 ─────────────
 const DRAFT_SELECT = {
   id: true,

@@ -313,6 +313,12 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
   return jsonOrThrow(await fetch(`${API}/teach`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId, messages }) }), '답을 받지 못했어요.');
 }
 
+/** 상담사 답에서 찾은 응대 규칙 후보 */
+export type AiBotRuleSuggestion = { title: string; body: string; why: string; count: number; examples: { customer: string; bot: string; human: string }[] };
+export async function suggestAiBotRules(token: string, operatingCompanyId: string): Promise<{ items: AiBotRuleSuggestion[]; pairs: number; note?: string }> {
+  return jsonOrThrow(await fetch(`${API}/rules/suggest`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId }) }), '규칙 후보를 찾지 못했어요.');
+}
+
 /** 숨고 창으로 직접 보낸 것(내 문구·사진)을 관제 대화에 적어 둔다 */
 export async function reportAiBotRoomSent(token: string, id: string, texts: string[], kind: 'phrase' | 'photo' | 'action' | 'quote' = 'phrase', label?: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts, kind, label }) }), '보낸 내용을 적어 두지 못했어요.');

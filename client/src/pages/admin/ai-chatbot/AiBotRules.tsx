@@ -297,7 +297,16 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
       </div>
     );
   } else if (what === 'extras') {
-    body = <AiBotExtrasEditor extras={d.pricing.extras} canEdit={canEdit} onChange={(extras) => setD((p) => ({ ...p, pricing: { ...p.pricing, extras } }))} />;
+    body = (
+      <AiBotExtrasEditor
+        extras={d.pricing.extras}
+        canEdit={canEdit}
+        onChange={(extras) => setD((p) => ({ ...p, pricing: { ...p.pricing, extras } }))}
+        others={Object.entries(ctx.settings.brands)
+          .filter(([id, b]) => id !== ctx.brandId && b.pricing.extras.length > 0)
+          .map(([id, b]) => ({ id, name: ctx.brandNames?.[id] ?? '다른 브랜드', extras: b.pricing.extras }))}
+      />
+    );
   } else if (what === 'notes') {
     body = (
       <div className="flex flex-col gap-2.5">

@@ -27,7 +27,10 @@ export function AiBotRoomQuote({
   meta,
   busy,
   onSend,
+  channelLabel = '숨고',
 }: {
+  /** 보낼 곳 — 숨고 · 미소 */
+  channelLabel?: string;
   brandId: string | null;
   customerLabel: string;
   requestInfo: string | null;
@@ -84,7 +87,7 @@ export function AiBotRoomQuote({
     try {
       const steps = preview ?? (await build());
       if (!steps) return;
-      const ok = await confirmDialog({ title: `${won(total)} 견적을 보낼까요?`, body: `${customerLabel} 님 숨고 채팅방으로 견적보내기 서식을 보내요. 보낼 글은 「미리보기」로 볼 수 있어요.`, confirmLabel: '견적보내기' });
+      const ok = await confirmDialog({ title: `${won(total)} 견적을 보낼까요?`, body: `${customerLabel} 님 ${channelLabel} 채팅방으로 견적보내기 서식을 보내요. 보낼 글은 「미리보기」로 볼 수 있어요.`, confirmLabel: '견적보내기' });
       if (!ok) return;
       await onSend(steps, `${won(total)} 견적을 보냈어요.`, `${won(total)}${pyeong ? ` · ${pyeong}평` : ''}`);
       setPreview(null);
@@ -139,7 +142,7 @@ export function AiBotRoomQuote({
               </div>
             ),
           )}
-          <p className="self-center text-fluid-2xs text-slate-500">이 글이 이 순서대로 숨고 채팅방에 가요.</p>
+          <p className="self-center text-fluid-2xs text-slate-500">이 글이 이 순서대로 {channelLabel} 채팅방에 가요.</p>
         </div>
       ) : null}
     </div>

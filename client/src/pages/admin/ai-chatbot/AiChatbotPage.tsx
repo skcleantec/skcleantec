@@ -9,6 +9,7 @@ import { fetchMyOperatingCompanies, type MyOperatingCompanyItem } from '../../..
 import { applyAiBotChanges, fetchAiBotStaffView, fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
 import { AiBotStaffViewModal } from './AiBotStaffView';
 import { AiBotWorkLog } from './AiBotEvents';
+import { AiBotRuleSuggest } from './AiBotRuleSuggest';
 import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotChange, type AiChatbotSettings } from '@shared/aiChatbot';
 import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
@@ -194,6 +195,7 @@ export function AiChatbotPage() {
       brand,
       canEdit,
       canWork: canWork || canEdit,
+      brandNames: Object.fromEntries(brands.map((b) => [b.operatingCompanyId, b.displayName || b.name])),
       applyChanges: async (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }) => {
         const t = getToken();
         if (!t) return false;
@@ -209,7 +211,7 @@ export function AiChatbotPage() {
       saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage, learn),
       saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),
-    [settings, brandId, brandName, brand, canEdit, canWork, save],
+    [settings, brandId, brandName, brand, canEdit, canWork, save, brands],
   );
 
   const togglePause = async () => {
@@ -334,7 +336,10 @@ export function AiChatbotPage() {
         ) : view === 'rules' ? (
           <AiBotRules ctx={ctx} />
         ) : view === 'learned' ? (
-          <AiBotLearned ctx={ctx} />
+          <div className="flex flex-col gap-4">
+            <AiBotRuleSuggest ctx={ctx} />
+            <AiBotLearned ctx={ctx} />
+          </div>
         ) : view === 'control' ? (
           <AiBotControl ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} onPending={setPendingDrafts} />
         ) : view === 'collect' ? (

@@ -5,7 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
-import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
+import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebSendSteps, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
 import {
   decideAiBotDraft,
   fetchAiBotRoom,
@@ -496,6 +496,37 @@ export function RoomModal({
       setBusy(false);
     }
   };
+  /** 미소 방으로 바로 보낸다(이 컴퓨터의 미소 창) — 견적보내기 등 */
+  const sendMisoSteps = async (steps: SoomgoMessageStep[], done: string, kind: 'phrase' | 'photo' | 'quote' = 'phrase', label?: string) => {
+    const t = getToken();
+    if (!room || !t || busy || !steps.length) return;
+    setBusy(true);
+    try {
+      const opened = await misoWebOpenRoom(room.chatId);
+      if (!opened.ok) throw new Error(opened.error || '미소 채팅방을 열지 못했어요.');
+      const flat: { type: 'text'; text: string } | { type: 'image'; url: string } extends infer _ ? ({ type: 'text'; text: string } | { type: 'image'; url: string })[] : never = [];
+      for (const st of steps) {
+        if (st.type === 'text') flat.push({ type: 'text', text: st.text });
+        else for (const url of st.urls) flat.push({ type: 'image', url });
+      }
+      const r = await misoWebSendSteps(room.chatId, flat);
+      if (!r.ok) throw new Error(r.error || '미소로 보내지 못했어요.');
+      await reportAiBotRoomSent(
+        t,
+        room.id,
+        steps.map((s) => (s.type === 'text' ? s.text : `(사진 ${s.urls.length}장)`)),
+        kind,
+        label,
+      ).catch(() => undefined);
+      toast.success(done);
+      await load();
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '보내지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const onPhotos = async (files: FileList | null) => {
     const t = getToken();
     const list = Array.from(files ?? []).filter((f) => f.type.startsWith('image/')).slice(0, 10);
@@ -853,14 +884,15 @@ export function RoomModal({
                 <p className="text-fluid-xs leading-relaxed text-slate-500">{room.channel === 'miso' ? '아직 읽어 온 주문 정보가 없어요. 미소 방을 읽을 때 평수·서비스·주소를 자동으로 가져와요.' : '아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.'}</p>
               )}
             </div>
-            {canEdit && hasExt && room.channel === 'soomgo' ? (
+            {canEdit && ((hasExt && room.channel === 'soomgo') || (room.channel === 'miso' && isMisoWebExtensionReady())) ? (
               <AiBotRoomQuote
+                channelLabel={room.channel === 'miso' ? '미소' : '숨고'}
                 brandId={room.operatingCompanyId}
                 customerLabel={room.customerLabel}
                 requestInfo={room.requestInfo}
                 meta={room.meta}
                 busy={busy}
-                onSend={(steps, done, label) => sendSteps(steps, done, 'quote', label)}
+                onSend={(steps, done, label) => (room.channel === 'miso' ? sendMisoSteps(steps, done, 'quote', label) : sendSteps(steps, done, 'quote', label))}
               />
             ) : null}
             <div className="flex flex-col gap-2.5">
