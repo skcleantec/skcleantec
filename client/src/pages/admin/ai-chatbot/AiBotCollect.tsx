@@ -22,10 +22,10 @@ export function AiBotCollect({ ctx, runner, brands }: { ctx: AiBotCtx; runner: A
   const load = useCallback(() => {
     const t = getToken();
     if (!t) return;
-    void readBotRunner(t)
+    void readBotRunner(t, ctx.brandId)
       .then(setView)
       .catch(() => undefined);
-  }, []);
+  }, [ctx.brandId]);
   useEffect(() => {
     load();
     const id = window.setInterval(load, 10_000);
@@ -121,6 +121,52 @@ export function AiBotCollect({ ctx, runner, brands }: { ctx: AiBotCtx; runner: A
         ) : (
           <p className="border-t border-slate-100 pt-3 text-fluid-xs leading-relaxed text-slate-500">이 화면(청소비서 AI 상담봇)을 닫으면 수집이 멈춰요. 다른 컴퓨터로 옮기려면 그 컴퓨터에서 이 메뉴를 열고 「이 컴퓨터에서 수집하기」를 눌러요.</p>
         )}
+      </section>
+
+      <section aria-label="브랜드별 숨고 수집" className={`${CARD} flex flex-col gap-3 px-5 py-4`}>
+        <h2 className="text-fluid-sm font-bold text-slate-900">브랜드별 숨고 수집</h2>
+        <p className="text-fluid-xs leading-relaxed text-slate-600">
+          숨고 창 하나에는 숨고 계정이 하나만 로그인돼요. 브랜드마다 숨고 계정이 다르면, 같은 맥에 크롬 프로필을 하나 더 만들어 그 브랜드를 맡겨요. 그 프로필에서 이 메뉴를 열고 위쪽에서 그 브랜드를 고른 뒤 「이 프로필로」를 누르면 돼요. 따로 맡기지 않은 브랜드와 미소는 위의 수집하는 컴퓨터({view?.base?.name ?? r?.name ?? '—'})가 모아요.
+        </p>
+        <ul className="flex flex-col divide-y divide-slate-100">
+          {brands.map((b) => {
+            const own = view?.brands?.find((x) => x.brandId === b.id) ?? null;
+            const here = ctx.brandId === b.id;
+            const mineHere = own ? own.mine : Boolean(view?.base?.mine);
+            const q = own ? own.quietSec : (view?.base?.quietSec ?? null);
+            const stale = !mineHere && on && (q == null || q > 180);
+            return (
+              <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
+                <span className="w-24 shrink-0 text-fluid-sm font-bold text-slate-900">{b.name}</span>
+                <span className="min-w-0 flex-1 text-fluid-xs text-slate-700">
+                  {own ? <b className="text-slate-900">{own.name}</b> : <span>기본 컴퓨터({view?.base?.name ?? '—'})</span>}
+                  {mineHere ? <span className="ml-1.5 font-bold text-emerald-700">· 이 컴퓨터(프로필)</span> : <span className={`ml-1.5 ${stale ? 'text-rose-700' : 'text-slate-500'}`}>· {quietText(q)}</span>}
+                </span>
+                {canEdit && here && !(own && own.mine) ? (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void (async () => {
+                        if (!(await confirmDialog({ title: `${b.name} 숨고를 이 프로필에서 모을까요?`, body: `이 크롬 프로필(${savedName})의 숨고 창에서 ${b.name} 계정으로 로그인해 고객 글을 모아요. 다른 브랜드와 미소는 지금처럼 다른 컴퓨터가 모아요.`, confirmLabel: '이 프로필로' }))) return;
+                        await act((t) => takeBotRunner(t, b.id), `이제 이 프로필에서 ${b.name} 숨고를 모아요.`);
+                      })()
+                    }
+                  >
+                    이 프로필로
+                  </Button>
+                ) : null}
+                {canEdit && own ? (
+                  <Button size="sm" variant="quiet" disabled={busy} onClick={() => void act((t) => takeBotRunner(t, b.id, true), `${b.name} 숨고는 다시 기본 컴퓨터가 모아요.`)}>
+                    기본으로 되돌리기
+                  </Button>
+                ) : null}
+                {!here && canEdit && !own ? <span className="text-fluid-2xs text-slate-400">위쪽에서 이 브랜드를 고르면 맡길 수 있어요</span> : null}
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <AiBotTelegram brands={brands} canEdit={canEdit} />

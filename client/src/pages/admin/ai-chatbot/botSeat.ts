@@ -7,7 +7,9 @@ import { chooseAiBotRunner, fetchAiBotRunner, holdAiBotRunnerSeat, setAiBotRunne
  */
 const CHECK_MS = 20_000;
 let last: { at: number; view: AiBotRunnerView } | null = null;
-let asking: Promise<AiBotRunnerView | null> | null = null;
+/** 채널·브랜드마다 따로 기억한다 — 숨고는 브랜드마다 맡은 컴퓨터(크롬 프로필)가 다를 수 있다 */
+const lastBy = new Map<string, { at: number; view: AiBotRunnerView }>();
+const askingBy = new Map<string, Promise<AiBotRunnerView | null>>();
 
 export function botDeviceId(): string {
   try {
@@ -43,21 +45,27 @@ export function setBotDeviceName(name: string): void {
 }
 
 /** 이 컴퓨터가 봇을 돌려도 되는가. 서버에 못 물어봤으면 직전 답을 따른다(한 번도 못 물어봤으면 돌리지 않는다 — 두 컴퓨터가 같이 도는 것보다 낫다) */
-export async function holdBotSeat(token: string, channel: 'soomgo' | 'miso', _brandId: string): Promise<boolean> {
-  if (last && Date.now() - last.at < CHECK_MS) return last.view.mine && last.view.runner?.on !== false;
+export async function holdBotSeat(token: string, channel: 'soomgo' | 'miso', brandId: string): Promise<boolean> {
+  const key = `${channel}|${channel === 'miso' ? '' : brandId}`;
+  const prev = lastBy.get(key);
+  if (prev && Date.now() - prev.at < CHECK_MS) return prev.view.mine && prev.view.runner?.on !== false;
+  let asking = askingBy.get(key);
   if (!asking) {
-    asking = holdAiBotRunnerSeat(token, { channel, device: botDeviceId(), name: botDeviceName() })
+    asking = holdAiBotRunnerSeat(token, { channel, device: botDeviceId(), name: botDeviceName(), brandId: channel === 'miso' ? undefined : brandId })
       .then((view) => {
-        last = { at: Date.now(), view };
+        const v = { at: Date.now(), view };
+        lastBy.set(key, v);
+        last = v;
         return view;
       })
       .catch(() => null)
       .finally(() => {
-        asking = null;
+        askingBy.delete(key);
       });
+    askingBy.set(key, asking);
   }
   const view = await asking;
-  const v = view ?? last?.view ?? null;
+  const v = view ?? lastBy.get(key)?.view ?? null;
   return Boolean(v && v.mine && v.runner?.on !== false);
 }
 
@@ -73,16 +81,17 @@ export function otherPcNote(): string {
 }
 
 /** 지금 어느 컴퓨터가 수집하는지(관제 화면 표시용) */
-export async function readBotRunner(token: string): Promise<AiBotRunnerView> {
-  const view = await fetchAiBotRunner(token, botDeviceId());
+export async function readBotRunner(token: string, brandId?: string): Promise<AiBotRunnerView> {
+  const view = await fetchAiBotRunner(token, botDeviceId(), brandId);
   last = { at: last?.at ?? 0, view };
   return view;
 }
 
 /** 「이 컴퓨터에서 수집하기」 */
-export async function takeBotRunner(token: string): Promise<AiBotRunnerView> {
-  const view = await chooseAiBotRunner(token, { device: botDeviceId(), name: botDeviceName() });
+export async function takeBotRunner(token: string, brandId?: string, clear?: boolean): Promise<AiBotRunnerView> {
+  const view = await chooseAiBotRunner(token, { device: botDeviceId(), name: botDeviceName(), brandId, clear });
   last = { at: Date.now(), view };
+  lastBy.clear();
   notifyRunnerChanged();
   return view;
 }
@@ -91,6 +100,7 @@ export async function takeBotRunner(token: string): Promise<AiBotRunnerView> {
 export async function powerBotRunner(token: string, on: boolean): Promise<AiBotRunnerView> {
   const view = await setAiBotRunnerPower(token, { on, device: botDeviceId() });
   last = { at: Date.now(), view };
+  lastBy.clear();
   notifyRunnerChanged();
   return view;
 }

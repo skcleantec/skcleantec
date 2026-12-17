@@ -123,7 +123,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     const read = () => {
       const t = getToken();
       if (!t) return;
-      void readBotRunner(t)
+      void readBotRunner(t, ctx.brandId)
         .then((v) => {
           if (!gone) setPc(v);
         })
@@ -137,7 +137,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
       window.clearInterval(id);
       window.removeEventListener('cb-aibot-runner', read);
     };
-  }, []);
+  }, [ctx.brandId]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<AiBotRoomState | 'all'>('all');
   const [channel, setChannel] = useState('all');

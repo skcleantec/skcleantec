@@ -1796,24 +1796,34 @@ async function callHuman(tenantId: string, userIds: string[], title: string, bod
  * 다른 컴퓨터는 관제를 열어도 보기만 한다 — 「이 컴퓨터에서 수집하기」를 눌러야 바뀐다.
  */
 const RUNNER_KEY = 'aiChatbotRunner';
-type RunnerPick = { deviceId: string; name: string; setAt: string; /** 봇 켜짐 — 꺼 두면 수집하는 컴퓨터도 쉰다 */ on: boolean };
+type RunnerSlot = { deviceId: string; name: string; setAt: string };
+/**
+ * deviceId 가 기본 수집 컴퓨터(미소 + 따로 정하지 않은 브랜드의 숨고).
+ * brands: 숨고는 창 하나에 계정 하나라, 브랜드마다 다른 컴퓨터(또는 같은 맥의 다른 크롬 프로필)를 정할 수 있다.
+ */
+type RunnerPick = RunnerSlot & { /** 봇 켜짐 — 꺼 두면 수집하는 컴퓨터도 쉰다 */ on: boolean; brands: Record<string, RunnerSlot> };
 const runnerPicks = new Map<string, { at: number; pick: RunnerPick | null }>();
 /** 컴퓨터마다 마지막으로 소식이 온 때(서버 메모리) */
 const runnerSeen = new Map<string, number>();
 const runnerDownAlert = new Map<string, number>();
 const cleanDevice = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) : '');
 const cleanDeviceName = (v: unknown) => (typeof v === 'string' ? v.replace(/[\r\n\t]/g, ' ').trim().slice(0, 30) : '') || '이름 없는 컴퓨터';
+const cleanBrandKey = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) : '');
 async function loadRunnerPick(tenantId: string, fresh = false): Promise<RunnerPick | null> {
   const c = runnerPicks.get(tenantId);
   if (!fresh && c && Date.now() - c.at < 15_000) return c.pick;
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
-  const raw = ((t?.config ?? {}) as Record<string, unknown>)[RUNNER_KEY] as Partial<RunnerPick> | undefined;
-  const pick = raw && cleanDevice(raw.deviceId) ? { deviceId: cleanDevice(raw.deviceId), name: cleanDeviceName(raw.name), setAt: String(raw.setAt ?? ''), on: raw.on !== false } : null;
+  const raw = ((t?.config ?? {}) as Record<string, unknown>)[RUNNER_KEY] as (Partial<RunnerPick> & { brands?: Record<string, Partial<RunnerSlot>> }) | undefined;
+  const brands: Record<string, RunnerSlot> = {};
+  for (const [k, v] of Object.entries(raw?.brands ?? {})) {
+    const id = cleanDevice(v?.deviceId);
+    if (cleanBrandKey(k) && id) brands[cleanBrandKey(k)] = { deviceId: id, name: cleanDeviceName(v?.name), setAt: String(v?.setAt ?? '') };
+  }
+  const pick = raw && cleanDevice(raw.deviceId) ? { deviceId: cleanDevice(raw.deviceId), name: cleanDeviceName(raw.name), setAt: String(raw.setAt ?? ''), on: raw.on !== false, brands } : null;
   runnerPicks.set(tenantId, { at: Date.now(), pick });
   return pick;
 }
-async function saveRunnerPick(tenantId: string, deviceId: string, name: string, on = true, keepSetAt?: string): Promise<RunnerPick> {
-  const pick: RunnerPick = { deviceId, name, setAt: keepSetAt || new Date().toISOString(), on };
+async function writeRunnerPick(tenantId: string, pick: RunnerPick): Promise<RunnerPick> {
   await prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
     await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...((t?.config ?? {}) as Record<string, unknown>), [RUNNER_KEY]: pick } as Prisma.InputJsonValue } });
@@ -1821,40 +1831,66 @@ async function saveRunnerPick(tenantId: string, deviceId: string, name: string, 
   runnerPicks.set(tenantId, { at: Date.now(), pick });
   return pick;
 }
-const runnerView = (tenantId: string, pick: RunnerPick | null, device: string) => {
-  const seen = pick ? runnerSeen.get(`${tenantId}|${pick.deviceId}`) : undefined;
-  return { mine: Boolean(pick && device && pick.deviceId === device), runner: pick ? { name: pick.name, setAt: pick.setAt, on: pick.on, quietSec: seen ? Math.round((Date.now() - seen) / 1000) : null } : null };
+async function saveRunnerPick(tenantId: string, deviceId: string, name: string, on = true, keepSetAt?: string): Promise<RunnerPick> {
+  const old = await loadRunnerPick(tenantId, true);
+  return writeRunnerPick(tenantId, { deviceId, name, setAt: keepSetAt || new Date().toISOString(), on, brands: old?.brands ?? {} });
+}
+/** 이 채널·브랜드를 맡은 컴퓨터 — 숨고는 브랜드마다 따로 정했으면 그 컴퓨터, 아니면 기본 */
+function slotFor(pick: RunnerPick, channel: string, brandId: string | null): RunnerSlot {
+  return channel !== 'miso' && brandId && pick.brands[brandId] ? pick.brands[brandId] : pick;
+}
+const quietOf = (tenantId: string, deviceId: string) => {
+  const seen = runnerSeen.get(`${tenantId}|${deviceId}`);
+  return seen ? Math.round((Date.now() - seen) / 1000) : null;
+};
+const runnerView = (tenantId: string, pick: RunnerPick | null, device: string, channel = 'soomgo', brandId: string | null = null) => {
+  if (!pick) return { mine: false, runner: null, brands: [] as { brandId: string; name: string; mine: boolean; quietSec: number | null }[] };
+  const slot = slotFor(pick, channel, brandId);
+  return {
+    mine: Boolean(device && slot.deviceId === device),
+    runner: { name: slot.name, setAt: slot.setAt, on: pick.on, quietSec: quietOf(tenantId, slot.deviceId) },
+    // 기본 수집 컴퓨터 — 브랜드별로 정하지 않은 숨고와 미소
+    base: { name: pick.name, mine: Boolean(device && pick.deviceId === device), quietSec: quietOf(tenantId, pick.deviceId) },
+    // 숨고를 따로 맡긴 브랜드
+    brands: Object.entries(pick.brands).map(([bid, b]) => ({ brandId: bid, name: b.name, mine: Boolean(device && b.deviceId === device), quietSec: quietOf(tenantId, b.deviceId) })),
+  };
 };
 
 /** 봇을 돌리려는 컴퓨터가 20초마다 묻는다 — 「수집하는 컴퓨터」로 정해진 컴퓨터만 mine:true */
 router.post('/runner/seat', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
-  const b = (req.body ?? {}) as { device?: unknown; name?: unknown; release?: unknown };
+  const b = (req.body ?? {}) as { device?: unknown; name?: unknown; release?: unknown; channel?: unknown; brandId?: unknown };
   const device = cleanDevice(b.device);
+  const channel = b.channel === 'miso' ? 'miso' : 'soomgo';
+  const brandId = cleanBrandKey(b.brandId) || null;
   if (!device) {
     res.status(400).json({ error: '컴퓨터 표시가 없어요.' });
     return;
   }
   let pick = await loadRunnerPick(tenantId);
   if (b.release === true) {
-    res.json(runnerView(tenantId, pick, ''));
+    res.json(runnerView(tenantId, pick, '', channel, brandId));
     return;
   }
   // 아직 정한 적이 없으면 처음 봇을 돌린 컴퓨터로 잡는다(관리자만)
   if (!pick && (await isAdmin(userOf(req)))) pick = await saveRunnerPick(tenantId, device, cleanDeviceName(b.name));
-  if (pick && pick.deviceId === device) {
-    runnerSeen.set(`${tenantId}|${device}`, Date.now());
-  } else if (pick) {
-    // 다른 컴퓨터가 물어 왔는데 수집하는 컴퓨터가 5분 넘게 소식이 없으면 사람을 부른다(30분에 한 번)
-    const seen = runnerSeen.get(`${tenantId}|${pick.deviceId}`) ?? 0;
-    const quiet = Date.now() - (seen || BOOT_AT);
-    if (pick.on && quiet > 5 * 60_000 && Date.now() - (runnerDownAlert.get(tenantId) ?? 0) > 30 * 60_000) {
-      runnerDownAlert.set(tenantId, Date.now());
-      void telegramBotStopped(tenantId, '수집하는 컴퓨터가 멈춘 것 같아요', `「${pick.name}」에서 ${Math.round(quiet / 60_000)}분째 소식이 없어요. 그 컴퓨터의 관제 화면과 봇 스위치를 확인해 주세요.`);
+  if (pick) {
+    const slot = slotFor(pick, channel, brandId);
+    // 맡은 컴퓨터든 아니든, 정해 둔 컴퓨터 가운데 하나면 소식을 적어 둔다
+    if (pick.deviceId === device || Object.values(pick.brands).some((x) => x.deviceId === device)) runnerSeen.set(`${tenantId}|${device}`, Date.now());
+    if (slot.deviceId !== device) {
+      // 다른 컴퓨터가 물어 왔는데 맡은 컴퓨터가 5분 넘게 소식이 없으면 사람을 부른다(30분에 한 번)
+      const seen = runnerSeen.get(`${tenantId}|${slot.deviceId}`) ?? 0;
+      const quiet = Date.now() - (seen || BOOT_AT);
+      const key = `${tenantId}|${slot.deviceId}`;
+      if (pick.on && quiet > 5 * 60_000 && Date.now() - (runnerDownAlert.get(key) ?? 0) > 30 * 60_000) {
+        runnerDownAlert.set(key, Date.now());
+        void telegramBotStopped(tenantId, '수집하는 컴퓨터가 멈춘 것 같아요', `「${slot.name}」에서 ${Math.round(quiet / 60_000)}분째 소식이 없어요. 그 컴퓨터의 관제 화면과 봇 스위치를 확인해 주세요.`);
+      }
     }
   }
-  res.json(runnerView(tenantId, pick, device));
+  res.json(runnerView(tenantId, pick, device, channel, brandId));
 });
 const BOOT_AT = Date.now();
 
@@ -1862,7 +1898,7 @@ const BOOT_AT = Date.now();
 router.get('/runner', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
-  res.json(runnerView(tenantId, await loadRunnerPick(tenantId), cleanDevice(req.query.device)));
+  res.json(runnerView(tenantId, await loadRunnerPick(tenantId), cleanDevice(req.query.device), req.query.channel === 'miso' ? 'miso' : 'soomgo', cleanBrandKey(req.query.brand) || null));
 });
 
 /** 봇 켜기·끄기 — 어느 컴퓨터에서 눌러도 수집하는 컴퓨터가 따른다(관리자) */
@@ -1897,10 +1933,21 @@ router.post('/runner/choose', async (req, res) => {
     return;
   }
   const old = await loadRunnerPick(tenantId, true);
-  const pick = await saveRunnerPick(tenantId, device, cleanDeviceName(req.body?.name), old ? old.on : true);
+  const brandId = cleanBrandKey(req.body?.brandId) || null;
+  let pick: RunnerPick;
+  if (brandId) {
+    // 이 브랜드의 숨고만 이 컴퓨터(크롬 프로필)에서 — 기본 수집 컴퓨터가 없으면 기본으로도 잡는다
+    const base = old ?? { deviceId: device, name: cleanDeviceName(req.body?.name), setAt: new Date().toISOString(), on: true, brands: {} };
+    const brands = { ...base.brands };
+    if (req.body?.clear === true) delete brands[brandId];
+    else brands[brandId] = { deviceId: device, name: cleanDeviceName(req.body?.name), setAt: new Date().toISOString() };
+    pick = await writeRunnerPick(tenantId, { ...base, brands });
+  } else {
+    pick = await saveRunnerPick(tenantId, device, cleanDeviceName(req.body?.name), old ? old.on : true);
+  }
   runnerSeen.set(`${tenantId}|${device}`, Date.now());
   broadcastJsonToStaff({ type: 'aibot:runner' }, tenantId);
-  res.json(runnerView(tenantId, pick, device));
+  res.json(runnerView(tenantId, pick, device, 'soomgo', brandId));
 });
 
 /**

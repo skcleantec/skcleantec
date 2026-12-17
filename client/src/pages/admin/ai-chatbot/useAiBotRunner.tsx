@@ -175,7 +175,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
     const sync = () => {
       const t = getToken();
       if (!t) return;
-      void readBotRunner(t)
+      void readBotRunner(t, brandId)
         .then((v) => {
           if (gone || !v.runner) return;
           const want = v.mine && v.runner.on;
