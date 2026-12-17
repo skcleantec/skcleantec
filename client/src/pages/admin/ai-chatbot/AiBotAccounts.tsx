@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { toast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
-import { fetchTelecrmSoomgoBrandConfigs, updateTelecrmSoomgoBrandConfig, type SoomgoLoginMode, type TelecrmSoomgoBrandConfigDto } from '../../../api/telecrmSoomgo';
+import { fetchTelecrmSoomgoBrandConfigs, fetchTelecrmSoomgoConfig, updateTelecrmSoomgoBrandConfig, type SoomgoLoginMode, type TelecrmSoomgoBrandConfigDto, type TelecrmSoomgoConfigDto } from '../../../api/telecrmSoomgo';
 import { fetchAiBotMisoAccounts, saveAiBotMisoAccount, type AiBotMisoAccount } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT } from './aiBotShared';
@@ -17,6 +17,8 @@ type Edit = { brandId: string; brandName: string; kind: 'soomgo' | 'miso'; login
 export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name: string }[]; canEdit: boolean }) {
   const [soomgo, setSoomgo] = useState<TelecrmSoomgoBrandConfigDto[]>([]);
   const [miso, setMiso] = useState<AiBotMisoAccount[]>([]);
+  // 기본 브랜드는 따로 넣지 않았으면 업체 기본 숨고 계정을 쓴다
+  const [tenantSg, setTenantSg] = useState<TelecrmSoomgoConfigDto | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [pw, setPw] = useState('');
   const [mine, setMine] = useState('');
@@ -27,6 +29,9 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
     if (!t || !canEdit) return;
     void fetchTelecrmSoomgoBrandConfigs(t)
       .then(setSoomgo)
+      .catch(() => undefined);
+    void fetchTelecrmSoomgoConfig(t)
+      .then(setTenantSg)
       .catch(() => undefined);
     void fetchAiBotMisoAccounts(t)
       .then((r) => setMiso(r.items))
@@ -72,15 +77,22 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
       </p>
       <ul className="flex flex-col divide-y divide-slate-100">
         {brands.map((b) => {
-          const sg = soomgo.find((x) => x.id === b.id)?.soomgo;
+          const row = soomgo.find((x) => x.id === b.id);
+          const own = row?.soomgo;
+          // 기본 브랜드인데 따로 넣은 계정이 없으면 업체 기본 숨고 계정이 쓰인다
+          const useTenant = Boolean(row?.isDefault && !(own?.email || own?.hasPassword) && tenantSg && (tenantSg.email || tenantSg.hasPassword));
+          const sg = useTenant && tenantSg ? { email: tenantSg.email, hasPassword: tenantSg.hasPassword, loginMode: tenantSg.loginMode, enabled: tenantSg.enabled, configured: true } : own;
           const ms = miso.find((x) => x.brandId === b.id);
           return (
             <li key={b.id} className="flex flex-col gap-2 py-2.5">
               <span className="text-fluid-sm font-bold text-slate-900">{b.name}</span>
               <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
                 <span className="w-10 shrink-0 font-bold text-violet-800">숨고</span>
-                <span className="min-w-0 flex-1 truncate text-slate-700">{sg?.loginMode === 'kakao' ? '카카오로 로그인' : sg?.email || '없음'}</span>
-                {sg ? <Chip tone={sg.hasPassword || sg.loginMode === 'kakao' ? 'on' : 'warn'}>{sg.loginMode === 'kakao' ? '카카오' : sg.hasPassword ? '비밀번호 저장됨' : '비밀번호 없음'}</Chip> : <Chip tone="warn">없음</Chip>}
+                <span className="min-w-0 flex-1 truncate text-slate-700">
+                  {sg?.loginMode === 'kakao' ? '카카오로 로그인' : sg?.email || '없음'}
+                  {useTenant ? <span className="ml-1.5 text-slate-500">(업체 기본 숨고 계정 — 「바꾸기」로 넣으면 이 브랜드만 따로 써요)</span> : null}
+                </span>
+                {sg && (sg.email || sg.hasPassword || sg.loginMode === 'kakao') ? <Chip tone={sg.hasPassword || sg.loginMode === 'kakao' ? 'on' : 'warn'}>{sg.loginMode === 'kakao' ? '카카오' : sg.hasPassword ? '비밀번호 저장됨' : '비밀번호 없음'}</Chip> : <Chip tone="warn">없음</Chip>}
                 <Button size="sm" onClick={() => open({ brandId: b.id, brandName: b.name, kind: 'soomgo', loginId: sg?.email ?? '', loginMode: sg?.loginMode ?? 'email', hasPassword: Boolean(sg?.hasPassword), enabled: sg?.enabled ?? true })}>
                   {sg?.email || sg?.hasPassword ? '바꾸기' : '넣기'}
                 </Button>
