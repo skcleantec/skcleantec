@@ -6,7 +6,8 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { fetchAiBotRooms, fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiChatbot';
 import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
-import { CrmMatchTag, RoomModal } from '../../../pages/admin/ai-chatbot/AiBotControl';
+import { BRAND_TONES, CHANNEL as CHANNEL_TAG, CrmMatchTag, RoomModal, Tag } from '../../../pages/admin/ai-chatbot/AiBotControl';
+import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
 import type { AiBotCtx } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import type { AiBotRunner } from '../../../pages/admin/ai-chatbot/useAiBotRunner';
 
@@ -20,7 +21,6 @@ const STATE: Record<AiBotRoomState, { label: string; chip: string }> = {
   bot: { label: '봇 응대 중', chip: 'bg-blue-100 text-blue-900' },
   idle: { label: '고객 답 기다림', chip: 'bg-slate-200 text-slate-700' },
 };
-const CHANNEL: Record<string, string> = { soomgo: '숨고', miso: '미소', kakao: '카카오' };
 
 function ago(iso: string | null): string {
   if (!iso) return '';
@@ -51,6 +51,8 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   // 처음 한 번 불러오기 전에는 알리지 않는다(열자마자 전부 「새로」로 뜨지 않게)
   const [loaded, setLoaded] = useState(false);
+  // 브랜드 이름·색 — 관제와 같은 순서·같은 색
+  const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const seen = useRef<Set<string> | null>(null);
   /** 새 대화 알림 — 팝업 대신 위쪽 띠로 잠깐 보였다 들어간다(상담 중인 화면을 가리지 않게) */
   const [notice, setNotice] = useState<{ text: string; roomId: string | null; at: number } | null>(null);
@@ -65,6 +67,13 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
         setMe(v.me ?? null);
       })
       .catch(() => setAllowed(false));
+  }, [enabled]);
+  useEffect(() => {
+    const t = getToken();
+    if (!t || !enabled) return;
+    void fetchMyOperatingCompanies(t)
+      .then((r) => setBrands(r.items.filter((b) => b.isActive).map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))))
+      .catch(() => undefined);
   }, [enabled]);
   useEffect(() => {
     readAllowed();
@@ -116,7 +125,7 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
     seen.current = new Set(needs.map(key));
   }, [needs, allowed, notify, loaded]);
 
-  return { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice: () => setNotice(null) };
+  return { enabled, allowed, me, brands, mine, needs, myContacts, reload, notice, clearNotice: () => setNotice(null) };
 }
 
 function useWorkCtx(brandId: string | null, brandName: string | null): AiBotCtx {
@@ -153,6 +162,7 @@ function InboxList({
   onOpen,
   layout = 'list',
   cols = 0,
+  brands = [],
 }: {
   mine: AiBotRoomCard[];
   needs: AiBotRoomCard[];
@@ -161,7 +171,19 @@ function InboxList({
   layout?: 'list' | 'grid';
   /** 카드 보기에서 한 줄에 놓을 카드 수 — 0 이면 창 폭에 맞춰 자동 */
   cols?: number;
+  brands?: { id: string; name: string }[];
 }) {
+  // 플랫폼(숨고·미소)·브랜드 이름표 — 관제와 같은 색
+  const tags = (r: AiBotRoomCard) => {
+    const ch = CHANNEL_TAG[r.channel] ?? { label: r.channel, cls: 'bg-slate-700 text-white' };
+    const i = brands.findIndex((b) => b.id === r.operatingCompanyId);
+    return (
+      <>
+        <Tag cls={ch.cls}>{ch.label}</Tag>
+        {i >= 0 ? <Tag cls={BRAND_TONES[i % BRAND_TONES.length]}>{brands[i].name}</Tag> : null}
+      </>
+    );
+  };
   const [tab, setTab] = useState<Tab>('needs');
   const src = tab === 'needs' ? needs : tab === 'mine' ? myContacts : mine;
   const list = src.slice().sort(byNewest);
@@ -206,7 +228,7 @@ function InboxList({
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-fluid-2xs font-bold ${s.chip}`}>{s.label}</span>
-                    {r.channel !== 'soomgo' ? <span className="shrink-0 text-fluid-2xs text-slate-500">{CHANNEL[r.channel] ?? r.channel}</span> : null}
+                    {tags(r)}
                     <span className="flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                   </span>
@@ -241,10 +263,10 @@ function InboxList({
                   className="flex w-full flex-col gap-0.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
+                    {tags(r)}
                     <span className={`shrink-0 rounded px-1.5 text-fluid-2xs font-bold leading-5 ${s.chip}`}>{s.label}</span>
                     <span className="truncate text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
                     <CrmMatchTag crm={r.crm} size="xs" />
-                    {r.channel !== 'soomgo' ? <span className="shrink-0 text-fluid-2xs text-slate-500">{CHANNEL[r.channel] ?? r.channel}</span> : null}
                     <span className="flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                   </span>
@@ -329,7 +351,7 @@ function openAiBotWindow(brandId: string | null, brandName: string | null) {
  */
 export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; brandName: string | null }) {
   const [personalOn, setPersonalOn] = useState(true);
-  const { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(brandId, personalOn);
+  const { enabled, allowed, me, brands, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(brandId, personalOn);
   const [open, setOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const ctx = useWorkCtx(brandId, brandName);
@@ -410,7 +432,7 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
                 </button>
               </header>
               {!personalOn ? <p className="shrink-0 bg-slate-100 px-3 py-1.5 text-fluid-2xs text-slate-600">지금은 「안 받음」이라 새 대화 알림이 오지 않아요. 목록은 볼 수 있어요.</p> : null}
-              <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} />
+              <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} brands={brands} />
             </aside>,
             document.body,
           )
@@ -502,7 +524,7 @@ export function CrmAiBotWindowPage() {
   const brandId = params.get('brand');
   const brandName = params.get('name');
   const [personalOn, setPersonalOn] = useState(true);
-  const { enabled, allowed, me, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(brandId, personalOn);
+  const { enabled, allowed, me, brands, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(brandId, personalOn);
   useEffect(() => setPersonalOn(readPersonalOn(me)), [me]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [view, setView] = useState<WindowView>(readWindowView);
@@ -533,7 +555,7 @@ export function CrmAiBotWindowPage() {
       {!enabled || !allowed ? (
         <p className="p-6 text-center text-fluid-sm text-slate-500">{enabled ? '관리자가 CRM 상담봇 알림을 꺼 두었어요.' : 'AI 상담봇을 쓰는 업체만 볼 수 있어요.'}</p>
       ) : (
-        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout={view.layout} cols={view.cols} />
+        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout={view.layout} cols={view.cols} brands={brands} />
       )}
       {personalOn ? <NoticeBar notice={notice} onClose={clearNotice} onOpen={(id) => id && setOpenId(id)} /> : null}
       {openId ? <RoomModal id={openId} ctx={ctx} runner={NOOP_RUNNER} brandTag={() => null} claimOnOpen onClose={() => setOpenId(null)} onChanged={reload} /> : null}

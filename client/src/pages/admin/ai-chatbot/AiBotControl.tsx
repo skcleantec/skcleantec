@@ -55,13 +55,13 @@ function lastByText(b: AiBotLastBy | null, channel: string): string {
 }
 const STEPS = ['견적', '예약', '입금', '발주서'];
 /** 채널 이름표 — 색으로 바로 구분 */
-const CHANNEL: Record<string, { label: string; cls: string }> = {
+export const CHANNEL: Record<string, { label: string; cls: string }> = {
   soomgo: { label: '숨고', cls: 'bg-violet-600 text-white' },
   miso: { label: '미소', cls: 'bg-teal-600 text-white' },
   kakao: { label: '카카오', cls: 'bg-yellow-300 text-slate-900' },
 };
 /** 브랜드 이름표 — 브랜드마다 다른 색(순서대로) */
-const BRAND_TONES = ['bg-blue-700 text-white', 'bg-emerald-600 text-white', 'bg-rose-600 text-white', 'bg-orange-500 text-white', 'bg-slate-700 text-white'];
+export const BRAND_TONES = ['bg-blue-700 text-white', 'bg-emerald-600 text-white', 'bg-rose-600 text-white', 'bg-orange-500 text-white', 'bg-slate-700 text-white'];
 
 /** 서비스접수·부재보류에서 찾은 같은 고객 이름표 — 누르면 그 접수(또는 부재보류)를 새 탭으로 연다 */
 export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | undefined; size?: 'sm' | 'xs' }) {
