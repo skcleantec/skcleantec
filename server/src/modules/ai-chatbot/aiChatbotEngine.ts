@@ -281,9 +281,9 @@ export function toChatMessages(context: BotTurn[], customerMessage: string): { r
 }
 
 const TIMEOUT_MS = 60_000;
-async function postJson(url: string, headers: Record<string, string>, body: unknown): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
+async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = TIMEOUT_MS): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctrl.signal });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -308,7 +308,7 @@ export function providerOf(model: string): 'anthropic' | 'openai' {
 }
 
 /** 모델을 부른다. 답이 비어 오면(생각하는 데 몫을 다 쓴 경우) 몫을 늘려 한 번 더 부른다 */
-export async function callBotModel(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number }): Promise<BotAnswer> {
+export async function callBotModel(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number; /** 오래 걸리는 분석(규칙 후보 찾기 등)만 늘린다 */ timeoutMs?: number }): Promise<BotAnswer> {
   const budget = args.maxTokens ?? 2500;
   const first = await callBotModelOnce({ ...args, maxTokens: budget });
   // 답이 비었거나 중간에 끊겼으면(생각하는 데 몫을 많이 쓴 경우) 몫을 늘려 한 번 더 쓴다
@@ -320,7 +320,7 @@ export async function callBotModel(args: { model: string; system: string; messag
   return merged.text || merged.error ? merged : { ...merged, error: '모델이 빈 답을 돌려줬어요.' };
 }
 
-async function callBotModelOnce(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number }): Promise<BotAnswer> {
+async function callBotModelOnce(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number; timeoutMs?: number }): Promise<BotAnswer> {
   const started = Date.now();
   const maxTokens = args.maxTokens ?? 1500;
   try {
@@ -332,6 +332,7 @@ async function callBotModelOnce(args: { model: string; system: string; messages:
         { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
         // 지침·자료는 매번 같으니 잠깐 기억해 두게 한다(같은 내용을 다시 읽는 값이 싸진다)
         { model: args.model, max_tokens: maxTokens, system: [{ type: 'text', text: args.system, cache_control: { type: 'ephemeral' } }], messages: args.messages },
+        args.timeoutMs,
       );
       const ms = Date.now() - started;
       if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };
@@ -343,7 +344,7 @@ async function callBotModelOnce(args: { model: string; system: string; messages:
     if (!key) return { text: '', ms: 0, inTok: 0, outTok: 0, error: 'GPT 키가 없어요.' };
     const base = { model: args.model, messages: [{ role: 'system', content: args.system }, ...args.messages] };
     // 새 모델은 max_completion_tokens 만 받고(생각에 쓰는 몫 포함), 옛 모델은 max_tokens 만 받는다
-    let r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_completion_tokens: maxTokens });
+    let r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_completion_tokens: maxTokens }, args.timeoutMs);
     if (!r.ok && r.status === 400 && /max_completion_tokens/.test(JSON.stringify(r.json))) {
       r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_tokens: Math.min(maxTokens, 1000) });
     }

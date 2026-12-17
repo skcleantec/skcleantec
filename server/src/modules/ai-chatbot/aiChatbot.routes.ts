@@ -975,7 +975,7 @@ async function suggestRules(tenantId: string, brandId: string): Promise<{ items:
     '## 지금 있는 규칙',
     ...brand.rules.filter((r) => r.on).map((r) => `- ${r.title} — ${r.body.slice(0, 160)}`),
   ].join('\n');
-  const ans = await callBotModel({ model: anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model, system, messages: [{ role: 'user', content: sample }], maxTokens: 3000 });
+  const ans = await callBotModel({ model: anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model, system, messages: [{ role: 'user', content: sample }], maxTokens: 3000, timeoutMs: 240_000 });
   if (ans.error || !ans.text) throw new Error(`분석하지 못했어요 — ${ans.error ?? '빈 답'}`);
   let raw: unknown = [];
   const a = ans.text.indexOf('[');
