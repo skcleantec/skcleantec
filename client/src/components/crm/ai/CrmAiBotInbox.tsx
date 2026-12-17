@@ -8,6 +8,7 @@ import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiCh
 import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
 import { BRAND_TONES, CHANNEL as CHANNEL_TAG, CrmMatchTag, RoomModal, Tag } from '../../../pages/admin/ai-chatbot/AiBotControl';
 import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
+import { RemoveRoomButton } from '../../../pages/admin/ai-chatbot/AiBotEvents';
 import type { AiBotCtx } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import type { AiBotRunner } from '../../../pages/admin/ai-chatbot/useAiBotRunner';
 
@@ -163,6 +164,7 @@ function InboxList({
   layout = 'list',
   cols = 0,
   brands = [],
+  onRemoved,
 }: {
   mine: AiBotRoomCard[];
   needs: AiBotRoomCard[];
@@ -172,6 +174,7 @@ function InboxList({
   /** 카드 보기에서 한 줄에 놓을 카드 수 — 0 이면 창 폭에 맞춰 자동 */
   cols?: number;
   brands?: { id: string; name: string }[];
+  onRemoved?: () => void;
 }) {
   // 플랫폼(숨고·미소)·브랜드 이름표 — 관제와 같은 색
   const tags = (r: AiBotRoomCard) => {
@@ -238,6 +241,7 @@ function InboxList({
                     {tags(r)}
                     <span className="flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
+                    <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />
                   </span>
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
@@ -276,6 +280,7 @@ function InboxList({
                     <CrmMatchTag crm={r.crm} size="xs" />
                     <span className="flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
+                    <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />
                   </span>
                   {line ? <span className={`truncate text-fluid-2xs ${r.takeoverBy ? 'font-bold text-violet-800' : 'text-slate-600'}`}>{line}</span> : null}
                 </button>
@@ -439,7 +444,7 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
                 </button>
               </header>
               {!personalOn ? <p className="shrink-0 bg-slate-100 px-3 py-1.5 text-fluid-2xs text-slate-600">지금은 「안 받음」이라 새 대화 알림이 오지 않아요. 목록은 볼 수 있어요.</p> : null}
-              <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} brands={brands} />
+              <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} brands={brands} onRemoved={() => void reload()} />
             </aside>,
             document.body,
           )
@@ -562,7 +567,7 @@ export function CrmAiBotWindowPage() {
       {!enabled || !allowed ? (
         <p className="p-6 text-center text-fluid-sm text-slate-500">{enabled ? '관리자가 CRM 상담봇 알림을 꺼 두었어요.' : 'AI 상담봇을 쓰는 업체만 볼 수 있어요.'}</p>
       ) : (
-        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout={view.layout} cols={view.cols} brands={brands} />
+        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout={view.layout} cols={view.cols} brands={brands} onRemoved={() => void reload()} />
       )}
       {personalOn ? <NoticeBar notice={notice} onClose={clearNotice} onOpen={(id) => id && setOpenId(id)} /> : null}
       {openId ? <RoomModal id={openId} ctx={ctx} runner={NOOP_RUNNER} brandTag={() => null} claimOnOpen onClose={() => setOpenId(null)} onChanged={reload} /> : null}

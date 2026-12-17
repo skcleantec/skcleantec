@@ -287,7 +287,7 @@ export class AiBotRoomTakenError extends Error {
     this.takenBy = takenBy;
   }
 }
-export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; force?: boolean; keepDraft?: boolean }): Promise<void> {
+export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; force?: boolean; keepDraft?: boolean; reason?: string }): Promise<void> {
   const res = await fetch(`${API}/rooms/${id}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify(body) });
   if (res.status === 409) {
     const j = (await res.json().catch(() => ({}))) as { error?: string; takenBy?: string | null };
@@ -314,8 +314,16 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
 }
 
 /** 숨고 창으로 직접 보낸 것(내 문구·사진)을 관제 대화에 적어 둔다 */
-export async function reportAiBotRoomSent(token: string, id: string, texts: string[], kind: 'phrase' | 'photo' | 'action' = 'phrase'): Promise<void> {
-  await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts, kind }) }), '보낸 내용을 적어 두지 못했어요.');
+export async function reportAiBotRoomSent(token: string, id: string, texts: string[], kind: 'phrase' | 'photo' | 'action' | 'quote' = 'phrase', label?: string): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}/sent`, { method: 'POST', headers: auth(token), body: JSON.stringify({ texts, kind, label }) }), '보낸 내용을 적어 두지 못했어요.');
+}
+
+/** 채팅방 작업 기록 — 누가 언제 무엇을 했는지 */
+export type AiBotRoomEvent = { id: string; roomId: string | null; channel: string; chatId: string; customerLabel: string; operatingCompanyId: string | null; userId: string | null; userName: string; action: string; detail: string; createdAt: string };
+export async function fetchAiBotEvents(token: string, q: { chatId?: string; channel?: string; action?: string; user?: string } = {}): Promise<{ items: AiBotRoomEvent[] }> {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+  return jsonOrThrow(await fetch(`${API}/events?${p}`, { headers: auth(token) }), '작업 기록을 불러오지 못했어요.');
 }
 
 /** CRM 숨고 창으로 보낸 글을 내 이름으로 적어 둔다(관제에서 누가 보냈는지 보이게). 실패해도 조용히 넘어간다 */

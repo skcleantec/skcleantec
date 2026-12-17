@@ -8,6 +8,7 @@ import { PageTitleWithFavorite } from '../../../components/layout/NavFavoritePag
 import { fetchMyOperatingCompanies, type MyOperatingCompanyItem } from '../../../api/operatingCompanies';
 import { applyAiBotChanges, fetchAiBotStaffView, fetchAiChatbotDocs, fetchAiChatbotSettings, saveAiChatbotSettings, type AiChatbotDocSummary } from '../../../api/aiChatbot';
 import { AiBotStaffViewModal } from './AiBotStaffView';
+import { AiBotWorkLog } from './AiBotEvents';
 import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotChange, type AiChatbotSettings } from '@shared/aiChatbot';
 import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
@@ -25,7 +26,7 @@ import { AiBotHistory } from './AiBotHistory';
 import { AiBotPractice } from './AiBotPractice';
 import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
-type View = 'dashboard' | 'control' | 'collect' | 'schedule' | 'knowledge' | 'rules' | 'learned' | 'compare' | 'practice' | 'logs' | 'results';
+type View = 'dashboard' | 'control' | 'collect' | 'schedule' | 'knowledge' | 'rules' | 'learned' | 'compare' | 'practice' | 'logs' | 'worklog' | 'results';
 const NAV: { group: string; items: { view: View; label: string; soon?: string }[] }[] = [
   {
     group: '운영',
@@ -55,6 +56,7 @@ const NAV: { group: string; items: { view: View; label: string; soon?: string }[
     group: '분석',
     items: [
       { view: 'logs', label: '대화 기록' },
+      { view: 'worklog', label: '작업 기록' },
       { view: 'results', label: '성과', soon: '문의 수·예약으로 이어진 비율을 봐요. 봇이 일하기 시작하면 쌓여요.' },
     ],
   },
@@ -339,6 +341,8 @@ export function AiChatbotPage() {
           <AiBotCollect ctx={ctx} runner={runner} brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))} />
         ) : view === 'logs' ? (
           <AiBotHistory ctx={ctx} />
+        ) : view === 'worklog' ? (
+          <AiBotWorkLog />
         ) : view === 'practice' ? (
           <AiBotPractice ctx={ctx} />
         ) : view === 'compare' ? (

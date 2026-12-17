@@ -33,6 +33,7 @@ import { useSearchParams } from 'react-router-dom';
 import type { AiBotRunnerView } from '../../../api/aiChatbot';
 import { PhraseModal } from './AiBotPhrases';
 import { AiBotRoomQuote } from './AiBotRoomQuote';
+import { RemoveRoomButton, RoomEventLog, removeRoomFromList } from './AiBotEvents';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
 import { requestInfoText, type AiBotHealth, type AiBotRequestInfo, type AiBotRunner } from './useAiBotRunner';
@@ -326,6 +327,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                   <span className="flex-1" />
                   <Tag cls={ch.cls}>{ch.label}</Tag>
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
+                  {ctx.canWork ?? canEdit ? <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={() => void reload()} /> : null}
                 </span>
                 <span className="flex min-w-0 items-baseline gap-2">
                   <span className="text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
@@ -366,7 +368,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
           })}
         </section>
       )}
-      <p className="text-fluid-2xs text-slate-500">끝난 대화(우리 업체 고용 · 다른 고수 고용 · 3시간 동안 답 없음 · 고객이 끝내자고 함)는 여기서 사라져요.</p>
+      <p className="text-fluid-2xs text-slate-500">끝난 대화(우리 업체 고용 · 다른 고수 고용 · 3시간 동안 답 없음 · 고객이 끝내자고 함)와 「목록에서 빼기」(✕)한 대화는 여기서 사라져요. 누가 뺐는지는 「작업 기록」에 남아요.</p>
 
       {openId ? <RoomModal id={openId} ctx={ctx} runner={runner} brandTag={brandTag} onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
@@ -466,7 +468,7 @@ export function RoomModal({
     }
   }, [pending?.id, pending?.draftText, touched]);
   /** 숨고 창으로 바로 보낸다(문구 묶음·사진). 봇이 도는 중이면 끝나길 기다렸다 보낸다 */
-  const sendSteps = async (steps: SoomgoMessageStep[], done: string, kind: 'phrase' | 'photo' = 'phrase') => {
+  const sendSteps = async (steps: SoomgoMessageStep[], done: string, kind: 'phrase' | 'photo' | 'quote' = 'phrase', label?: string) => {
     const t = getToken();
     if (!room || !t || busy || !steps.length) return;
     setBusy(true);
@@ -483,6 +485,7 @@ export function RoomModal({
         room.id,
         steps.map((s) => (s.type === 'text' ? s.text : `(사진 ${s.urls.length}장)`)),
         kind,
+        label,
       ).catch(() => undefined);
       toast.success(done);
       await load();
@@ -679,9 +682,8 @@ export function RoomModal({
   };
   const endRoom = async () => {
     if (!room) return;
-    const ok = await confirmDialog({ title: '이 상담을 끝낼까요?', body: '관제에서 사라져요. 고객이 다시 말을 걸면 다시 나타나요.', confirmLabel: '상담 끝내기' });
-    if (!ok) return;
-    await run((t) => patchAiBotRoom(t, room.id, { end: true }), '상담을 끝냈어요.');
+    if (!(await removeRoomFromList(room.id, room.customerLabel))) return;
+    await onChanged();
     onClose();
   };
 
@@ -858,7 +860,7 @@ export function RoomModal({
                 requestInfo={room.requestInfo}
                 meta={room.meta}
                 busy={busy}
-                onSend={(steps, done) => sendSteps(steps, done)}
+                onSend={(steps, done, label) => sendSteps(steps, done, 'quote', label)}
               />
             ) : null}
             <div className="flex flex-col gap-2.5">
@@ -880,6 +882,7 @@ export function RoomModal({
                 </p>
               </div>
             ) : null}
+            <RoomEventLog chatId={room.chatId} channel={room.channel} />
             <div className="flex flex-col gap-1.5">
               <h3 className="text-fluid-sm font-bold text-slate-900">답이 없을 때</h3>
               <p className="text-fluid-xs leading-relaxed text-slate-600">
@@ -889,7 +892,7 @@ export function RoomModal({
             {canEdit ? (
               <div className="mt-auto flex flex-wrap gap-2">
                 <Button disabled={busy} onClick={() => void endRoom()}>
-                  상담 끝내기
+                  목록에서 빼기
                 </Button>
               </div>
             ) : null}
@@ -939,7 +942,7 @@ export function RoomModal({
           }}
           onSend={async (steps, label) => {
             setPhraseOpen(false);
-            await sendSteps(steps, `「${label}」을(를) 보냈어요.`);
+            await sendSteps(steps, `「${label}」을(를) 보냈어요.`, 'phrase', `내 문구 「${label}」`);
           }}
         />
       ) : null}

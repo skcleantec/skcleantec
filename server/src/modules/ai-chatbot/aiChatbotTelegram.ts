@@ -10,6 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
+import { logRoomEvent } from './aiChatbotEvents.js';
 
 const token = () => (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
 const chatId = () => (process.env.TELEGRAM_CHAT_ID ?? '').trim();
@@ -197,11 +198,12 @@ export async function telegramBotStopped(tenantId: string, title: string, body: 
 const notifyBot = (tenantId: string, what: 'rooms' | 'outbox') => broadcastJsonToStaff({ type: 'aibot:changed', what }, tenantId);
 
 /** 텔레그램에서 쓴 글을 그 방 고객에게 보내기로 한다 — 확인 기다리던 초안이 있으면 그 초안을 고쳐 보내는 것으로 친다 */
-async function sendFromTelegram(draftId: string, text: string): Promise<string> {
+async function sendFromTelegram(draftId: string, text: string, who = ''): Promise<string> {
   const d = await prisma.aiChatbotDraft.findUnique({ where: { id: draftId }, select: { id: true, tenantId: true, operatingCompanyId: true, channel: true, chatId: true, customerLabel: true, status: true } });
   if (!d) return '이 알림의 방을 찾지 못했어요.';
-  const room = await prisma.aiChatbotRoom.findFirst({ where: { tenantId: d.tenantId, channel: d.channel, chatId: d.chatId }, select: { endedAt: true } });
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { tenantId: d.tenantId, channel: d.channel, chatId: d.chatId }, select: { id: true, endedAt: true } });
   if (room?.endedAt) return '이미 끝난 방이에요. 숨고·미소에서 직접 답해 주세요.';
+  await logRoomEvent(d.tenantId, { roomId: room?.id, channel: d.channel, chatId: d.chatId, customerLabel: d.customerLabel, operatingCompanyId: d.operatingCompanyId }, null, 'send', text.slice(0, 200), `텔레그램${who ? ` · ${who}` : ''}`);
   if (d.status === 'PENDING') {
     const r = await prisma.aiChatbotDraft.updateMany({ where: { id: d.id, status: 'PENDING' }, data: { status: 'APPROVED', finalText: text, decidedVia: 'telegram', decidedAt: new Date() } });
     if (r.count > 0) {
@@ -232,7 +234,7 @@ async function sendFromTelegram(draftId: string, text: string): Promise<string> 
   return `보내기로 했어요 → ${d.customerLabel} 님`;
 }
 
-type TgMessage = { message_id: number; chat: { id: number | string }; text?: string; reply_to_message?: { text?: string } };
+type TgMessage = { message_id: number; chat: { id: number | string }; text?: string; from?: { first_name?: string }; reply_to_message?: { text?: string } };
 type TgUpdate = { message?: TgMessage; callback_query?: { id: string; data?: string; from?: { first_name?: string }; message?: TgMessage } };
 
 /** 텔레그램이 부르는 주소 — 로그인 없이 열려 있으므로 확인값과 방 번호로만 믿는다 */
@@ -278,6 +280,8 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
             data: m[1] === 's' ? { status: 'APPROVED', finalText: d.draftText, decidedVia: 'telegram', decidedAt: new Date() } : { status: 'DISMISSED', decidedVia: 'telegram', decidedAt: new Date() },
           });
           if (r.count > 0) {
+            const dd = await prisma.aiChatbotDraft.findUnique({ where: { id: d.id }, select: { channel: true, chatId: true, operatingCompanyId: true } });
+            if (dd) await logRoomEvent(d.tenantId, { channel: dd.channel, chatId: dd.chatId, customerLabel: d.customerLabel, operatingCompanyId: dd.operatingCompanyId }, null, m[1] === 's' ? 'draft_send' : 'draft_dismiss', d.draftText.slice(0, 180), `텔레그램${cq.from?.first_name ? ` · ${cut(cq.from.first_name, 20)}` : ''}`);
             notifyBot(d.tenantId, m[1] === 's' ? 'outbox' : 'rooms');
             note = m[1] === 's' ? `✅ 초안을 보내기로 했어요 → ${d.customerLabel} 님` : '🗑 초안을 버렸어요';
           } else note = '이미 처리한 건이에요.';
@@ -295,7 +299,7 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
     if (u.message && tag && text && !text.startsWith('/')) {
       const owner = await prisma.aiChatbotDraft.findUnique({ where: { id: uuidOf(tag[1]) }, select: { tenantId: true } });
       if (!owner || !(await isTenantRoom(owner.tenantId, from))) return;
-      const note = await sendFromTelegram(uuidOf(tag[1]), text.slice(0, 2000));
+      const note = await sendFromTelegram(uuidOf(tag[1]), text.slice(0, 2000), cut(u.message.from?.first_name ?? '', 20));
       await call('sendMessage', { chat_id: from, text: note, reply_to_message_id: u.message.message_id });
     }
   } catch (e) {

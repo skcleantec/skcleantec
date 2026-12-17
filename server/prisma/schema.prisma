@@ -374,6 +374,7 @@ model Tenant {
   aiChatbotCompareItems  AiChatbotCompareItem[]
   aiChatbotDrafts        AiChatbotDraft[]
   aiChatbotRooms         AiChatbotRoom[]
+  aiChatbotRoomEvents    AiChatbotRoomEvent[]
   chatSentLogs           ChatSentLog[]
   telecrmCallNotes    TelecrmCallNote[]
   telecrmWorkEntries  TelecrmWorkEntry[]
@@ -7088,6 +7089,29 @@ model ChatSentLog {
 }
 
 /// AI 상담봇 관제 — 진행 중인 대화 한 건 (채널의 채팅방 하나)
+/// AI 상담봇 채팅방 작업 기록 — 누가 언제 어느 방에서 무엇을 했는지(목록에서 빼기·맡기·보내기 등). 책임 확인용으로 지우지 않는다
+model AiChatbotRoomEvent {
+  id            String   @id @default(uuid())
+  tenantId      String   @map("tenant_id")
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomId        String?  @map("room_id")
+  channel       String   @default("soomgo") @db.VarChar(20)
+  chatId        String   @map("chat_id") @db.VarChar(40)
+  customerLabel String   @default("") @map("customer_label") @db.VarChar(40)
+  operatingCompanyId String? @map("operating_company_id")
+  userId        String?  @map("user_id")
+  userName      String   @default("") @map("user_name") @db.VarChar(60)
+  /// remove 목록에서 빼기 · takeover 맡기 · release 봇에게 돌려주기 · send 직접 답 · draft_send 초안 보내기 · draft_dismiss 초안 버리기 · phrase 내 문구 · photo 사진 · quote 견적보내기 · action 고용요청·일정 · redraft 초안 다시 쓰기
+  action        String   @db.VarChar(20)
+  /// 한 줄 설명(보낸 글 앞부분·금액 등)
+  detail        String   @default("") @db.VarChar(300)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, channel, chatId, createdAt])
+  @@map("ai_chatbot_room_events")
+}
+
 model AiChatbotRoom {
   id                 String    @id @default(uuid())
   tenantId           String    @map("tenant_id")

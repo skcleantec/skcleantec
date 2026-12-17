@@ -6,6 +6,7 @@ import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
+import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash } from 'node:crypto';
@@ -1122,6 +1123,14 @@ router.post('/drafts/:id/decide', async (req, res) => {
     res.status(409).json({ error: '이미 다른 곳에서 처리한 초안이에요.' });
     return;
   }
+  {
+    const dd = await prisma.aiChatbotDraft.findFirst({ where: { id: req.params.id, tenantId }, select: { channel: true, chatId: true, customerLabel: true, operatingCompanyId: true, draftText: true, finalText: true } });
+    if (dd) {
+      const room = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel: dd.channel, chatId: dd.chatId }, select: { id: true } });
+      const changed = action === 'send' && dd.finalText && dd.finalText.trim() !== dd.draftText.trim();
+      await logRoomEvent(tenantId, { roomId: room?.id, channel: dd.channel, chatId: dd.chatId, customerLabel: dd.customerLabel, operatingCompanyId: dd.operatingCompanyId }, user.userId, action === 'send' ? 'draft_send' : 'draft_dismiss', action === 'send' ? `${changed ? '고쳐서 ' : ''}${(dd.finalText || dd.draftText).slice(0, 180)}` : dd.draftText.slice(0, 180));
+    }
+  }
   notifyBot(tenantId, action === 'send' ? 'outbox' : 'rooms');
   res.json({ ok: true });
 });
@@ -1970,6 +1979,8 @@ router.post('/rooms/:id/sent', async (req, res) => {
   }
   await appendOurMessages(tenantId, room.channel, room.chatId, texts);
   const sentKind: SentKind = req.body?.kind === 'photo' ? 'photo' : req.body?.kind === 'action' ? 'action' : 'phrase';
+  const eventKind = req.body?.kind === 'quote' ? 'quote' : sentKind === 'photo' ? 'photo' : sentKind === 'action' ? 'action' : 'phrase';
+  await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, userOf(req).userId, eventKind, typeof req.body?.label === 'string' && req.body.label.trim() ? req.body.label.trim().slice(0, 200) : texts.join(' / ').slice(0, 200));
   await logSent(tenantId, room.channel, room.chatId, userOf(req).userId, texts.map((t) => ({ kind: /^\(사진 \d+장\)$/.test(t) ? ('photo' as const) : sentKind, text: t })));
   if (sentKind !== 'action') await autoTakeover(tenantId, room.id, userOf(req).userId);
   notifyBot(tenantId, 'rooms');
@@ -1983,10 +1994,14 @@ router.post('/rooms/:id/sent', async (req, res) => {
 async function autoTakeover(tenantId: string, roomId: string, userId: string | null | undefined): Promise<void> {
   if (!userId) return;
   const u = await prisma.user.findFirst({ where: { id: userId, tenantId }, select: { name: true } });
-  await prisma.aiChatbotRoom.updateMany({
+  const r = await prisma.aiChatbotRoom.updateMany({
     where: { id: roomId, tenantId, OR: [{ humanTakeover: false }, { takeoverById: null }] },
     data: { humanTakeover: true, takeoverById: userId, takeoverByName: (u?.name ?? '').slice(0, 60) || null, takeoverAt: new Date() },
   });
+  if (r.count) {
+    const room = await prisma.aiChatbotRoom.findFirst({ where: { id: roomId, tenantId }, select: { channel: true, chatId: true, customerLabel: true, operatingCompanyId: true } });
+    if (room) await logRoomEvent(tenantId, { roomId, ...room }, userId, 'takeover', '직접 답해서 자동으로 맡음');
+  }
 }
 
 /** 내가 맡기 / 봇에게 돌려주기 / 상담 끝내기 */
@@ -2020,6 +2035,13 @@ router.patch('/rooms/:id', async (req, res) => {
     },
   });
   // 내가 맡거나 끝내면 기다리던 초안은 버린다
+  {
+    const where = { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId };
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
+    if (end) await logRoomEvent(tenantId, where, me.userId, 'remove', reason || '목록에서 뺌');
+    else if (takeover === true) await logRoomEvent(tenantId, where, me.userId, 'takeover', req.body?.force === true ? `${room.takeoverByName || '다른 직원'} 님 대신 맡음` : req.body?.keepDraft === true ? '숨고·미소 방을 열며 맡음' : '');
+    else if (takeover === false) await logRoomEvent(tenantId, where, me.userId, 'release', '봇에게 돌려줌');
+  }
   // keepDraft: 숨고 창을 열며 자동으로 맡을 때는 봇 초안을 남겨 둔다(그대로 보낼 수도 있게)
   if ((takeover === true && req.body?.keepDraft !== true) || end) {
     await prisma.aiChatbotDraft.updateMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'crm', decidedAt: new Date() } });
@@ -2063,6 +2085,7 @@ router.post('/rooms/:id/redraft', async (req, res) => {
       await prisma.aiChatbotDraft.updateMany({ where: { id: { in: old.map((d) => d.id) }, tenantId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'redraft', decidedById: user.userId ?? null, decidedAt: new Date() } });
     }
     if (r.step > room.step) await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { step: r.step } });
+    await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, user.userId, 'redraft', '');
     notifyBot(tenantId, 'rooms');
     res.json({ item: r.item, previous: old[0]?.draftText ?? null });
   });
@@ -2102,6 +2125,7 @@ router.post('/rooms/:id/say', async (req, res) => {
       decidedAt: new Date(),
     },
   });
+  await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, user.userId, 'send', text.slice(0, 200));
   await autoTakeover(tenantId, room.id, user.userId);
   notifyBot(tenantId, 'outbox');
   notifyBot(tenantId, 'rooms');
@@ -2110,7 +2134,7 @@ router.post('/rooms/:id/say', async (req, res) => {
 
 /** 마케터에게 보일 AI 상담봇 화면 · CRM 알림 — 관리자가 정한다(처음에는 모두 보임) */
 const STAFF_VIEW_KEY = 'aiChatbotStaffView';
-const STAFF_VIEWS = ['dashboard', 'control', 'collect', 'schedule', 'knowledge', 'rules', 'learned', 'compare', 'practice', 'logs', 'results'];
+const STAFF_VIEWS = ['dashboard', 'control', 'collect', 'schedule', 'knowledge', 'rules', 'learned', 'compare', 'practice', 'logs', 'worklog', 'results'];
 function cleanStaffView(raw: unknown): { hide: string[]; crm: boolean } {
   const o = (raw ?? {}) as { hide?: unknown; crm?: unknown };
   const hide = Array.isArray(o.hide) ? [...new Set(o.hide.filter((v): v is string => typeof v === 'string' && STAFF_VIEWS.includes(v)))] : [];
@@ -2136,6 +2160,26 @@ router.put('/staff-view', async (req, res) => {
   });
   broadcastJsonToStaff({ type: 'aibot:settings' }, tenantId);
   res.json(next);
+});
+
+/** 작업 기록 — 한 방(chatId) 또는 전체 최근 기록. 관리자·마케터 모두 본다 */
+router.get('/events', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await canWorkRoom(userOf(req)))) {
+    res.status(403).json({ error: '볼 수 없어요.' });
+    return;
+  }
+  const chatId = typeof req.query.chatId === 'string' && /^\d{1,30}$/.test(req.query.chatId) ? req.query.chatId : null;
+  const channel = req.query.channel === 'miso' ? 'miso' : req.query.channel === 'soomgo' ? 'soomgo' : null;
+  const action = typeof req.query.action === 'string' && /^[a-z_]{2,20}$/.test(req.query.action) ? req.query.action : null;
+  const user = typeof req.query.user === 'string' && req.query.user.trim() ? req.query.user.trim().slice(0, 60) : null;
+  const items = await prisma.aiChatbotRoomEvent.findMany({
+    where: { tenantId, ...(chatId ? { chatId } : {}), ...(channel ? { channel } : {}), ...(action ? { action } : {}), ...(user ? { userName: user } : {}) },
+    orderBy: { createdAt: 'desc' },
+    take: chatId ? 100 : 500,
+  });
+  res.json({ items });
 });
 
 /** 텔레그램 알림 — 관리자만. 상태 보기·연결 코드 받기·시험 알림·연결 끊기 */

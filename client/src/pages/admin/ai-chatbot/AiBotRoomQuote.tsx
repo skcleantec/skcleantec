@@ -33,7 +33,7 @@ export function AiBotRoomQuote({
   requestInfo: string | null;
   meta: string | null;
   busy: boolean;
-  onSend: (steps: SoomgoMessageStep[], done: string) => Promise<void>;
+  onSend: (steps: SoomgoMessageStep[], done: string, label?: string) => Promise<void>;
 }) {
   const [pyeong, setPyeong] = useState(() => pyeongFromRequest(requestInfo) || pyeongFromRequest(meta));
   const [amount, setAmount] = useState('');
@@ -86,7 +86,7 @@ export function AiBotRoomQuote({
       if (!steps) return;
       const ok = await confirmDialog({ title: `${won(total)} 견적을 보낼까요?`, body: `${customerLabel} 님 숨고 채팅방으로 견적보내기 서식을 보내요. 보낼 글은 「미리보기」로 볼 수 있어요.`, confirmLabel: '견적보내기' });
       if (!ok) return;
-      await onSend(steps, `${won(total)} 견적을 보냈어요.`);
+      await onSend(steps, `${won(total)} 견적을 보냈어요.`, `${won(total)}${pyeong ? ` · ${pyeong}평` : ''}`);
       setPreview(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '견적을 보내지 못했어요.');
