@@ -177,10 +177,17 @@ function InboxList({
   const tags = (r: AiBotRoomCard) => {
     const ch = CHANNEL_TAG[r.channel] ?? { label: r.channel, cls: 'bg-slate-700 text-white' };
     const i = brands.findIndex((b) => b.id === r.operatingCompanyId);
+    // 좁은 칸에 맞게 짧게 — 플랫폼 한 글자(숨·미), 브랜드 두 글자(SK·타나). 마우스를 올리면 전체 이름
     return (
       <>
-        <Tag cls={ch.cls}>{ch.label}</Tag>
-        {i >= 0 ? <Tag cls={BRAND_TONES[i % BRAND_TONES.length]}>{brands[i].name}</Tag> : null}
+        <span title={ch.label} className="inline-flex shrink-0">
+          <Tag cls={ch.cls}>{ch.label.slice(0, 1)}</Tag>
+        </span>
+        {i >= 0 ? (
+          <span title={brands[i].name} className="inline-flex shrink-0">
+            <Tag cls={BRAND_TONES[i % BRAND_TONES.length]}>{Array.from(brands[i].name.replace(/\s+/g, '')).slice(0, 2).join('')}</Tag>
+          </span>
+        ) : null}
       </>
     );
   };
@@ -226,7 +233,7 @@ function InboxList({
                   onClick={() => onOpen(r.id)}
                   className={`flex h-full w-full flex-col gap-2 rounded-2xl bg-white p-3.5 text-left shadow-card hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${r.state === 'wait' ? 'ring-2 ring-inset ring-amber-500' : ''}`}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-fluid-2xs font-bold ${s.chip}`}>{s.label}</span>
                     {tags(r)}
                     <span className="flex-1" />
