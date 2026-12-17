@@ -239,9 +239,9 @@ function InboxList({
                     <span className="flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                   </span>
-                  <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
-                    <span className="truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
+                    <span className="min-w-0 truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
                     <span className="flex-1" />
                     <CrmMatchTag crm={r.crm} size="xs" />
                   </span>
