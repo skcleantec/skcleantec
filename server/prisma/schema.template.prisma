@@ -388,6 +388,8 @@ model Tenant {
   telecrmQuoteCrewLearningSnapshots TelecrmQuoteCrewLearningSnapshot[]
   telecrmAiQuoteRules TelecrmAiQuoteRule[]
   telecrmAiQuoteGuidelines TelecrmAiQuoteGuideline[]
+  telecrmCustomerFetchConfigs TelecrmCustomerFetchConfig[]
+  telecrmCustomerFetchItems TelecrmCustomerFetchItem[]
   telecrmAiQuoteBaseRows TelecrmAiQuoteBaseRow[]
   telecrmAiQuoteLoftSettings TelecrmAiQuoteLoftSetting[]
   telecrmAiQuoteCorrections TelecrmAiQuoteCorrection[]
@@ -5867,6 +5869,47 @@ model TelecrmAiQuoteGuideline {
 
   @@index([tenantId, sortOrder])
   @@map("telecrm_ai_quote_guidelines")
+}
+
+/// 텔레CRM 고객 갖고오기 — 브랜드(없으면 업체 공통)당 조건 하나. 빈 브랜드가 하나뿐인 제약은 마이그레이션 SQL.
+model TelecrmCustomerFetchConfig {
+  id                 String    @id @default(uuid())
+  tenantId           String    @map("tenant_id")
+  tenant             Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String?   @map("operating_company_id")
+  config             Json
+  lastScanAt         DateTime? @map("last_scan_at")
+  lastScanCount      Int?      @map("last_scan_count")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@index([tenantId, operatingCompanyId], map: "telecrm_customer_fetch_configs_brand_idx")
+  @@map("telecrm_customer_fetch_configs")
+}
+
+/// 텔레CRM 고객 갖고오기 — 같은 업체·같은 브랜드 상담사가 같이 보는 접촉 대상
+model TelecrmCustomerFetchItem {
+  id                 String    @id @default(uuid())
+  tenantId           String    @map("tenant_id")
+  tenant             Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  operatingCompanyId String?   @map("operating_company_id")
+  chatId             String    @map("chat_id") @db.VarChar(64)
+  customerName       String?   @map("customer_name") @db.VarChar(120)
+  preview            String?   @db.Text
+  region             String?   @db.VarChar(120)
+  timeText           String?   @map("time_text") @db.VarChar(40)
+  matched            Json
+  status             String    @default("todo") @db.VarChar(8)
+  seq                Int
+  isNew              Boolean   @default(false) @map("is_new")
+  doneAt             DateTime? @map("done_at")
+  doneById           String?   @map("done_by_id")
+  doneByName         String?   @map("done_by_name") @db.VarChar(120)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@index([tenantId, operatingCompanyId, status, seq], map: "telecrm_customer_fetch_items_status_seq_idx")
+  @@index([tenantId, operatingCompanyId, chatId], map: "telecrm_customer_fetch_items_chat_idx")
+  @@map("telecrm_customer_fetch_items")
 }
 
 /// 텔레CRM AI 견적 기준표. 위에서부터 처음 맞는 줄의 금액.
