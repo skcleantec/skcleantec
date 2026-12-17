@@ -8,8 +8,11 @@ export const HOT_MARK_REASONS = [
 ] as const;
 
 export type HotMarkReasonId = (typeof HOT_MARK_REASONS)[number]['id'];
+/** 이유를 고르지 않고 표시한 건 */
+export const HOT_MARK_REASON_NONE = 'NONE';
 
 export function hotReasonLabel(reason: string): string {
+  if (reason === HOT_MARK_REASON_NONE) return '사유 없음';
   return HOT_MARK_REASONS.find((row) => row.id === reason)?.label ?? reason;
 }
 

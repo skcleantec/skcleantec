@@ -9,7 +9,8 @@ import {
   serializeFollowup,
 } from './orderFollowups.service.js';
 
-export const HOT_MARK_REASONS = ['PRICE', 'DATE', 'FAMILY', 'COMPARE', 'CALL_LATER', 'OTHER'] as const;
+/** NONE = 이유를 고르지 않고 표시한 건 */
+export const HOT_MARK_REASONS = ['PRICE', 'DATE', 'FAMILY', 'COMPARE', 'CALL_LATER', 'OTHER', 'NONE'] as const;
 export type HotMarkReason = (typeof HOT_MARK_REASONS)[number];
 
 export const HOT_MARK_RESULTS = ['BOOKED', 'NO_ANSWER', 'THINKING', 'DROPPED'] as const;

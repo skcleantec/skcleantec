@@ -842,9 +842,11 @@ router.put('/:id/hot-mark', async (req, res) => {
     res.status(404).json({ error: '항목을 찾을 수 없습니다.' });
     return;
   }
-  const reason = parseHotMarkReason(req.body?.reason);
+  // 이유는 안 골라도 된다 — 비어 있으면 NONE 으로 둔다(알 수 없는 값만 막는다)
+  const reasonRaw = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  const reason = reasonRaw ? parseHotMarkReason(reasonRaw) : 'NONE';
   if (!reason) {
-    res.status(400).json({ error: '가망 이유를 선택해 주세요.' });
+    res.status(400).json({ error: '가망 이유를 다시 선택해 주세요.' });
     return;
   }
   const memoRaw = typeof req.body?.memo === 'string' ? req.body.memo.trim() : '';

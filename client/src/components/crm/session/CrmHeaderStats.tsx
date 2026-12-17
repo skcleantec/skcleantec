@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { fetchCrmQuickSchedule } from '../../../api/crmQuickSchedule';
 import { subscribeCrmQuickSchedule } from '../../../utils/crmQuickScheduleChannel';
 import { fetchOrderFollowupHotSummary } from '../../../api/orderFollowups';
@@ -27,11 +27,14 @@ function StatChip({ label, value }: { label: string; value: string }) {
 export function CrmHeaderStats({
   refreshKey = 0,
   onOpenHotFollowups,
+  onHotSummary,
   onOpenQuickSchedule,
   operatingCompanyId = null,
 }: {
   refreshKey?: number;
   onOpenHotFollowups?: () => void;
+  /** 내 가망 건수를 읽을 때마다 알려 준다(왼쪽 메뉴 숫자 표시용) */
+  onHotSummary?: (summary: { today: number; overdue: number; open: number } | null) => void;
   onOpenQuickSchedule?: () => void;
   operatingCompanyId?: string | null;
 }) {
@@ -39,6 +42,8 @@ export function CrmHeaderStats({
   const [stats, setStats] = useState<TelecrmWorkdeskStatsDto | null>(null);
   const [hot, setHot] = useState<{ today: number; overdue: number } | null>(null);
   const [quickCount, setQuickCount] = useState(0);
+  const onHotSummaryRef = useRef(onHotSummary);
+  onHotSummaryRef.current = onHotSummary;
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -51,8 +56,10 @@ export function CrmHeaderStats({
     try {
       const summary = await fetchOrderFollowupHotSummary(token);
       setHot({ today: summary.today, overdue: summary.overdue });
+      onHotSummaryRef.current?.({ today: summary.today, overdue: summary.overdue, open: summary.open ?? 0 });
     } catch {
       setHot(null);
+      onHotSummaryRef.current?.(null);
     }
     if (operatingCompanyId) {
       try {
