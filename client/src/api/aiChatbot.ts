@@ -35,7 +35,7 @@ export async function fetchAiChatbotSettings(token: string): Promise<{ settings:
 }
 
 /** 마케터에게 보일 AI 상담봇 화면(hide 에 든 화면은 마케터에게 안 보임) · CRM 에 상담봇 알림을 띄울지 */
-export type AiBotStaffView = { hide: string[]; crm: boolean; canEdit: boolean; canWork: boolean };
+export type AiBotStaffView = { hide: string[]; crm: boolean; canEdit: boolean; canWork: boolean; me?: string | null };
 export async function fetchAiBotStaffView(token: string): Promise<AiBotStaffView> {
   return jsonOrThrow(await fetch(`${API}/staff-view`, { headers: authHeaders(token) }), '마케터 화면 설정을 불러오지 못했어요.');
 }
@@ -241,6 +241,7 @@ export type AiBotRoomCard = {
   humanTakeover: boolean;
   /** 맡은 사람 이름(맡았을 때만) — 「○○ 접촉 중」 */
   takeoverBy: string | null;
+  takeoverById?: string | null;
   takeoverAt: string | null;
   sending: boolean;
   lastCustomer: string | null;

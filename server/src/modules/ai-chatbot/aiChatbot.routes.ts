@@ -1901,6 +1901,7 @@ router.get('/rooms', async (req, res) => {
       state: roomState(r, Boolean(draft), lastBy),
       lastBy,
       takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null,
+      takeoverById: r.humanTakeover ? (r.takeoverById ?? null) : null,
       takeoverAt: r.humanTakeover ? r.takeoverAt : null,
       humanTakeover: r.humanTakeover,
       sending,
@@ -2107,7 +2108,7 @@ router.get('/staff-view', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
-  res.json({ ...cleanStaffView(((t?.config ?? {}) as Record<string, unknown>)[STAFF_VIEW_KEY]), canEdit: await isAdmin(userOf(req)), canWork: await canWorkRoom(userOf(req)) });
+  res.json({ ...cleanStaffView(((t?.config ?? {}) as Record<string, unknown>)[STAFF_VIEW_KEY]), canEdit: await isAdmin(userOf(req)), canWork: await canWorkRoom(userOf(req)), me: userOf(req).userId ?? null });
 });
 router.put('/staff-view', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);

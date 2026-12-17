@@ -20,7 +20,6 @@ const STATE: Record<AiBotRoomState, { label: string; chip: string }> = {
   bot: { label: '봇 응대 중', chip: 'bg-blue-100 text-blue-900' },
   idle: { label: '고객 답 기다림', chip: 'bg-slate-200 text-slate-700' },
 };
-const ORDER: AiBotRoomState[] = ['wait', 'turn', 'human', 'marketer', 'bot', 'idle'];
 const CHANNEL: Record<string, string> = { soomgo: '숨고', miso: '미소', kakao: '카카오' };
 
 function ago(iso: string | null): string {
@@ -48,6 +47,7 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
   const { features } = useTenantCapabilities();
   const enabled = Boolean(features?.includes('mod_ai_chatbot'));
   const [allowed, setAllowed] = useState(false);
+  const [me, setMe] = useState<string | null>(null);
   const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   const seen = useRef<Set<string> | null>(null);
 
@@ -56,7 +56,10 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
     const t = getToken();
     if (!t || !enabled) return;
     void fetchAiBotStaffView(t)
-      .then((v) => setAllowed(v.crm && v.canWork))
+      .then((v) => {
+        setAllowed(v.crm && v.canWork);
+        setMe(v.me ?? null);
+      })
       .catch(() => setAllowed(false));
   }, [enabled]);
   useEffect(() => {
@@ -89,6 +92,8 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
 
   const mine = useMemo(() => rooms.filter((r) => !brandId || r.operatingCompanyId === brandId), [rooms, brandId]);
   const needs = useMemo(() => mine.filter((r) => NEEDS.includes(r.state)), [mine]);
+  // 내가 맡은 방(내 접촉 중)
+  const myContacts = useMemo(() => mine.filter((r) => Boolean(me) && r.takeoverById === me), [mine, me]);
 
   // 사람이 볼 대화가 새로 생기면 알린다(처음 불러올 때는 조용히)
   useEffect(() => {
@@ -106,7 +111,7 @@ function useAiBotInbox(brandId: string | null, notify: boolean) {
     seen.current = new Set(needs.map(key));
   }, [needs, allowed, notify]);
 
-  return { enabled, allowed, mine, needs, reload };
+  return { enabled, allowed, mine, needs, myContacts, reload };
 }
 
 function useWorkCtx(brandId: string | null, brandName: string | null): AiBotCtx {
@@ -126,35 +131,91 @@ function useWorkCtx(brandId: string | null, brandName: string | null): AiBotCtx 
   );
 }
 
-/** 목록 — 한 줄에 상태·이름·시간, 아래 한 줄에 고객 말(또는 접촉 중). 많이 보이게 촘촘하게 */
-function InboxList({ mine, needs, onOpen }: { mine: AiBotRoomCard[]; needs: AiBotRoomCard[]; onOpen: (id: string) => void }) {
-  const [only, setOnly] = useState<'needs' | 'all'>('needs');
-  const list = (only === 'needs' ? needs : mine).slice().sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || (b.lastCustomerAt ?? '').localeCompare(a.lastCustomerAt ?? ''));
+/** 새 고객 말이 온 방이 맨 위 — 실시간으로 다시 불러올 때마다 이 순서로 */
+const byNewest = (a: AiBotRoomCard, b: AiBotRoomCard) =>
+  (b.lastCustomerAt ?? b.lastOurAt ?? '').localeCompare(a.lastCustomerAt ?? a.lastOurAt ?? '');
+
+type Tab = 'needs' | 'mine' | 'all';
+
+/**
+ * 목록 — 「사람이 볼 것 · 내 접촉 중 · 전체」, 새 고객 말이 온 방이 맨 위.
+ * list: CRM 옆 서랍(한 사람 두 줄로 촘촘하게) · grid: 새 창(관제처럼 카드)
+ */
+function InboxList({
+  mine,
+  needs,
+  myContacts,
+  onOpen,
+  layout = 'list',
+}: {
+  mine: AiBotRoomCard[];
+  needs: AiBotRoomCard[];
+  myContacts: AiBotRoomCard[];
+  onOpen: (id: string) => void;
+  layout?: 'list' | 'grid';
+}) {
+  const [tab, setTab] = useState<Tab>('needs');
+  const src = tab === 'needs' ? needs : tab === 'mine' ? myContacts : mine;
+  const list = src.slice().sort(byNewest);
+  const tabs: [Tab, string][] = [
+    ['needs', `사람이 볼 것 ${needs.length}`],
+    ['mine', `내 접촉 중 ${myContacts.length}`],
+    ['all', `전체 ${mine.length}`],
+  ];
+  const empty = tab === 'needs' ? '지금 사람이 볼 대화가 없어요.' : tab === 'mine' ? '내가 맡은 대화가 없어요. 대화 창에서 숨고 방을 열거나 직접 답하면 여기로 와요.' : '진행 중인 대화가 없어요.';
   return (
     <>
-      <div className="flex shrink-0 gap-1 px-3 pt-2" role="group" aria-label="보기">
-        {(
-          [
-            ['needs', `사람이 볼 것 ${needs.length}`],
-            ['all', `전체 ${mine.length}`],
-          ] as const
-        ).map(([k, label]) => (
+      <div className={`flex shrink-0 flex-wrap gap-1 ${layout === 'grid' ? 'px-5 pt-4' : 'px-3 pt-2'}`} role="group" aria-label="보기">
+        {tabs.map(([k, label]) => (
           <button
             key={k}
             type="button"
-            aria-pressed={only === k}
-            onClick={() => setOnly(k)}
-            className={`rounded-lg px-2.5 py-1 text-fluid-2xs ${only === k ? 'bg-slate-900 font-bold text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+            aria-pressed={tab === k}
+            onClick={() => setTab(k)}
+            className={`rounded-lg ${layout === 'grid' ? 'px-3 py-1.5 text-fluid-xs' : 'px-2.5 py-1 text-fluid-2xs'} ${tab === k ? 'bg-slate-900 font-bold text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
           >
             {label}
           </button>
         ))}
       </div>
-      <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-1.5">
-        {list.length === 0 ? (
-          <li className="py-10 text-center text-fluid-sm text-slate-500">{only === 'needs' ? '지금 사람이 볼 대화가 없어요.' : '진행 중인 대화가 없어요.'}</li>
-        ) : (
-          list.map((r) => {
+      {list.length === 0 ? (
+        <p className="flex-1 px-4 py-10 text-center text-fluid-sm text-slate-500">{empty}</p>
+      ) : layout === 'grid' ? (
+        <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-3 overflow-y-auto px-5 py-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {list.map((r) => {
+            const s = STATE[r.state];
+            const who = whoLine(r);
+            const ours = r.draft ? (r.draft.handoffReason ? `봇이 넘김: ${r.draft.handoffReason}` : `초안: ${r.draft.draftText}`) : r.lastOur;
+            return (
+              <li key={r.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen(r.id)}
+                  className={`flex h-full w-full flex-col gap-2 rounded-2xl bg-white p-3.5 text-left shadow-card hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${r.state === 'wait' ? 'ring-2 ring-inset ring-amber-500' : ''}`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-fluid-2xs font-bold ${s.chip}`}>{s.label}</span>
+                    {r.channel !== 'soomgo' ? <span className="shrink-0 text-fluid-2xs text-slate-500">{CHANNEL[r.channel] ?? r.channel}</span> : null}
+                    <span className="flex-1" />
+                    <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
+                  </span>
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
+                    <span className="truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
+                  </span>
+                  {r.lastCustomer ? <span className="line-clamp-2 self-start rounded-xl bg-slate-100 px-2.5 py-1.5 text-fluid-xs leading-relaxed text-slate-900">{r.lastCustomer}</span> : null}
+                  {ours && r.state !== 'turn' ? (
+                    <span className={`line-clamp-2 self-end rounded-xl px-2.5 py-1.5 text-fluid-xs leading-relaxed ${r.state === 'wait' ? 'bg-white text-slate-900 ring-1 ring-inset ring-amber-500' : 'bg-slate-900 text-white'}`}>{ours}</span>
+                  ) : null}
+                  {who ? <span className={`mt-auto text-fluid-2xs font-bold ${r.takeoverBy ? 'text-violet-800' : 'text-slate-500'}`}>{who}</span> : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-1.5">
+          {list.map((r) => {
             const s = STATE[r.state];
             const who = whoLine(r);
             const line = r.takeoverBy ? who : r.lastCustomer ?? who;
@@ -177,9 +238,9 @@ function InboxList({ mine, needs, onOpen }: { mine: AiBotRoomCard[]; needs: AiBo
                 </button>
               </li>
             );
-          })
-        )}
-      </ul>
+          })}
+        </ul>
+      )}
     </>
   );
 }
@@ -189,9 +250,10 @@ function openAiBotWindow(brandId: string | null, brandName: string | null) {
   const q = new URLSearchParams();
   if (brandId) q.set('brand', brandId);
   if (brandName) q.set('name', brandName);
-  const w = 420;
-  const h = Math.max(600, (window.screen?.availHeight ?? 900) - 40);
-  const left = Math.max(0, (window.screenX ?? 0) + (window.outerWidth ?? 1200));
+  // 관제처럼 큰 창 — 모니터 폭에 맞춰 넓게(듀얼 모니터면 옆 화면으로 끌어다 두면 된다)
+  const w = Math.min(1440, Math.max(900, (window.screen?.availWidth ?? 1440) - 80));
+  const h = Math.max(640, (window.screen?.availHeight ?? 900) - 40);
+  const left = Math.max(0, (window.screenX ?? 0) + 40);
   const win = window.open(`${window.location.origin}/admin/crm/aibot-window?${q}`, 'cbiseo-aibot-inbox', `popup=yes,width=${w},height=${h},left=${left},top=0`);
   if (!win) toast.error('새 창이 막혔어요. 주소창 오른쪽에서 팝업을 허용해 주세요.');
   else win.focus();
@@ -203,7 +265,7 @@ function openAiBotWindow(brandId: string | null, brandName: string | null) {
  * 그 창에서 숨고·미소 방을 열면 그 방은 이 마케터가 맡은 것으로 바뀐다(봇이 끼어들지 않게).
  */
 export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; brandName: string | null }) {
-  const { enabled, allowed, mine, needs, reload } = useAiBotInbox(brandId, true);
+  const { enabled, allowed, mine, needs, myContacts, reload } = useAiBotInbox(brandId, true);
   const [open, setOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const ctx = useWorkCtx(brandId, brandName);
@@ -249,7 +311,7 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
                   닫기
                 </button>
               </header>
-              <InboxList mine={mine} needs={needs} onOpen={setOpenId} />
+              <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} />
             </aside>,
             document.body,
           )
@@ -264,7 +326,7 @@ export function CrmAiBotWindowPage() {
   const params = new URLSearchParams(window.location.search);
   const brandId = params.get('brand');
   const brandName = params.get('name');
-  const { enabled, allowed, mine, needs, reload } = useAiBotInbox(brandId, true);
+  const { enabled, allowed, mine, needs, myContacts, reload } = useAiBotInbox(brandId, true);
   const [openId, setOpenId] = useState<string | null>(null);
   const ctx = useWorkCtx(brandId, brandName);
   useEffect(() => {
@@ -272,9 +334,9 @@ export function CrmAiBotWindowPage() {
   }, [needs.length, brandName]);
 
   return (
-    <div className="flex h-dvh flex-col bg-white text-slate-900" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-      <header className="flex shrink-0 items-center gap-1.5 border-b border-slate-200 px-3 py-2">
-        <h1 className="text-fluid-sm font-bold">상담봇 대화</h1>
+    <div className="flex h-dvh flex-col bg-canvas text-slate-900" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+      <header className="flex shrink-0 items-center gap-1.5 border-b border-slate-200 bg-white px-5 py-3">
+        <h1 className="text-fluid-lg font-bold">상담봇 대화</h1>
         {brandName ? <span className="truncate text-fluid-2xs text-slate-500">{brandName}</span> : null}
         <span className="flex-1" />
         <button type="button" onClick={() => void reload()} className="rounded-lg px-2 py-1 text-fluid-xs text-slate-700 hover:bg-slate-100">
@@ -284,7 +346,7 @@ export function CrmAiBotWindowPage() {
       {!enabled || !allowed ? (
         <p className="p-6 text-center text-fluid-sm text-slate-500">{enabled ? '관리자가 CRM 상담봇 알림을 꺼 두었어요.' : 'AI 상담봇을 쓰는 업체만 볼 수 있어요.'}</p>
       ) : (
-        <InboxList mine={mine} needs={needs} onOpen={setOpenId} />
+        <InboxList mine={mine} needs={needs} myContacts={myContacts} onOpen={setOpenId} layout="grid" />
       )}
       {openId ? <RoomModal id={openId} ctx={ctx} runner={NOOP_RUNNER} brandTag={() => null} claimOnOpen onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
