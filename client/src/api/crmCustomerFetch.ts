@@ -101,14 +101,14 @@ export function normForMatch(s: string): string {
 }
 
 /** 숨고 목록 한 줄 */
-export type SoomgoListRow = { chatId: string; customerName?: string | null; preview?: string | null; region?: string | null; timeText?: string | null; unreadCount?: number; /** 그림으로 그려진 이모지(글자로는 안 읽히는 것) */ emoji?: string | null };
+export type SoomgoListRow = { chatId: string; customerName?: string | null; preview?: string | null; region?: string | null; timeText?: string | null; unreadCount?: number; /** 그림으로 그려진 이모지(글자로는 안 읽히는 것) */ emoji?: string | null; /** 그 줄에 보이는 글 전부 */ rowText?: string | null };
 
 /** 목록 한 줄이 조건에 걸리는지 — 걸린 말들을 돌려준다(없으면 빈 배열) */
 export function matchCustomerFetchRow(row: SoomgoListRow, config: CustomerFetchConfig): string[] {
-  const text = normForMatch([row.customerName, row.preview, row.region, row.emoji].filter(Boolean).join(' '));
+  const text = normForMatch([row.customerName, row.preview, row.region, row.emoji, row.rowText].filter(Boolean).join(' '));
   if (config.exclude.some((w) => normForMatch(w) && text.includes(normForMatch(w)))) return [];
   const hit = config.include.map((w) => w.trim()).filter((w) => normForMatch(w) && text.includes(normForMatch(w)));
-  if (config.photo && /사진|이미지/.test(row.preview ?? '')) hit.push('📷 사진 보냄');
+  if (config.photo && /사진|이미지/.test(`${row.preview ?? ''} ${row.rowText ?? ''}`)) hit.push('📷 사진 보냄');
   if (config.unread && (row.unreadCount ?? 0) > 0) hit.push('안 읽음');
   return Array.from(new Set(hit));
 }

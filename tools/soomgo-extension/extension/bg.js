@@ -974,6 +974,11 @@ function learnRowsInPage(max) {
         continue;
       }
       if (ln.length < 20 && /(청소업체|청소 업체)$/.test(ln)) continue;
+      // 주소만 따로 한 줄로 나오는 화면(서울 강남구 역삼동) — 마지막 말이 아니다
+      if (ln.length < 30 && /^(서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주)[가-힣]*\s[가-힣0-9\s]+$/.test(ln)) {
+        region = ln;
+        continue;
+      }
       if (/[•·]/.test(ln) && /(청소|이사|입주|견적|원 부터)/.test(ln)) {
         if (!region && /청소|이사|입주/.test(ln)) region = ln.split(/[•·]/).pop().trim() || null;
         continue;
@@ -999,6 +1004,10 @@ function learnRowsInPage(max) {
       chatId: m[1],
       customerName: name,
       emoji: emoji || null,
+      // 그 줄에 보이는 글 전부 — 「고객 갖고오기」가 조건 말·이모지를 여기서 찾는다
+      rowText: lines.filter(function (x) {
+        return !(x.length < 20 && /업체$/.test(x)) && !(/[•·]/.test(x) && /(청소|이사|입주|견적|원 부터)/.test(x));
+      }).join(' ').slice(0, 400),
       timeText: timeText,
       unreadCount: unread,
       hiredMe: txt.indexOf('내 고용') >= 0,
