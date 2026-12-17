@@ -95,7 +95,7 @@ export function CrmHeaderStats({
   }
 
   return (
-    <div className="flex min-w-0 flex-1 items-center justify-center overflow-x-auto px-1">
+    <div data-crm-header-stats className="flex min-w-0 flex-1 items-center justify-center overflow-x-auto px-1">
       <div className="inline-flex h-10 shrink-0 items-center divide-x divide-white/15 rounded-xl border border-white/10 bg-white/5 px-1">
         <StatChip label="연결" value={`${stats.connectedCount}건`} />
         <StatChip label="미연결" value={`${stats.noAnswerCount}건`} />

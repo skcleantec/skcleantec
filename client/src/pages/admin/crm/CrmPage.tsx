@@ -46,6 +46,7 @@ import {
 } from '../../../components/crm/memo/CrmSharedMemo';
 import { CrmSoomgoDrawer } from '../../../components/crm/soomgo/CrmSoomgoDrawer';
 import { CrmSoomgoStaleCleanupModal } from '../../../components/crm/soomgo/CrmSoomgoStaleCleanupModal';
+import { useCrmHeaderFit } from '../../../components/crm/layout/useCrmHeaderFit';
 import { CrmCustomerFetchPanel, CrmIconCustomerFetch, useCrmCustomerFetch } from '../../../components/crm/fetch/CrmCustomerFetchPanel';
 import { CrmSoomgoAlertDrawer, CrmIconBell } from '../../../components/crm/soomgo/CrmSoomgoAlertDrawer';
 import { CrmMisoAlertDrawer } from '../../../components/crm/miso/CrmMisoAlertDrawer';
@@ -439,6 +440,9 @@ export function CrmPage() {
   const [soomgoStaleCleanupOpen, setSoomgoStaleCleanupOpen] = useState(false);
   /** 왼쪽 메뉴 「고객 갖고오기」 — 숨고 목록을 훑어 뽑아 둔 접촉 대상 */
   const [customerFetchOpen, setCustomerFetchOpen] = useState(false);
+  /** 상단 바 — 창이 좁아지면 단추·업무 현황을 같이 줄인다 */
+  const [crmHeaderEl, setCrmHeaderEl] = useState<HTMLElement | null>(null);
+  useCrmHeaderFit(crmHeaderEl, !isMobileApp);
   const customerFetch = useCrmCustomerFetch(activeOperatingCompanyId ?? null, !isMobileApp && soomgoPlatformEnabled);
   const [soomgoStaleCleanupRunning, setSoomgoStaleCleanupRunning] = useState(false);
   const [soomgoInboxItems, setSoomgoInboxItems] = useState<CrmSoomgoInboxItem[]>([]);
@@ -3759,8 +3763,8 @@ export function CrmPage() {
             ) : undefined
           }
           header={
-            <header data-crm-app-header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-white/10 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-3 py-2.5 text-white shadow-lg sm:gap-x-3 sm:px-4 sm:py-3 lg:flex-nowrap">
-              <div className="flex min-w-0 shrink-0 items-center gap-3 sm:gap-3.5">
+            <header ref={setCrmHeaderEl} data-crm-app-header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-white/10 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-3 py-2.5 text-white shadow-lg sm:gap-x-3 sm:px-4 sm:py-3 lg:flex-nowrap">
+              <div data-crm-header-brand className="flex min-w-0 shrink-0 items-center gap-3 sm:gap-3.5">
                 <span
                   className="inline-flex h-9 w-9 shrink-0 select-none items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 shadow-md shadow-indigo-900/40 pointer-events-none"
                   aria-hidden
@@ -3778,7 +3782,7 @@ export function CrmPage() {
                 </PageTitleWithFavorite>
               </div>
               {canAdsSession ? (
-                <div className="order-3 w-full min-w-0 sm:order-none sm:w-auto">
+                <div data-crm-header-session className="order-3 w-full min-w-0 sm:order-none sm:w-auto">
                   <CrmSessionBar enabled={canAdsSession} />
                 </div>
               ) : null}
@@ -3794,7 +3798,7 @@ export function CrmPage() {
                 onOpenHotFollowups={openHotFollowups}
                 onOpenQuickSchedule={handleOpenQuickSchedule}
               />
-              <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 lg:ml-0 lg:flex-nowrap">
+              <div data-crm-header-actions className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5 lg:ml-0 lg:flex-nowrap">
                 {/* 휴대폰 마케터 앱 연결 상태 — 앱 안에서 연 CRM에서는 숨김 */}
                 <CrmAppConnectBadge hidden={isMobileApp} />
                 {isMobileApp ? (
