@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   AI_CHATBOT_WORK_STAGE_SHORT,
   DEFAULT_AI_CHATBOT_BRAND,
+  aiChatbotBrandFor,
   aiChatbotPlanForDate,
   type AiChatbotBrandSettings,
   type AiChatbotDayPlan,
@@ -29,7 +30,7 @@ export type AiBotCtx = {
 };
 
 export function brandOf(settings: AiChatbotSettings, brandId: string): AiChatbotBrandSettings {
-  return settings.brands[brandId] ?? DEFAULT_AI_CHATBOT_BRAND;
+  return aiChatbotBrandFor(settings, brandId);
 }
 
 export const CARD = 'rounded-2xl bg-white shadow-card';

@@ -124,6 +124,8 @@ export type AiChatbotBrandSettings = {
   booking: Record<string, AiChatbotBooking>;
   /** 말로 가르친 것 */
   notes: AiChatbotNote[];
+  /** 다른 브랜드 설정 따라가기 — 그 브랜드 id. 요금·규칙·근무·말투 등은 그 브랜드 것을 쓰고, 단계·채널·알림·첫 안내·견적 문구만 이 브랜드 것 */
+  follow?: string;
 };
 
 export type AiChatbotSettings = {
@@ -359,7 +361,42 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
     pricing: sanitizeAiChatbotPricing(o.pricing),
     booking: sanitizeBooking(o.booking),
     notes: sanitizeNotes(o.notes),
+    ...(typeof o.follow === 'string' && /^[0-9a-f-]{8,40}$/i.test(o.follow) ? { follow: o.follow } : {}),
   };
+}
+
+/** 따라가기를 켜도 이 브랜드 것으로 두는 항목 (나머지는 따라가는 브랜드 것) */
+export const AI_CHATBOT_FOLLOW_OWN_KEYS = ['stage', 'channels', 'notify', 'disclosure', 'disclosureOn', 'forms', 'follow'] as const;
+type OwnKey = (typeof AI_CHATBOT_FOLLOW_OWN_KEYS)[number];
+function followTarget(settings: AiChatbotSettings, brandId: string): string | null {
+  const f = settings.brands[brandId]?.follow;
+  return f && f !== brandId && settings.brands[f] ? f : null;
+}
+/** 봇이 실제로 쓰는 브랜드 설정 — 따라가기를 켰으면 따라가는 브랜드 설정에 이 브랜드의 단계·채널·알림·안내·문구를 얹는다 */
+export function aiChatbotBrandFor(settings: AiChatbotSettings, brandId: string): AiChatbotBrandSettings {
+  const own = settings.brands[brandId] ?? DEFAULT_AI_CHATBOT_BRAND;
+  const target = followTarget(settings, brandId);
+  if (!target) return own;
+  const base = settings.brands[target]!;
+  const out = { ...base } as AiChatbotBrandSettings;
+  for (const k of AI_CHATBOT_FOLLOW_OWN_KEYS) (out as Record<OwnKey, unknown>)[k] = own[k];
+  if (!own.follow) delete out.follow;
+  return out;
+}
+/** 따라가기 중인 브랜드 화면에서 고친 설정 저장 — 이 브랜드 몫은 이 브랜드에, 나머지는 따라가는 브랜드에 저장한다 */
+export function aiChatbotSaveBrandFollowing(settings: AiChatbotSettings, brandId: string, next: AiChatbotBrandSettings): AiChatbotSettings {
+  const target = next.follow && next.follow !== brandId && settings.brands[next.follow] ? next.follow : null;
+  if (!target) return { ...settings, brands: { ...settings.brands, [brandId]: next } };
+  const own = { ...(settings.brands[brandId] ?? DEFAULT_AI_CHATBOT_BRAND) } as AiChatbotBrandSettings;
+  for (const k of AI_CHATBOT_FOLLOW_OWN_KEYS) (own as Record<OwnKey, unknown>)[k] = next[k];
+  const shared = { ...next } as AiChatbotBrandSettings;
+  for (const k of AI_CHATBOT_FOLLOW_OWN_KEYS) (shared as Record<OwnKey, unknown>)[k] = settings.brands[target]![k];
+  if (!settings.brands[target]!.follow) delete shared.follow;
+  return { ...settings, brands: { ...settings.brands, [brandId]: own, [target]: shared } };
+}
+/** 말로 가르친 것·규칙 적용 등 공통 설정을 바꿀 브랜드 — 따라가기 중이면 따라가는 브랜드 */
+export function aiChatbotSharedBrandId(settings: AiChatbotSettings, brandId: string): string {
+  return followTarget(settings, brandId) ?? brandId;
 }
 
 export function sanitizeAiChatbotSettings(raw: unknown): AiChatbotSettings {
@@ -382,7 +419,7 @@ export function aiChatbotPlanForDate(b: AiChatbotBrandSettings, ymd: string): { 
 
 /** 지금(한국 시간) 봇이 일하는지 — 꺼짐·멈춤·쉼·시간 밖이면 null, 일하면 그 단계 */
 export function aiChatbotActiveStage(settings: AiChatbotSettings, brandId: string, now: Date = new Date()): AiChatbotWorkStage | null {
-  const b = settings.brands[brandId];
+  const b = settings.brands[brandId] ? aiChatbotBrandFor(settings, brandId) : undefined;
   if (!b || settings.paused || b.stage === 'off') return null;
   const kst = new Date(now.getTime() + 9 * 3600 * 1000);
   const ymd = kst.toISOString().slice(0, 10);

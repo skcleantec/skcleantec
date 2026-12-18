@@ -10,7 +10,7 @@ import { applyAiBotChanges, fetchAiBotStaffView, fetchAiChatbotDocs, fetchAiChat
 import { AiBotStaffViewModal } from './AiBotStaffView';
 import { AiBotWorkLog } from './AiBotEvents';
 import { AiBotRuleSuggest } from './AiBotRuleSuggest';
-import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotPlanForDate, type AiChatbotBrandSettings, type AiChatbotChange, type AiChatbotSettings } from '@shared/aiChatbot';
+import { AI_CHATBOT_DEFAULT_MODEL, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotPlanForDate, aiChatbotSaveBrandFollowing, type AiChatbotBrandSettings, type AiChatbotChange, type AiChatbotSettings } from '@shared/aiChatbot';
 import { KnowledgeTab } from './AiChatbotKnowledge';
 import { AiBotDashboard } from './AiBotDashboard';
 import { AiBotSchedule } from './AiBotSchedule';
@@ -25,7 +25,8 @@ import { AiBotTeach } from './AiBotTeach';
 import { AiBotLearned } from './AiBotLearned';
 import { AiBotHistory } from './AiBotHistory';
 import { AiBotPractice } from './AiBotPractice';
-import { CARD, brandOf, todayYmdKst, type AiBotCtx } from './aiBotShared';
+import { CARD, todayYmdKst, type AiBotCtx } from './aiBotShared';
+import { AiBotFollowBar } from './AiBotFollow';
 
 type View = 'dashboard' | 'control' | 'collect' | 'schedule' | 'knowledge' | 'rules' | 'learned' | 'compare' | 'practice' | 'logs' | 'worklog' | 'results';
 const NAV: { group: string; items: { view: View; label: string; soon?: string }[] }[] = [
@@ -163,7 +164,8 @@ export function AiChatbotPage() {
     return () => window.removeEventListener('cb-aibot-settings', onChanged);
   }, []);
 
-  const brand = brandOf(settings, brandId);
+  // 다른 브랜드 설정을 따라가면 그 설정이 보이고, 고치면 공통 설정에 저장된다
+  const brand = aiChatbotBrandFor(settings, brandId);
   // 봇 돌리기는 메뉴 전체에서 살아 있다 — 다른 화면(근무 일정·응대 규칙 등)을 봐도 멈추지 않는다
   const soomgoRunner = useAiBotRunner(brandId, settings, brands.find((b) => b.operatingCompanyId === brandId)?.displayName ?? null);
   // 봇이 사람을 부르면(로그인 풀림 등) 관제를 보고 있는 화면에 바로 띄운다
@@ -208,7 +210,7 @@ export function AiChatbotPage() {
           return false;
         }
       },
-      saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save({ ...settings, brands: { ...settings.brands, [brandId]: next } }, doneMessage, learn),
+      saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save(aiChatbotSaveBrandFollowing(settings, brandId, next), doneMessage, learn),
       saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),
     [settings, brandId, brandName, brand, canEdit, canWork, save, brands],
@@ -318,6 +320,17 @@ export function AiChatbotPage() {
             </Button>
           ) : null}
         </header>
+
+        {!loading && !loadError && brandId && brands.length > 1 && ['dashboard', 'schedule', 'rules', 'learned'].includes(view) ? (
+          <AiBotFollowBar
+            settings={settings}
+            brandId={brandId}
+            brandName={brandName}
+            brands={brands.map((b) => ({ id: b.operatingCompanyId, name: b.displayName || b.name }))}
+            canEdit={canEdit}
+            onSave={(next, msg) => save(next, msg)}
+          />
+        ) : null}
 
         {loadError ? (
           <p className="rounded-xl bg-rose-50 px-3 py-2 text-fluid-sm text-rose-700" role="alert">

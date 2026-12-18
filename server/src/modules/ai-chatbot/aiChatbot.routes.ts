@@ -13,7 +13,7 @@ import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
-import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -135,8 +135,10 @@ router.post('/teach/apply', async (req, res) => {
   await prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
     before = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
-    const cur = before.brands[brandId] ?? DEFAULT_AI_CHATBOT_BRAND;
-    settings = sanitizeAiChatbotSettings({ ...before, brands: { ...before.brands, [brandId]: applyAiChatbotChanges(cur, changes) } });
+    // 다른 브랜드 설정을 따라가는 브랜드면 공통 설정(따라가는 브랜드)에 넣는다
+    const target = aiChatbotSharedBrandId(before, brandId);
+    const cur = before.brands[target] ?? DEFAULT_AI_CHATBOT_BRAND;
+    settings = sanitizeAiChatbotSettings({ ...before, brands: { ...before.brands, [target]: applyAiChatbotChanges(cur, changes) } });
     await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...((t?.config ?? {}) as Record<string, unknown>), [KEY]: settings } as Prisma.InputJsonValue } });
   });
   if (!settings) {
@@ -551,12 +553,12 @@ const gramsOf = (text: string): string[] => {
   for (let i = 0; i + 1 < t.length && out.size < 400; i++) out.add(t.slice(i, i + 2));
   return [...out];
 };
-async function humanAnswerPool(tenantId: string, brandId: string | null): Promise<HumanAnswer[]> {
-  const key = `${tenantId}|${brandId ?? ''}`;
+async function humanAnswerPool(tenantId: string, brandId: string | null, alsoBrandId?: string | null): Promise<HumanAnswer[]> {
+  const key = `${tenantId}|${brandId ?? ''}|${alsoBrandId ?? ''}`;
   const hit = humanPools.get(key);
   if (hit && Date.now() - hit.at < 60_000) return hit.list;
   const rows = await prisma.aiChatbotDraft.findMany({
-    where: { tenantId, review: null, status: { in: ['PASSED', 'SENT'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
+    where: { tenantId, review: null, status: { in: ['PASSED', 'SENT'] }, ...(brandId ? { OR: [{ operatingCompanyId: { in: [brandId, ...(alsoBrandId ? [alsoBrandId] : [])] } }, { operatingCompanyId: null }] } : {}) },
     orderBy: { createdAt: 'desc' },
     take: HUMAN_POOL_MAX,
     select: { status: true, customerMessage: true, draftText: true, finalText: true, humanReply: true },
@@ -618,17 +620,20 @@ router.get('/examples/stats', async (req, res) => {
 async function loadBotSetup(tenantId: string, brandId: string | null, query?: string) {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
   const settings = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
-  const brand = (brandId && settings.brands[brandId]) || DEFAULT_AI_CHATBOT_BRAND;
+  // 다른 브랜드 설정을 따라가면 그 브랜드 설정·학습 자료·본보기도 같이 쓴다
+  const brand = brandId ? aiChatbotBrandFor(settings, brandId) : DEFAULT_AI_CHATBOT_BRAND;
+  const followId = brandId && brand.follow && brand.follow !== brandId ? brand.follow : null;
+  const brandIn = brandId ? { OR: [{ operatingCompanyId: { in: [brandId, ...(followId ? [followId] : [])] } }, { operatingCompanyId: null }] } : {};
   const oc = brandId ? await prisma.operatingCompany.findFirst({ where: { id: brandId, tenantId }, select: { name: true } }) : null;
   const knowledge = await prisma.aiChatbotKnowledgeDoc.findMany({
-    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
+    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...brandIn },
     select: { kind: true, title: true, body: true },
     orderBy: { updatedAt: 'desc' },
     take: 40,
   });
   // 관리자가 초안을 보고 「좋아요」 또는 고쳐 준 답 — 새것부터 본보기로 넣는다
   const reviewed = await prisma.aiChatbotDraft.findMany({
-    where: { tenantId, review: { in: ['good', 'fixed'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
+    where: { tenantId, review: { in: ['good', 'fixed'] }, ...brandIn },
     orderBy: { reviewedAt: 'desc' },
     take: 40,
     select: { customerMessage: true, draftText: true, finalText: true, review: true, reviewText: true, reviewNote: true },
@@ -641,7 +646,7 @@ async function loadBotSetup(tenantId: string, brandId: string | null, query?: st
     )
     .filter((e) => e.customer.trim() && e.answer.trim() && !e.customer.startsWith('(고객 답 없음'));
   // 상담사가 실제로 보낸 답 — 자동으로 배운다. 쌓인 답 전체에서 지금 고객 말과 가장 비슷한 것을 골라 본보기로 넣는다
-  for (const e of pickHumanExamples(await humanAnswerPool(tenantId, brandId), query ?? '')) examples.push({ customer: e.customer, answer: e.answer, auto: true });
+  for (const e of pickHumanExamples(await humanAnswerPool(tenantId, brandId, followId), query ?? '')) examples.push({ customer: e.customer, answer: e.answer, auto: true });
   return { settings, brand, system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge, examples }) };
 }
 function cleanTurns(raw: unknown, max = 80): BotTurn[] {
