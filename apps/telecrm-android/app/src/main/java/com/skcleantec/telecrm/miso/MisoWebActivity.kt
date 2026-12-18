@@ -309,7 +309,7 @@ class MisoWebActivity : AppCompatActivity() {
         if (chatMode == chat) return false
         chatMode = chat
         web.settings.apply {
-            // 채팅도 「가상 폭」을 써서(아래 CHAT_WIDTH) 폰 화면에 맞게 줄여 보인다 — 미소 채팅 칸이 폰 폭보다 넓어 잘리는 것 방지
+            // 채팅은 폰 폭(device-width) 그대로(viewport 메타는 injectScripts 가 넣음), 그 밖 화면은 PC 폭을 줄여 보인다
             useWideViewPort = true
             loadWithOverviewMode = true
             setSupportZoom(!chat)
@@ -356,12 +356,15 @@ class MisoWebActivity : AppCompatActivity() {
         if (!isChatUrl(url)) return
         val css = readAsset("miso/compact.css") + "\n" + readAsset("miso/app-extra.css")
         val js = StringBuilder()
-            // 채팅 화면을 PC 좁은 창(CHAT_WIDTH px) 크기로 그리고 폰 폭에 맞춰 줄인다
+            // 채팅 화면은 폰 폭(device-width) 그대로, 확대·축소 없이 1:1 로 그린다 — 가상 폭(480px)으로 줄여 보이던 방식은
+            // 배율이 어긋나 오른쪽이 잘리는 일이 있었다. 폭에 맞추는 일은 CSS(app-extra.css)가 맡는다.
             .append("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}")
-            .append("var c='width=$CHAT_WIDTH, user-scalable=no';if(m.content!==c)m.content=c;})();\n;\n")
+            .append("var c='width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no';if(m.content!==c)m.content=c;})();\n;\n")
             .append(readAsset("miso/app-shim.js")).append("\n;\n")
             .append("(function(){if(document.getElementById('cb-app-css'))return;var s=document.createElement('style');s.id='cb-app-css';s.textContent=")
             .append(JSONObject.quote(css)).append(";document.documentElement.appendChild(s);})();\n;\n")
+            // CSS(body zoom) 를 입힌 뒤 화면 높이를 다시 잰다
+            .append("window.__cbSetVh && window.__cbSetVh();\n;\n")
             .append(readAsset("miso/compact.js")).append("\n;\n")
             .append(readAsset("miso/miso-agent.js"))
             .toString()
@@ -972,8 +975,6 @@ class MisoWebActivity : AppCompatActivity() {
 
     companion object {
         private const val START_URL = "https://miso.kr/partner-web/chat"
-        // 채팅 화면 가상 폭(px). PC 에서 미소 창을 좁게 붙여 쓰던 폭과 비슷하게. 더 줄이려면 값을 키운다.
-        private const val CHAT_WIDTH = 480
         // 로그인·첫 인증 단계로 보이는 주소 (이 화면들에서는 채팅으로 보내지 않음)
         private val AUTH_WORDS = listOf("login", "signin", "sign-in", "auth", "cert", "verify", "join", "signup", "register", "password", "agree", "terms", "otp")
         const val EXTRA_CUSTOMER_ID = "miso_customer_id"

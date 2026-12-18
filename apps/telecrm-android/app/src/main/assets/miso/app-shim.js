@@ -7,7 +7,9 @@
   const setVh = () => {
     try {
       const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
-      if (h > 0) document.documentElement.style.setProperty('--cb-vh', h + 'px');
+      // body 에 zoom(app-extra.css) 이 걸려 있으면 그 안의 px 은 zoom 배로 보이므로 나눠서 넣는다
+      const z = (document.body && parseFloat(getComputedStyle(document.body).zoom)) || 1;
+      if (h > 0) document.documentElement.style.setProperty('--cb-vh', h / (z > 0 ? z : 1) + 'px');
     } catch (e) {
       /* 못 재면 100vh 그대로 */
     }
@@ -17,6 +19,7 @@
   if (window.visualViewport) window.visualViewport.addEventListener('resize', setVh);
   document.addEventListener('DOMContentLoaded', setVh);
   window.addEventListener('load', setVh);
+  window.__cbSetVh = setVh; // 앱이 CSS 를 입힌 뒤 다시 재게 한다
   const listeners = [];
   const storageListeners = [];
   let store = {};
