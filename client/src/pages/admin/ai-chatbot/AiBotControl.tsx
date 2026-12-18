@@ -202,7 +202,9 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
   const scoped = useMemo(() => rooms.filter((r) => (channel === 'all' || r.channel === channel) && (brandFilter === 'all' || r.operatingCompanyId === brandFilter)), [rooms, channel, brandFilter]);
   const order: AiBotRoomState[] = ['wait', 'turn', 'human', 'marketer', 'bot', 'idle'];
-  const shown = scoped.filter((r) => filter === 'all' || r.state === filter).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
+  // 새 고객 글이 온 방이 맨 위 — CRM 상담봇 목록과 같은 순서(고객 글 시각, 없으면 우리 글 시각)
+  const newest = (r: (typeof rooms)[number]) => r.lastCustomerAt ?? r.lastOurAt ?? '';
+  const shown = scoped.filter((r) => filter === 'all' || r.state === filter).sort((a, b) => newest(b).localeCompare(newest(a)));
   const counts: [AiBotRoomState | 'all', string, string][] = [
     ['all', '전체', 'bg-slate-900'],
     ...order.map((k) => [k, STATE[k].label, STATE[k].dot] as [AiBotRoomState, string, string]),
