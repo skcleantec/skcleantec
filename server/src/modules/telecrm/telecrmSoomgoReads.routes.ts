@@ -22,6 +22,12 @@ telecrmSoomgoReadsRouter.get('/', requireStaffPermission('crm.view', 'crm.settin
   if (!tenantId) return;
   if (!(await rejectUnlessSkTenant(res, tenantId, tenantSlug))) return;
   const brand = typeof req.query.brand === 'string' ? req.query.brand : '';
+  // 2026-12-18 딱지 끔 — 숨고 모바일 목록 모양이 바뀌어 앱 딱지가 세로로 늘어나 깨짐. 빈 목록을 주면 앱이 딱지를 그리지 않는다.
+  // 다시 켜려면 TELECRM_SOOMGO_READS_BADGE=on (딱지 모양을 고친 앱이 깔린 뒤에).
+  if (process.env.TELECRM_SOOMGO_READS_BADGE !== 'on') {
+    res.json({ ok: true, reads: {} });
+    return;
+  }
   const all = await loadSoomgoReads();
   res.json({ ok: true, reads: pickBrandReads(all, brand, Date.now()) });
 });
