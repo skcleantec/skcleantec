@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageTitleWithFavorite } from '../../components/layout/NavFavoritePageTitle';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getToken } from '../../stores/auth';
+import { shareQuotationPdf } from '../../components/quotations/shareQuotationPdf';
 import {
   deleteQuotation,
   listQuotations,
@@ -74,6 +75,22 @@ export function AdminQuotationsListPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<QuotationDto | null>(null);
+  /** 공유 준비 중인 견적서 */
+  const [sharingId, setSharingId] = useState<string | null>(null);
+
+  /** 목록에서 바로 PDF 를 공유 창(카카오톡 등)으로 보낸다 */
+  const handleShare = async (row: QuotationDto) => {
+    if (!token || sharingId) return;
+    setSharingId(row.id);
+    try {
+      const { notice } = await shareQuotationPdf({ token, quotationId: row.id, quoteNumber: row.quoteNumber });
+      if (notice) alert(notice);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'PDF 공유에 실패했습니다.');
+    } finally {
+      setSharingId(null);
+    }
+  };
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
 
@@ -306,6 +323,14 @@ export function AdminQuotationsListPage() {
                           </Link>
                           <Button
                             size="sm"
+                            variant="secondary"
+                            disabled={sharingId !== null}
+                            onClick={() => void handleShare(row)}
+                          >
+                            {sharingId === row.id ? '준비 중…' : '공유'}
+                          </Button>
+                          <Button
+                            size="sm"
                             variant="danger"
                             onClick={() => {
                               setDeleteTarget(row);
@@ -358,6 +383,14 @@ export function AdminQuotationsListPage() {
                     >
                       열기
                     </Link>
+                    <Button
+                      size="md"
+                      variant="secondary"
+                      disabled={sharingId !== null}
+                      onClick={() => void handleShare(row)}
+                    >
+                      {sharingId === row.id ? '준비 중…' : '공유'}
+                    </Button>
                     <Button
                       size="md"
                       variant="danger"

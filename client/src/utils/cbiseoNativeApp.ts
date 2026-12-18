@@ -27,6 +27,13 @@ declare global {
       openExternalUrl?: (url: string) => void;
       /** 글 공유 — 카카오톡 등을 고르는 창. 없는 구버전 앱은 호출하지 않는다. */
       shareText?: (title: string, text: string) => void;
+      /**
+       * 파일 공유(PDF 등) — 시작 → 조각(base64) 여러 번 → 끝 순서로 부르면 공유 창이 뜬다.
+       * 없는 구버전 앱은 호출하지 않는다.
+       */
+      shareFileStart?: (fileName: string, mimeType: string) => void;
+      shareFileChunk?: (base64Chunk: string) => void;
+      shareFileFinish?: (title: string) => void;
       /** TMAP — Play v38+ 네이티브 Intent */
       openNavi?: (app: string, lat: string, lng: string, name: string) => void;
       /** WebView 로그아웃 — 네이티브 FCM·TokenStore 정리 */

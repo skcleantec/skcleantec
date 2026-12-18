@@ -364,6 +364,17 @@ export async function downloadQuotationPdf(
   return res.blob();
 }
 
+/** 누구나 열 수 있는 PDF 주소(공유용). 만들 수 없으면 null */
+export async function createQuotationPdfShareLink(token: string, id: string): Promise<string | null> {
+  const res = await fetch(`${API}/quotations/${encodeURIComponent(id)}/pdf-share-link`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { url?: string };
+  return data.url ?? null;
+}
+
 export async function fetchQuotationEmailDefaults(
   token: string,
   id: string,
