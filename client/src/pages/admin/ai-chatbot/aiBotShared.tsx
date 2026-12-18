@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   AI_CHATBOT_WORK_STAGE_SHORT,
-  DEFAULT_AI_CHATBOT_BRAND,
   aiChatbotBrandFor,
   aiChatbotPlanForDate,
   type AiChatbotBrandSettings,
