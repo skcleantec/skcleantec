@@ -601,6 +601,30 @@ router.get('/:id/pdf', async (req, res) => {
   }
 });
 
+/** 공유용 주소 — PDF 를 만들어 보관하고, 누구나 열 수 있는 주소를 돌려준다(파일 공유를 못 하는 구버전 앱용) */
+router.post('/:id/pdf-share-link', async (req, res) => {
+  const auth = requireTeamLeader(req, res);
+  if (!auth) return;
+  const tenantId = requireTenant(req, res);
+  if (!tenantId) return;
+  const exists = await findQuotationForTeamLeader(tenantId, req.params.id, auth.userId);
+  if (!exists) {
+    res.status(404).json({ error: '견적서를 찾을 수 없습니다.' });
+    return;
+  }
+  try {
+    const { secureUrl } = await generateAndStoreQuotationPdf(prisma, req.params.id, tenantId);
+    if (!secureUrl) {
+      res.status(503).json({ error: 'PDF 주소를 만들 수 없습니다. 잠시 후 다시 시도해 주세요.' });
+      return;
+    }
+    res.json({ url: secureUrl });
+  } catch (e) {
+    console.error('[team-quotation-pdf] share link failed', e);
+    res.status(500).json({ error: e instanceof Error ? e.message : 'PDF 주소를 만들지 못했습니다.' });
+  }
+});
+
 router.post('/:id/send-email', async (req, res) => {
   const auth = requireTeamLeader(req, res);
   if (!auth) return;

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { downloadQuotationPdf } from '../../api/quotations';
 import { downloadTeamQuotationPdf } from '../../api/teamQuotations';
-import { sharePdfBlob } from '../../utils/sharePdfFile';
+import { isCbiseoStaffNativeApp } from '../../utils/cbiseoNativeApp';
+import { canShowPdfInline, renderPdfToImages, revokePdfPageImages, type PdfPageImage } from '../../utils/pdfToImages';
+import { shareQuotationPdf } from './shareQuotationPdf';
 import { qUi } from './quotationUi';
 
 type Props = {
@@ -35,6 +37,11 @@ export function QuotationPdfActions({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  /** 휴대폰·앱은 PDF 를 화면 안에 못 띄워서 쪽마다 그림으로 보여 준다 */
+  const [pageImages, setPageImages] = useState<PdfPageImage[]>([]);
+  const pageImagesRef = useRef<PdfPageImage[]>([]);
+  /** 미리보기로 받아 둔 PDF — 공유·저장 때 다시 받지 않는다 */
+  const previewBlobRef = useRef<Blob | null>(null);
 
   const clearPreviewUrl = useCallback(() => {
     const current = previewUrlRef.current;
@@ -43,6 +50,10 @@ export function QuotationPdfActions({
       previewUrlRef.current = null;
     }
     setPreviewUrl(null);
+    revokePdfPageImages(pageImagesRef.current);
+    pageImagesRef.current = [];
+    setPageImages([]);
+    previewBlobRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -51,6 +62,8 @@ export function QuotationPdfActions({
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
       }
+      revokePdfPageImages(pageImagesRef.current);
+      pageImagesRef.current = [];
     };
   }, []);
 
@@ -97,9 +110,18 @@ export function QuotationPdfActions({
       if (blob.size <= 0) {
         throw new Error('PDF 데이터가 비어 있습니다.');
       }
-      const url = URL.createObjectURL(toPdfBlob(blob));
-      previewUrlRef.current = url;
-      setPreviewUrl(url);
+      const pdf = toPdfBlob(blob);
+      previewBlobRef.current = pdf;
+      if (canShowPdfInline()) {
+        const url = URL.createObjectURL(pdf);
+        previewUrlRef.current = url;
+        setPreviewUrl(url);
+      } else {
+        const pages = await renderPdfToImages(pdf);
+        if (pages.length === 0) throw new Error('미리보기를 만들지 못했습니다.');
+        pageImagesRef.current = pages;
+        setPageImages(pages);
+      }
     } catch (e) {
       setPreviewOpen(false);
       const message = e instanceof Error ? e.message : '미리보기에 실패했습니다.';
@@ -119,9 +141,14 @@ export function QuotationPdfActions({
       alert('저장하지 않은 수정이 있습니다. 저장을 누른 뒤 다시 받아 주세요.');
       return;
     }
+    // 업무 앱 화면은 파일 저장을 못 한다 — 공유 창으로 대신 내보낸다
+    if (isCbiseoStaffNativeApp()) {
+      await handleShare();
+      return;
+    }
     setLoading(true);
     try {
-      const blob = await downloadPdf(token, quotationId);
+      const blob = previewBlobRef.current ?? (await downloadPdf(token, quotationId));
       const url = URL.createObjectURL(toPdfBlob(blob));
       const a = document.createElement('a');
       a.href = url;
@@ -147,17 +174,14 @@ export function QuotationPdfActions({
     }
     setSharing(true);
     try {
-      const blob = await downloadPdf(token, quotationId);
-      const result = await sharePdfBlob({
-        blob: toPdfBlob(blob),
-        filename: `견적서_${quoteNumber ?? quotationId}.pdf`,
-        title: `견적서${quoteNumber ? ` ${quoteNumber}` : ''}`,
+      const { notice } = await shareQuotationPdf({
+        token,
+        quotationId,
+        quoteNumber,
+        apiScope,
+        blob: previewBlobRef.current,
       });
-      if (result === 'need_app_update') {
-        alert('어플을 최신 버전으로 업데이트하면 PDF를 카카오톡 등으로 바로 보낼 수 있어요.');
-      } else if (result === 'downloaded') {
-        alert('PDF를 저장했어요. 카카오톡 대화창에 파일을 끌어다 놓아 보내 주세요.');
-      }
+      if (notice) alert(notice);
     } catch (e) {
       alert(e instanceof Error ? e.message : 'PDF 공유에 실패했습니다.');
     } finally {
@@ -235,15 +259,39 @@ export function QuotationPdfActions({
                     className="absolute inset-0 h-full w-full border-0 bg-white"
                   />
                 ) : null}
+                {pageImages.length > 0 && !loading ? (
+                  <div className="absolute inset-0 overflow-auto overscroll-contain p-2">
+                    <div className="mx-auto flex max-w-3xl flex-col gap-2">
+                      {pageImages.map((page, index) => (
+                        <img
+                          key={page.url}
+                          src={page.url}
+                          width={page.width}
+                          height={page.height}
+                          alt={`견적서 ${index + 1}쪽`}
+                          className="h-auto w-full rounded bg-white shadow-sm"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
               <div className="flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-white px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
                 <button
                   type="button"
                   disabled={loading}
                   onClick={() => void handleDownload()}
-                  className={`${qUi.btnPrimary} min-h-10 touch-manipulation`}
+                  className={`${qUi.btnSecondary} min-h-10 touch-manipulation`}
                 >
                   다운로드
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || sharing}
+                  onClick={() => void handleShare()}
+                  className={`${qUi.btnPrimary} min-h-10 touch-manipulation`}
+                >
+                  {sharing ? '준비 중…' : '공유'}
                 </button>
               </div>
             </div>,
