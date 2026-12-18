@@ -95,3 +95,6 @@ html.cb-open #cb-bar .cb-only-list { display: none; }
 #cb-bar .cb-link[data-state="ok"] { color: #15803d; cursor: default; }
 #cb-bar .cb-link[data-state="broken"] { color: #be123c; }
 #cb-bar .cb-link:not([data-state="ok"]):hover { text-decoration: underline; background: transparent; }
+
+/* 채팅 아래 흰 빈칸 — 미소가 채팅 상자에 max-height: calc(100vh - 133px)(원래 머리글 높이)를 박아 두어 좁은 창에서는 빈칸이 남았다. 부모 칸을 꽉 채우게 한다 */
+html.cb-compact.cb-chat.cb-open div:has(> .sendbird-conversation) { max-height: 100% !important; height: 100% !important; min-height: 0 !important; flex: 1 1 auto !important; }
