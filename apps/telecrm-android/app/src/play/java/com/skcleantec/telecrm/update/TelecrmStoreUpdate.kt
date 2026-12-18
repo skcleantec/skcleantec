@@ -2,6 +2,7 @@ package com.skcleantec.telecrm.update
 
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.skcleantec.telecrm.BuildConfig
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -22,7 +23,8 @@ object TelecrmStoreUpdate {
                         info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE ||
                             info.updateAvailability() ==
                             UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
-                    if (!available) {
+                    val newer = info.availableVersionCode() > BuildConfig.VERSION_CODE
+                    if (!available || !newer) {
                         if (cont.isActive) cont.resume(TelecrmPlayUpdateStart.None)
                         return@addOnSuccessListener
                     }

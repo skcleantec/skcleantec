@@ -31,16 +31,17 @@ object TelecrmUpdateCoordinator {
     suspend fun checkOnLogin(activity: AppCompatActivity, apiBaseUrl: String): Boolean {
         if (TelecrmDistribution.isPlayDistribution) {
             if (playFlowActive) return true
-            when (TelecrmStoreUpdate.startImmediateIfAvailable(activity)) {
+            return when (TelecrmStoreUpdate.startImmediateIfAvailable(activity)) {
                 TelecrmPlayUpdateStart.ImmediateStarted -> {
                     playFlowActive = true
-                    return true
+                    true
                 }
                 TelecrmPlayUpdateStart.StoreRequired -> {
                     showPlayStoreRequiredDialog(activity, manifest = null)
-                    return true
+                    true
                 }
-                TelecrmPlayUpdateStart.None -> Unit
+                // 설치 페이지 매니페스트 버전은 sideload용이다. Play에 없는 번호로 잠그지 않는다.
+                TelecrmPlayUpdateStart.None -> false
             }
         }
         val manifest = fetchManifestOrNull(apiBaseUrl) ?: return false
@@ -69,10 +70,6 @@ object TelecrmUpdateCoordinator {
                     return
                 }
                 TelecrmPlayUpdateStart.None -> Unit
-            }
-            val manifest = fetchManifestOrNull(apiBaseUrl) ?: return
-            if (manifest.isForceUpdate(BuildConfig.VERSION_CODE)) {
-                showUpdateDialog(activity, manifest, apiBaseUrl, required = true)
             }
             return
         }
@@ -104,13 +101,6 @@ object TelecrmUpdateCoordinator {
                         return@launch
                     }
                     TelecrmPlayUpdateStart.None -> Unit
-                }
-                val manifest = withContext(Dispatchers.IO) {
-                    TelecrmManifestClient.fetch(apiBaseUrl).getOrNull()
-                }
-                if (manifest != null && manifest.isForceUpdate(BuildConfig.VERSION_CODE)) {
-                    showPlayStoreRequiredDialog(activity, manifest)
-                    return@launch
                 }
                 showInfo(activity, activity.getString(R.string.update_already_latest))
                 return@launch

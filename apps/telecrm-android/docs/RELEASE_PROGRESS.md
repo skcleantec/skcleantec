@@ -18,7 +18,7 @@
 | **Play 내부 테스트** | **v77 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
 | **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v77 AAB는 로컬 빌드만** |
-| **sideload (`/telecrm-app`)** | v77 · `0.9.37-internal` · Railway `TELECRM_APP_*` staging+production |
+| **sideload (`/telecrm-app`)** | v77 · `0.9.37-internal` · Railway LATEST 77 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
 ---
@@ -63,7 +63,7 @@
 | **sideload APK** | `dist/telecrm-release-0.9.37-internal.apk` · SHA256 `5fbe3d6a9fbeb76223a1b213b076b938cb6d22c83fd922320467f2e809079062` |
 | **Git** | staging — 마케터 앱 0.9.37: 미소 채팅 화면 폰 폭에 맞게 자동 조정(오른쪽 잘림 수정) |
 | **변경 요약** | 미소 채팅이 휴대폰 너비에 맞게 보이고 오른쪽이 잘리지 않음 |
-| **서버/CRM** | fallback 77 / `0.9.37-internal` · Railway `TELECRM_APP_*` staging+production · Release `telecrm-v0.9.37-internal` |
+| **서버/CRM** | fallback 77 / `0.9.37-internal` · Railway LATEST 77 · **MIN 35** · Release `telecrm-v0.9.37-internal` |
 | **검증** | AAB 매니페스트 versionCode 77 · `FOREGROUND_SERVICE_REMOTE_MESSAGING` 있음 · `FOREGROUND_SERVICE_DATA_SYNC` 없음 · R8 minify 유지 |
 | **메모** | 화면 잠금·Display API 재도입 없음. Play 업로드는 표마왕 |
 
