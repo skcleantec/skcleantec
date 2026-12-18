@@ -3,6 +3,7 @@ import { getToken } from '../../../stores/auth';
 import { toast } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 import { fetchTelecrmSoomgoBrandConfigs, fetchTelecrmSoomgoConfig, updateTelecrmSoomgoBrandConfig, type SoomgoLoginMode, type TelecrmSoomgoBrandConfigDto, type TelecrmSoomgoConfigDto } from '../../../api/telecrmSoomgo';
+import { fetchAiBotMisoAccounts, saveAiBotMisoAccount, type AiBotMisoAccount } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT } from './aiBotShared';
 
@@ -21,12 +22,18 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
   const [pw, setPw] = useState('');
   const [mine, setMine] = useState('');
   const [busy, setBusy] = useState(false);
+  // 예전 판에서 저장한 미소 정보(이제 안 씀) — 남아 있으면 지울 수 있게
+  const [oldMiso, setOldMiso] = useState<AiBotMisoAccount[]>([]);
+  const [wipe, setWipe] = useState(false);
 
   const load = useCallback(() => {
     const t = getToken();
     if (!t || !canEdit) return;
     void fetchTelecrmSoomgoBrandConfigs(t)
       .then(setSoomgo)
+      .catch(() => undefined);
+    void fetchAiBotMisoAccounts(t)
+      .then((r) => setOldMiso(r.items))
       .catch(() => undefined);
     void fetchTelecrmSoomgoConfig(t)
       .then(setTenantSg)
@@ -94,6 +101,65 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
         })}
       </ul>
       <p className="text-fluid-2xs text-slate-500">미소는 본인 인증(통신사·주민번호 앞자리·이름 → 문자)으로 로그인해서 저장하지 않아요. 로그인이 풀리면 관제 위에 알림 띠가 뜨니, 봇 컴퓨터의 미소 창에서 직접 로그인해 주세요. 로그인되면 봇이 바로 이어서 해요.</p>
+
+      {oldMiso.length ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-fluid-xs text-amber-900">
+          <span className="min-w-0 flex-1">예전에 저장한 미소 로그인 정보가 남아 있어요({oldMiso.length}개 브랜드). 이제 쓰지 않으니 지워 주세요.</span>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              setMine('');
+              setWipe(true);
+            }}
+          >
+            지우기
+          </Button>
+        </div>
+      ) : null}
+
+      {wipe ? (
+        <Modal
+          narrow
+          title="남은 미소 정보 지우기"
+          onClose={() => setWipe(false)}
+          footer={
+            <>
+              <Button onClick={() => setWipe(false)}>닫기</Button>
+              <Button
+                variant="danger"
+                disabled={busy || !mine}
+                onClick={async () => {
+                  const t = getToken();
+                  if (!t) return;
+                  setBusy(true);
+                  try {
+                    for (const m of oldMiso) await saveAiBotMisoAccount(t, m.brandId, { loginId: '', clear: true, actorPassword: mine });
+                    toast.success('남은 미소 정보를 지웠어요.');
+                    setWipe(false);
+                    load();
+                  } catch (e) {
+                    toast.error(e instanceof Error ? e.message : '지우지 못했어요.');
+                  } finally {
+                    setBusy(false);
+                    setMine('');
+                  }
+                }}
+              >
+                {busy ? '지우는 중…' : '지우기'}
+              </Button>
+            </>
+          }
+        >
+          <form className="flex flex-col gap-3 py-1" autoComplete="off" onSubmit={(e) => e.preventDefault()}>
+            <p className="text-fluid-xs text-slate-600">저장돼 있던 미소 전화번호·이름·생년월일을 모두 지워요. 되돌릴 수 없어요.</p>
+            <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
+              내 청소비서 비밀번호 (확인용)
+              <input type="password" value={mine} onChange={(e) => setMine(e.target.value)} autoComplete="current-password" className={FIELD_INPUT} />
+            </label>
+          </form>
+        </Modal>
+      ) : null}
 
       {edit ? (
         <Modal
