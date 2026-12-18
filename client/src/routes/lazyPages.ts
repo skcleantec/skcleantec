@@ -612,11 +612,17 @@ export const CrmPage = lazyWithRetry(() =>
 export const CrmPopupEntry = lazyWithRetry(() =>
   import('../pages/admin/crm/CrmPopupEntry').then((m) => ({ default: m.CrmPopupEntry }))
 );
+export const CrmAiBotWindowEntry = lazyWithRetry(() =>
+  import('../pages/admin/crm/CrmAiBotWindowEntry').then((m) => ({ default: m.CrmAiBotWindowEntry }))
+);
 export const CrmQuickScheduleWindowEntry = lazyWithRetry(() =>
   import('../pages/admin/crm/CrmQuickScheduleWindowEntry').then((m) => ({ default: m.CrmQuickScheduleWindowEntry }))
 );
 export const CrmSoomgoCompanionEntry = lazyWithRetry(() =>
   import('../pages/admin/crm/CrmSoomgoCompanionEntry').then((m) => ({ default: m.CrmSoomgoCompanionEntry }))
+);
+export const AiChatbotPage = lazyWithRetry(() =>
+  import('../pages/admin/ai-chatbot/AiChatbotPage').then((m) => ({ default: m.AiChatbotPage }))
 );
 export const TelecrmSettingsLayout = lazyWithRetry(() =>
   import('../pages/admin/crm/settings/TelecrmSettingsLayout').then((m) => ({ default: m.TelecrmSettingsLayout }))

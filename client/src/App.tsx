@@ -184,8 +184,10 @@ import {
   TelecrmAppInstallPage,
   CrmPopupEntry,
   CrmQuickScheduleWindowEntry,
+  CrmAiBotWindowEntry,
   CrmSoomgoCompanionEntry,
   TelecrmSettingsLayout,
+  AiChatbotPage,
   TelecrmScriptSettingsPage,
   TelecrmPricingSettingsPage,
   TelecrmQuoteLearningSettingsPage,
@@ -577,6 +579,18 @@ function App() {
             <Route path="settings" element={<SuspensePage><AdminAdvertisingSettingsPage /></SuspensePage>} />
           </Route>
           <Route
+            path="ai-chatbot"
+            element={
+              <FeatureGate module="mod_telecrm">
+                <FeatureGate module="mod_ai_chatbot">
+                  <SuspensePage>
+                    <AiChatbotPage />
+                  </SuspensePage>
+                </FeatureGate>
+              </FeatureGate>
+            }
+          />
+          <Route
             path="crm/settings"
             element={
               <FeatureGate module="mod_telecrm">
@@ -607,6 +621,14 @@ function App() {
           <Route index element={<Navigate to="dashboard" replace />} />
         </Route>
         <Route path="/crm" element={<CrmShortcutEntry />} />
+        <Route
+          path="/admin/crm/aibot-window"
+          element={
+            <SuspensePage>
+              <CrmAiBotWindowEntry />
+            </SuspensePage>
+          }
+        />
         <Route
           path="/admin/crm/quick-schedule-window"
           element={

@@ -174,7 +174,7 @@ export function ToastHost() {
     <CloseContext.Provider value={close}>
       <style>{'@keyframes cbToastIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}@keyframes cbToastFade{from{opacity:0}to{opacity:1}}'}</style>
       <div
-        className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/30 px-4"
+        className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/30 px-4"
         style={{ animation: 'cbToastFade .15s ease-out' }}
         role="presentation"
         onMouseDown={(event) => {

@@ -31,9 +31,12 @@ export type MisoWebStatus = {
   loggedIn?: boolean;
   page?: string;
   room?: MisoWebRoom | null;
+  /** 미소가 실시간으로 알려 준 새 글(0.8.18~) — 방에 들어가지 않고 받은 것 */
+  chatEvents?: MisoWebChatEvent[];
   code?: string;
   error?: string;
 };
+export type MisoWebChatEvent = { id: string; customerId: string; from: 'c' | 'p'; name?: string | null; text: string; kind: 'TEXT' | 'FILE'; images?: string[]; at: number; capturedAt?: number };
 
 type MisoWebResponse<T> = (T & { ok: true }) | { ok: false; code?: string; error?: string };
 
@@ -117,6 +120,33 @@ export function misoWebOpenRoom(customerId: string) {
   return misoWebRequest<{ room: MisoWebRoom }>('openRoom', { customerId }, 25000);
 }
 
+export type MisoWebTranscript = {
+  room: MisoWebRoom;
+  visible: boolean;
+  hiredOther: boolean;
+  contract: boolean;
+  /** 주문 상세 정보(0.8.16~) */
+  order?: MisoWebOrder | null;
+  messages: { id: string; at: number; from: 'c' | 'p' | 's'; text: string; images?: string[] }[];
+};
+export type MisoWebOrder = {
+  service?: string | null;
+  serviceDate?: string | null;
+  serviceType?: string | null;
+  pyeong?: string | null;
+  rooms?: string | null;
+  residence?: string | null;
+  address?: string | null;
+  quote?: string | null;
+  deposit?: string | null;
+};
+/** 지금 열려 있는 방의 대화 읽기(방을 옮기지 않는다) — 확장 0.8.15~ */
+export function misoWebTranscript(customerId?: string) {
+  return misoWebRequest<MisoWebTranscript>('transcript', customerId ? { customerId } : null, 35000);
+}
+export function misoWebListSnapshot() {
+  return misoWebRequest<{ rows: MisoWebListRowLite[] }>('listSnapshot', null, 8000);
+}
 export async function misoWebExtract(): Promise<MisoExtractPayload> {
   const res = await misoWebRequest<MisoExtractPayload>('extract', null, 15000);
   if (!res.ok) return { ok: false, code: res.code, error: res.error ?? '미소 정보 가져오기에 실패했습니다.' };

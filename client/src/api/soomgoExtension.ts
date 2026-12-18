@@ -7,6 +7,8 @@
  * 확장이 CRM 화면에 다리(relay)를 심어 두고, window.postMessage({ __cbSoomgo: 'req' }) 로 이야기한다.
  */
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
+import { getToken } from '../stores/auth';
+import { logSoomgoSentByMe } from './aiChatbot';
 
 export const SOOMGO_EXT_MIN_VERSION = '0.2.0';
 /** 설치 묶음 — install.bat 이 확장 폴더를 받고 새 버전을 저절로 받게 해 둔다 */
@@ -255,12 +257,18 @@ export async function soomgoExtensionFetch<T>(
       const st = await soomgoExtRequest('status', null, 10000);
       const r = await soomgoExtRequest('sendText', { text: String(body?.message ?? ''), chatId: st.chatId }, 30000);
       if (!r.ok) fail(r, '숨고로 보내지 못했습니다.');
+      logSoomgoSentByMe(getToken(), st.chatId as string | null, [String(body?.message ?? '')]);
       return as({ ok: true });
     }
     case '/send-sequence': {
       const st = await soomgoExtRequest('status', null, 10000);
       const r = await soomgoExtRequest('sendSteps', { steps: body?.steps ?? [], chatId: st.chatId }, 120000);
       if (!r.ok) fail(r, '숨고로 보내지 못했습니다.');
+      logSoomgoSentByMe(
+        getToken(),
+        st.chatId as string | null,
+        (Array.isArray(body?.steps) ? (body.steps as { type?: string; text?: string; urls?: string[] }[]) : []).map((s) => (s.type === 'text' ? String(s.text ?? '') : `(사진 ${s.urls?.length ?? 0}장)`)),
+      );
       return as({ ok: true });
     }
     case '/open-chat-room': {

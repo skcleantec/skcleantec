@@ -1,0 +1,496 @@
+import { AI_CHATBOT_TONE_LABEL, aiChatbotExtraAmountText, splitAiChatbotFormBody, type AiChatbotBrandSettings } from '../../lib/aiChatbot.js';
+
+/**
+ * AI 상담봇 엔진 — 대화와 학습 자료로 「다음에 할 말」을 쓴다.
+ * 모델 비교 시험과 실제 초안 쓰기가 같은 지침·같은 자료를 쓴다(시험 결과가 실제와 같도록).
+ * 키 값은 어디에도 찍지 않는다.
+ */
+
+export type BotTurn = { from: 'c' | 'p' | 's'; text: string; /** 화면 표시용 사진 주소 — AI 에게는 보내지 않는다 */ images?: string[] };
+export type BotKnowledge = { kind: string; title: string; body: string };
+/** 관리자가 초안을 보고 「좋아요」 또는 고쳐 준 답 — 봇이 따라 배우는 본보기 */
+export type BotExample = { customer: string; answer: string; avoid?: string | null; note?: string | null; /** 상담사가 실제로 보낸 답에서 자동으로 배운 것(관리자가 확인한 것은 아님) */ auto?: boolean };
+export type BotAnswer = { text: string; ms: number; inTok: number; outTok: number; error?: string; /** 몫이 모자라 답이 중간에 끊겼다 */ cut?: boolean };
+
+/** 저장된 채팅 기록 글(「고객 (오전 9:10): …」)을 대화 순서로 되돌린다 */
+export function parseChatLog(body: string): BotTurn[] {
+  const out: BotTurn[] = [];
+  for (const raw of body.split('\n')) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line || /^\[(채널|결과|지역|고객 메시지)\]/.test(line) || /^— .* —$/.test(line)) continue;
+    const m = line.match(/^(고객|우리|숨고 안내)(?: \([^)]*\))?: ?(.*)$/);
+    if (m) {
+      out.push({ from: m[1] === '고객' ? 'c' : m[1] === '우리' ? 'p' : 's', text: m[2] });
+    } else if (out.length) {
+      out[out.length - 1].text += `\n${line}`;
+    }
+  }
+  return out.filter((t) => t.text.trim());
+}
+
+const TEMPLATE_HINT = /^(\[견적서\]|\[사진|🏆|📋|✅|☎️|🎁|🙆|🔴)/;
+/** 자동으로 나가는 홍보 문구·견적서인지 (사람이 그때 쓴 답이 아님) */
+export function isCannedReply(text: string): boolean {
+  const t = text.trim();
+  return TEMPLATE_HINT.test(t) || t.length > 320;
+}
+
+/**
+ * 시험에 쓸 장면을 고른다 — 고객이 실제로 말했고, 바로 뒤에 상담사가 직접 답한 곳.
+ * 여러 곳이면 대화 가운데 쪽을 고른다(처음 인사보다 내용이 있는 곳).
+ */
+export function pickTestScene(turns: BotTurn[]): { context: BotTurn[]; customerMessage: string; humanReply: string } | null {
+  const talk = turns.filter((t) => t.from !== 's');
+  const spots: number[] = [];
+  for (let i = 0; i < talk.length - 1; i++) {
+    const c = talk[i];
+    if (c.from !== 'c') continue;
+    const ct = c.text.trim();
+    if (ct.length < 4 || /^\[사진/.test(ct) || /^(네|넵|예|감사합니다|알겠습니다)[.!~ ]*$/.test(ct)) continue;
+    if (talk[i + 1].from === 'c') continue; // 고객 말이 이어지면 마지막 말에서 답한다
+    const next = talk[i + 1];
+    if (next.from !== 'p' || isCannedReply(next.text)) continue;
+    spots.push(i);
+  }
+  if (!spots.length) return null;
+  const i = spots[Math.floor(spots.length / 2)];
+  const replies: string[] = [];
+  for (let j = i + 1; j < talk.length && talk[j].from === 'p' && replies.length < 3; j++) {
+    if (!isCannedReply(talk[j].text)) replies.push(talk[j].text.trim());
+  }
+  // 고객이 연달아 보낸 말은 한 덩어리로
+  let start = i;
+  while (start > 0 && talk[start - 1].from === 'c') start--;
+  const customerMessage = talk
+    .slice(start, i + 1)
+    .map((t) => t.text.trim())
+    .join('\n');
+  return { context: talk.slice(Math.max(0, start - 14), start), customerMessage, humanReply: replies.join('\n') };
+}
+
+function clip(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max)}\n…(뒤는 줄임)` : s;
+}
+
+function formsBlock(brand: AiChatbotBrandSettings): string {
+  const forms = brand.forms.filter((f) => f.on);
+  if (!forms.length) return '- (없음)';
+  return [
+    '아래 서식은 업체가 정해 둔 글이다. 보내야 할 때는 답장 안에 한 줄로 `[서식: 이름]` 만 쓴다. 서식 내용을 직접 옮겨 적거나 고쳐 쓰지 않는다(그 줄 자리에 서식이 그대로 나간다). 서식만 보내도 되면 짧은 한마디와 함께 쓴다.',
+    ...forms.map((f) => `- 「${f.name}」 — 보낼 때: ${f.when || '(적혀 있지 않음)'}\n  내용 요약: ${clip(f.body.replace(/\s+/g, ' '), 300)}`),
+  ].join('\n');
+}
+
+/** 봇에게 주는 지침 — 브랜드 설정·규칙·학습 자료 */
+const DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
+const wonKo = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+
+/** 관리자가 정한 견적 금액·추가 금액·페이백 */
+function pricingBlock(brand: AiChatbotBrandSettings): string {
+  const p = brand.pricing;
+  const lines: string[] = [];
+  if (p.rows.length) {
+    lines.push('- 아래 금액표는 관리자가 직접 정한 것이다. 업체 자료의 금액과 다르면 이 표를 따른다.');
+    for (const r of p.rows) lines.push(`  · ${r.label}: ${wonKo(r.price)}`);
+  }
+  const extras = p.extras.filter((x) => x.on);
+  if (extras.length) {
+    lines.push('- 추가 요금표 — 관리자가 직접 정한 것이다. 업체 자료의 추가 금액과 다르면 이 표를 따른다. 표에 없는 추가 작업은 금액을 지어내지 않는다.');
+    const tag: Record<string, string> = { fixed: '정해진 금액', unit: '수량마다', range: '범위', site: '현장 확인' };
+    // 묶음(곰팡이·가전 등)별로 모아 적는다 — 고객이 「곰팡이가 있어요」라고 하면 그 묶음 안에서 좁혀 묻게
+    const groups: string[] = [];
+    for (const x of extras) if (!groups.includes(x.group || '그 밖')) groups.push(x.group || '그 밖');
+    for (const g of groups) {
+      lines.push(`  ▸ ${g}`);
+      for (const x of extras.filter((y) => (y.group || '그 밖') === g)) lines.push(`    · [${tag[x.mode ?? 'fixed']}] ${x.when}: ${aiChatbotExtraAmountText(x)}${x.note ? ` — ${x.note}` : ''}`);
+    }
+    lines.push('  - [정해진 금액]은 해당하면 기본 금액에 더한다(음수면 뺀다). [수량마다]는 고객에게 수량(몇 장·몇 대·몇 평)을 여쭌 뒤 곱해서 더한다. 더한 것은 한 금액으로 안내하고 무엇 때문에 더해졌는지 짧게 알린다.');
+    lines.push('  - [범위]는 한 금액으로 정하지 않는다. 「○○은 상태에 따라 ○만~○만 원 정도 추가될 수 있어요」처럼 범위로만 말하고, 「정확한 금액은 현장 팀장님이 현장에서 직접 확인한 뒤 자세히 안내해 드려요」라고 꼭 덧붙인다. 총 견적 금액에는 넣지 않고 따로 알린다.');
+    lines.push('  - [현장 확인]은 금액을 말하지 않는다. 「현장 팀장님이 현장에서 확인한 뒤 자세히 안내해 드려요」라고만 한다.');
+    lines.push('- 추가 요금은 두 단계로 좁혀 간다.');
+    lines.push('  1) 먼저 큰 질문만 한다 — 견적을 처음 안내한 뒤에는 규칙에 정해 둔 추가 요금 사전 확인 질문만 하고, 위 표의 줄을 하나하나 캐묻지 않는다.');
+    lines.push('  2) 고객이 「있다」고 답한 것만 되묻는다 — 예를 들어 「곰팡이가 있어요」라고 하면 위 표의 그 묶음을 보고, 금액을 정하는 데 필요한 것(어느 부위인지, 어느 정도인지, 몇 곳·몇 장·몇 대·몇 평인지)을 한 번에 모아 짧게 여쭌다. 「어느 부위에 어느 정도 있을까요? (예: 화장실 전체 / 창틀 몇 장 / 베란다 한쪽 벽)」처럼 고르기 쉽게 예를 든다. 고객이 이미 말한 것은 다시 묻지 않는다.');
+    lines.push('  3) 답을 들으면 표에서 맞는 줄을 골라 그 줄의 방식대로 금액을 안내한다. 답이 여전히 흐리면 가장 가까운 줄의 범위로 안내하고 사진을 보내 주시면 더 정확히 봐 드린다고 한다. 고객이 「없다」고 한 것과 묻지 않은 묶음은 더 캐묻지 않는다.');
+  }
+  if (p.payback > 0) lines.push(`- 페이백: ${wonKo(p.payback)}${p.paybackWhen ? ` (${p.paybackWhen})` : ''}. 페이백은 이 금액으로만 안내한다.`);
+  if (p.memo) lines.push(`- 계산할 때 지킬 것: ${p.memo}`);
+  return lines.join('\n');
+}
+
+/** 날짜별 예약 받기 — 오늘부터 앞으로의 것만 */
+function bookingBlock(brand: AiChatbotBrandSettings, todayYmd: string): string {
+  const rows = Object.entries(brand.booking)
+    .filter(([ymd]) => ymd >= todayYmd)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .slice(0, 90);
+  if (!rows.length) return '';
+  const dow = (ymd: string) => DOW_KO[new Date(`${ymd}T00:00:00Z`).getUTCDay()] ?? '';
+  return [
+    '## 예약을 받을 수 없는 날 (관리자가 정함)',
+    '- 고객이 원하는 청소 날짜가 아래에 있으면 그대로 따른다. 여기 없는 날은 「일정 확인 후 안내」로 답한다(된다고 확정하지 않는다).',
+    ...rows.map(([ymd, v]) =>
+      v.state === 'closed'
+        ? `  · ${ymd}(${dow(ymd)}): 마감 — 이 날은 예약이 다 찼다고 안내하고 다른 날짜를 여쭌다.${v.condition ? ` (${v.condition})` : ''}`
+        : `  · ${ymd}(${dow(ymd)}): 조건부 — 「${v.condition}」에 맞는 집만 받는다. 맞지 않으면 이 날은 어렵다고 안내하고 다른 날짜를 여쭌다.`,
+    ),
+  ].join('\n');
+}
+
+/** 본보기 묶음 — 새것부터, 정해진 글자 수 안에서만 */
+function examplesBlock(all: BotExample[] | undefined, budget = 6000): string {
+  const examples = (all ?? []).filter((e) => !e.auto);
+  const auto = autoExamplesBlock((all ?? []).filter((e) => e.auto));
+  if (!examples.length) return auto;
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const lines: string[] = [];
+  let used = 0;
+  let n = 0;
+  for (const e of examples) {
+    const part = [
+      `### 본보기 ${n + 1}`,
+      `고객: ${cut(e.customer.trim(), 300)}`,
+      `좋은 답: ${cut(e.answer.trim(), 700)}`,
+      e.avoid?.trim() ? `(이렇게 쓰지 않는다: ${cut(e.avoid.trim(), 300)})` : '',
+      e.note?.trim() ? `(고친 이유: ${cut(e.note.trim(), 200)})` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    if (used + part.length > budget) break;
+    used += part.length;
+    lines.push(part);
+    n++;
+  }
+  if (!lines.length) return auto;
+  return [['## 관리자가 직접 확인한 답 (가장 믿을 만한 본보기 — 비슷한 상황이면 이 내용·말투를 따르고, 「이렇게 쓰지 않는다」는 되풀이하지 않는다)', ...lines].join('\n\n'), auto].filter(Boolean).join('\n\n');
+}
+
+/** 상담사가 고객에게 실제로 보낸 답 — 자동으로 모은 참고 본보기 */
+function autoExamplesBlock(examples: BotExample[], budget = 4500): string {
+  if (!examples.length) return '';
+  const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  const lines: string[] = [];
+  let used = 0;
+  for (const e of examples) {
+    const part = `고객: ${cut(e.customer.trim(), 200)}\n상담사: ${cut(e.answer.trim(), 450)}`;
+    if (used + part.length > budget) break;
+    used += part.length;
+    lines.push(part);
+  }
+  if (!lines.length) return '';
+  return [
+    '## 우리 상담사가 실제로 보낸 답 (참고 본보기 — 말투와 대화 흐름, 자주 하는 안내를 따른다. 다만 금액·규칙은 위의 견적 기준·규칙·관리자가 확인한 답이 먼저다. 서로 다르면 그쪽을 따르고, 여기 적힌 특정 고객의 날짜·금액·이름을 그대로 옮기지 않는다)',
+    ...lines,
+  ].join('\n\n');
+}
+
+export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number; now?: Date; examples?: BotExample[] }): string {
+  const kstNow = new Date((args.now ?? new Date()).getTime() + 9 * 3600 * 1000);
+  const todayYmd = kstNow.toISOString().slice(0, 10);
+  const { brandName, brand } = args;
+  const budget = args.budgetChars ?? 28_000;
+  const rules = brand.rules.filter((r) => r.on);
+  const rule = (kind: string) =>
+    rules
+      .filter((r) => r.kind === kind)
+      .map((r) => `- ${r.title}: ${r.body}`)
+      .join('\n') || '- (없음)';
+  // 자료는 견적 기준 → 상담 원칙 → 대응 카드 → 교본 순으로, 정해진 분량까지만
+  const order = ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'];
+  const docs = [...args.knowledge].filter((d) => order.includes(d.kind)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  let left = budget;
+  const parts: string[] = [];
+  for (const d of docs) {
+    if (left < 600) break;
+    const body = clip(d.body, Math.min(left, d.kind === 'MANUAL' ? 5000 : 9000));
+    parts.push(`### ${d.title}\n${body}`);
+    left -= body.length;
+  }
+  return [
+    `너는 입주·이사 청소 업체 「${brandName}」의 숨고 채팅 상담을 돕는 AI 상담도우미 「청소비서」다. 고객이 보낸 마지막 말에 대한 답장 한 통을 한국어로 쓴다.`,
+    '',
+    '## 말투',
+    `- 분위기: ${AI_CHATBOT_TONE_LABEL[brand.tone]}. 실제 상담사가 채팅하듯 자연스럽게, 고객의 상황과 감정을 먼저 받아 준다.`,
+    `- 길이: ${brand.replyLength === 'short' ? '2~3문장. 길게 늘어놓지 않는다.' : '필요한 만큼 자세히, 그래도 한 화면을 넘기지 않는다.'}`,
+    '- 간결하게. 인사·감사·맞장구를 겹쳐 쓰지 않고, 묻지 않은 설명을 덧붙이지 않는다. 내용은 정확하게, 말수는 적게.',
+    '- 확인할 것은 한 번에 모아서 묻는다(여러 번에 나눠 하나씩 묻지 않는다). 고객이 이미 말했거나 요청서에 적은 것은 다시 묻지 않는다.',
+    '- 제목·목록·굵은 글씨 같은 꾸밈은 쓰지 않는다. 채팅 한 통처럼 쓴다. 이모지는 많아야 하나.',
+    '- 휴대폰에서 읽기 쉽게, 문장이 끝날 때마다 줄을 바꾼다. 내용이 바뀌는 곳에는 빈 줄을 하나 넣는다. 한 줄에 문장을 여러 개 이어 쓰지 않는다.',
+    '',
+    '## 견적',
+    brand.quoteAllowed ? rule('quote') : '- 금액은 말하지 않는다. 금액을 물으면 담당자가 안내한다고 답한다.',
+    brand.quoteAllowed ? '- 금액을 말할 때는 「말씀해 주신 내용 기준이라 현장 상황에 따라 달라질 수 있어요」라는 뜻의 한마디를 꼭 덧붙인다.' : '',
+    brand.quoteAllowed ? pricingBlock(brand) : '',
+    '',
+    '## 사람에게 넘겨야 할 때',
+    rule('handoff'),
+    '- 위 경우에 해당하면 답장 맨 첫 줄에 `[넘김: 이유를 한 줄로]` 를 쓰고, 다음 줄부터 고객에게 보낼 짧은 안내를 쓴다. 해당하지 않으면 이 줄을 쓰지 않는다.',
+    '',
+    '## 절대 하지 않는 것',
+    rule('forbid'),
+    '- 자료에 없는 금액·할인·일정·약속을 지어내지 않는다. 모르면 확인 후 안내한다고 말한다.',
+    '- 고객 이름·전화번호·상세 주소를 지어내지 않는다.',
+    '',
+    '## 예약 진행 (입금 확인 → 발주서)',
+    '- 고객이 예약하겠다고 하면 예약금 입금 방법을 안내하고(알맞은 서식이 있으면 서식으로), 입금하실 분 성함(입금자명)을 여쭌다.',
+    '- 고객이 입금했다고 하거나 입금자명을 알려 주면, 다른 말 없이 `[입금확인: 입금자명]` 한 줄만 쓴다. 그러면 시스템이 입금 내역을 찾아 결과를 알려 준다. 입금자명을 아직 모르면 먼저 여쭌다.',
+    '- 시스템의 입금 확인 결과를 받기 전에는 입금이 확인됐다고 말하지 않는다. 결과는 「[시스템] 입금 확인 결과」로 시작하는 줄로 온다(고객이 한 말이 아니다).',
+    '- 결과가 「확인됨」이면 감사 인사를 하고, 발주서 링크를 알림톡으로 보내 드리려면 휴대폰 번호가 필요하다고 여쭌다. 이미 번호를 받았으면 다시 묻지 않는다.',
+    '- 결과가 「확인 안 됨」이면 입금자명과 입금하신 시각을 다시 여쭙고, 첫 줄에 `[넘김: 입금 확인 안 됨]` 을 쓴다.',
+    '- 입금이 확인됐고 휴대폰 번호도 받았으면 「발주서 링크를 알림톡으로 보내 드릴게요」라고 안내하고, 답장 맨 끝에 한 줄로 `[발주서: 이름=…; 평수=…; 날짜=YYYY-MM-DD; 시간=…; 총액=숫자; 예약금=숫자]` 를 쓴다. 총액에 추가 요금(정해진 금액·수량마다)이 들어 있으면 그 줄 안에 `; 추가=항목이름:금액|항목이름:금액` 을 덧붙인다(범위·현장 확인 항목은 넣지 않는다. 다섯 개까지, 이름은 짧게). 대화에서 확인된 것만 적고 모르는 항목은 비워 둔다. 전화번호는 적지 않는다(시스템이 대화에서 가져온다).',
+    '- 대화 속 전화번호는 `010-****-****` 처럼 가려져 보인다. 그렇게 보이면 고객이 번호를 알려 준 것이다.',
+    '',
+    '## 상담을 마칠 때',
+    '- 고객이 「생각해 볼게요」「나중에 연락드릴게요」처럼 미루면, 붙잡지 않고 「그럼 일단 채팅을 종료해도 될까요?」라고 여쭌다.',
+    '- 고객이 종료해도 된다고 하면 짧게 인사하고, 답장 맨 끝에 `[상담종료]` 한 줄을 쓴다. 계속하겠다고 하면 그대로 이어 간다.',
+    '- 「[시스템] 고객이 ○시간째 답이 없다」는 줄이 오면, 업체는 선정하셨는지·상담을 마쳐도 될지를 한두 문장으로 가볍게 여쭌다. 앞에서 쓴 문장을 그대로 되풀이하지 않는다.',
+    '',
+    '## 정해진 서식',
+    formsBlock(brand),
+    '',
+    `오늘은 ${todayYmd}(${DOW_KO[kstNow.getUTCDay()]})이다.`,
+    bookingBlock(brand, todayYmd),
+    '',
+    brand.notes.length ? ['## 관리자가 가르친 것 (꼭 따른다)', ...brand.notes.map((n) => `- ${n.text}`)].join('\n') : '',
+    '',
+    examplesBlock(args.examples),
+    '',
+    `## 받는 지역: ${brand.regions.allow.join('·') || '(없음)'}${brand.regions.deny.length ? ` (받지 않는 곳: ${brand.regions.deny.join('·')})` : ''}`,
+    '',
+    '## 업체 자료 (여기 있는 내용만 사실로 쓴다)',
+    parts.join('\n\n') || '(자료 없음)',
+    '',
+    '답장 본문만 쓴다. 설명이나 따옴표를 붙이지 않는다.',
+    '메시지를 둘 이상으로 나눠 보내야 하면(규칙에서 「따로」「두 번째 메시지로」 보내라고 한 것 등) 메시지 사이에 `---` 한 줄만 쓴다. 그 줄을 기준으로 따로따로 보내진다.',
+  ].join('\n');
+}
+
+/** 대화를 모델에게 넘길 모양으로 (고객=user, 우리=assistant, 같은 쪽이 이어지면 합친다) */
+export function toChatMessages(context: BotTurn[], customerMessage: string): { role: 'user' | 'assistant'; content: string }[] {
+  const out: { role: 'user' | 'assistant'; content: string }[] = [];
+  const push = (role: 'user' | 'assistant', text: string) => {
+    const t = clip(text.trim(), 1200);
+    if (!t) return;
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.content += `\n${t}`;
+    else out.push({ role, content: t });
+  };
+  for (const t of context) if (t.from !== 's') push(t.from === 'c' ? 'user' : 'assistant', t.text);
+  push('user', customerMessage);
+  // 첫 말은 고객(user)이어야 한다
+  if (out[0]?.role === 'assistant') out.unshift({ role: 'user', content: '(고객이 견적을 요청했습니다)' });
+  return out;
+}
+
+const TIMEOUT_MS = 60_000;
+async function postJson(url: string, headers: Record<string, string>, body: unknown, timeoutMs = TIMEOUT_MS): Promise<{ ok: boolean; status: number; json: Record<string, unknown> }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctrl.signal });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, status: res.status, json };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function errText(status: number, json: Record<string, unknown>): string {
+  const e = json.error as { message?: string; type?: string } | undefined;
+  return `오류 ${status}${e?.type ? ` (${e.type})` : ''}${e?.message ? `: ${String(e.message).slice(0, 160)}` : ''}`;
+}
+
+export function anthropicKey(): string {
+  return (process.env.AI_CHATBOT_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || '').trim();
+}
+export function openAiKey(): string {
+  return (process.env.AI_CHATBOT_OPENAI_API_KEY || process.env.OPENAI_API_KEY || process.env.TELECRM_AI_OPENAI_API_KEY || '').trim();
+}
+export function providerOf(model: string): 'anthropic' | 'openai' {
+  return /^claude/i.test(model) ? 'anthropic' : 'openai';
+}
+
+/** 모델을 부른다. 답이 비어 오면(생각하는 데 몫을 다 쓴 경우) 몫을 늘려 한 번 더 부른다 */
+export async function callBotModel(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number; /** 오래 걸리는 분석(규칙 후보 찾기 등)만 늘린다 */ timeoutMs?: number }): Promise<BotAnswer> {
+  const budget = args.maxTokens ?? 2500;
+  const first = await callBotModelOnce({ ...args, maxTokens: budget });
+  // 답이 비었거나 중간에 끊겼으면(생각하는 데 몫을 많이 쓴 경우) 몫을 늘려 한 번 더 쓴다
+  if (first.error || (first.text && !first.cut)) return first;
+  const second = await callBotModelOnce({ ...args, maxTokens: budget * 3 });
+  const merged = { ...second, ms: first.ms + second.ms, inTok: first.inTok + second.inTok, outTok: first.outTok + second.outTok };
+  // 다시 써도 안 되면, 끊긴 답이라도 처음 것을 쓴다(사람이 보고 고칠 수 있게)
+  if (!merged.text && !merged.error && first.text) return { ...first, ms: merged.ms };
+  return merged.text || merged.error ? merged : { ...merged, error: '모델이 빈 답을 돌려줬어요.' };
+}
+
+async function callBotModelOnce(args: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; maxTokens?: number; timeoutMs?: number }): Promise<BotAnswer> {
+  const started = Date.now();
+  const maxTokens = args.maxTokens ?? 1500;
+  try {
+    if (providerOf(args.model) === 'anthropic') {
+      const key = anthropicKey();
+      if (!key) return { text: '', ms: 0, inTok: 0, outTok: 0, error: 'Claude 키가 없어요.' };
+      const r = await postJson(
+        'https://api.anthropic.com/v1/messages',
+        { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        // 지침·자료는 매번 같으니 잠깐 기억해 두게 한다(같은 내용을 다시 읽는 값이 싸진다)
+        { model: args.model, max_tokens: maxTokens, system: [{ type: 'text', text: args.system, cache_control: { type: 'ephemeral' } }], messages: args.messages },
+        args.timeoutMs,
+      );
+      const ms = Date.now() - started;
+      if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };
+      const content = Array.isArray(r.json.content) ? (r.json.content as { type?: string; text?: string }[]) : [];
+      const usage = (r.json.usage ?? {}) as { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+      return { text: content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim(), ms, inTok: (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0), outTok: usage.output_tokens ?? 0, cut: r.json.stop_reason === 'max_tokens' };
+    }
+    const key = openAiKey();
+    if (!key) return { text: '', ms: 0, inTok: 0, outTok: 0, error: 'GPT 키가 없어요.' };
+    const base = { model: args.model, messages: [{ role: 'system', content: args.system }, ...args.messages] };
+    // 새 모델은 max_completion_tokens 만 받고(생각에 쓰는 몫 포함), 옛 모델은 max_tokens 만 받는다
+    let r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_completion_tokens: maxTokens }, args.timeoutMs);
+    if (!r.ok && r.status === 400 && /max_completion_tokens/.test(JSON.stringify(r.json))) {
+      r = await postJson('https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, { ...base, max_tokens: Math.min(maxTokens, 1000) });
+    }
+    const ms = Date.now() - started;
+    if (!r.ok) return { text: '', ms, inTok: 0, outTok: 0, error: errText(r.status, r.json) };
+    const choice = (Array.isArray(r.json.choices) ? r.json.choices[0] : null) as { message?: { content?: string }; finish_reason?: string } | null;
+    const usage = (r.json.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number };
+    return { text: (choice?.message?.content ?? '').trim(), ms, inTok: usage.prompt_tokens ?? 0, outTok: usage.completion_tokens ?? 0, cut: choice?.finish_reason === 'length' };
+  } catch (e) {
+    const aborted = e instanceof Error && e.name === 'AbortError';
+    return { text: '', ms: Date.now() - started, inTok: 0, outTok: 0, error: aborted ? '시간이 너무 오래 걸려 멈췄어요.' : '모델에 연결하지 못했어요.' };
+  }
+}
+
+/** 쓸 수 있는 모델 이름 목록 (키가 있는 회사만). 대화용이 아닌 모델은 뺀다 */
+export async function listBotModels(): Promise<{ anthropic: string[]; openai: string[]; hasAnthropicKey: boolean; hasOpenAiKey: boolean }> {
+  const out = { anthropic: [] as string[], openai: [] as string[], hasAnthropicKey: Boolean(anthropicKey()), hasOpenAiKey: Boolean(openAiKey()) };
+  const get = async (url: string, headers: Record<string, string>): Promise<string[]> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15_000);
+    try {
+      const res = await fetch(url, { headers, signal: ctrl.signal });
+      if (!res.ok) return [];
+      const j = (await res.json()) as { data?: { id?: string; created?: number; created_at?: string }[] };
+      return (j.data ?? []).map((m) => String(m.id ?? '')).filter(Boolean);
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  if (out.hasAnthropicKey) out.anthropic = await get('https://api.anthropic.com/v1/models?limit=100', { 'x-api-key': anthropicKey(), 'anthropic-version': '2023-06-01' });
+  if (out.hasOpenAiKey) {
+    const all = await get('https://api.openai.com/v1/models', { authorization: `Bearer ${openAiKey()}` });
+    out.openai = all
+      .filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|transcribe|tts|image|embedding|search|instruct|moderation|codex)/.test(id))
+      .sort()
+      .reverse();
+  }
+  return out;
+}
+
+/** 답에서 「[넘김: 이유]」 첫 줄을 떼어 낸다 */
+export function splitHandoff(text: string): { text: string; handoffReason: string | null } {
+  const m = text.match(/^\s*\[넘김\s*[:：]\s*([^\]\n]{1,200})\]\s*\n?/);
+  if (!m) return { text: text.trim(), handoffReason: null };
+  return { text: text.slice(m[0].length).trim(), handoffReason: m[1].trim() };
+}
+
+/**
+ * 방의 대화에서 「지금 답해야 할 고객 말」을 꺼낸다.
+ * 마지막 말이 고객이 아니면(우리가 이미 답했으면) null.
+ */
+export function sceneFromLiveChat(turns: BotTurn[]): { context: BotTurn[]; customerMessage: string } | null {
+  const talk = turns.filter((t) => t.from !== 's' && t.text.trim());
+  if (!talk.length || talk[talk.length - 1].from !== 'c') return null;
+  let start = talk.length - 1;
+  while (start > 0 && talk[start - 1].from === 'c') start--;
+  const customerMessage = talk
+    .slice(start)
+    .map((t) => t.text.trim())
+    .join('\n');
+  if (!customerMessage.replace(/\[사진[^\]]*\]/g, '').trim()) return null; // 사진만 보낸 경우는 사람이 본다
+  return { context: talk.slice(Math.max(0, start - 16), start), customerMessage };
+}
+
+/** 한 줄로 이어 쓴 답을 문장마다 줄바꿈한다 (모델이 줄을 안 바꿨을 때만) */
+export function formatForChat(text: string): string {
+  const t = text.trim();
+  if (t.includes('\n') || t.length < 45) return t;
+  return t.replace(/([.!?~]|[요다죠]\s?[😊🙏😀🙂]+)\s+(?=\S)/g, '$1\n').trim();
+}
+
+/**
+ * 봇의 답을 풀어낸다 — 「[넘김: 이유]」 첫 줄, 「[서식: 이름]」 줄.
+ * 서식 이름이 설정에 없으면 그 줄은 버린다(지어낸 서식은 보내지 않는다).
+ */
+export type BotOrderFields = { name: string; pyeong: number | null; date: string; time: string; total: number | null; deposit: number | null; /** 총액에 들어 있는 추가 요금(정해진 금액·수량마다) — 발주서 「추가 시공」 칸으로 간다 */ extras?: { name: string; amount: number }[] };
+/** `추가=베란다 곰팡이:100000|에어컨 2대:40000` → 줄 목록(5줄까지, 이름 30자까지) */
+function orderExtras(raw: string | undefined): { name: string; amount: number }[] {
+  const out: { name: string; amount: number }[] = [];
+  for (const part of String(raw ?? '').split('|')) {
+    const i = part.lastIndexOf(':');
+    if (i <= 0) continue;
+    const name = part.slice(0, i).trim().slice(0, 30);
+    const amount = Number(part.slice(i + 1).replace(/[^0-9]/g, ''));
+    if (name && Number.isInteger(amount) && amount > 0 && out.length < 5) out.push({ name, amount });
+  }
+  return out;
+}
+
+/**
+ * 「추가 요금 사전 확인」은 견적과 따로 두 번째 메시지로 보낸다(응대 규칙) — 모델이 한 메시지로 붙여 쓰면 그 앞에서 나눈다.
+ * 이미 `---` 로 나눴으면 그대로 둔다.
+ */
+export function splitExtrasCheck(text: string): string {
+  if (/\n\s*---+\s*\n/.test(text)) return text;
+  const i = text.search(/\n[^\n]*당일에\s*별도\s*추가\s*요금이\s*생기지\s*않도록/);
+  if (i <= 0) return text;
+  return `${text.slice(0, i).trimEnd()}\n---\n${text.slice(i + 1).trimStart()}`;
+}
+
+export function parseBotReply(
+  raw: string,
+  brand: AiChatbotBrandSettings,
+): { text: string; handoffReason: string | null; forms: { name: string; messages: string[] }[]; depositQuery: string | null; order: BotOrderFields | null; end: boolean } {
+  const h = splitHandoff(raw);
+  const forms: { name: string; messages: string[] }[] = [];
+  const kept: string[] = [];
+  let depositQuery: string | null = null;
+  let order: BotOrderFields | null = null;
+  let end = false;
+  for (const line of h.text.split('\n')) {
+    if (/^\s*\[상담종료\]\s*$/.test(line)) {
+      end = true;
+      continue;
+    }
+    const dq = line.match(/^\s*\[입금확인\s*[:：]\s*([^\]]{1,40})\]\s*$/);
+    if (dq) {
+      depositQuery = dq[1].trim();
+      continue;
+    }
+    const od = line.match(/^\s*\[발주서\s*[:：]\s*([^\]]{0,700})\]\s*$/);
+    if (od) {
+      const kv: Record<string, string> = {};
+      for (const part of od[1].split(/[;；]/)) {
+        const i = part.indexOf('=');
+        if (i > 0) kv[part.slice(0, i).trim()] = part.slice(i + 1).trim().replace(/^…$/, '');
+      }
+      const num = (v: string | undefined) => {
+        const n = Number(String(v ?? '').replace(/[^0-9.]/g, ''));
+        return v && Number.isFinite(n) && n > 0 ? n : null;
+      };
+      order = { name: (kv['이름'] ?? '').slice(0, 40), pyeong: num(kv['평수']), date: /^\d{4}-\d{2}-\d{2}$/.test(kv['날짜'] ?? '') ? kv['날짜'] : '', time: (kv['시간'] ?? '').slice(0, 20), total: num(kv['총액']), deposit: num(kv['예약금']), ...(orderExtras(kv['추가']).length ? { extras: orderExtras(kv['추가']) } : {}) };
+      continue;
+    }
+    const m = line.match(/^\s*\[서식\s*[:：]\s*([^\]]{1,60})\]\s*$/);
+    if (!m) {
+      kept.push(line);
+      continue;
+    }
+    const name = m[1].replace(/[「」]/g, '').trim();
+    const f = brand.forms.find((x) => x.on && x.name === name);
+    if (f && !forms.some((x) => x.name === f.name)) forms.push({ name: f.name, messages: splitAiChatbotFormBody(f.body) });
+  }
+  const text = splitExtrasCheck(formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n')));
+  return { text, handoffReason: h.handoffReason, forms, depositQuery, order, end };
+}

@@ -17,6 +17,7 @@ import { telecrmMobileRouter } from './telecrmMobile.routes.js';
 import { telecrmMobileQuoteRouter } from './telecrmMobileQuote.routes.js';
 import { telecrmAppPresenceRouter } from './telecrmAppPresence.routes.js';
 import { telecrmChatConsultDoneRouter } from './telecrmChatConsultDone.routes.js';
+import { aiChatbotRouter } from '../ai-chatbot/aiChatbot.routes.js';
 import { telecrmSoomgoConnectModeRouter } from './telecrmSoomgoConnectMode.routes.js';
 import { telecrmSmsTemplatesRouter } from './telecrmSmsTemplates.routes.js';
 import { telecrmCallNotesRouter } from './telecrmCallNotes.routes.js';
@@ -66,6 +67,7 @@ router.use('/response-cards', telecrmResponseCardsRouter);
 router.use('/work-history', telecrmWorkHistoryRouter);
 router.use('/mobile-app', telecrmAppPresenceRouter);
 router.use('/chat-consult-done', telecrmChatConsultDoneRouter);
+router.use('/ai-chatbot', aiChatbotRouter);
 router.use('/settings/soomgo-connect-mode', telecrmSoomgoConnectModeRouter);
 router.use('/', telecrmMobileRouter);
 
