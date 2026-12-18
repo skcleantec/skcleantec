@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { downloadQuotationPdf } from '../../api/quotations';
 import { downloadTeamQuotationPdf } from '../../api/teamQuotations';
+import { sharePdfBlob } from '../../utils/sharePdfFile';
 import { qUi } from './quotationUi';
 
 type Props = {
@@ -33,6 +34,7 @@ export function QuotationPdfActions({
   const previewUrlRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   const clearPreviewUrl = useCallback(() => {
     const current = previewUrlRef.current;
@@ -133,6 +135,36 @@ export function QuotationPdfActions({
     }
   }
 
+  /** 휴대폰 공유 창(카카오톡 등)으로 PDF를 바로 보낸다 */
+  async function handleShare() {
+    if (!token || !quotationId) {
+      alert('먼저 저장해 주세요.');
+      return;
+    }
+    if (hasUnsavedEdits) {
+      alert('저장하지 않은 수정이 있습니다. 저장을 누른 뒤 다시 공유해 주세요.');
+      return;
+    }
+    setSharing(true);
+    try {
+      const blob = await downloadPdf(token, quotationId);
+      const result = await sharePdfBlob({
+        blob: toPdfBlob(blob),
+        filename: `견적서_${quoteNumber ?? quotationId}.pdf`,
+        title: `견적서${quoteNumber ? ` ${quoteNumber}` : ''}`,
+      });
+      if (result === 'need_app_update') {
+        alert('어플을 최신 버전으로 업데이트하면 PDF를 카카오톡 등으로 바로 보낼 수 있어요.');
+      } else if (result === 'downloaded') {
+        alert('PDF를 저장했어요. 카카오톡 대화창에 파일을 끌어다 놓아 보내 주세요.');
+      }
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'PDF 공유에 실패했습니다.');
+    } finally {
+      setSharing(false);
+    }
+  }
+
   if (!quotationId) return null;
 
   const btnCls = `${qUi.btnSecondary} min-h-11 flex-1 py-2.5 touch-manipulation lg:min-h-0 lg:flex-none lg:py-1.5`;
@@ -155,6 +187,14 @@ export function QuotationPdfActions({
           className={btnCls}
         >
           PDF 다운로드
+        </button>
+        <button
+          type="button"
+          disabled={disabled || loading || sharing}
+          onClick={() => void handleShare()}
+          className={`${btnCls} col-span-2 lg:col-span-1`}
+        >
+          {sharing ? '준비 중…' : 'PDF 공유'}
         </button>
       </div>
 
