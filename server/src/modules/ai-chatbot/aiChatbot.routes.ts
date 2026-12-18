@@ -608,6 +608,83 @@ function pickHumanExamples(pool: HumanAnswer[], query: string, similar = 24, tot
   return [...picked].sort((a, b) => a - b).map((i) => pool[i]);
 }
 
+/**
+ * 본보기 옮기기(스테이징 → 운영) — 관리자가 「좋아요·고쳐 줌」으로 남긴 답과 상담사가 직접 보낸 답.
+ * 봇이 본보기로 배우는 재료라 서버를 옮길 때 같이 옮긴다. 옮겨 온 것은 chatId=import 로 둬서 보내기·대화 기록에 섞이지 않는다.
+ */
+const IMPORT_CHAT_ID = 'import';
+router.get('/examples/export', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const rows = await prisma.aiChatbotDraft.findMany({
+    where: { tenantId, OR: [{ review: { in: ['good', 'fixed'] } }, { review: null, status: { in: ['PASSED', 'SENT'] } }] },
+    orderBy: { createdAt: 'desc' },
+    take: 4000,
+    select: { operatingCompanyId: true, channel: true, customerLabel: true, customerMessage: true, draftText: true, finalText: true, humanReply: true, status: true, review: true, reviewText: true, reviewNote: true, model: true, createdAt: true, reviewedAt: true },
+  });
+  res.json({ items: rows });
+});
+router.post('/examples/import', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await isAdmin(userOf(req)))) {
+    res.status(403).json({ error: '관리자만 할 수 있어요.' });
+    return;
+  }
+  const rows = Array.isArray(req.body?.items) ? (req.body.items as Record<string, unknown>[]).slice(0, 500) : [];
+  const ocs = new Set((await prisma.operatingCompany.findMany({ where: { tenantId }, select: { id: true } })).map((o) => o.id));
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : null);
+  let created = 0;
+  let skipped = 0;
+  for (const r of rows) {
+    const customerMessage = str(r.customerMessage, 20000) ?? '';
+    const draftText = str(r.draftText, 20000) ?? '';
+    const status = ['PASSED', 'SENT'].includes(String(r.status)) ? String(r.status) : 'SENT';
+    const review = ['good', 'fixed'].includes(String(r.review)) ? String(r.review) : null;
+    if (!customerMessage.trim()) {
+      skipped += 1;
+      continue;
+    }
+    const oc = typeof r.operatingCompanyId === 'string' && ocs.has(r.operatingCompanyId) ? r.operatingCompanyId : null;
+    const channel = r.channel === 'miso' ? 'miso' : 'soomgo';
+    const messageKey = createHash('sha256').update([oc, channel, customerMessage, draftText, r.finalText, r.humanReply, r.reviewText, String(r.createdAt)].join('|')).digest('hex').slice(0, 64);
+    const at = typeof r.createdAt === 'string' && !Number.isNaN(Date.parse(r.createdAt)) ? new Date(r.createdAt) : new Date();
+    try {
+      await prisma.aiChatbotDraft.create({
+        data: {
+          tenantId,
+          operatingCompanyId: oc,
+          channel,
+          chatId: IMPORT_CHAT_ID,
+          customerLabel: str(r.customerLabel, 40) ?? '고객',
+          customerMessage,
+          messageKey,
+          context: [],
+          draftText,
+          model: str(r.model, 80) ?? 'import',
+          status,
+          finalText: str(r.finalText, 20000),
+          humanReply: str(r.humanReply, 20000),
+          review,
+          reviewText: str(r.reviewText, 20000),
+          reviewNote: str(r.reviewNote, 300),
+          reviewedAt: review && typeof r.reviewedAt === 'string' && !Number.isNaN(Date.parse(r.reviewedAt)) ? new Date(r.reviewedAt) : review ? at : null,
+          createdAt: at,
+        },
+      });
+      created += 1;
+    } catch {
+      skipped += 1; // 이미 옮긴 것(같은 열쇠)
+    }
+  }
+  humanPools.clear();
+  res.json({ created, skipped });
+});
+
 /** 상담사 답이 몇 건 쌓였는지 — 학습 내용 화면에 보여 준다 */
 router.get('/examples/stats', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
@@ -1351,7 +1428,8 @@ router.get('/history/rooms', async (req, res) => {
   const brandId = typeof req.query.operatingCompanyId === 'string' ? req.query.operatingCompanyId : '';
   const groups = await prisma.aiChatbotDraft.groupBy({
     by: ['channel', 'chatId'],
-    where: { tenantId, ...(brandId ? { operatingCompanyId: brandId } : {}) },
+    // 다른 서버에서 옮겨 온 본보기(chatId=import)는 대화 기록에 보이지 않게
+    where: { tenantId, chatId: { not: IMPORT_CHAT_ID }, ...(brandId ? { operatingCompanyId: brandId } : {}) },
     _count: { _all: true },
     _max: { createdAt: true },
     orderBy: { _max: { createdAt: 'desc' } },
