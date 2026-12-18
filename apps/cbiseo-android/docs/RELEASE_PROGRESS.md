@@ -7,18 +7,18 @@
 
 ---
 
-## 현재 상태 (최종 갱신: 2026-11-18)
+## 현재 상태 (최종 갱신: 2026-12-18)
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 40 |
+| **최신 versionCode** | 41 |
 | **targetSdk** | **36** (Play 2026-08-31 정책 대응) |
 | **최신 versionName** | `1.0.0` |
-| **Play 프로덕션** | Play에 **39까지 문서상 업로드** · **40 AAB는 빌드만, 업로드 전** |
-| **인앱 업데이트 매니페스트** | 업로드 후 `latestVersionCode` **40** 권장 · `minVersionCode` **31** |
-| **Play 경고** | v39 권장 4건은 **40**에서 `setDecorFitsSystemWindows` 삭제·인셋 return 유지. 다음은 **41** |
-| **최신 AAB** | `dist/cbiseo-play-1.0.0-40.aab` |
-| **AAB SHA256** | `0AEB714EB27F3E4B3585358ABD57AD83A2602622599FC0BADD591925A9C6E27A` |
+| **Play 프로덕션** | Play에 **39까지 문서상 업로드** · **41 AAB는 내부 테스트용으로 빌드, 업로드는 별도** |
+| **인앱 업데이트 매니페스트** | 업로드 후 `latestVersionCode` **41** 권장 · `minVersionCode` **31** |
+| **Play 경고** | v39 권장 4건은 **40**에서 반영. **41**에서 화면 잠금·Display API·R8 끄기를 다시 넣지 않음. 다음은 **42** |
+| **최신 AAB** | `dist/cbiseo-play-1.0.0-41.aab` |
+| **AAB SHA256** | `d0dc74e09c42f8f1659291c2844cf9cea53d68bef573f8ae71c78230a2a4eac7` |
 
 ---
 
@@ -33,10 +33,20 @@
 | 36 | `setStatusBarColor` · `setNavigationBarColor` · `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES` | 사용자 환경 | 우리 코드/테마에는 없음. Material·GMS·`enableEdgeToEdge` 내부 호출(오탐) |
 | 36 | AGP 8.0+ 로 빌드 최적화 | 메모리 사용량 | **이미 AGP 8.7.3.** 내리지 말 것 |
 | 39 | `setDecorFitsSystemWindows` · 인셋 CONSUMED | 사용자 환경 | **40**에서 우리 호출 삭제. 리스너는 `insets`를 그대로 반환 |
+| 41 | (대시보드 재확인 전) 넓은 화면·지원 중단 API·R8 | 사용자 환경 · 메모리 | 화면 잠금·Display API·minify 끄기를 넣지 않음. 파일 공유만 추가. Play 업로드 후 대시보드 재확인 |
 
 ---
 
 ## 버전 로그
+
+### v1.0.0 (versionCode 41) — 2026-12-18
+
+| 항목 | 내용 |
+|------|------|
+| **범위** | 견적서 PDF를 카카오톡 등 공유 창으로 보냄. 0.9.35 전화 앱과 별개. 화면 잠금·R8은 40 유지 |
+| **Play** | 내부 테스트용 빌드. 업로드는 직접 |
+| **AAB** | `dist/cbiseo-play-1.0.0-41.aab` (4,598,577 bytes) · SHA256 `d0dc74e09c42f8f1659291c2844cf9cea53d68bef573f8ae71c78230a2a4eac7` |
+| **확인** | `assemblePlayDebug` 성공. 연결된 휴대폰·에뮬레이터 없음 |
 
 ### v1.0.0 (versionCode 40) — 2026-11-18
 

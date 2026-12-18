@@ -2,6 +2,8 @@ package com.cbiseo.app.bridge
 
 
 
+import android.content.ClipData
+
 import android.content.Context
 
 import android.content.Intent
@@ -10,7 +12,11 @@ import android.os.Handler
 
 import android.os.Looper
 
+import android.util.Base64
+
 import android.webkit.JavascriptInterface
+
+import androidx.core.content.FileProvider
 
 import com.cbiseo.app.BuildConfig
 
@@ -47,6 +53,16 @@ class CbiseoAppBridge(
     private val updateCoordinator: StaffAppUpdateCoordinator? = null,
 
 ) {
+
+    private val shareLock = Any()
+
+    private var shareOut: java.io.FileOutputStream? = null
+
+    private var shareTarget: java.io.File? = null
+
+    private var shareMime: String? = null
+
+    private var shareBytes: Long = 0L
 
     @JavascriptInterface
 
@@ -174,6 +190,226 @@ class CbiseoAppBridge(
 
 
 
+    /** PDF 등 파일 공유. 시작 → 조각(base64) 여러 번 → 끝. 조각은 각각 독립된 base64. */
+
+    @JavascriptInterface
+
+    fun shareFileStart(fileName: String, mimeType: String) {
+
+        synchronized(shareLock) {
+
+            runCatching {
+
+                resetShareLocked()
+
+                val dir = java.io.File(appContext.cacheDir, "shared")
+
+                if (dir.exists()) {
+
+                    dir.listFiles()?.forEach { child -> runCatching { child.delete() } }
+
+                }
+
+                if (!dir.mkdirs() && !dir.isDirectory) return@runCatching
+
+                val file = java.io.File(dir, safeShareName(fileName))
+
+                shareTarget = file
+
+                shareMime = mimeType.trim().ifBlank { null }
+
+                shareBytes = 0L
+
+                shareOut = java.io.FileOutputStream(file)
+
+            }.onFailure { resetShareLocked() }
+
+        }
+
+    }
+
+
+
+    @JavascriptInterface
+
+    fun shareFileChunk(base64Chunk: String) {
+
+        synchronized(shareLock) {
+
+            val out = shareOut ?: run {
+
+                resetShareLocked()
+
+                return
+
+            }
+
+            runCatching {
+
+                val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+
+                if (shareBytes + bytes.size > MAX_SHARE_BYTES) {
+
+                    resetShareLocked()
+
+                    return@runCatching
+
+                }
+
+                out.write(bytes)
+
+                shareBytes += bytes.size
+
+            }.onFailure { resetShareLocked() }
+
+        }
+
+    }
+
+
+
+    @JavascriptInterface
+
+    fun shareFileFinish(title: String) {
+
+        val file: java.io.File
+
+        val mime: String
+
+        synchronized(shareLock) {
+
+            val out = shareOut
+
+            val target = shareTarget
+
+            if (out == null || target == null) {
+
+                resetShareLocked()
+
+                return
+
+            }
+
+            try {
+
+                out.flush()
+
+                out.close()
+
+            } catch (_: Exception) {
+
+                resetShareLocked()
+
+                return
+
+            }
+
+            shareOut = null
+
+            shareTarget = null
+
+            shareBytes = 0L
+
+            mime = shareMime?.takeIf { it.isNotBlank() } ?: "application/pdf"
+
+            shareMime = null
+
+            if (!target.exists() || target.length() <= 0L) {
+
+                runCatching { target.delete() }
+
+                return
+
+            }
+
+            file = target
+
+        }
+
+        val subject = title.trim()
+
+        Handler(Looper.getMainLooper()).post {
+
+            runCatching {
+
+                val uri = FileProvider.getUriForFile(
+
+                    appContext,
+
+                    "${appContext.packageName}.fileprovider",
+
+                    file,
+
+                )
+
+                val send = Intent(Intent.ACTION_SEND).apply {
+
+                    type = mime
+
+                    putExtra(Intent.EXTRA_STREAM, uri)
+
+                    putExtra(Intent.EXTRA_SUBJECT, subject)
+
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                    clipData = ClipData.newRawUri(subject.ifBlank { "공유" }, uri)
+
+                }
+
+                val chooser = Intent.createChooser(send, subject.ifBlank { "공유" }).apply {
+
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                }
+
+                appContext.startActivity(chooser)
+
+            }
+
+        }
+
+    }
+
+
+
+    private fun safeShareName(raw: String): String {
+
+        val cleaned = raw
+
+            .replace('\\', '_')
+
+            .replace('/', '_')
+
+            .replace(Regex("""[:"*?<>|\u0000]"""), "")
+
+            .trim()
+
+            .trim('.')
+
+        return cleaned.ifBlank { "file.pdf" }.take(120)
+
+    }
+
+
+
+    private fun resetShareLocked() {
+
+        runCatching { shareOut?.close() }
+
+        runCatching { shareTarget?.delete() }
+
+        shareOut = null
+
+        shareTarget = null
+
+        shareMime = null
+
+        shareBytes = 0L
+
+    }
+
+
+
     /** http(s) 등 — Chrome·기본 브라우저 등 외부 앱에서 열기 (프로모 배너 등) */
 
     @JavascriptInterface
@@ -281,6 +517,14 @@ class CbiseoAppBridge(
     fun notifyStaffLogout() {
 
         Handler(Looper.getMainLooper()).post { onNotifyStaffLogout() }
+
+    }
+
+
+
+    private companion object {
+
+        private const val MAX_SHARE_BYTES = 30L * 1024L * 1024L
 
     }
 
