@@ -12,7 +12,7 @@ function phoneText(p: string): string {
   return d.length === 11 ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}` : d;
 }
 
-type Edit = { brandId: string; brandName: string; kind: 'soomgo' | 'miso'; loginId: string; loginMode: SoomgoLoginMode; hasPassword: boolean; enabled: boolean };
+type Edit = { brandId: string; brandName: string; kind: 'soomgo' | 'miso'; loginId: string; loginMode: SoomgoLoginMode; hasPassword: boolean; enabled: boolean; name?: string; birth?: string; nameSaved?: string; birthSaved?: boolean };
 
 /**
  * 브랜드별 계정 — 숨고·미소 아이디와 비밀번호를 여기서 저장한다.
@@ -62,7 +62,11 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
       } else {
         const phone = edit.loginId.replace(/\D/g, '');
         if (phone && phone.length < 9) throw new Error('전화번호를 다시 확인해 주세요.');
-        await saveAiBotMisoAccount(t, edit.brandId, phone ? { loginId: phone } : { loginId: '', clear: true });
+        const birth = (edit.birth ?? '').replace(/\D/g, '');
+        if (birth && birth.length !== 6 && birth.length !== 8) throw new Error('생년월일은 6자리(860101) 또는 8자리(19860101)로 넣어 주세요.');
+        if (phone && !(edit.name?.trim() || edit.nameSaved) ) throw new Error('이름을 넣어 주세요.');
+        if (phone && !(birth || edit.birthSaved)) throw new Error('생년월일을 넣어 주세요.');
+        await saveAiBotMisoAccount(t, edit.brandId, phone ? { loginId: phone, ...(edit.name?.trim() ? { name: edit.name.trim() } : {}), ...(birth ? { birth } : {}) } : { loginId: '', clear: true });
       }
       toast.success(`${edit.brandName} ${edit.kind === 'soomgo' ? '숨고' : '미소'} 계정을 저장했어요.`);
       setEdit(null);
@@ -106,9 +110,9 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
               </div>
               <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
                 <span className="w-10 shrink-0 font-bold text-teal-800">미소</span>
-                <span className="min-w-0 flex-1 truncate text-slate-700">{ms?.loginId ? `로그인 전화번호 ${phoneText(ms.loginId)}` : '없음'}</span>
-                {ms?.loginId ? <Chip tone="on">문자 인증</Chip> : <Chip tone="lock">없음</Chip>}
-                <Button size="sm" onClick={() => open({ brandId: b.id, brandName: b.name, kind: 'miso', loginId: ms?.loginId ?? '', loginMode: 'email', hasPassword: Boolean(ms?.hasPassword), enabled: true })}>
+                <span className="min-w-0 flex-1 truncate text-slate-700">{ms?.loginId ? `${ms.nameMasked || '이름 없음'} · ${phoneText(ms.loginId)} · ${ms.hasBirth ? '생년월일 저장됨' : '생년월일 없음'}` : '없음'}</span>
+                {ms?.loginId ? <Chip tone={ms.nameMasked && ms.hasBirth ? 'on' : 'warn'}>{ms.nameMasked && ms.hasBirth ? '본인 인증 준비됨' : '정보 모자람'}</Chip> : <Chip tone="lock">없음</Chip>}
+                <Button size="sm" onClick={() => open({ brandId: b.id, brandName: b.name, kind: 'miso', loginId: ms?.loginId ?? '', loginMode: 'email', hasPassword: false, enabled: true, name: '', birth: '', nameSaved: ms?.nameMasked ?? '', birthSaved: Boolean(ms?.hasBirth) })}>
                   {ms?.loginId ? '바꾸기' : '넣기'}
                 </Button>
               </div>
@@ -116,7 +120,7 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
           );
         })}
       </ul>
-      <p className="text-fluid-2xs text-slate-500">미소는 전화번호 문자 인증으로 로그인해요. 로그인이 풀리면 관제 위에 「인증번호 받기」가 떠요 — 누르면 봇 컴퓨터가 이 번호를 미소 창에 넣고, 문자로 온 인증번호만 관제에 넣으면 돼요.</p>
+      <p className="text-fluid-2xs text-slate-500">미소는 본인 인증(이름·생년월일·전화번호 → 문자 인증번호)으로 로그인해요. 로그인이 풀리면 관제 위에 「인증번호 받기」가 떠요 — 누르면 봇 컴퓨터가 저장한 정보를 미소 창에 넣고 인증번호를 요청해요. 문자로 온 인증번호만 관제에 넣으면 돼요. 이름·생년월일은 암호화해 두고 화면에는 가려서 보여요.</p>
 
       {edit ? (
         <Modal
@@ -167,6 +171,18 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
                 className={FIELD_INPUT}
               />
             </label>
+            {edit.kind === 'miso' ? (
+              <>
+                <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
+                  이름 {edit.nameSaved ? <span className="font-normal text-slate-500">(저장됨: {edit.nameSaved} — 바꿀 때만 넣어 주세요)</span> : null}
+                  <input value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoComplete="off" placeholder="미소 파트너 가입자 이름" className={FIELD_INPUT} />
+                </label>
+                <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
+                  생년월일 {edit.birthSaved ? <span className="font-normal text-slate-500">(저장돼 있어요 — 바꿀 때만 넣어 주세요)</span> : null}
+                  <input value={edit.birth ?? ''} onChange={(e) => setEdit({ ...edit, birth: e.target.value.replace(/\D/g, '').slice(0, 8) })} inputMode="numeric" autoComplete="off" placeholder="예: 19860101" className={FIELD_INPUT} />
+                </label>
+              </>
+            ) : null}
             {edit.kind === 'soomgo' ? (
             <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
               {edit.kind === 'soomgo' ? '숨고' : '미소'} 비밀번호 {edit.hasPassword ? <span className="font-normal text-slate-500">(저장돼 있어요 — 바꿀 때만 넣어 주세요)</span> : null}

@@ -314,11 +314,11 @@ export async function teachAiBot(token: string, operatingCompanyId: string, mess
 }
 
 /** 브랜드별 미소 계정(비밀번호는 저장됐는지만) */
-export type AiBotMisoAccount = { brandId: string; loginId: string; hasPassword: boolean; setAt: string; setBy: string };
+export type AiBotMisoAccount = { brandId: string; loginId: string; hasPassword: boolean; setAt: string; setBy: string; nameMasked?: string; hasBirth?: boolean };
 export async function fetchAiBotMisoAccounts(token: string): Promise<{ items: AiBotMisoAccount[] }> {
   return jsonOrThrow(await fetch(`${API}/accounts/miso`, { headers: auth(token) }), '미소 계정을 불러오지 못했어요.');
 }
-export async function saveAiBotMisoAccount(token: string, brandId: string, body: { loginId: string; password?: string; actorPassword?: string; clear?: boolean }): Promise<void> {
+export async function saveAiBotMisoAccount(token: string, brandId: string, body: { loginId: string; name?: string; birth?: string; password?: string; actorPassword?: string; clear?: boolean }): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/accounts/miso/${encodeURIComponent(brandId)}`, { method: 'PUT', headers: auth(token), body: JSON.stringify(body) }), '미소 계정을 저장하지 못했어요.');
 }
 
@@ -331,7 +331,7 @@ export async function fetchAiBotMisoLogin(token: string): Promise<AiBotMisoLogin
 export async function postAiBotMisoLogin(token: string, body: { action: 'want' } | { action: 'code'; code: string }): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/miso-login`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '보내지 못했어요.');
 }
-export type AiBotMisoLoginJob = { action: 'phone'; phone: string } | { action: 'code'; code: string } | null;
+export type AiBotMisoLoginJob = { action: 'phone'; phone: string; name: string; birth: string } | { action: 'code'; code: string } | null;
 export async function misoLoginRunner(token: string, body: { brandId: string; report?: 'in' | 'sent' | 'fail'; msg?: string }): Promise<AiBotMisoLoginJob> {
   const r = await jsonOrThrow<{ do: AiBotMisoLoginJob }>(await fetch(`${API}/miso-login/runner`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '미소 로그인 상태를 알리지 못했어요.');
   return r.do;

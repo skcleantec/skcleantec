@@ -156,9 +156,9 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
         await callAiBotHuman(t, { channel: 'miso', reason: 'login' }).catch(() => null);
         const job = await misoLoginRunner(t, { brandId }).catch(() => null);
         if (job?.action === 'phone') {
-          const r = await misoWebRequest<{ pressed?: string }>('loginPhone', { phone: job.phone }, 20000);
+          const r = await misoWebRequest<{ pressed?: string[] }>('loginPhone', { phone: job.phone, name: job.name, birth: job.birth }, 30000);
           await misoLoginRunner(t, r.ok ? { brandId, report: 'sent' } : { brandId, report: 'fail', msg: r.error || '번호를 넣지 못했어요.' }).catch(() => null);
-          return setLog(r.ok ? '미소 창에 번호를 넣고 「다음」을 눌렀어요. 문자로 온 인증번호를 관제에 넣어 주세요.' : `미소 로그인: ${r.error || '번호를 넣지 못했어요.'}`);
+          return setLog(r.ok ? '미소 창에 이름·생년월일·전화번호를 넣고 인증번호를 요청했어요. 문자로 온 인증번호를 관제에 넣어 주세요.' : `미소 로그인: ${r.error || '번호를 넣지 못했어요.'}`);
         }
         if (job?.action === 'code') {
           const r = await misoWebRequest<{ loggedIn?: boolean }>('loginCode', { code: job.code }, 25000);

@@ -6,7 +6,7 @@ import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmActorPassword, requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
-import { encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
+import { decryptTenantSecret, encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
@@ -2347,7 +2347,8 @@ router.get('/events', async (req, res) => {
  * (숨고 계정은 원래 있던 브랜드별 숨고 설정을 그대로 쓴다)
  */
 const MISO_ACCOUNTS_KEY = 'aiChatbotMisoAccounts';
-type MisoAccount = { loginId: string; passwordEnc: string; setAt: string; setBy: string };
+/** 미소는 본인 인증(이름·생년월일·전화번호 → 문자 인증번호)으로 로그인한다. loginId = 전화번호, 이름·생년월일은 암호화해 둔다 */
+type MisoAccount = { loginId: string; passwordEnc: string; nameEnc?: string; birthEnc?: string; setAt: string; setBy: string };
 async function loadMisoAccounts(tenantId: string): Promise<Record<string, MisoAccount>> {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
   const raw = ((t?.config ?? {}) as Record<string, unknown>)[MISO_ACCOUNTS_KEY];
@@ -2361,7 +2362,12 @@ router.get('/accounts/miso', async (req, res) => {
     return;
   }
   const all = await loadMisoAccounts(tenantId);
-  res.json({ items: Object.entries(all).map(([brandId, a]) => ({ brandId, loginId: a.loginId, hasPassword: Boolean(a.passwordEnc), setAt: a.setAt, setBy: a.setBy })) });
+  res.json({
+    items: Object.entries(all).map(([brandId, a]) => {
+      const name = a.nameEnc ? decryptTenantSecret(a.nameEnc) ?? '' : '';
+      return { brandId, loginId: a.loginId, hasPassword: Boolean(a.passwordEnc), nameMasked: name ? `${name.slice(0, 1)}${'*'.repeat(Math.max(1, name.length - 1))}` : '', hasBirth: Boolean(a.birthEnc), setAt: a.setAt, setBy: a.setBy };
+    }),
+  });
 });
 router.put('/accounts/miso/:brandId', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
@@ -2380,6 +2386,12 @@ router.put('/accounts/miso/:brandId', async (req, res) => {
   const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().slice(0, 120) : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const clear = req.body?.clear === true;
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 30) : '';
+  const birth = typeof req.body?.birth === 'string' ? req.body.birth.replace(/\D/g, '').slice(0, 8) : '';
+  if (birth && birth.length !== 6 && birth.length !== 8) {
+    res.status(400).json({ error: '생년월일은 6자리(예: 860101) 또는 8자리(예: 19860101)로 넣어 주세요.' });
+    return;
+  }
   // 비밀번호를 넣을 때는 내 청소비서 비밀번호로 한 번 더 확인한다(미소는 전화번호만 — 문자 인증)
   if (password) {
     const ok = await requireTelecrmActorPassword(res, user.userId, tenantId, req.body?.actorPassword);
@@ -2393,7 +2405,14 @@ router.put('/accounts/miso/:brandId', async (req, res) => {
     if (clear) delete all[brandId];
     else {
       const old = all[brandId];
-      all[brandId] = { loginId: loginId || old?.loginId || '', passwordEnc: password ? encryptTenantSecret(password) : (old?.passwordEnc ?? ''), setAt: new Date().toISOString(), setBy: (me?.name ?? '').slice(0, 60) };
+      all[brandId] = {
+        loginId: loginId || old?.loginId || '',
+        passwordEnc: password ? encryptTenantSecret(password) : (old?.passwordEnc ?? ''),
+        nameEnc: name ? encryptTenantSecret(name) : (old?.nameEnc ?? ''),
+        birthEnc: birth ? encryptTenantSecret(birth) : (old?.birthEnc ?? ''),
+        setAt: new Date().toISOString(),
+        setBy: (me?.name ?? '').slice(0, 60),
+      };
     }
     await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [MISO_ACCOUNTS_KEY]: all } as Prisma.InputJsonValue } });
   });
@@ -2423,8 +2442,15 @@ function maskPhone(p: string): string {
   return d.length >= 8 ? `${d.slice(0, 3)}-****-${d.slice(-4)}` : d ? '****' : '';
 }
 async function misoPhoneFor(tenantId: string, brandId: string): Promise<string> {
-  const all = await loadMisoAccounts(tenantId);
-  return (all[brandId]?.loginId ?? '').replace(/\D/g, '');
+  return (await misoIdentityFor(tenantId, brandId)).phone;
+}
+async function misoIdentityFor(tenantId: string, brandId: string): Promise<{ phone: string; name: string; birth: string }> {
+  const a = (await loadMisoAccounts(tenantId))[brandId];
+  return {
+    phone: (a?.loginId ?? '').replace(/\D/g, ''),
+    name: a?.nameEnc ? decryptTenantSecret(a.nameEnc) ?? '' : '',
+    birth: a?.birthEnc ? decryptTenantSecret(a.birthEnc) ?? '' : '',
+  };
 }
 /** 관제·수집 설정 화면이 본다 — 인증번호 값은 내보내지 않는다 */
 router.get('/miso-login', async (req, res) => {
@@ -2498,12 +2524,13 @@ router.post('/miso-login/runner', async (req, res) => {
   if (s.stage === 'ok') next = { ...next, stage: 'out', at: now, msg: '미소 창 로그인이 풀렸어요.' };
   if (report === 'sent') next = { ...next, stage: 'sent', at: now, msg: msg || '인증번호를 보냈어요. 휴대폰 문자를 확인해 주세요.' };
   if (report === 'fail') next = { ...next, stage: 'fail', at: now, msg: msg || '미소 창에서 진행하지 못했어요.', code: '' };
-  let job: { action: 'phone'; phone: string } | { action: 'code'; code: string } | null = null;
+  let job: { action: 'phone'; phone: string; name: string; birth: string } | { action: 'code'; code: string } | null = null;
   if (next.stage === 'want' && !report) {
-    const phone = await misoPhoneFor(tenantId, next.brandId);
+    const who = await misoIdentityFor(tenantId, next.brandId);
+    const phone = who.phone;
     if (phone) {
-      job = { action: 'phone', phone };
-      next = { ...next, stage: 'sending', msg: '봇 컴퓨터가 미소 창에 번호를 넣는 중…' };
+      job = { action: 'phone', ...who };
+      next = { ...next, stage: 'sending', msg: '봇 컴퓨터가 미소 창에 이름·생년월일·전화번호를 넣는 중…' };
     } else next = { ...next, stage: 'fail', msg: '저장된 미소 로그인 전화번호가 없어요.' };
   } else if (next.stage === 'code' && next.code && !report) {
     job = { action: 'code', code: next.code };
