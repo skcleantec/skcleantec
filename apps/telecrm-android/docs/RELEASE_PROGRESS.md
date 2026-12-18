@@ -7,18 +7,18 @@
 
 ---
 
-## 현재 상태 (최종 갱신: 2026-11-03)
+## 현재 상태 (최종 갱신: 2026-12-18)
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 39 |
-| **최신 versionName** | `0.8.9-internal` |
+| **최신 versionCode** | 78 |
+| **최신 versionName** | `0.9.38-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
-| **Play 내부 테스트** | **v39 AAB** 로컬 빌드 · Play Console 업로드는 별도 |
+| **Play 내부 테스트** | **v78 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
-| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v38 AAB는 로컬 빌드만** |
-| **sideload (`/telecrm-app`)** | 아직 v38 · v39 Play 업로드 전이라 Railway는 그대로 |
+| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v78 AAB는 로컬 빌드만** |
+| **sideload (`/telecrm-app`)** | v78 · `0.9.38-internal` · Railway LATEST 78 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
 ---
@@ -51,6 +51,177 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v78 · `0.9.38-internal` — 2026-12-18
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.38-internal-78.aab` |
+| **SHA256** | `c1dc416969843cd86a6bd250fb5e36c07a8883e225d8d595606a6edbce581af1` |
+| **mapping** | `dist/telecrm-play-0.9.38-internal-78-mapping.txt` |
+| **sideload APK** | `dist/telecrm-release-0.9.38-internal.apk` · SHA256 `d56423540e27c00dc3b9632ee097e4c963b3f986e582ee2ee214ec14123b58ac` |
+| **Git** | 마케터 앱 0.9.38: 미소 채팅 아래 빈칸 제거, 숨고 견적읽음 딱지 끔·모양 수정 |
+| **변경 요약** | 미소 채팅 아래 흰 빈칸을 없앰. 숨고 목록 「견적 읽음」 딱지는 서버가 빈 목록을 주어 안 그림. 다시 켤 때 깨지지 않게 딱지 모양을 고침 |
+| **서버/CRM** | 견적 읽음 목록은 `TELECRM_SOOMGO_READS_BADGE=on` 일 때만 반환. fallback 78 / `0.9.38-internal` · Railway LATEST 78 · **MIN 35** |
+| **검증** | `bundlePlayRelease`·`assembleSideloadRelease` 성공 · versionCode 78 · R8 minify 유지 · 화면 잠금·Display API 재도입 없음 |
+| **메모** | 화면 잠금·Display API 재도입 없음. Play 업로드는 표마왕. MIN은 35 유지 |
+
+### v77 · `0.9.37-internal` — 2026-12-18
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.37-internal-77.aab` |
+| **SHA256** | `d50e199736a672367992d55751268da0a5ac25aaf3d8159a18c48892e4e7c835` |
+| **mapping** | `dist/telecrm-play-0.9.37-internal-77-mapping.txt` |
+| **sideload APK** | `dist/telecrm-release-0.9.37-internal.apk` · SHA256 `5fbe3d6a9fbeb76223a1b213b076b938cb6d22c83fd922320467f2e809079062` |
+| **Git** | staging — 마케터 앱 0.9.37: 미소 채팅 화면 폰 폭에 맞게 자동 조정(오른쪽 잘림 수정) |
+| **변경 요약** | 미소 채팅이 휴대폰 너비에 맞게 보이고 오른쪽이 잘리지 않음 |
+| **서버/CRM** | fallback 77 / `0.9.37-internal` · Railway LATEST 77 · **MIN 35** · Release `telecrm-v0.9.37-internal` |
+| **검증** | AAB 매니페스트 versionCode 77 · `FOREGROUND_SERVICE_REMOTE_MESSAGING` 있음 · `FOREGROUND_SERVICE_DATA_SYNC` 없음 · R8 minify 유지 |
+| **메모** | 화면 잠금·Display API 재도입 없음. Play 업로드는 표마왕 |
+
+### v76 · `0.9.36-internal` — 2026-12-16
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.36-internal-76.aab` |
+| **SHA256** | `859b53af27a782c1f895b89605717aca1510b82b56df7dd91733f431e7cd64da` |
+| **mapping** | `dist/telecrm-play-0.9.36-internal-76-mapping.txt` |
+| **Git** | staging — 마케터 앱 0.9.36(76): Play 업로드용 AAB (0.9.35와 같은 코드) |
+| **변경 요약** | 0.9.35와 동일 코드, Play 번들 번호만 올림 |
+| **서버/CRM** | 설치용 APK·GitHub Release·Railway `TELECRM_APP_*` 변경 없음. 설치 페이지는 0.9.35(75) |
+| **검증** | AAB 매니페스트에 `FOREGROUND_SERVICE_REMOTE_MESSAGING` 있음 · `FOREGROUND_SERVICE_DATA_SYNC` 없음 · R8 minify 유지 |
+| **메모** | Play 0.9.35(75)는 번들 추가가 없어 거절됨. 75번은 재사용 불가 |
+
+### v75 · `0.9.35-internal` — 2026-12-16
+
+잠금화면 PC 통화 수신 안정화(원격 메시지 서비스·배터리 설정 경고·타임아웃 복구) + 견적·내 문구 문자로 보내기 보강. sideload APK SHA256 `177dcbd0a46b77972e951d8536c6e5d9d3db9b40339ee79977a97252126b98c0` · Play 테스트용 AAB `dist/telecrm-play-0.9.35-internal-75.aab` SHA256 `9e555934fe909d470cfc5046d2e58c033120f445001dbe4c6f7180e2a1f2c081` · mapping `dist/telecrm-play-0.9.35-internal-75-mapping.txt` · Play Console 업로드는 별도 · Release `telecrm-v0.9.35-internal` · Railway `TELECRM_APP_*` staging+production.
+
+### v57 · `0.9.17-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.17-internal-57.aab` (3,615,943 bytes) |
+| **AAB SHA256** | `c82415636d33cea72655cb0555132c87d38889f52d0f1497a6da0488a9ba8ba0` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.17-internal-57-mapping.txt` |
+| **Git** | `3b7f868c` — 마케터 앱 0.9.17: 발신 자동 고객 조회가 무한 반복되던 문제 |
+| **변경 요약** | 발신 화면에서 고객 조회가 끝나지 않고 반복되던 문제를 고침. 0.9.13~0.9.16 번들은 쓰지 않음 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 · 0.9.13~0.9.16 AAB는 올리지 않음 |
+
+### v56 · `0.9.16-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.16-internal-56.aab` (3,615,358 bytes) |
+| **AAB SHA256** | `e7b33d2ab38c979f3bad3604ef60acbeae651ff5d279c9c29d25bda700eefee5` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.16-internal-56-mapping.txt` |
+| **Git** | `9c02ce42` — 마케터 앱 0.9.16: 미소 채팅방 아래 내 문구 줄, 문구 관리에서 사진 넣기 |
+| **변경 요약** | 미소 화면 맨 아래 내 문구를 누르면 메시지 칸에 들어감. 앱 안 문구 관리에서 사진첩으로 사진을 넣음. 0.9.13~0.9.15 번들은 쓰지 않음 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 · 0.9.13~0.9.15 AAB는 올리지 않음 |
+
+### v55 · `0.9.15-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.15-internal-55.aab` (3,608,180 bytes) |
+| **AAB SHA256** | `cedf0b37237358849c4216613896c82cffa6f6ac8d2774205d98083e2008bc7e` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.15-internal-55-mapping.txt` |
+| **Git** | `587296a2` — 마케터 앱 0.9.15: 부재+1, 모바일 발주서 발급, 미소 채팅방 바로가기, 발신 자동 조회, 견적 화면 |
+| **변경 요약** | 부재+1, 앱 안에서 모바일 발주서 발급, 미소 채팅방 바로가기, 발신 자동 고객 조회·맨 위 검색, 견적 화면 높이. 0.9.13·0.9.14 번들은 쓰지 않음 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 · 0.9.13·0.9.14 AAB는 올리지 않음 |
+
+### v54 · `0.9.14-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.14-internal-54.aab` (3,600,406 bytes) |
+| **AAB SHA256** | `96c31584d5a715881d1a8cdb410811aff8249ddcd94c88e4da8bb05b1a5b3a95` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.14-internal-54-mapping.txt` |
+| **Git** | `86f7f467` — 마케터 앱 0.9.14: 업무 탭에 PC CRM 숫자·부재보류, 견적·문구 창 키보드 |
+| **변경 요약** | 업무 탭에 PC와 같은 숫자·부재보류 목록·바로 통화·상태 변경. 견적·문구 창은 키보드가 올라오면 창 전체가 밀림. 0.9.13 번들은 쓰지 않음 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 · 0.9.13 AAB는 올리지 않음 |
+
+### v53 · `0.9.13-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.13-internal-53.aab` (3,601,342 bytes) |
+| **AAB SHA256** | `79c06c114ce7f12057106bcee1b2cd12a98abda3a467fa031d13d2bb09b01f45` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.13-internal-53-mapping.txt` |
+| **Git** | `8f62102a` — 마케터 앱 0.9.13: 메시지는 내 대화만, 시스템 바 겹침, 새로고침, 다이얼 진동, 내 문구 번호, 견적 화면 |
+| **변경 요약** | 메시지 내 대화만, 시스템 바 겹침 정리, 새로고침, 다이얼 진동·즉시 입력·화면 맞춤, 내 문구 번호 줄, 견적 화면을 견적·문구 창 안에. VIBRATE 일반 권한 추가 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 |
+
+### v52 · `0.9.12-internal` — 2026-12-04
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.12-internal-52.aab` (3,591,110 bytes) |
+| **AAB SHA256** | `1b04cf6d465041c3176a25fe595889d8d7a7146c04b8e1442ede1dea42c9cdfc` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.12-internal-52-mapping.txt` |
+| **Git** | `8ac6bca5` — 마케터 앱 0.9.12: 통화·접수 상세 새 화면, 링크 문자·견적·내 문구 창, 통화 메모, 메인 정리 |
+| **변경 요약** | 통화·접수 상세, 링크 문자·견적·내 문구, 통화 메모, 메인 머리·수신·업무 정리 |
+| **서버/CRM** | 이번 빌드에서 Railway `TELECRM_APP_*` 변경 없음 |
+| **검증** | `bundlePlayRelease` 성공 · AAB에 `base/assets/miso/` 5개 파일 포함 |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 · Play 대시보드는 업로드 전이라 재확인 안 함 |
+| **메모** | 설치 페이지·sideload 매니페스트는 그대로 · Play 업로드는 사용자가 직접 |
+
+### v41 · `0.9.1-internal` — 2026-11-20
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 (v40이 전화 기능 필수 선언으로 검토에서 막힘) |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.1-internal-41.aab` |
+| **AAB SHA256** | `c14348f967ebe40fddd9df950cd0aae1ec2b5f9f9387e75c263296db5e8d5e9e` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.1-internal-41-mapping.txt` |
+| **sideload APK** | `apps/telecrm-android/dist/telecrm-release-0.9.1-internal.apk` |
+| **APK SHA256** | `d068c84b803723176702fce4edc59927a1b66c0535ac436fb490a11a68be1529` |
+| **Git** | `21bd01db` — 전화 없는 기기 확인을 걸기·다이얼 두 곳에 맞게 넣는다 |
+| **변경 요약** | 전화 기능이 없는 기기에도 설치 · 연결 표시·로그인 글자·다이얼 고객 이름은 v40과 같음 |
+| **서버/CRM** | 서버 소스는 그대로 · Railway staging·production LATEST=MIN=41 |
+| **검증** | `bundlePlayRelease` · `assembleSideloadRelease` · aapt2 badging `uses-feature-not-required: android.hardware.telephony` |
+| **Play 권장 조치** | R8 minify·리소스 축소 유지 · 화면 잠금·Display API 재도입 없음 |
+| **메모** | Release `telecrm-v0.9.1-internal` · 설치 페이지 `/telecrm-app` · Play 업로드는 별도 |
+
+### v40 · `0.9.0-internal` — 2026-11-20
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | AAB만 빌드 · Play Console 업로드는 아직 안 함 |
+| **AAB** | `apps/telecrm-android/dist/telecrm-play-0.9.0-internal-40.aab` |
+| **AAB SHA256** | `78b5c423914e57eb4ab45a26c48a8ae00b1631fe71320c0455b435e840ab2a8b` |
+| **mapping** | `apps/telecrm-android/dist/telecrm-play-0.9.0-internal-40-mapping.txt` |
+| **sideload APK** | `apps/telecrm-android/dist/telecrm-release-0.9.0-internal.apk` |
+| **APK SHA256** | `b4310a0cc2ec505d3cd88c6b47bf41eff5365ee9156fb0c9aad910b7515a665e` |
+| **Git** | `e2424348` 기능 위에 versionCode 40 |
+| **변경 요약** | 연결 표시가 실제와 맞음 · 로그인 글자가 보임 · 다이얼 번호 위에 고객 이름 |
+| **서버/CRM** | 서버 소스는 그대로 · Railway staging·production LATEST=MIN=40 |
+| **검증** | `assembleSideloadRelease` · `bundlePlayRelease` |
+| **메모** | Release `telecrm-v0.9.0-internal` · Play 업로드는 별도 · 다크 모드 로그인 글자는 기기에서 확인 |
 
 ### v39 · `0.8.9-internal` — 2026-11-03
 

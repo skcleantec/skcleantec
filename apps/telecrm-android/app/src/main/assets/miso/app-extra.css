@@ -1,0 +1,28 @@
+/* 텔레CRM 앱 「미소」 화면 — 확장용 줄(버전·새로고침·오토봇 연결)은 앱에서 숨긴다 */
+#cb-bar .cb-ext, #cb-bar .cb-ext-reload, #cb-bar .cb-link { display: none !important; }
+html.cb-compact { -webkit-text-size-adjust: 100%; }
+/* 채팅 칸 높이를 앱 화면 실제 높이(--cb-vh, app-shim 이 잼)에 맞춰 — 아래 「내 문구」 줄 위에 흰 빈칸이 남지 않게 */
+html.cb-compact.cb-chat main > div > div > div { height: calc(var(--cb-vh, 100vh) - 44px) !important; }
+html.cb-compact.cb-chat.cb-open main > div > div > div > div:nth-child(2) > div:nth-child(2) > div:last-child,
+html.cb-compact.cb-chat.cb-open .sendbird-conversation { height: 100% !important; max-height: none !important; }
+
+/* ── 폰 폭에 딱 맞추기 (1.x) ──
+   미소 채팅 화면은 바깥 상자(flex)들이 min-width:auto 라서 안쪽 입력칸·말풍선의 최소 폭에 밀려
+   화면보다 넓어지고, 넘친 만큼 오른쪽이 잘렸다. 바깥 상자들은 화면 폭을 넘지 못하게 하고 안쪽은 흐르게 한다. */
+html.cb-compact.cb-chat main > div,
+html.cb-compact.cb-chat main > div > div,
+html.cb-compact.cb-chat main > div > div > div,
+html.cb-compact.cb-chat main > div > div > div > div,
+html.cb-compact.cb-chat main > div > div > div > div > div,
+html.cb-compact.cb-chat main > div > div > div > div > div > div { min-width: 0 !important; max-width: 100% !important; }
+html.cb-compact.cb-chat .sendbird-conversation,
+html.cb-compact.cb-chat .sendbird-conversation__messages,
+html.cb-compact.cb-chat .sendbird-conversation__footer,
+html.cb-compact.cb-chat .sendbird-message-input-wrapper,
+html.cb-compact.cb-chat .sendbird-message-input { width: 100% !important; max-width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; }
+/* 말풍선: 미소 기본 최소 폭 320px 때문에 좁은 폰에서 넘치던 것 — 화면의 78% 까지만 */
+html.cb-compact.cb-chat .sendbird-message-content__middle__message-item-body { min-width: 0 !important; max-width: min(400px, 78vw) !important; }
+/* 글자·칸 크기: 폰 폭(device-width) 그대로면 PC 좁은 창(480px)보다 조금 커 보여서 살짝 줄인다. 높이(--cb-vh)는 app-shim 이 이 값으로 나눠 맞춘다 */
+html.cb-compact.cb-chat body { zoom: 0.9; }
+/* 채팅 아래 흰 빈칸 — 미소가 채팅 상자에 max-height: calc(100vh - 133px)(PC 머리글 높이)를 박아 두어 폰에서는 「내 문구」 줄 위에 빈칸이 남았다. 부모 칸을 꽉 채우게 한다 */
+html.cb-compact.cb-chat.cb-open div:has(> .sendbird-conversation) { max-height: 100% !important; height: 100% !important; min-height: 0 !important; flex: 1 1 auto !important; }
