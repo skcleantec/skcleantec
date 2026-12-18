@@ -7,6 +7,7 @@ import { callAiBotHuman, type AiBotRunnerView } from '../../../api/aiChatbot';
 import { botDeviceName, powerBotRunner, readBotRunner, setBotDeviceName, takeBotRunner } from './botSeat';
 import type { AiBotRunner } from './useAiBotRunner';
 import { AiBotAccounts } from './AiBotAccounts';
+import { MisoLoginBar } from './AiBotMisoLogin';
 import { CARD, Chip, FIELD_INPUT, type AiBotCtx } from './aiBotShared';
 import { AiBotTelegram } from './AiBotTelegram';
 
@@ -69,6 +70,7 @@ export function AiBotCollect({ ctx, runner, brands }: { ctx: AiBotCtx; runner: A
   const quiet = r && !view?.mine && on && (r.quietSec == null || r.quietSec > 180);
   return (
     <div className="flex max-w-[760px] flex-col gap-4">
+      <MisoLoginBar brandName={(id) => brands.find((b) => b.id === id)?.name ?? ''} />
       <p className="text-fluid-xs text-slate-500">숨고·미소 창을 움직여 고객 글을 모으는 일은 컴퓨터 한 대만 해요. 어느 컴퓨터가 할지와 봇을 켤지 끌지를 여기서 정해요. 다른 컴퓨터는 관제를 열어도 보기만 해요.</p>
 
       <section aria-label="봇 켜기" className={`${CARD} flex flex-col gap-3 px-5 py-4`}>

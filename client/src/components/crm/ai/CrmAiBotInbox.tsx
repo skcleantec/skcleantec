@@ -1,3 +1,4 @@
+import { MisoLoginBar } from '../../../pages/admin/ai-chatbot/AiBotMisoLogin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getToken } from '../../../stores/auth';
@@ -610,6 +611,7 @@ export function CrmAiBotWindowPage() {
         </button>
         <WindowViewMenu view={view} onChange={changeView} />
       </header>
+      {enabled && allowed ? <MisoLoginBar className="mx-5 mt-3" brandName={(id) => brands.find((b) => b.id === id)?.name ?? ''} /> : null}
       {!enabled || !allowed ? (
         <p className="p-6 text-center text-fluid-sm text-slate-500">{enabled ? '관리자가 CRM 상담봇 알림을 꺼 두었어요.' : 'AI 상담봇을 쓰는 업체만 볼 수 있어요.'}</p>
       ) : (

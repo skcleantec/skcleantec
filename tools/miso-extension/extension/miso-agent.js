@@ -973,6 +973,95 @@
     }
   });
 
+
+  // ── 로그인(문자 인증) ─────────────────────────────────────────────
+  // 미소 로그인 화면: 전화번호 넣기 → 「다음」 → 문자로 온 인증번호 넣기 → 확인.
+  // 화면 모양을 정확히 모르므로 보이는 입력칸·단추를 글자로 찾는다. 번호·인증번호는 어디에도 남기지 않는다.
+  const shown = (el) => {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
+  };
+  const loginInputs = () => [...document.querySelectorAll('input')].filter((el) => shown(el) && !['hidden', 'checkbox', 'radio', 'submit', 'button'].includes(el.type) && !el.disabled && !el.readOnly);
+  const loginButtons = () => [...document.querySelectorAll('button, [role="button"], input[type="submit"]')].filter((el) => shown(el));
+  const btnText = (el) => (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, '');
+  function inputHint(el) {
+    const id = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+    return [el.placeholder, el.getAttribute('aria-label'), el.name, id ? id.textContent : '', el.closest('label') ? el.closest('label').textContent : ''].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  }
+  function pressButton(words) {
+    const btns = loginButtons();
+    for (const w of words) {
+      const b = btns.find((x) => btnText(x) === w) || btns.find((x) => btnText(x).includes(w));
+      if (b) {
+        if (b.disabled || b.getAttribute('aria-disabled') === 'true') return { ok: false, label: btnText(b), disabled: true };
+        b.click();
+        return { ok: true, label: btnText(b) };
+      }
+    }
+    return { ok: false };
+  }
+  /** 로그인 화면 모양만 알려 준다(입력칸 설명·단추 글자·안내 글) — 값은 읽지 않는다 */
+  function loginPeek() {
+    const text = (document.body.innerText || '').replace(/\d{3}-?\d{3,4}-?\d{4}/g, '***').replace(/\s+/g, ' ').trim().slice(0, 400);
+    return {
+      ok: true,
+      loggedIn: loggedIn(),
+      page: location.pathname.replace('/partner-web', '') || '/',
+      inputs: loginInputs().map((el) => ({ type: el.type, hint: inputHint(el), maxLength: el.maxLength > 0 ? el.maxLength : null, filled: Boolean(el.value) })),
+      buttons: loginButtons().map(btnText).filter(Boolean).slice(0, 12),
+      text,
+    };
+  }
+  const waitMs = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function loginPhone(args) {
+    if (loggedIn()) return { ok: true, already: true };
+    const phone = String(args?.phone || '').replace(/\D/g, '');
+    if (phone.length < 9) return { ok: false, code: 'NO_PHONE', error: '전화번호가 없어요.' };
+    const ins = loginInputs();
+    const el = ins.find((x) => x.type === 'tel' || /전화|휴대폰|핸드폰|phone/i.test(inputHint(x))) || (ins.length === 1 ? ins[0] : null);
+    if (!el) return { ok: false, code: 'NO_FIELD', error: '미소 창에서 전화번호 칸을 찾지 못했어요.', peek: loginPeek() };
+    el.focus();
+    setInputValue(el, phone);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitMs(400);
+    const b = pressButton(['다음', '인증번호받기', '인증번호발송', '인증요청', '인증번호요청', '확인']);
+    if (!b.ok) return { ok: false, code: 'NO_BUTTON', error: b.disabled ? `「${b.label}」 단추가 눌리지 않아요(번호 형식을 확인해 주세요).` : '「다음」 단추를 찾지 못했어요.', peek: loginPeek() };
+    await waitMs(1500);
+    return { ok: true, pressed: b.label, peek: loginPeek() };
+  }
+  async function loginCode(args) {
+    if (loggedIn()) return { ok: true, already: true };
+    const code = String(args?.code || '').replace(/\D/g, '');
+    if (code.length < 4) return { ok: false, code: 'NO_CODE', error: '인증번호가 없어요.' };
+    const ins = loginInputs();
+    const el =
+      ins.find((x) => /인증|코드|code|otp/i.test(inputHint(x)) || x.autocomplete === 'one-time-code') ||
+      ins.find((x) => !x.value && x.type !== 'tel') ||
+      ins.find((x) => !x.value) ||
+      null;
+    // 한 칸에 한 글자씩 받는 모양(칸이 여러 개, 한 글자씩)
+    const boxes = ins.filter((x) => x.maxLength === 1);
+    if (boxes.length >= code.length) {
+      for (let i = 0; i < code.length; i++) {
+        boxes[i].focus();
+        setInputValue(boxes[i], code[i]);
+        await waitMs(60);
+      }
+    } else if (el) {
+      el.focus();
+      setInputValue(el, code);
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } else return { ok: false, code: 'NO_FIELD', error: '미소 창에서 인증번호 칸을 찾지 못했어요.', peek: loginPeek() };
+    await waitMs(500);
+    // 숫자를 다 넣으면 스스로 넘어가는 화면도 있다 — 단추가 있으면 누른다
+    let b = { ok: false };
+    if (!loggedIn()) b = pressButton(['확인', '인증하기', '인증', '로그인', '시작하기', '다음', '완료']);
+    for (let i = 0; i < 16 && !loggedIn(); i++) await waitMs(500);
+    return { ok: true, pressed: b.label || null, loggedIn: loggedIn(), peek: loggedIn() ? null : loginPeek() };
+  }
+
   function status() {
     return {
       ok: true,
@@ -1006,6 +1095,12 @@
           return transcript(msg.args);
         case 'backToList':
           return backToList();
+        case 'loginPeek':
+          return loginPeek();
+        case 'loginPhone':
+          return loginPhone(msg.args);
+        case 'loginCode':
+          return loginCode(msg.args);
         default:
           return { ok: false, code: 'UNKNOWN', error: `모르는 요청: ${msg.cmd}` };
       }

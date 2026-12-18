@@ -1,3 +1,4 @@
+import { MisoLoginBar } from './AiBotMisoLogin';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
@@ -221,6 +222,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
   return (
     <div className="flex flex-col gap-4">
+      <MisoLoginBar brandName={(id) => brands.find((b) => b.id === id)?.name ?? ''} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <SegmentedControl
           ariaLabel="채널"

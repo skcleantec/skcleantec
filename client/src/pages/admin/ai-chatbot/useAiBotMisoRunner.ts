@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
-import { callAiBotHuman, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, pushAiBotLive, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
+import { callAiBotHuman, claimAiBotDraft, misoLoginRunner, fetchAiBotOutbox, fetchAiBotRooms, pushAiBotLive, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
 import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebOrder, type MisoWebTranscript } from '../../../api/misoWeb';
 import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
@@ -81,6 +81,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
   const on = running && brandOf(settings, brandId).channels.miso;
   const lockRef = useRef(false);
   const roleAtRef = useRef(0);
+  const loginOkRef = useRef(0);
   const busyRef = useRef(false);
   const againRef = useRef(false);
   const onRef = useRef(on);
@@ -149,9 +150,29 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
         return setLog('미소 창이 닫혀 있어요. 「미소 창 열기」를 눌러 주세요.');
       }
       if (!st.loggedIn) {
-        // 미소는 전화번호 문자 인증으로 로그인한다 — 자동으로 못 하니 사람을 부른다(30분에 한 번)
+        // 미소는 전화번호 문자 인증으로 로그인한다 — 관제에서 「인증번호 받기」를 누르면 저장한 번호를 넣고,
+        // 사람이 받은 인증번호를 관제에 넣으면 여기서 미소 창에 넣는다
+        loginOkRef.current = 0;
         await callAiBotHuman(t, { channel: 'miso', reason: 'login' }).catch(() => null);
-        return setLog('미소 로그인이 풀렸어요. 담당자를 호출했어요 — 미소 창에서 문자 인증으로 로그인해 주세요.');
+        const job = await misoLoginRunner(t, { brandId }).catch(() => null);
+        if (job?.action === 'phone') {
+          const r = await misoWebRequest<{ pressed?: string }>('loginPhone', { phone: job.phone }, 20000);
+          await misoLoginRunner(t, r.ok ? { brandId, report: 'sent' } : { brandId, report: 'fail', msg: r.error || '번호를 넣지 못했어요.' }).catch(() => null);
+          return setLog(r.ok ? '미소 창에 번호를 넣고 「다음」을 눌렀어요. 문자로 온 인증번호를 관제에 넣어 주세요.' : `미소 로그인: ${r.error || '번호를 넣지 못했어요.'}`);
+        }
+        if (job?.action === 'code') {
+          const r = await misoWebRequest<{ loggedIn?: boolean }>('loginCode', { code: job.code }, 25000);
+          const inNow = r.ok && r.loggedIn !== false;
+          await misoLoginRunner(t, inNow ? { brandId, report: 'in' } : { brandId, report: 'fail', msg: r.ok ? '인증번호를 넣었지만 로그인이 안 됐어요. 번호를 확인하고 다시 받아 주세요.' : r.error || '인증번호를 넣지 못했어요.' }).catch(() => null);
+          againRef.current = inNow;
+          return setLog(inNow ? '미소 로그인이 됐어요.' : '미소 로그인: 인증번호를 넣었지만 로그인이 안 됐어요.');
+        }
+        return setLog('미소 로그인이 풀렸어요. 관제에서 「인증번호 받기」를 누르고, 문자로 온 번호를 넣어 주세요.');
+      }
+      // 로그인돼 있다고 서버에 알린다(1분에 한 번 — 관제의 로그인 알림을 내린다)
+      if (Date.now() - loginOkRef.current > 60_000) {
+        loginOkRef.current = Date.now();
+        void misoLoginRunner(t, { brandId, report: 'in' }).catch(() => null);
       }
       const only = onlyIds();
       const allowed = (id: string) => !only || only.has(id);

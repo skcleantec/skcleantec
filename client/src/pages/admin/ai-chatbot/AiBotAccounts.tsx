@@ -7,6 +7,11 @@ import { fetchAiBotMisoAccounts, saveAiBotMisoAccount, type AiBotMisoAccount } f
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, Chip, FIELD_INPUT } from './aiBotShared';
 
+function phoneText(p: string): string {
+  const d = p.replace(/\D/g, '');
+  return d.length === 11 ? `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}` : d;
+}
+
 type Edit = { brandId: string; brandName: string; kind: 'soomgo' | 'miso'; loginId: string; loginMode: SoomgoLoginMode; hasPassword: boolean; enabled: boolean };
 
 /**
@@ -55,7 +60,9 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
       if (edit.kind === 'soomgo') {
         await updateTelecrmSoomgoBrandConfig(t, edit.brandId, { email: edit.loginId.trim(), enabled: edit.enabled, loginMode: edit.loginMode, ...(pw ? { password: pw, actorPassword: mine } : {}) });
       } else {
-        await saveAiBotMisoAccount(t, edit.brandId, { loginId: edit.loginId.trim(), ...(pw ? { password: pw, actorPassword: mine } : {}) });
+        const phone = edit.loginId.replace(/\D/g, '');
+        if (phone && phone.length < 9) throw new Error('전화번호를 다시 확인해 주세요.');
+        await saveAiBotMisoAccount(t, edit.brandId, phone ? { loginId: phone } : { loginId: '', clear: true });
       }
       toast.success(`${edit.brandName} ${edit.kind === 'soomgo' ? '숨고' : '미소'} 계정을 저장했어요.`);
       setEdit(null);
@@ -99,17 +106,17 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
               </div>
               <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
                 <span className="w-10 shrink-0 font-bold text-teal-800">미소</span>
-                <span className="min-w-0 flex-1 truncate text-slate-700">{ms?.loginId || '없음'}</span>
-                {ms ? <Chip tone={ms.hasPassword ? 'on' : 'warn'}>{ms.hasPassword ? '비밀번호 저장됨' : '비밀번호 없음'}</Chip> : <Chip tone="lock">없음</Chip>}
+                <span className="min-w-0 flex-1 truncate text-slate-700">{ms?.loginId ? `로그인 전화번호 ${phoneText(ms.loginId)}` : '없음'}</span>
+                {ms?.loginId ? <Chip tone="on">문자 인증</Chip> : <Chip tone="lock">없음</Chip>}
                 <Button size="sm" onClick={() => open({ brandId: b.id, brandName: b.name, kind: 'miso', loginId: ms?.loginId ?? '', loginMode: 'email', hasPassword: Boolean(ms?.hasPassword), enabled: true })}>
-                  {ms ? '바꾸기' : '넣기'}
+                  {ms?.loginId ? '바꾸기' : '넣기'}
                 </Button>
               </div>
             </li>
           );
         })}
       </ul>
-      <p className="text-fluid-2xs text-slate-500">미소 계정은 지금은 저장만 돼요. 미소 창 자동 로그인은 미소 확장을 고친 뒤 붙여요.</p>
+      <p className="text-fluid-2xs text-slate-500">미소는 전화번호 문자 인증으로 로그인해요. 로그인이 풀리면 관제 위에 「인증번호 받기」가 떠요 — 누르면 봇 컴퓨터가 이 번호를 미소 창에 넣고, 문자로 온 인증번호만 관제에 넣으면 돼요.</p>
 
       {edit ? (
         <Modal
@@ -150,13 +157,22 @@ export function AiBotAccounts({ brands, canEdit }: { brands: { id: string; name:
               </fieldset>
             ) : null}
             <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
-              {edit.kind === 'soomgo' ? '숨고 이메일' : '미소 아이디'}
-              <input value={edit.loginId} onChange={(e) => setEdit({ ...edit, loginId: e.target.value })} autoComplete="off" className={FIELD_INPUT} />
+              {edit.kind === 'soomgo' ? '숨고 이메일' : '미소 로그인 전화번호'}
+              <input
+                value={edit.loginId}
+                onChange={(e) => setEdit({ ...edit, loginId: e.target.value })}
+                autoComplete="off"
+                inputMode={edit.kind === 'miso' ? 'tel' : undefined}
+                placeholder={edit.kind === 'miso' ? '010-0000-0000 (미소 파트너에 가입한 번호)' : undefined}
+                className={FIELD_INPUT}
+              />
             </label>
+            {edit.kind === 'soomgo' ? (
             <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
               {edit.kind === 'soomgo' ? '숨고' : '미소'} 비밀번호 {edit.hasPassword ? <span className="font-normal text-slate-500">(저장돼 있어요 — 바꿀 때만 넣어 주세요)</span> : null}
               <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" className={FIELD_INPUT} />
             </label>
+            ) : null}
             {pw ? (
               <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-700">
                 내 청소비서 비밀번호 (확인용)

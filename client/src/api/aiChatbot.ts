@@ -322,6 +322,21 @@ export async function saveAiBotMisoAccount(token: string, brandId: string, body:
   await jsonOrThrow(await fetch(`${API}/accounts/miso/${encodeURIComponent(brandId)}`, { method: 'PUT', headers: auth(token), body: JSON.stringify(body) }), '미소 계정을 저장하지 못했어요.');
 }
 
+/** 미소 로그인(문자 인증) — 관제에서 「인증번호 받기」·「인증번호 넣기」, 봇 컴퓨터가 할 일을 받아 감 */
+export type AiBotMisoLoginStage = 'ok' | 'out' | 'want' | 'sending' | 'sent' | 'code' | 'checking' | 'fail';
+export type AiBotMisoLogin = { stage: AiBotMisoLoginStage; brandId: string; at: string | null; msg: string; by: string; phone: string; hasPhone: boolean };
+export async function fetchAiBotMisoLogin(token: string): Promise<AiBotMisoLogin> {
+  return jsonOrThrow(await fetch(`${API}/miso-login`, { headers: auth(token) }), '미소 로그인 상태를 불러오지 못했어요.');
+}
+export async function postAiBotMisoLogin(token: string, body: { action: 'want' } | { action: 'code'; code: string }): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/miso-login`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '보내지 못했어요.');
+}
+export type AiBotMisoLoginJob = { action: 'phone'; phone: string } | { action: 'code'; code: string } | null;
+export async function misoLoginRunner(token: string, body: { brandId: string; report?: 'in' | 'sent' | 'fail'; msg?: string }): Promise<AiBotMisoLoginJob> {
+  const r = await jsonOrThrow<{ do: AiBotMisoLoginJob }>(await fetch(`${API}/miso-login/runner`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '미소 로그인 상태를 알리지 못했어요.');
+  return r.do;
+}
+
 /** 상담사 답에서 찾은 응대 규칙 후보 */
 export type AiBotRuleSuggestion = { title: string; body: string; why: string; count: number; examples: { customer: string; bot: string; human: string }[] };
 /** 1~2분 걸린다 — 시작한 뒤 3초마다 다 됐는지 묻는다 */
