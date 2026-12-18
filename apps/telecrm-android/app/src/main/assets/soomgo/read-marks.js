@@ -12,6 +12,8 @@
       'background:#fef3c7', 'color:#92400e', 'border:1px solid #fcd34d',
       'font:700 11px/1.5 system-ui,-apple-system,sans-serif', 'white-space:nowrap',
       'vertical-align:middle', 'max-width:100%', 'overflow:hidden', 'text-overflow:ellipsis',
+      // 세로 flex 칸 안에 들어가도 위아래로 늘어나지 않게 (숨고 모바일 목록에서 타원으로 깨지던 것)
+      'align-self:flex-start', 'flex:none', 'height:auto', 'max-height:20px', 'box-sizing:border-box', 'width:auto',
     ].join(';');
   }
 
@@ -45,8 +47,11 @@
       chip.className = CLS;
       style(chip);
       chip.textContent = text;
+      // 이름 글자 바로 옆(같은 줄)에만 붙인다 — 이름 칸이 세로 칸이면 그 안이 아니라 이름 요소 뒤에
       var nameEl = a.querySelector('h4, h3, [class*="nickname"], [class*="user-name"]');
-      (nameEl || a).appendChild(chip);
+      if (nameEl && nameEl.children.length === 0) nameEl.appendChild(chip);
+      else if (nameEl) nameEl.insertAdjacentElement('afterend', chip);
+      else a.appendChild(chip);
     }
   }
 

@@ -24,3 +24,5 @@ html.cb-compact.cb-chat .sendbird-message-input { width: 100% !important; max-wi
 html.cb-compact.cb-chat .sendbird-message-content__middle__message-item-body { min-width: 0 !important; max-width: min(400px, 78vw) !important; }
 /* 글자·칸 크기: 폰 폭(device-width) 그대로면 PC 좁은 창(480px)보다 조금 커 보여서 살짝 줄인다. 높이(--cb-vh)는 app-shim 이 이 값으로 나눠 맞춘다 */
 html.cb-compact.cb-chat body { zoom: 0.9; }
+/* 채팅 아래 흰 빈칸 — 미소가 채팅 상자에 max-height: calc(100vh - 133px)(PC 머리글 높이)를 박아 두어 폰에서는 「내 문구」 줄 위에 빈칸이 남았다. 부모 칸을 꽉 채우게 한다 */
+html.cb-compact.cb-chat.cb-open div:has(> .sendbird-conversation) { max-height: 100% !important; height: 100% !important; min-height: 0 !important; flex: 1 1 auto !important; }

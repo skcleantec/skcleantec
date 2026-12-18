@@ -11,14 +11,14 @@
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 77 |
-| **최신 versionName** | `0.9.37-internal` |
+| **최신 versionCode** | 78 |
+| **최신 versionName** | `0.9.38-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
-| **Play 내부 테스트** | **v77 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
+| **Play 내부 테스트** | **v78 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
-| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v77 AAB는 로컬 빌드만** |
-| **sideload (`/telecrm-app`)** | v77 · `0.9.37-internal` · Railway LATEST 77 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
+| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v78 AAB는 로컬 빌드만** |
+| **sideload (`/telecrm-app`)** | v78 · `0.9.38-internal` · Railway LATEST 78 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
 ---
@@ -51,6 +51,21 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v78 · `0.9.38-internal` — 2026-12-18
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.38-internal-78.aab` |
+| **SHA256** | `c1dc416969843cd86a6bd250fb5e36c07a8883e225d8d595606a6edbce581af1` |
+| **mapping** | `dist/telecrm-play-0.9.38-internal-78-mapping.txt` |
+| **sideload APK** | `dist/telecrm-release-0.9.38-internal.apk` · SHA256 `d56423540e27c00dc3b9632ee097e4c963b3f986e582ee2ee214ec14123b58ac` |
+| **Git** | 마케터 앱 0.9.38: 미소 채팅 아래 빈칸 제거, 숨고 견적읽음 딱지 끔·모양 수정 |
+| **변경 요약** | 미소 채팅 아래 흰 빈칸을 없앰. 숨고 목록 「견적 읽음」 딱지는 서버가 빈 목록을 주어 안 그림. 다시 켤 때 깨지지 않게 딱지 모양을 고침 |
+| **서버/CRM** | 견적 읽음 목록은 `TELECRM_SOOMGO_READS_BADGE=on` 일 때만 반환. fallback 78 / `0.9.38-internal` · Railway LATEST 78 · **MIN 35** |
+| **검증** | `bundlePlayRelease`·`assembleSideloadRelease` 성공 · versionCode 78 · R8 minify 유지 · 화면 잠금·Display API 재도입 없음 |
+| **메모** | 화면 잠금·Display API 재도입 없음. Play 업로드는 표마왕. MIN은 35 유지 |
 
 ### v77 · `0.9.37-internal` — 2026-12-18
 
