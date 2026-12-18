@@ -1,8 +1,12 @@
 /* 텔레CRM 앱 「미소」 화면 — 확장용 줄(버전·새로고침·오토봇 연결)은 앱에서 숨긴다 */
 #cb-bar .cb-ext, #cb-bar .cb-ext-reload, #cb-bar .cb-link { display: none !important; }
 html.cb-compact { -webkit-text-size-adjust: 100%; }
-/* 채팅 칸 높이를 앱 화면 실제 높이(--cb-vh, app-shim 이 잼)에 맞춰 — 아래 「내 문구」 줄 위에 흰 빈칸이 남지 않게 */
-html.cb-compact.cb-chat main > div > div > div { height: calc(var(--cb-vh, 100vh) - 44px) !important; }
+/* 채팅 칸(목록·방)을 화면에 고정해 바닥까지 채운다 — 높이를 계산(--cb-vh·100vh)으로 맞추면 폰에서 어긋나 「내 문구」 줄 위에 흰 빈칸이 남았다.
+   위 44px 는 #cb-bar 줄. 키보드가 올라오면 화면(WebView)이 줄어드니 bottom:0 이 따라온다 */
+html.cb-compact.cb-chat main > div > div > div:not(:empty) {
+  position: fixed !important; top: 44px !important; bottom: 0 !important; left: 0 !important; right: 0 !important;
+  height: auto !important; width: auto !important; max-height: none !important;
+}
 html.cb-compact.cb-chat.cb-open main > div > div > div > div:nth-child(2) > div:nth-child(2) > div:last-child,
 html.cb-compact.cb-chat.cb-open .sendbird-conversation { height: 100% !important; max-height: none !important; }
 
@@ -26,3 +30,7 @@ html.cb-compact.cb-chat .sendbird-message-content__middle__message-item-body { m
 html.cb-compact.cb-chat body { zoom: 0.9; }
 /* 채팅 아래 흰 빈칸 — 미소가 채팅 상자에 max-height: calc(100vh - 133px)(PC 머리글 높이)를 박아 두어 폰에서는 「내 문구」 줄 위에 빈칸이 남았다. 부모 칸을 꽉 채우게 한다 */
 html.cb-compact.cb-chat.cb-open div:has(> .sendbird-conversation) { max-height: 100% !important; height: 100% !important; min-height: 0 !important; flex: 1 1 auto !important; }
+/* 채팅 목록도 바닥까지 — 미소가 목록 칸에 height: calc(100vh - 155px) 를 박아 두어 아래가 비었다 */
+html.cb-compact.cb-chat div:has(> div > .sendbird-channel-list) { display: flex !important; flex-direction: column !important; height: 100% !important; max-height: 100% !important; min-height: 0 !important; }
+html.cb-compact.cb-chat div:has(> .sendbird-channel-list) { flex: 1 1 auto !important; height: auto !important; max-height: none !important; min-height: 0 !important; overflow: auto !important; }
+html.cb-compact.cb-chat .sendbird-channel-list { height: 100% !important; }
