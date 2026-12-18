@@ -6,7 +6,7 @@ import { holdBotSeat, releaseBotSeat, otherPcNote, readBotRunner } from './botSe
 import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
-import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
+import { aiChatbotActiveStage, splitAiChatbotFormBody, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
 const sleep = botSleep;
@@ -326,8 +326,11 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
             if (!d.ok) throw new Error(d.error || '안내를 보내지 못했어요.');
             await sleep(1800);
           }
-          if (job.finalText) {
-            const s = await soomgoExtRequest('sendText', { chatId: job.chatId, text: job.finalText }, 40000);
+          // 답 안에 `---` 줄이 있으면 따로따로 보낸다(예: 견적 뒤 추가 요금 사전 확인은 두 번째 메시지로)
+          const parts = job.finalText ? splitAiChatbotFormBody(job.finalText) : [];
+          for (let i = 0; i < parts.length; i++) {
+            if (i > 0) await sleep(1500 + Math.random() * 1500);
+            const s = await soomgoExtRequest('sendText', { chatId: job.chatId, text: parts[i] }, 40000);
             if (!s.ok) throw new Error(s.error || '보내지 못했어요.');
           }
           for (const f of job.forms ?? []) {

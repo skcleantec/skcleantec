@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { callAiBotHuman, claimAiBotDraft, reportAiBotMisoLogin, fetchAiBotOutbox, fetchAiBotRooms, pushAiBotLive, reportAiBotDraftResult, syncAiBotRoom, type AiBotTurn } from '../../../api/aiChatbot';
 import { isMisoWebExtensionReady, misoWebExtensionVersion, misoWebBackToList, misoWebPlace, misoWebListSnapshot, misoWebOpenRoom, misoWebSendSteps, misoWebStatus, misoWebTranscript, type MisoWebOrder, type MisoWebTranscript } from '../../../api/misoWeb';
-import { aiChatbotActiveStage, type AiChatbotSettings } from '@shared/aiChatbot';
+import { aiChatbotActiveStage, splitAiChatbotFormBody, type AiChatbotSettings } from '@shared/aiChatbot';
 import { brandOf } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { botEvery, botSleep } from './botTimers';
@@ -217,7 +217,7 @@ export function useAiBotMisoRunner(brandId: string, settings: AiChatbotSettings,
           const opened = await misoWebOpenRoom(job.chatId);
           if (!opened.ok) throw new Error(opened.error || '미소 채팅방을 열지 못했어요.');
           await sleep(500);
-          const steps = [job.disclosure, job.finalText, ...(job.forms ?? []).flatMap((f) => f.messages)].filter((x): x is string => Boolean(x && x.trim())).map((text) => ({ type: 'text' as const, text }));
+          const steps = [job.disclosure, ...splitAiChatbotFormBody(job.finalText), ...(job.forms ?? []).flatMap((f) => f.messages)].filter((x): x is string => Boolean(x && x.trim())).map((text) => ({ type: 'text' as const, text }));
           const r = await misoWebSendSteps(job.chatId, steps);
           if (!r.ok) throw new Error(r.error || '보내지 못했어요.');
           await reportAiBotDraftResult(t, job.id, true);

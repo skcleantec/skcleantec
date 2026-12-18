@@ -83,3 +83,15 @@ test('입금확인·발주서 줄을 풀어낸다', () => {
   const c = parseBotReply('안내드릴게요.\n[발주서: 이름=; 평수=; 날짜=; 시간=; 총액=; 예약금=]', DEFAULT_AI_CHATBOT_BRAND);
   assert.deepEqual(c.order, { name: '', pyeong: null, date: '', time: '', total: null, deposit: null });
 });
+
+test('추가 요금 사전 확인은 견적 뒤 두 번째 메시지로 나눈다', () => {
+  const one = '36평 기준으로 안내드릴게요 😊\n\n💰 견적가 : 360,000원\n\n당일에 별도 추가 요금이 생기지 않도록 미리 확인드리는 거예요.\n\n1. 심한 곰팡이\n\n위 사항에 포함되는 부분이 있으실까요?';
+  const r = parseBotReply(one, DEFAULT_AI_CHATBOT_BRAND);
+  const parts = r.text.split(/\n\s*---+\s*\n/);
+  assert.equal(parts.length, 2);
+  assert.ok(parts[0].includes('360,000원') && !parts[0].includes('당일에'));
+  assert.ok(parts[1].startsWith('당일에 별도 추가 요금이'));
+  // 이미 나눴거나 확인 문구로 시작하면 그대로
+  assert.equal(parseBotReply('당일에 별도 추가 요금이 생기지 않도록 미리 확인드리는 거예요.\n1. 곰팡이', DEFAULT_AI_CHATBOT_BRAND).text.includes('---'), false);
+  assert.equal(parseBotReply('견적\n---\n당일에 별도 추가 요금이 생기지 않도록', DEFAULT_AI_CHATBOT_BRAND).text.split('---').length, 2);
+});

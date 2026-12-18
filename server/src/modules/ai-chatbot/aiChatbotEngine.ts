@@ -260,6 +260,7 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     parts.join('\n\n') || '(자료 없음)',
     '',
     '답장 본문만 쓴다. 설명이나 따옴표를 붙이지 않는다.',
+    '메시지를 둘 이상으로 나눠 보내야 하면(규칙에서 「따로」「두 번째 메시지로」 보내라고 한 것 등) 메시지 사이에 `---` 한 줄만 쓴다. 그 줄을 기준으로 따로따로 보내진다.',
   ].join('\n');
 }
 
@@ -436,6 +437,17 @@ function orderExtras(raw: string | undefined): { name: string; amount: number }[
   return out;
 }
 
+/**
+ * 「추가 요금 사전 확인」은 견적과 따로 두 번째 메시지로 보낸다(응대 규칙) — 모델이 한 메시지로 붙여 쓰면 그 앞에서 나눈다.
+ * 이미 `---` 로 나눴으면 그대로 둔다.
+ */
+export function splitExtrasCheck(text: string): string {
+  if (/\n\s*---+\s*\n/.test(text)) return text;
+  const i = text.search(/\n[^\n]*당일에\s*별도\s*추가\s*요금이\s*생기지\s*않도록/);
+  if (i <= 0) return text;
+  return `${text.slice(0, i).trimEnd()}\n---\n${text.slice(i + 1).trimStart()}`;
+}
+
 export function parseBotReply(
   raw: string,
   brand: AiChatbotBrandSettings,
@@ -479,6 +491,6 @@ export function parseBotReply(
     const f = brand.forms.find((x) => x.on && x.name === name);
     if (f && !forms.some((x) => x.name === f.name)) forms.push({ name: f.name, messages: splitAiChatbotFormBody(f.body) });
   }
-  const text = formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n'));
+  const text = splitExtrasCheck(formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n')));
   return { text, handoffReason: h.handoffReason, forms, depositQuery, order, end };
 }
