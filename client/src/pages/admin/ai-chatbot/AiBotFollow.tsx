@@ -68,7 +68,7 @@ export function AiBotFollowBar({
           {b.name} 설정 따라가기
         </label>
       ))}
-      <span className="min-w-0 flex-1 text-fluid-xs text-slate-600">
+      <span className="min-w-[14rem] flex-1 text-fluid-xs text-slate-600">
         {following
           ? `요금·규칙·근무·말투·학습 자료는 ${brands.find((b) => b.id === following)?.name ?? ''}과(와) 같아요(여기서 고쳐도 같이 바뀌어요). 봇 단계·채널·알림·첫 안내·견적 문구만 ${brandName} 것이에요.`
           : '켜면 요금·규칙·근무·말투를 그 브랜드와 한 벌로 써요. 첫 안내·견적 문구만 따로 둬요.'}
