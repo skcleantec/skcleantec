@@ -6,7 +6,7 @@ import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmActorPassword, requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
-import { decryptTenantSecret, encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
+import { encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
@@ -2347,8 +2347,7 @@ router.get('/events', async (req, res) => {
  * (숨고 계정은 원래 있던 브랜드별 숨고 설정을 그대로 쓴다)
  */
 const MISO_ACCOUNTS_KEY = 'aiChatbotMisoAccounts';
-/** 미소는 본인 인증(이름·생년월일·전화번호 → 문자 인증번호)으로 로그인한다. loginId = 전화번호, 이름·생년월일은 암호화해 둔다 */
-type MisoAccount = { loginId: string; passwordEnc: string; nameEnc?: string; birthEnc?: string; setAt: string; setBy: string };
+type MisoAccount = { loginId: string; passwordEnc: string; setAt: string; setBy: string };
 async function loadMisoAccounts(tenantId: string): Promise<Record<string, MisoAccount>> {
   const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
   const raw = ((t?.config ?? {}) as Record<string, unknown>)[MISO_ACCOUNTS_KEY];
@@ -2362,12 +2361,7 @@ router.get('/accounts/miso', async (req, res) => {
     return;
   }
   const all = await loadMisoAccounts(tenantId);
-  res.json({
-    items: Object.entries(all).map(([brandId, a]) => {
-      const name = a.nameEnc ? decryptTenantSecret(a.nameEnc) ?? '' : '';
-      return { brandId, loginId: a.loginId, hasPassword: Boolean(a.passwordEnc), nameMasked: name ? `${name.slice(0, 1)}${'*'.repeat(Math.max(1, name.length - 1))}` : '', hasBirth: Boolean(a.birthEnc), setAt: a.setAt, setBy: a.setBy };
-    }),
-  });
+  res.json({ items: Object.entries(all).map(([brandId, a]) => ({ brandId, loginId: a.loginId, hasPassword: Boolean(a.passwordEnc), setAt: a.setAt, setBy: a.setBy })) });
 });
 router.put('/accounts/miso/:brandId', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
@@ -2386,14 +2380,8 @@ router.put('/accounts/miso/:brandId', async (req, res) => {
   const loginId = typeof req.body?.loginId === 'string' ? req.body.loginId.trim().slice(0, 120) : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
   const clear = req.body?.clear === true;
-  const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 30) : '';
-  const birth = typeof req.body?.birth === 'string' ? req.body.birth.replace(/\D/g, '').slice(0, 8) : '';
-  if (birth && birth.length !== 6 && birth.length !== 8) {
-    res.status(400).json({ error: '생년월일은 6자리(예: 860101) 또는 8자리(예: 19860101)로 넣어 주세요.' });
-    return;
-  }
-  // 비밀번호를 넣을 때는 내 청소비서 비밀번호로 한 번 더 확인한다(미소는 전화번호만 — 문자 인증)
-  if (password) {
+  // 비밀번호를 넣거나 지울 때는 내 청소비서 비밀번호로 한 번 더 확인한다
+  if (password || clear) {
     const ok = await requireTelecrmActorPassword(res, user.userId, tenantId, req.body?.actorPassword);
     if (!ok) return;
   }
@@ -2405,14 +2393,7 @@ router.put('/accounts/miso/:brandId', async (req, res) => {
     if (clear) delete all[brandId];
     else {
       const old = all[brandId];
-      all[brandId] = {
-        loginId: loginId || old?.loginId || '',
-        passwordEnc: password ? encryptTenantSecret(password) : (old?.passwordEnc ?? ''),
-        nameEnc: name ? encryptTenantSecret(name) : (old?.nameEnc ?? ''),
-        birthEnc: birth ? encryptTenantSecret(birth) : (old?.birthEnc ?? ''),
-        setAt: new Date().toISOString(),
-        setBy: (me?.name ?? '').slice(0, 60),
-      };
+      all[brandId] = { loginId: loginId || old?.loginId || '', passwordEnc: password ? encryptTenantSecret(password) : (old?.passwordEnc ?? ''), setAt: new Date().toISOString(), setBy: (me?.name ?? '').slice(0, 60) };
     }
     await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...cfg, [MISO_ACCOUNTS_KEY]: all } as Prisma.InputJsonValue } });
   });
@@ -2420,39 +2401,11 @@ router.put('/accounts/miso/:brandId', async (req, res) => {
 });
 
 /**
- * 미소 로그인(문자 인증) 도우미 — 미소는 전화번호를 넣으면 문자로 인증번호가 온다.
- * 봇 컴퓨터(미소 창)가 로그인이 풀린 걸 알리면 → 관제에서 「인증번호 받기」 → 봇 컴퓨터가 저장한 번호를 넣고 「다음」
- * → 사람이 받은 인증번호만 관제에 넣으면 → 봇 컴퓨터가 미소 창에 넣는다.
- * 인증번호는 서버 메모리에만 5분 두고, 봇 컴퓨터가 가져가면 바로 지운다(저장·기록 안 함).
+ * 미소 로그인 상태 — 미소는 본인 인증(통신사·주민번호 앞자리·이름 → 문자)으로 로그인해서 사람이 직접 한다.
+ * 봇 컴퓨터가 풀림/됨을 알리면 관제 위에 「미소 로그인이 풀렸어요」 띠만 띄운다(서버 메모리, 저장 안 함).
  */
-type MisoLoginStage = 'ok' | 'out' | 'want' | 'sending' | 'sent' | 'code' | 'checking' | 'fail';
-type MisoLogin = { stage: MisoLoginStage; brandId: string; at: number; msg: string; by: string; code: string; codeAt: number };
+type MisoLogin = { stage: 'ok' | 'out'; brandId: string; at: number };
 const misoLogins = new Map<string, MisoLogin>();
-const MISO_CODE_TTL_MS = 5 * 60_000;
-function misoLoginOf(tenantId: string): MisoLogin {
-  const cur = misoLogins.get(tenantId);
-  if (cur && cur.code && Date.now() - cur.codeAt > MISO_CODE_TTL_MS) {
-    cur.code = '';
-    if (cur.stage === 'code') cur.stage = 'sent';
-  }
-  return cur ?? { stage: 'ok', brandId: '', at: 0, msg: '', by: '', code: '', codeAt: 0 };
-}
-function maskPhone(p: string): string {
-  const d = p.replace(/\D/g, '');
-  return d.length >= 8 ? `${d.slice(0, 3)}-****-${d.slice(-4)}` : d ? '****' : '';
-}
-async function misoPhoneFor(tenantId: string, brandId: string): Promise<string> {
-  return (await misoIdentityFor(tenantId, brandId)).phone;
-}
-async function misoIdentityFor(tenantId: string, brandId: string): Promise<{ phone: string; name: string; birth: string }> {
-  const a = (await loadMisoAccounts(tenantId))[brandId];
-  return {
-    phone: (a?.loginId ?? '').replace(/\D/g, ''),
-    name: a?.nameEnc ? decryptTenantSecret(a.nameEnc) ?? '' : '',
-    birth: a?.birthEnc ? decryptTenantSecret(a.birthEnc) ?? '' : '',
-  };
-}
-/** 관제·수집 설정 화면이 본다 — 인증번호 값은 내보내지 않는다 */
 router.get('/miso-login', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
@@ -2460,48 +2413,9 @@ router.get('/miso-login', async (req, res) => {
     res.status(403).json({ error: '볼 수 없어요.' });
     return;
   }
-  const s = misoLoginOf(tenantId);
-  const phone = s.brandId ? await misoPhoneFor(tenantId, s.brandId) : '';
-  res.json({ stage: s.stage, brandId: s.brandId, at: s.at ? new Date(s.at).toISOString() : null, msg: s.msg, by: s.by, phone: maskPhone(phone), hasPhone: Boolean(phone) });
+  const s = misoLogins.get(tenantId) ?? { stage: 'ok', brandId: '', at: 0 };
+  res.json({ stage: s.stage, brandId: s.brandId, at: s.at ? new Date(s.at).toISOString() : null });
 });
-/** 사람이 누른다: 인증번호 받기(want) · 인증번호 넣기(code) */
-router.post('/miso-login', async (req, res) => {
-  const tenantId = requireTelecrmTenant(req, res);
-  if (!tenantId) return;
-  const me = userOf(req);
-  if (!(await canWorkRoom(me))) {
-    res.status(403).json({ error: '할 수 없어요.' });
-    return;
-  }
-  const s = misoLoginOf(tenantId);
-  if (s.stage === 'ok') {
-    res.status(409).json({ error: '미소 창이 이미 로그인돼 있어요.' });
-    return;
-  }
-  const user = await prisma.user.findFirst({ where: { id: me.userId, tenantId }, select: { name: true } });
-  const who = (user?.name ?? '').slice(0, 30);
-  if (req.body?.action === 'want') {
-    if (!(await misoPhoneFor(tenantId, s.brandId))) {
-      res.status(400).json({ error: '미소 로그인 전화번호가 저장돼 있지 않아요. 수집 설정 → 브랜드별 계정에서 넣어 주세요.' });
-      return;
-    }
-    misoLogins.set(tenantId, { ...s, stage: 'want', at: Date.now(), msg: '봇 컴퓨터가 인증번호를 요청하는 중…', by: who, code: '', codeAt: 0 });
-    res.json({ ok: true });
-    return;
-  }
-  if (req.body?.action === 'code') {
-    const code = String(req.body?.code ?? '').replace(/\D/g, '').slice(0, 8);
-    if (code.length < 4) {
-      res.status(400).json({ error: '인증번호 숫자를 넣어 주세요.' });
-      return;
-    }
-    misoLogins.set(tenantId, { ...s, stage: 'code', at: Date.now(), msg: '봇 컴퓨터가 인증번호를 넣는 중…', by: who, code, codeAt: Date.now() });
-    res.json({ ok: true });
-    return;
-  }
-  res.status(400).json({ error: '모르는 요청이에요.' });
-});
-/** 봇 컴퓨터가 부른다 — 로그인 상태를 알리고, 할 일(번호 넣기·인증번호 넣기)을 받아 간다 */
 router.post('/miso-login/runner', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
@@ -2510,34 +2424,10 @@ router.post('/miso-login/runner', async (req, res) => {
     return;
   }
   const brandId = typeof req.body?.brandId === 'string' ? req.body.brandId.trim().slice(0, 60) : '';
-  const report = String(req.body?.report ?? '');
-  const msg = typeof req.body?.msg === 'string' ? req.body.msg.trim().slice(0, 200) : '';
-  const s = misoLoginOf(tenantId);
-  const now = Date.now();
-  if (report === 'in') {
-    misoLogins.set(tenantId, { stage: 'ok', brandId, at: now, msg: '', by: '', code: '', codeAt: 0 });
-    res.json({ do: null });
-    return;
-  }
-  // 로그인이 풀려 있다
-  let next: MisoLogin = { ...s, brandId: brandId || s.brandId };
-  if (s.stage === 'ok') next = { ...next, stage: 'out', at: now, msg: '미소 창 로그인이 풀렸어요.' };
-  if (report === 'sent') next = { ...next, stage: 'sent', at: now, msg: msg || '인증번호를 보냈어요. 휴대폰 문자를 확인해 주세요.' };
-  if (report === 'fail') next = { ...next, stage: 'fail', at: now, msg: msg || '미소 창에서 진행하지 못했어요.', code: '' };
-  let job: { action: 'phone'; phone: string; name: string; birth: string } | { action: 'code'; code: string } | null = null;
-  if (next.stage === 'want' && !report) {
-    const who = await misoIdentityFor(tenantId, next.brandId);
-    const phone = who.phone;
-    if (phone) {
-      job = { action: 'phone', ...who };
-      next = { ...next, stage: 'sending', msg: '봇 컴퓨터가 미소 창에 이름·생년월일·전화번호를 넣는 중…' };
-    } else next = { ...next, stage: 'fail', msg: '저장된 미소 로그인 전화번호가 없어요.' };
-  } else if (next.stage === 'code' && next.code && !report) {
-    job = { action: 'code', code: next.code };
-    next = { ...next, stage: 'checking', code: '', codeAt: 0, msg: '봇 컴퓨터가 인증번호를 넣는 중…' };
-  }
-  misoLogins.set(tenantId, next);
-  res.json({ do: job });
+  const out = req.body?.report === 'out';
+  const cur = misoLogins.get(tenantId);
+  misoLogins.set(tenantId, { stage: out ? 'out' : 'ok', brandId, at: out && cur?.stage === 'out' ? cur.at : Date.now() });
+  res.json({ ok: true });
 });
 
 /** 텔레그램 알림 — 관리자만. 상태 보기·연결 코드 받기·시험 알림·연결 끊기 */
