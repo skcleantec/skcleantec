@@ -13,7 +13,7 @@ import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
-import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
+import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
@@ -1213,7 +1213,14 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     : `${system}\n\n## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
   const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest + crmNote + paybackNote, brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
-  const { text, handoffReason, forms, order, end } = out;
+  const { forms, order, end } = out;
+  let { text, handoffReason } = out;
+  // 리뷰 페이백을 물었는데 이 고객의 링크가 없으면 — 「확인해서 보내 드릴게요」를 보내고 사람에게 넘긴다(링크가 나갈 때까지 텔레그램 알림)
+  const paybackAsk = !paybackUrl && !args.nudgeHours && /페이백|리뷰\s*(이벤트|적립|환급)/.test(customerMessage);
+  if (paybackAsk && text) {
+    if (!(/링크/.test(text) && /보내/.test(text))) text = `${text.trim()}\n리뷰 페이백 신청 링크는 확인해서 바로 보내 드릴게요.`;
+    handoffReason = PAYBACK_NO_LINK_REASON;
+  }
   // 페이백 링크가 나가는 답은 「쉬운 질문만」 단계에서도 사람이 한 번 본다(같은 이름의 다른 고객일 수 있어서)
   const note = [out.note, paybackUrl && text.includes(paybackUrl) ? '리뷰 페이백 링크 포함 — 맞는 고객인지 확인' : null].filter(Boolean).join(' · ') || null;
   if (!text && !forms.length) return { error: '답을 쓰지 못했어요 — 빈 답' };
@@ -1224,7 +1231,9 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 자동 상담 — 근무 단계가 「자동」이면 사람 확인 없이 바로 보낸다. 사람에게 넘기는 답·발주서가 걸린 답은 늘 사람이 본다.
   // 「쉬운 질문만」 단계는 입금 확인·서식이 붙지 않은 답만 자동으로 보낸다. 사람이 「초안 다시 쓰기」를 누른 것은 늘 확인을 받는다.
   const stageNow = args.force ? null : aiChatbotActiveStage(settings, brandId);
-  const autoSend = !quiet && Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours));
+  // 페이백 안내는 근무 단계와 상관없이 바로 보낸다(사람이 맡은 방·초안 다시 쓰기는 빼고). 길게 다른 이야기까지 쓴 답은 사람이 본다.
+  const paybackAck = paybackAsk && Boolean(text) && text.length <= 200 && !order && !forms.length && !args.human && !args.force;
+  const autoSend = paybackAck || (!quiet && Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours)));
   // 사람 속도 — 설정한 시간만큼 기다렸다가 나간다(보낼 글 목록에 그 시각부터 보인다)
   const waitSec = brand.replyDelayMinSec + Math.random() * Math.max(0, brand.replyDelayMaxSec - brand.replyDelayMinSec);
   try {
@@ -1252,7 +1261,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     });
     if (autoSend) setTimeout(() => notifyBot(tenantId, 'outbox'), waitSec * 1000 + 300);
     // 사람에게 넘긴 방은 텔레그램으로 알린다(브랜드 설정 「사람에게 넘길 때」)
-    if (handoffReason && brand.notify.onHandoff && !quiet) {
+    if (handoffReason && brand.notify.onHandoff && (!quiet || (paybackAsk && !args.human))) {
       void telegramHandoff({ id: (item as { id: string }).id, tenantId, operatingCompanyId: brandId, channel, chatId, customerLabel: rawName || '고객', customerMessage: args.nudgeHours ? `(고객 답 없음 ${args.nudgeHours}시간)` : customerMessage, draftText: text, handoffReason });
     }
     // 고객이 말을 이어서 새 초안이 나오면, 앞의 말만 보고 쓴 확인 대기 초안은 거둔다(방마다 확인할 초안은 하나만)

@@ -1,4 +1,5 @@
 import { startBarobillBalanceWatch } from './modules/alimtalk/barobillBalanceWatch.js';
+import { startAiChatbotPaybackWatch } from './modules/ai-chatbot/aiChatbotTelegram.js';
 import http from 'node:http';
 import './env.js';
 import { config } from './config/index.js';
@@ -142,6 +143,7 @@ async function bootstrap() {
   startAlimtalkBrandChannelSync();
   /** 바로빌 충전금 — 30분마다 잔액 확인, 1만원 이하면 하루 한 번 충전 요청 메일(운영 서버만) */
   startBarobillBalanceWatch();
+  startAiChatbotPaybackWatch();
 
   /** 완료 검수본 보관 만료 — INSPECTION_RETENTION_CRON_ENABLED=true 시 24h마다 1회 */
   const retentionOpts = parseInspectionRetentionOptionsFromEnv();
