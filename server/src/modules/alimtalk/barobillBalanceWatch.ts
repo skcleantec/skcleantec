@@ -3,7 +3,8 @@ import { notifyAlimtalkOpsOnceToday } from './alimtalkBarobillOpsMail.js';
 
 /**
  * 바로빌 충전금 지켜보기 — 바로빌은 잔액을 알려 주는 웹훅이 없어 30분마다 직접 잔액을 묻는다.
- * 파트너(개발사) 충전금이나 회원사 잔액이 기준(기본 1만원) 이하로 내려가면 운영 알림 메일 주소로
+ * 파트너(개발사, Developers 「결제하기」) 충전금이 기준(기본 1만원) 이하로 내려가면 운영 알림 메일 주소로
+ * (회원사 잔액은 참고로만 적는다 — 메일을 보내는 기준은 파트너 충전금)
  * 「충전 요청」 메일을 보낸다. 같은 날 같은 종류는 한 통만(충전하기 전까지 하루 한 번).
  * 운영 서버에서만 돈다(스테이징 메일 중복 방지). BAROBILL_BALANCE_WATCH=on/off 로 강제할 수 있다.
  */
@@ -44,20 +45,6 @@ export async function checkBarobillBalanceOnce(): Promise<{ partner: number | nu
       ]
         .filter((l, i, a) => l || a[i - 1])
         .join('\n'),
-    );
-  }
-  if (member != null && member <= limit) {
-    await notifyAlimtalkOpsOnceToday(
-      'barobill-balance-member',
-      `[청소비서] 바로빌 충전 요청 — 회원사 잔액 ${won(member)} 남음`,
-      [
-        `바로빌 회원사(서비스브릿지) 잔액이 ${won(member)} 남았어요. (알림 기준 ${won(limit)} 이하)`,
-        '알림톡이 실패해 대체문자로 넘어갈 때 이 잔액에서 빠져요.',
-        '',
-        '할 일: 바로빌 회원사 계정에 로그인해 충전해 주세요.',
-        '',
-        '충전하기 전까지 하루 한 번 이 메일이 와요.',
-      ].join('\n'),
     );
   }
   return { partner, member };
