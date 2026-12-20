@@ -94,6 +94,7 @@ import { LineMdIcon } from '../../components/ui/LineMdIcon';
 import { setScheduleDetailInquiryIdForOrderFab } from '../../utils/adminScheduleOrderFab';
 import { ProfessionalOptionDots } from '../../components/admin/ProfessionalOptionDots';
 import { PropertyTypeSticker } from '../../components/ui/PropertyTypeSticker';
+import { CardPaymentDoneMark, inquiryHasApprovedCardPayment } from '../../components/card-payment/CardPaymentDoneMark';
 import { scheduleListOneRoomPhrase } from '../../components/admin/inquiry-edit/oneTwoRoomKind';
 import { useSkCleantecOpsUi } from '../../hooks/useSkCleantecOpsUi';
 import { SkCleantecScheduleOneRoomIndicator } from '../../components/admin/SkCleantecScheduleOneRoomIndicator';
@@ -587,6 +588,7 @@ function ScheduleDayListItem({
                     💰
                   </span>
                 ) : null}
+                <CardPaymentDoneMark paid={inquiryHasApprovedCardPayment(item)} />
                 <PropertyTypeSticker
                   propertyType={item.propertyType}
                   isOneRoom={isOneRoomItem}

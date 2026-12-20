@@ -1,5 +1,6 @@
 import { assignmentTeamLeaderSelect } from '../inquiries/assignmentTeamLeaderSelect.js';
 import { orderFormTemplateListSelect } from '../inquiries/inquiryDetailInclude.js';
+import { approvedCardPaymentFlag } from '../card-payment/cardPaymentInquiryFlag.js';
 
 /**
  * 스케줄 월/주 목록용 select.
@@ -104,4 +105,6 @@ export const scheduleListSelectLite = {
     select: { id: true },
     take: 1,
   },
+  // 카드결제 승인 여부 — 일정 목록 카드에 카드 아이콘
+  ...approvedCardPaymentFlag,
 } as const;
