@@ -70,12 +70,14 @@ export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | 
   if (!crm) return null;
   const href = crm.kind === 'inquiry' ? `/admin/inquiries?openInquiry=${encodeURIComponent(crm.id)}` : `/admin/crm?panel=followup&followupId=${encodeURIComponent(crm.id)}`;
   const where = crm.kind === 'inquiry' ? '서비스접수' : '부재·보류';
-  const tone = crm.weak
+  const tone = crm.ambiguous
+    ? 'bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-400'
+    : crm.weak
     ? 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-dashed ring-slate-400'
     : crm.kind === 'inquiry'
       ? 'bg-emerald-100 text-emerald-900'
       : 'bg-sky-100 text-sky-900';
-  const text = crm.weak ? `비슷한 고객 · ${where} ${crm.label}` : `${crm.kind === 'inquiry' ? '' : '부재보류 · '}${crm.label}${crm.date ? ` ${crm.date.slice(5).replace('-', '/')}` : ''}`;
+  const text = crm.ambiguous ? `⚠ ${where} ${crm.label} · 확인 필요` : crm.weak ? `비슷한 고객 · ${where} ${crm.label}` : `${crm.kind === 'inquiry' ? '' : '부재보류 · '}${crm.label}${crm.date ? ` ${crm.date.slice(5).replace('-', '/')}` : ''}`;
   // 카드(단추) 안에도 들어가므로 링크 대신 눌리는 글자로 — 누르면 카드가 열리지 않고 접수 화면이 새 탭으로 열린다
   const open = (e: { stopPropagation: () => void; preventDefault: () => void }) => {
     e.stopPropagation();
@@ -88,7 +90,7 @@ export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | 
       tabIndex={0}
       onClick={open}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && open(e)}
-      title={crm.weak ? `이름은 같지만 지역이 달라요 — ${where}에서 확인해 보세요` : `${where}에서 찾은 같은 고객 — 눌러서 열기`}
+      title={crm.ambiguous ? `이름이 같은 다른 고객이 ${crm.ambiguous}명 있어요 — 봇은 이 기록을 쓰지 않아요. ${where}에서 누구인지 확인해 보세요` : crm.weak ? `이름은 같지만 지역이 달라요 — ${where}에서 확인해 보세요` : `${where}에서 찾은 같은 고객 — 눌러서 열기`}
       className={`inline-flex shrink-0 cursor-pointer items-center rounded-lg px-1.5 py-0.5 font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${size === 'xs' ? 'text-fluid-2xs' : 'text-fluid-xs'} ${tone}`}
     >
       {text}

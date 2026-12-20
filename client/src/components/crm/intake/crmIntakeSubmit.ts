@@ -422,6 +422,11 @@ export async function submitCrmIntake(
     return { kind: 'inquiry', inquiryId: created.id, status: 'RECEIVED', ...submitMeta(values) };
   }
 
+  // 「예약금 대기·입금 완료」는 발주서를 내는 과정에서 생기는 상태 — CRM에서 이어 갈 접수 없이 새로 만들지 않는다
+  // (예전 고객 기록을 불러와 그대로 저장하면 오늘 날짜의 「입금완료」 접수가 새로 생기던 문제)
+  if (values.kind === 'deposit' || values.kind === 'reserved') throw new Error(
+    `불러온 기록이 「${values.kind === 'deposit' ? '예약금 대기' : '입금 완료'}」 상태인데 이어서 처리할 접수가 없어요. 예전 고객 기록일 수 있어요. 지금 상담 중이면 처리 구분(부재·보류·요청 등)을 골라 저장해 주세요.`,
+  );
   const inqSt = values.kind === 'deposit' ? 'DEPOSIT_PENDING' : 'DEPOSIT_COMPLETED';
   const created = (await createInquiry(token, {
     customerName: n,

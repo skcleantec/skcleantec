@@ -5,6 +5,9 @@ import { getToken } from '../../../stores/auth';
 import { CrmDateAvailabilityHint } from './CrmDateAvailabilityHint';
 import { ORDER_FOLLOWUP_STATUS_LABEL } from '../../../constants/orderFollowupStatus';
 import { INQUIRY_STATUS_LABELS } from '../../inquiries/inquiriesUiParts';
+import { confirmDialog } from '../../ui/Toast';
+import { findSameNameOtherInquiries } from './crmSameNameCheck';
+import { isCrmIntakeContinuableInquiryStatus } from './crmIntakeSubmit';
 import type { TelecrmConsultationQuotePayload } from '@shared/telecrmConsultationQuote';
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
 import {
@@ -507,6 +510,35 @@ export function CrmIntakeForm({
         }
       }
       targetFollowupId = targetFollowupId ?? null;
+      // 새 접수를 만들 때 — 이름이 같은 다른 고객(전화번호가 다른 사람)이 있으면 같은 사람인지 먼저 묻는다
+      const continuing = Boolean(existingInquiry?.id) && isCrmIntakeContinuableInquiryStatus(existingInquiry?.status);
+      if (kind === 'received' && !continuing && customerName.trim().length >= 2) {
+        const stored = resolveCrmStoredPhones(contactPhone, safePhone);
+        const others = await findSameNameOtherInquiries(token, {
+          name: customerName.trim(),
+          nickname: nickname.trim(),
+          phones: [stored.customerPhone, stored.customerPhone2 ?? ''],
+          operatingCompanyId,
+        }).catch(() => []);
+        if (others.length) {
+          const ok = await confirmDialog({
+            title: `이름이 같은 다른 고객이 ${others.length}명 있어요`,
+            body: (
+              <div className="space-y-1">
+                <p>전화번호가 달라서 다른 사람으로 보여요. 같은 사람이면 그 접수에서 이어서 처리해 주세요.</p>
+                <ul className="list-disc pl-4">
+                  {others.slice(0, 4).map((o) => (
+                    <li key={o.id}>{o.line}</li>
+                  ))}
+                </ul>
+              </div>
+            ),
+            confirmLabel: '다른 사람 — 새로 저장',
+            cancelLabel: '저장 안 함',
+          });
+          if (!ok) return;
+        }
+      }
       const result = await submitCrmIntake(
         token,
         {
