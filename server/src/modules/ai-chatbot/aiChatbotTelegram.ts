@@ -142,13 +142,21 @@ const controlUrl = () => {
 type HandoffDraft = { id: string; tenantId: string; operatingCompanyId: string | null; channel: string; chatId: string; customerLabel: string; customerMessage: string; draftText: string; handoffReason: string | null };
 const reminded = new Map<string, { at: number; n: number }>();
 
+/** 리뷰 페이백 링크를 못 찾은 방 — 봇이 「확인해서 보내 드릴게요」를 보내고, 링크가 나갈 때까지 계속 알린다 */
+export const PAYBACK_NO_LINK_REASON = '리뷰 페이백 링크 없음 — 고객 접수에서 페이백 신청 링크를 찾아 보내 주세요';
+const PAYBACK_DONE_TAG = '[페이백 처리끝]';
+const isPaybackDraft = (d: { handoffReason: string | null }) => Boolean(d.handoffReason?.startsWith('리뷰 페이백 링크 없음'));
+
 /** 봇이 사람에게 넘긴 방 — 고객 이름·브랜드·고객 번호·물어본 내용. again: 아직 답이 안 나간 방 다시 알림 */
 export async function telegramHandoff(d: HandoffDraft, again = 0): Promise<void> {
   if (!token()) return;
   const to = await roomFor(d.tenantId, d.operatingCompanyId);
   if (!to) return;
   const oc = d.operatingCompanyId ? await prisma.operatingCompany.findFirst({ where: { id: d.operatingCompanyId, tenantId: d.tenantId }, select: { name: true } }).catch(() => null) : null;
-  const head = again ? `⏰ 아직 답이 안 나갔어요 (${again}번째 알림)` : '🙋 사람 확인이 필요해요';
+  const pay = isPaybackDraft(d);
+  const head = pay
+    ? again ? `⏰ 리뷰 페이백 링크가 아직 안 나갔어요 (${again}번째 알림)` : '🎁 리뷰 페이백 링크를 보내 주세요'
+    : again ? `⏰ 아직 답이 안 나갔어요 (${again}번째 알림)` : '🙋 사람 확인이 필요해요';
   const lines = [
     head,
     `브랜드: ${oc?.name ?? '—'} · ${CHANNEL_KO[d.channel] ?? d.channel}`,
@@ -157,13 +165,16 @@ export async function telegramHandoff(d: HandoffDraft, again = 0): Promise<void>
     '',
     '고객이 물어본 내용:',
     cut(d.customerMessage, 900),
-    ...(d.draftText.trim() ? ['', '봇이 써 둔 초안:', cut(d.draftText, 1200)] : []),
+    ...(d.draftText.trim() ? ['', pay ? '봇이 고객에게 보낸 말:' : '봇이 써 둔 초안:', cut(d.draftText, 1200)] : []),
+    ...(pay ? ['', '링크를 보내면 알림이 멈춰요. 직접 보냈으면 「링크 보냈어요」를 눌러 주세요.'] : []),
     '',
     '↩️ 이 알림에 「답장」으로 글을 쓰면 그 글이 고객에게 나가요.',
     tagOf('d', d.id),
   ];
   const url = controlUrl();
-  const row: Button[] = [...(d.draftText.trim() ? [{ text: '✅ 초안 그대로 보내기', callback_data: `s:${d.id}` }] : []), { text: '🗑 버리기', callback_data: `x:${d.id}` }];
+  const row: Button[] = pay
+    ? [{ text: '✅ 링크 보냈어요 (알림 끄기)', callback_data: `p:${d.id}` }]
+    : [...(d.draftText.trim() ? [{ text: '✅ 초안 그대로 보내기', callback_data: `s:${d.id}` }] : []), { text: '🗑 버리기', callback_data: `x:${d.id}` }];
   await telegramSend(lines.join('\n'), [row, ...(url ? [[{ text: '관제 열기', url }]] : [])], to);
   reminded.set(d.id, { at: Date.now(), n: again });
 }
@@ -172,7 +183,7 @@ export async function telegramHandoff(d: HandoffDraft, again = 0): Promise<void>
 export async function telegramRemindHandoffs(tenantId: string): Promise<number> {
   if (!token() || !(await allRooms(tenantId)).length) return 0;
   const list = await prisma.aiChatbotDraft.findMany({
-    where: { tenantId, status: 'PENDING', handoffReason: { not: null }, createdAt: { lt: new Date(Date.now() - 15 * 60_000), gt: new Date(Date.now() - 6 * 3600_000) } },
+    where: { tenantId, status: 'PENDING', handoffReason: { not: null }, NOT: { handoffReason: { startsWith: '리뷰 페이백 링크 없음' } }, createdAt: { lt: new Date(Date.now() - 15 * 60_000), gt: new Date(Date.now() - 6 * 3600_000) } },
     orderBy: { createdAt: 'asc' },
     take: 20,
     select: { id: true, tenantId: true, operatingCompanyId: true, channel: true, chatId: true, customerLabel: true, customerMessage: true, draftText: true, handoffReason: true },
@@ -186,6 +197,41 @@ export async function telegramRemindHandoffs(tenantId: string): Promise<number> 
     sent += 1;
   }
   return sent;
+}
+
+/** 리뷰 페이백 링크 — 고객에게 링크가 나갈 때까지(또는 「링크 보냈어요」를 누를 때까지) 30분마다 알린다. 밤(22시~8시)에는 쉰다. 3일 지나면 그만 */
+async function remindPaybacks(): Promise<void> {
+  if (!token()) return;
+  const h = new Date(Date.now() + 9 * 3600_000).getUTCHours();
+  if (h < 8 || h >= 22) return;
+  const list = await prisma.aiChatbotDraft.findMany({
+    where: { handoffReason: { startsWith: '리뷰 페이백 링크 없음' }, status: { not: 'DISMISSED' }, createdAt: { gt: new Date(Date.now() - 3 * 24 * 3600_000) } },
+    orderBy: { createdAt: 'asc' },
+    take: 50,
+    select: { id: true, tenantId: true, operatingCompanyId: true, channel: true, chatId: true, customerLabel: true, customerMessage: true, draftText: true, handoffReason: true, note: true, createdAt: true },
+  });
+  for (const d of list) {
+    if (d.note?.includes(PAYBACK_DONE_TAG)) continue;
+    // 링크가 나갔는지 — 그 뒤에 우리가 보낸 글(봇·사람·텔레그램)이나 방 대화에 페이백 주소가 있으면 끝
+    const [later, room] = await Promise.all([
+      prisma.aiChatbotDraft.count({ where: { tenantId: d.tenantId, channel: d.channel, chatId: d.chatId, createdAt: { gt: d.createdAt }, status: { in: ['APPROVED', 'SENT'] }, OR: [{ finalText: { contains: 'review-payback' } }, { draftText: { contains: 'review-payback' } }] } }),
+      prisma.aiChatbotRoom.findFirst({ where: { tenantId: d.tenantId, channel: d.channel, chatId: d.chatId }, select: { messages: true, endedAt: true } }),
+    ]);
+    const talk = Array.isArray(room?.messages) ? (room!.messages as { from?: string; text?: string }[]) : [];
+    if (later > 0 || talk.some((m) => m?.from !== 'c' && typeof m?.text === 'string' && m.text.includes('review-payback'))) {
+      await prisma.aiChatbotDraft.update({ where: { id: d.id }, data: { note: [d.note, PAYBACK_DONE_TAG].filter(Boolean).join(' · ') } }).catch(() => null);
+      continue;
+    }
+    const r = reminded.get(d.id) ?? { at: 0, n: 0 };
+    if (Date.now() - r.at < 30 * 60_000) continue;
+    await telegramHandoff(d, r.n + 1);
+  }
+}
+let paybackTimer: ReturnType<typeof setInterval> | null = null;
+export function startAiChatbotPaybackWatch(): void {
+  if (paybackTimer) return;
+  setTimeout(() => void remindPaybacks().catch(() => null), 90_000);
+  paybackTimer = setInterval(() => void remindPaybacks().catch(() => null), 5 * 60_000);
 }
 
 /** 봇이 멈춤 — 로그인 풀림·창을 못 염 */
@@ -269,9 +315,15 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
     }
     const cq = u.callback_query;
     if (cq?.data) {
-      const m = /^([sx]):([0-9a-f-]{36})$/.exec(cq.data);
+      const m = /^([sxp]):([0-9a-f-]{36})$/.exec(cq.data);
       let note = '처리하지 못했어요.';
-      if (m) {
+      if (m && m[1] === 'p') {
+        const d = await prisma.aiChatbotDraft.findUnique({ where: { id: m[2] }, select: { id: true, tenantId: true, note: true, customerLabel: true } });
+        if (d && (await isTenantRoom(d.tenantId, from))) {
+          if (!d.note?.includes(PAYBACK_DONE_TAG)) await prisma.aiChatbotDraft.update({ where: { id: d.id }, data: { note: [d.note, PAYBACK_DONE_TAG].filter(Boolean).join(' · ') } });
+          note = `✅ ${d.customerLabel} 님 페이백 알림을 껐어요`;
+        }
+      } else if (m) {
         const d = await prisma.aiChatbotDraft.findUnique({ where: { id: m[2] }, select: { id: true, tenantId: true, draftText: true, customerLabel: true } });
         // 그 업체가 연결한 방에서 누른 것만 받는다
         if (d && (await isTenantRoom(d.tenantId, from))) {
