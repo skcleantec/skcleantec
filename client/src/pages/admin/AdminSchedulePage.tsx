@@ -1,3 +1,4 @@
+import { ScheduleSlotLeaderBoard } from '../../components/admin/ScheduleSlotLeaderBoard';
 import { useRememberedState } from '../../hooks/useRememberedState';
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from 'react';
 import { useStaffAppScrollPreserve } from '../../hooks/useStaffAppScrollPreserve';
@@ -838,40 +839,6 @@ function MobileCollapsePanel({
 function isTodayYmd(year: number, month: number, day: number): boolean {
   const t = new Date();
   return t.getFullYear() === year && t.getMonth() + 1 === month && t.getDate() === day;
-}
-
-function formatSlotPersonNames(names: string[] | undefined): string {
-  return (names ?? []).length > 0 ? (names ?? []).join(', ') : '—';
-}
-
-function SlotPersonNameBlock({
-  label,
-  names,
-  hint,
-  emphasis,
-}: {
-  label: string;
-  names: string[] | undefined;
-  hint?: string;
-  emphasis?: boolean;
-}) {
-  const list = names ?? [];
-  return (
-    <div>
-      <div className="text-fluid-2xs sm:text-fluid-xs text-slate-500">
-        {label}{' '}
-        <span className="tabular-nums">({list.length}명)</span>
-        {hint ? <span className="text-slate-400"> · {hint}</span> : null}
-      </div>
-      <p
-        className={`mt-0.5 text-fluid-2xs sm:text-fluid-xs font-normal leading-snug break-words ${
-          emphasis ? 'text-blue-700' : 'text-slate-800'
-        }`}
-      >
-        {formatSlotPersonNames(list)}
-      </p>
-    </div>
-  );
 }
 
 function isFullDayClosure(s: ScheduleStatsByDate | undefined): boolean {
@@ -2757,49 +2724,12 @@ export function AdminSchedulePage() {
                         </div>
                       );
                     })()}
-                    <div className="space-y-2 border-t border-slate-200/90 pt-2">
-                      <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-2">
-                        <div className="text-fluid-2xs sm:text-fluid-xs font-semibold text-slate-800">팀장</div>
-                        <SlotPersonNameBlock
-                          label="오전 근무 가능"
-                          names={stats[selectedDate].morningWorkingNames}
-                        />
-                        <SlotPersonNameBlock
-                          label="오전 추가 배정 가능"
-                          names={stats[selectedDate].availableMorningNames}
-                          hint="이미 오전 일정에 배정된 팀장은 제외"
-                          emphasis
-                        />
-                        <SlotPersonNameBlock
-                          label="오후 근무 가능"
-                          names={stats[selectedDate].afternoonWorkingNames}
-                        />
-                        <SlotPersonNameBlock
-                          label="오후 추가 배정 가능"
-                          names={stats[selectedDate].availableAfternoonNames}
-                          hint="이미 오후 일정에 배정된 팀장은 제외"
-                          emphasis
-                        />
-                      </div>
-                      <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-2">
-                        <div className="text-fluid-2xs sm:text-fluid-xs font-semibold text-slate-800">팀원</div>
-                        <SlotPersonNameBlock
-                          label="당일 근무 가능"
-                          names={stats[selectedDate].workingMemberNames}
-                        />
-                        <SlotPersonNameBlock
-                          label="오전 추가 배정 가능"
-                          names={stats[selectedDate].availableMorningMemberNames}
-                          hint="이미 오전 일정에 배정된 팀원은 제외"
-                          emphasis
-                        />
-                        <SlotPersonNameBlock
-                          label="오후 추가 배정 가능"
-                          names={stats[selectedDate].availableAfternoonMemberNames}
-                          hint="이미 오후 일정에 배정된 팀원은 제외"
-                          emphasis
-                        />
-                      </div>
+                    <div className="border-t border-slate-200/90 pt-2">
+                      <ScheduleSlotLeaderBoard
+                        stats={stats[selectedDate]}
+                        items={(byDate[selectedDate] ?? []).filter((i) => i.status !== 'CANCELLED' && i.status !== 'ON_HOLD' && inquiryCountsAsOwnTeamAssignment(i))}
+                        onOpen={(it) => setDetailItem(it)}
+                      />
                     </div>
                   </div>
                 </details>
