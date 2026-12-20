@@ -1138,7 +1138,12 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 미소 방이면 지침의 채널 이름만 바꾼다(규칙·금액·자료는 같다)
   const system = channel === 'miso' ? setup.system.replace('의 숨고 채팅 상담을 돕는', '의 미소 채팅 상담을 돕는') : setup.system;
   // 꺼짐·멈춤·쉬는 시간이면 쓰지 않는다
-  if (!args.force && (!aiChatbotActiveStage(settings, brandId) || !brand.channels[channel])) return { skipped: 'off' };
+  // 채널이 꺼져 있으면 쓰지 않는다. 쉬는 시간(근무 일정 밖)에는 「추천 답」만 써 둔다 — 자동으로 보내지 않고 텔레그램도 울리지 않는다
+  // (마케터가 관제·CRM에서 방을 열면 초안이 바로 보이게). 답 없는 고객에게 여쭙는 초안(nudge)은 쉬는 시간엔 쓰지 않는다.
+  if (!args.force && !brand.channels[channel]) return { skipped: 'off' };
+  const offHours = !args.force && !aiChatbotActiveStage(settings, brandId);
+  if (offHours && args.nudgeHours) return { skipped: 'off' };
+  const quiet = Boolean(args.human) || offHours;
   const nameToHide = (args.customerName ?? '').trim();
   // AI 에게 보내는 대화에서는 연락처(cleanTurns)와 고객 이름을 가린다
   const turns = cleanTurns(args.rawMessages).map((t) => (nameToHide.length >= 2 ? { from: t.from, text: t.text.split(nameToHide).join('○○') } : t));
@@ -1206,7 +1211,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 자동 상담 — 근무 단계가 「자동」이면 사람 확인 없이 바로 보낸다. 사람에게 넘기는 답·발주서가 걸린 답은 늘 사람이 본다.
   // 「쉬운 질문만」 단계는 입금 확인·서식이 붙지 않은 답만 자동으로 보낸다. 사람이 「초안 다시 쓰기」를 누른 것은 늘 확인을 받는다.
   const stageNow = args.force ? null : aiChatbotActiveStage(settings, brandId);
-  const autoSend = !args.human && Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours));
+  const autoSend = !quiet && Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours));
   // 사람 속도 — 설정한 시간만큼 기다렸다가 나간다(보낼 글 목록에 그 시각부터 보인다)
   const waitSec = brand.replyDelayMinSec + Math.random() * Math.max(0, brand.replyDelayMaxSec - brand.replyDelayMinSec);
   try {
@@ -1234,7 +1239,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     });
     if (autoSend) setTimeout(() => notifyBot(tenantId, 'outbox'), waitSec * 1000 + 300);
     // 사람에게 넘긴 방은 텔레그램으로 알린다(브랜드 설정 「사람에게 넘길 때」)
-    if (handoffReason && brand.notify.onHandoff && !args.human) {
+    if (handoffReason && brand.notify.onHandoff && !quiet) {
       void telegramHandoff({ id: (item as { id: string }).id, tenantId, operatingCompanyId: brandId, channel, chatId, customerLabel: rawName || '고객', customerMessage: args.nudgeHours ? `(고객 답 없음 ${args.nudgeHours}시간)` : customerMessage, draftText: text, handoffReason });
     }
     // 고객이 말을 이어서 새 초안이 나오면, 앞의 말만 보고 쓴 확인 대기 초안은 거둔다(방마다 확인할 초안은 하나만)
@@ -2158,6 +2163,8 @@ router.post('/rooms/tick', async (req, res) => {
 router.get('/rooms', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
+  // 관제·CRM이 목록을 볼 때도 초안 없는 방을 미리 채운다(봇 근무 시간 밖이라 한 바퀴가 안 돌 때도)
+  void catchUpDrafts(tenantId).catch(() => 0);
   const rooms = await prisma.aiChatbotRoom.findMany({ where: { tenantId, endedAt: null }, orderBy: { updatedAt: 'desc' }, take: 200 });
   const drafts = await prisma.aiChatbotDraft.findMany({
     where: { tenantId, status: { in: ['PENDING', 'APPROVED'] }, chatId: { in: rooms.map((r) => r.chatId) } },
