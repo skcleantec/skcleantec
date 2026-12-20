@@ -7,18 +7,18 @@
 
 ---
 
-## 현재 상태 (최종 갱신: 2026-12-18)
+## 현재 상태 (최종 갱신: 2026-12-20)
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 78 |
-| **최신 versionName** | `0.9.38-internal` |
+| **최신 versionCode** | 80 |
+| **최신 versionName** | `0.9.40-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
-| **Play 내부 테스트** | **v78 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
+| **Play 내부 테스트** | **v80 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
-| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v78 AAB는 로컬 빌드만** |
-| **sideload (`/telecrm-app`)** | v78 · `0.9.38-internal` · Railway LATEST 78 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
+| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v80 AAB는 로컬 빌드만** |
+| **sideload (`/telecrm-app`)** | v80 · `0.9.40-internal` · Railway LATEST 80 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
 ---
@@ -51,6 +51,21 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v80 · `0.9.40-internal` — 2026-12-20
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.40-internal-80.aab` |
+| **SHA256** | `449146358541c57fa877d93b5ddfffa3ecb4e639ed20f563bd69e03dfe664379` |
+| **mapping** | `dist/telecrm-play-0.9.40-internal-80-mapping.txt` |
+| **sideload APK** | `dist/telecrm-release-0.9.40-internal.apk` · SHA256 `745cc138c123fb4f6ccfd7bea7d5eefe5d90ef6dbd2080f3293237086e9bbfd8` |
+| **Git** | 미소 연동: 채팅 목록에 서비스 희망일 딱지(오토봇 딱지 date 연동) + 확장 0.8.24 |
+| **변경 요약** | 미소 채팅 목록에 서비스 희망일 딱지를 붙이고, 방을 열면 희망일을 올린다. 좁은 창에서 목록이 옆으로 밀리던 것을 맞춤 |
+| **서버/CRM** | 딱지 전달에 희망일(YYYY-MM-DD)을 허용. fallback 80 / `0.9.40-internal` · Railway LATEST 80 · **MIN 35** |
+| **검증** | `bundlePlayRelease`·`assembleSideloadRelease` 성공 · versionCode 80 · R8 minify 유지 · 화면 잠금·Display API 재도입 없음 |
+| **메모** | 화면 잠금·Display API 재도입 없음. Play 업로드는 표마왕. MIN은 35 유지 |
 
 ### v78 · `0.9.38-internal` — 2026-12-18
 

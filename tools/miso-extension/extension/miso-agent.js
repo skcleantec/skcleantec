@@ -529,7 +529,16 @@
     else if (phone) a = { text: '📞', tone: 'phone' };
     let b = null;
     if (c && c.label && !(c.label === '다른업체고용' && st && st.tone === 'hired')) b = { text: c.label, tone: c.tone || 'crm' };
-    return { a, b };
+    return { a, b, d: dateBadge(s && s.date) };
+  }
+  // 희망일 딱지 「📅 12/25」 — 지난 날짜는 연하게(past)
+  function dateBadge(iso) {
+    const m = typeof iso === 'string' && iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const text = `📅 ${Number(m[2])}/${Number(m[3])}`;
+    return { text, tone: iso < today ? 'past' : iso === today ? 'today' : 'date' };
   }
   function applyMarks(el, m) {
     if (!el) return;
@@ -542,6 +551,17 @@
     set('data-cb-at', m.a ? m.a.tone : null);
     set('data-cb-b', m.b ? m.b.text : null);
     set('data-cb-bt', m.b ? m.b.tone : null);
+    // 희망일은 이름표 옆(시각 칸)에 — 이름표의 ::before/::after 는 이미 a·b 가 쓴다
+    const side = el.nextElementSibling;
+    if (side && side.tagName === 'LABEL') {
+      const setS = (k, v) => {
+        if (v == null || v === '') {
+          if (side.hasAttribute(k)) side.removeAttribute(k);
+        } else if (side.getAttribute(k) !== v) side.setAttribute(k, v);
+      };
+      setS('data-cb-d', m.d ? m.d.text : null);
+      setS('data-cb-dt', m.d ? m.d.tone : null);
+    }
   }
   // 방 제목(「○○ 고객님 (번호)」) 글자가 든 칸
   function roomTitleEl() {
@@ -595,6 +615,38 @@
     if (/채팅\s*상담을\s*원하는\s*고객/.test(value)) return false;
     return null;
   }
+  // ── 서비스 희망일 (0.8.24) — 방 「주문 상세 정보」의 날짜 줄(예: 「이사청소 2026년 12월 25일」, 「입주청소 1월 3일 (토)」)을 YYYY-MM-DD 로.
+  //    연도가 없으면 오늘 기준 가장 가까운 미래 날짜. 못 읽으면 null (기존 값을 지우지 않게). 오토봇 미소 프로그램(v58)과 같은 규칙.
+  function dateIso(text) {
+    const t = String(text || '');
+    const m = t.match(/(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일/) || t.match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
+    if (!m) return null;
+    const mo = Number(m[2]);
+    const da = Number(m[3]);
+    let y = m[1] ? Number(m[1]) : null;
+    const valid = (yy) => {
+      const d = new Date(yy, mo - 1, da);
+      return d.getFullYear() === yy && d.getMonth() === mo - 1 && d.getDate() === da ? d : null;
+    };
+    if (y == null) {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      y = now.getFullYear();
+      const d0 = valid(y);
+      if (d0 && d0 < today) y += 1;
+    }
+    if (!valid(y)) return null;
+    return `${y}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+  }
+  function roomServiceDate() {
+    const a = roomArea();
+    const d = a && a.children[1] ? a.children[1].children[0] : null;
+    if (!d || !d.textContent.includes('주문 상세 정보')) return null;
+    const pairs = readDetailPairs(d);
+    const key = Object.keys(pairs).find((k) => /청소|이사|폐기물|탄성|코트/.test(k) && /\d{4}년|\d+월/.test(pairs[k]));
+    return key ? dateIso(pairs[key]) : null;
+  }
+  const dateSent = {};
   // 열린 방에서 읽은 딱지를 이 PC에 기억하고, 오토봇 서버에도 알린다(bg.js 가 보냄 · 같은 내용은 안 보냄)
   function reportRoomMarks(room) {
     if (!room) return;
@@ -617,7 +669,15 @@
     if (seen === true) item.phone = true;
     else if (seen === false) item.phone = false;
     else if (notes[room.customerId] && notes[room.customerId].phone === true) item.phone = true;
-    if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && item.phone !== false) return;
+    // 희망일: 서버 딱지와 다를 때만 함께 보낸다
+    const date = roomServiceDate();
+    const s0 = serverMarks[room.customerId];
+    if (date && date !== (s0 && s0.date) && dateSent[room.customerId] !== date) {
+      item.date = date;
+      dateSent[room.customerId] = date;
+      serverMarks = { ...serverMarks, [room.customerId]: { ...(s0 || { kind: 'date', word: '' }), date } };
+    }
+    if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && item.phone !== false && !item.date) return;
     try {
       chrome.runtime.sendMessage({ kind: 'marks-post', item }, () => void chrome.runtime.lastError);
     } catch (e) {

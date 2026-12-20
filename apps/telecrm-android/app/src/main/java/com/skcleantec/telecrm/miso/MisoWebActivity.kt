@@ -871,13 +871,13 @@ class MisoWebActivity : AppCompatActivity() {
     private fun postMark(item: JSONObject) {
         val token = tokenStore.getToken() ?: return
         val id = item.optString("id").takeIf { Regex("^\\d{5,10}$").matches(it) } ?: return
-        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~"), if (item.has("phone")) item.optBoolean("phone") else "~").joinToString("|")
+        val sig = listOf(item.optBoolean("hired"), item.optBoolean("contract"), item.optString("word", "~"), if (item.has("phone")) item.optBoolean("phone") else "~", item.optString("date", "~")).joinToString("|")
         val clearing = item.has("phone") && !item.optBoolean("phone")
         val cur = marksJson?.optJSONObject(id)
         val serverHasPhone = cur != null && (cur.optBoolean("phone") || cur.optString("kind") == "phone")
         if (sentMarks[id] == sig && !(clearing && serverHasPhone)) return
         if (postingMarks.contains(id)) return
-        val onlyPhone = !item.optBoolean("hired") && !item.optBoolean("contract") && !item.has("word")
+        val onlyPhone = !item.optBoolean("hired") && !item.optBoolean("contract") && !item.has("word") && !item.has("date")
         if (clearing) {
             if (!serverHasPhone) {
                 sentMarks[id] = sig
