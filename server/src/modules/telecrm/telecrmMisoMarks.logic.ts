@@ -13,7 +13,11 @@ export type MisoMarkItem = {
   word?: string;
   /** 번호를 봤으면 true, 없음을 확인했으면 false. 번호 글자는 받지 않는다. */
   phone?: boolean;
+  /** 서비스 희망일 YYYY-MM-DD. 빈 문자열이면 지움, 없으면 그대로 (오토봇 딱지 저장소 규칙) */
+  date?: string;
 };
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type MisoMarksCache = {
   at: number;
@@ -65,6 +69,12 @@ export function parseMisoMarkItems(raw: unknown): { items: MisoMarkItem[] } | { 
         return { error: 'phone 은 true 또는 false 여야 합니다.' };
       }
       next.phone = item.phone;
+    }
+    if ('date' in item) {
+      if (typeof item.date !== 'string' || (item.date !== '' && !DATE_RE.test(item.date))) {
+        return { error: 'date 는 YYYY-MM-DD 또는 빈 문자열이어야 합니다.' };
+      }
+      next.date = item.date;
     }
     items.push(next);
   }

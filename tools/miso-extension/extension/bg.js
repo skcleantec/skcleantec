@@ -682,10 +682,12 @@ async function pushMarkNow(raw) {
   if (typeof raw.word === 'string') item.word = raw.word.slice(0, 12);
   if (raw.phone === true) item.phone = true;
   else if (raw.phone === false) item.phone = false;
+  if (typeof raw.date === 'string' && (raw.date === '' || /^\d{4}-\d{2}-\d{2}$/.test(raw.date))) item.date = raw.date;
+  const hasDate = typeof item.date === 'string';
   const clearingPhone = item.phone === false;
-  if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && !clearingPhone) return;
+  if (!item.hired && !item.contract && !('word' in item) && item.phone !== true && !clearingPhone && !hasDate) return;
   const phoneSig = item.phone === true ? 1 : clearingPhone ? 0 : '~';
-  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', phoneSig].join('|');
+  const sig = [item.hired ? 1 : 0, item.contract ? 1 : 0, 'word' in item ? item.word : '~', phoneSig, hasDate ? item.date : '~'].join('|');
   const sent = (await chrome.storage.local.get(MARKS_SENT))[MARKS_SENT] || {};
   // 서버에 이미 같은 딱지가 있으면 보내지 않는다
   const server = (await chrome.storage.local.get(SERVER_MARKS))[SERVER_MARKS] || {};
@@ -694,15 +696,17 @@ async function pushMarkNow(raw) {
   // 번호 없음을 이미 올려 둔 뒤 서버에 수화기가 다시 생기면 한 번은 더 뺀다
   if (sent[id] === sig && !(clearingPhone && serverHasPhone)) return;
   const phoneKnown = item.phone !== true || serverHasPhone;
-  const onlyPhone = !item.hired && !item.contract && !('word' in item);
+  const onlyPhone = !item.hired && !item.contract && !('word' in item) && !hasDate;
+  const dateSame = !hasDate || (cur && cur.date === item.date);
   const same =
     cur &&
     phoneKnown &&
+    dateSame &&
     ((onlyPhone && !clearingPhone && cur.phone === true) ||
       (item.hired && cur.kind === 'hired' && !clearingPhone) ||
       (!item.hired && item.contract && cur.kind === 'contract' && !('word' in item) && !clearingPhone) ||
       (!item.hired && !item.contract && cur.kind === 'closed' && item.word === cur.word && !clearingPhone));
-  const nothingNew = !clearingPhone && !item.phone && !item.hired && !item.contract && item.word === '' && (!cur || cur.kind !== 'closed');
+  const nothingNew = !clearingPhone && !item.phone && !item.hired && !item.contract && item.word === '' && !hasDate && (!cur || cur.kind !== 'closed');
   // 번호 있음만 알리는 건인데 서버에 이미 다른 딱지가 있으면 보내지 않는다(그 딱지를 지우는 것으로 읽히지 않게)
   const phoneOnlyOverMark = onlyPhone && !clearingPhone && cur && MARK_KINDS.has(cur.kind);
   // 서버에 수화기가 없으면 phone:false 는 다시 올리지 않는다
@@ -736,6 +740,15 @@ async function pushMarkNow(raw) {
   else if ('word' in item && !(cur && (cur.kind === 'hired' || cur.kind === 'contract'))) {
     if (item.word) next[id] = { kind: 'closed', word: item.word, at: now };
     else delete next[id];
+  }
+  if (hasDate) {
+    const row = next[id] || { kind: '', word: '', at: now };
+    if (item.date) next[id] = { ...row, date: item.date };
+    else if (next[id]) {
+      const rest = { ...next[id] };
+      delete rest.date;
+      next[id] = rest;
+    }
   }
   if (item.phone === true) {
     const row = next[id] || { kind: '', word: '', at: now };
