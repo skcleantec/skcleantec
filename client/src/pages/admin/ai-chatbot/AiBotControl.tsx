@@ -741,6 +741,16 @@ export function RoomModal({
     if (body && room) return run((t) => sayInAiBotRoom(t, room.id, body), '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
     return undefined;
   };
+  /** 한 줄 채팅 — 초안과 상관없이 마케터가 바로 써서 보낸다 */
+  const [quick, setQuick] = useState('');
+  const sendQuick = () => {
+    const body = quick.trim();
+    if (!body || !room) return undefined;
+    return run(async (t) => {
+      await sayInAiBotRoom(t, room.id, body);
+      setQuick('');
+    }, '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
+  };
   const endRoom = async () => {
     if (!room) return;
     if (!(await removeRoomFromList(room.id, room.customerLabel))) return;
@@ -810,6 +820,28 @@ export function RoomModal({
             </div>
             {canEdit ? (
               <div className="flex flex-col gap-2">
+                <form
+                  className="flex items-center gap-1.5"
+                  autoComplete="off"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendQuick();
+                  }}
+                >
+                  <label htmlFor="aibot-room-quick" className="sr-only">
+                    바로 보내기
+                  </label>
+                  <input
+                    id="aibot-room-quick"
+                    value={quick}
+                    onChange={(e) => setQuick(e.target.value)}
+                    placeholder="바로 보낼 말 한 줄 (Enter로 보내기)"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-fluid-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                  />
+                  <Button size="sm" variant="primary" type="submit" disabled={busy || !quick.trim()}>
+                    보내기
+                  </Button>
+                </form>
                 <div className="flex flex-wrap items-center gap-2">
                   <label htmlFor="aibot-room-reply" className={`text-fluid-xs font-bold ${pending ? 'text-amber-800' : 'text-slate-700'}`}>
                     {pending ? (pending.handoffReason ? `사람이 답해야 해요 — ${pending.handoffReason}` : '봇이 쓴 초안 (고쳐서 보낼 수 있어요)') : '직접 답하기'}

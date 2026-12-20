@@ -2069,6 +2069,44 @@ router.post('/alert', async (req, res) => {
   res.json({ sent, skipped: false });
 });
 
+/**
+ * 초안 따라잡기 — 고객이 마지막으로 말한 방(24시간 안)인데 그 말 뒤에 쓴 초안이 하나도 없으면 미리 쓴다.
+ * (실시간 글 붙이기가 놓쳤거나, 키가 없던 동안 들어온 글 등) 한 바퀴에 3방까지, 같은 방은 10분에 한 번만 시도.
+ * 사람이 맡은 방도 추천 답만 쓴다(자동 보내기·텔레그램 알림 없음).
+ */
+const catchUpTried = new Map<string, number>();
+let catchUpRunning = false;
+async function catchUpDrafts(tenantId: string): Promise<number> {
+  if (catchUpRunning) return 0;
+  catchUpRunning = true;
+  try {
+    const since = new Date(Date.now() - 24 * 3600_000);
+    const rooms = await prisma.aiChatbotRoom.findMany({
+      where: { tenantId, endedAt: null, lastCustomerAt: { gte: since }, operatingCompanyId: { not: null } },
+      orderBy: { lastCustomerAt: 'desc' },
+      take: 60,
+    });
+    let done = 0;
+    for (const room of rooms) {
+      if (done >= 3) break;
+      const msgs = Array.isArray(room.messages) ? (room.messages as { from?: string }[]) : [];
+      const talk = msgs.filter((m) => m.from === 'c' || m.from === 'p');
+      if (!talk.length || talk[talk.length - 1].from !== 'c' || !room.lastCustomerAt) continue;
+      const key = `${tenantId}|${room.id}`;
+      if (Date.now() - (catchUpTried.get(key) ?? 0) < 10 * 60_000) continue;
+      const after = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: room.channel, chatId: room.chatId, createdAt: { gte: new Date(room.lastCustomerAt.getTime() - 1000) } } });
+      if (after) continue;
+      catchUpTried.set(key, Date.now());
+      await draftInBackground({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, channel: room.channel, roomId: room.id, roomStep: room.step, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, human: true }); // 늦게 쓰는 초안은 자동으로 보내지 않는다
+      done += 1;
+    }
+    if (catchUpTried.size > 2000) catchUpTried.clear();
+    return done;
+  } finally {
+    catchUpRunning = false;
+  }
+}
+
 /** 한 바퀴마다: 답 없는 방에 한 번씩 여쭙는 초안을 쓰고(1·2시간), 3시간이면 끝낸다 */
 router.post('/rooms/tick', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
@@ -2112,6 +2150,8 @@ router.post('/rooms/tick', async (req, res) => {
   if (ended || nudged) notifyBot(tenantId, 'rooms');
   // 사람에게 넘겼는데 아직 답이 안 나간 방을 텔레그램으로 다시 알린다
   void telegramRemindHandoffs(tenantId).catch(() => 0);
+  // 고객이 마지막으로 말했는데 그 말에 대한 초안이 없는 방은 미리 써 둔다 — 관제·CRM에서 방을 열면 바로 초안이 보이게
+  void catchUpDrafts(tenantId).catch(() => 0);
   res.json({ ended, nudged });
 });
 
