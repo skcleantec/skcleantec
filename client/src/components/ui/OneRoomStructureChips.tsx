@@ -26,7 +26,7 @@ function collectLabels(input: StructureFlags): StructureLabel[] {
     if (input.oneRoomLoft === true) labels.push({ full: '복층', short: '복층' });
     if (input.oneRoomSlidingPartition === true) labels.push({ full: '미닫이 분리형', short: '미닫이' });
   }
-  if (input.structureBalconyNonExpanded === true) labels.push({ full: '비확장 베란다', short: '베란다' });
+  if (input.structureBalconyNonExpanded === true) labels.push({ full: '비확장', short: '비확장' });
   if (input.structurePartitionWall === true) labels.push({ full: '증축(가벽)', short: '가벽' });
   if (input.structureOutdoorTerrace === true) labels.push({ full: '야외 테라스', short: '테라스' });
   return labels;

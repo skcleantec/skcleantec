@@ -25,6 +25,7 @@ import { attachDbListingMetaToInquiries } from '../db-marketplace/dbMarketplaceI
 import { notifyScheduleDayStaffMemoRefresh } from '../realtime/scheduleDayMemoNotify.js';
 import { notifyScheduleStaffNoticeBoardRefresh } from '../realtime/scheduleNoticeBoardNotify.js';
 import { orderFormTemplateListSelect } from '../inquiries/inquiryDetailInclude.js';
+import { approvedCardPaymentFlag } from '../card-payment/cardPaymentInquiryFlag.js';
 import {
   clampScheduleSearchLimit,
   searchScheduleInquiriesForTenant,
@@ -363,6 +364,7 @@ router.get('/', async (req, res) => {
               select: { id: true },
               take: 1,
             },
+            ...approvedCardPaymentFlag,
           },
         });
     /** 스케줄 월 단위: changeLogs·카카오 지오는 상세/접수 API에 맡겨 첫 페인트 지연 방지 */
