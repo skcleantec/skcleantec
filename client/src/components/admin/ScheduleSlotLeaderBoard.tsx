@@ -129,11 +129,11 @@ export function ScheduleSlotLeaderBoard({
       ))}
       <div className="mt-0.5 space-y-px border-t border-slate-200 pt-1 text-[11px] leading-[1.4]">
         <p className="break-keep">
-          <span className="font-semibold text-slate-500">안 붙은 팀원 오전 </span>
+          <span className="font-semibold text-slate-500">안 붙은 팀원 오전 ({freeAm.length}명) </span>
           <span className="text-amber-800">{freeAm.length ? freeAm.join(', ') : '없음'}</span>
         </p>
         <p className="break-keep">
-          <span className="font-semibold text-slate-500">안 붙은 팀원 오후 </span>
+          <span className="font-semibold text-slate-500">안 붙은 팀원 오후 ({freePm.length}명) </span>
           <span className="text-amber-800">{freePm.length ? freePm.join(', ') : '없음'}</span>
         </p>
       </div>
