@@ -11,6 +11,8 @@ import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
+import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
@@ -1195,14 +1197,25 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 서비스접수·부재보류에 같은 고객이 있으면 봇에게 알려 준다(예약된 고객에게 견적을 처음부터 다시 안내하지 않게)
   const crm = roomInfo ? (await matchRoomsToCrm(tenantId, [{ id: roomInfo.id, operatingCompanyId: roomInfo.operatingCompanyId ?? brandId, customerLabel: roomInfo.customerLabel || nameToHide || '고객', meta: roomInfo.meta, createdAt: roomInfo.createdAt }]).catch(() => new Map())).get(roomInfo.id) : undefined;
   const crmNote = crm && !crm.weak ? `\n\n## 우리 업체 기록 (서비스접수·부재보류)\n- ${crm.botNote}\n- 이 기록은 고객에게 「기록을 봤다」고 말하지 않는다. 자연스럽게 그 상황에 맞춰 답한다.` : '';
+  // 리뷰 페이백 — 이 고객 접수의 페이백 신청 링크(발주서를 발급했으면 있다)를 봇에게 알려 준다
+  const paybackUrl = crm && !crm.weak && crm.kind === 'inquiry'
+    ? (await loadTelecrmCustomerLinks(tenantId, crm.id, telecrmPublicLinkOrigin(null, process.env.PUBLIC_APP_URL)).catch(() => null))?.paybackUrl ?? null
+    : null;
+  const paybackNote = paybackUrl
+    ? `\n\n## 리뷰 페이백\n- 고객이 리뷰 페이백(리뷰 이벤트·리뷰 쓰면 돌려받는 돈)을 묻거나 신청하고 싶다고 하면, 아래 이 고객 전용 신청 링크를 그대로 보낸다: ${paybackUrl}\n- 설명은 짧게 두세 줄: 리뷰를 쓴 뒤 링크에 들어가 리뷰 캡처 사진과 받으실 계좌를 올리면 확인 후 보내 드린다. 전화나 메시지로 캡처를 보내면 확인이 늦어질 수 있으니 꼭 링크로 신청해 달라고 한다.\n- 고객이 묻지 않으면 링크를 먼저 꺼내지 않는다.`
+    : crm && !crm.weak && crm.kind === 'inquiry'
+      ? `\n\n## 리뷰 페이백\n- 이 고객의 페이백 신청 링크가 아직 없다. 고객이 리뷰 페이백을 요청하면 「확인해서 페이백 신청 링크 보내 드릴게요」라고만 하고 사람에게 넘긴다. 링크를 지어내지 않는다.`
+      : `\n\n## 리뷰 페이백\n- 이 고객의 접수 기록을 찾지 못했다. 고객이 리뷰 페이백을 요청하면 「확인해서 페이백 신청 링크 보내 드릴게요」라고만 하고 사람에게 넘긴다. 링크를 지어내지 않는다.`;
   let reqInfo = maskPhones(roomInfo?.requestInfo ?? '').trim();
   if (nameToHide.length >= 2) reqInfo = reqInfo.split(nameToHide).join('○○');
   const systemWithRequest = reqInfo
     ? `${system}\n\n## 이 고객이 견적 요청서에 이미 적은 내용\n${reqInfo}\n- 위에 적힌 것은 고객이 이미 알려 준 것이다. 다시 묻지 않고 그대로 쓴다. 평수가 적혀 있으면 「요청서에 적어 주신 ○○평 기준으로」라고 하며 바로 금액을 안내한다.`
     : `${system}\n\n## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest + crmNote, brand, context, customerMessage, systemNote });
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest + crmNote + paybackNote, brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
-  const { text, handoffReason, forms, order, note, end } = out;
+  const { text, handoffReason, forms, order, end } = out;
+  // 페이백 링크가 나가는 답은 「쉬운 질문만」 단계에서도 사람이 한 번 본다(같은 이름의 다른 고객일 수 있어서)
+  const note = [out.note, paybackUrl && text.includes(paybackUrl) ? '리뷰 페이백 링크 포함 — 맞는 고객인지 확인' : null].filter(Boolean).join(' · ') || null;
   if (!text && !forms.length) return { error: '답을 쓰지 못했어요 — 빈 답' };
   const phone = customerPhoneFromRaw(args.rawMessages);
   // 이 방에서 봇 답이 나간 적이 없으면 「AI 가 상담해요」 안내를 먼저 보낸다(켜 둔 경우만)
