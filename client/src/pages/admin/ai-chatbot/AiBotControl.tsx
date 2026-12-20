@@ -649,6 +649,27 @@ export function RoomModal({
       setRedrafting(false);
     }
   };
+  /**
+   * 방을 열었는데 고객이 마지막으로 말했고 그 말에 대한 초안이 없으면(봇이 꺼져 있었거나 사람이 맡은 뒤 온 글 등)
+   * 한 번 조용히 써서 「직접 답하기」 칸에 넣는다 — 관제·CRM 어디서 열어도 추천 답이 들어가 있게.
+   */
+  const autoDrafted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!room || !canEdit || pending || sending || !lastIsCustomer || redrafting) return;
+    if (autoDrafted.current === room.id) return;
+    const lastC = room.lastCustomerAt ? Date.parse(room.lastCustomerAt) : 0;
+    // 이 고객 말 뒤에 이미 쓴 초안(보냈거나 거둔 것)이 있으면 다시 쓰지 않는다
+    if (drafts.some((d) => Date.parse(d.createdAt) >= lastC - 1000)) return;
+    autoDrafted.current = room.id;
+    const t = getToken();
+    if (!t) return;
+    setRedrafting(true);
+    void redraftAiBotRoom(t, room.id)
+      .then(() => load())
+      .catch(() => undefined)
+      .finally(() => setRedrafting(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room?.id, room?.lastCustomerAt, canEdit, pending?.id, sending, lastIsCustomer, drafts.length]);
   /** 이 방을 내가 맡는다 — 다른 사람이 맡고 있으면 한 번 더 묻는다 */
   const takeOver = async (opts: { keepDraft?: boolean; quiet?: boolean } = {}): Promise<boolean> => {
     const t = getToken();
@@ -794,6 +815,7 @@ export function RoomModal({
                     {pending ? (pending.handoffReason ? `사람이 답해야 해요 — ${pending.handoffReason}` : '봇이 쓴 초안 (고쳐서 보낼 수 있어요)') : '직접 답하기'}
                   </label>
                   {sending ? <span className="text-fluid-2xs text-blue-800">앞서 보낸 글을 보내는 중…</span> : null}
+                  {redrafting && !pending ? <span className="text-fluid-2xs text-amber-800">AI 초안 쓰는 중…</span> : null}
                 </div>
                 <textarea
                   id="aibot-room-reply"

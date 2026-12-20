@@ -1124,7 +1124,7 @@ type MakeDraftResult = { item: unknown; step: number; end: boolean } | { skipped
  * 방의 대화로 초안을 쓴다. 같은 고객 말에는 한 번만.
  * nudgeHours 가 있으면 「고객이 답이 없다」는 시스템 알림으로 한마디 여쭙는 초안을 쓴다(마지막 말이 우리일 때).
  */
-async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean; /** soomgo(기본) · miso */ channel?: string }): Promise<MakeDraftResult> {
+async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean; /** soomgo(기본) · miso */ channel?: string; /** 사람이 맡아 응대 중인 방 — 직접 답하기 칸에 넣을 추천 답만 쓴다(자동 보내기·텔레그램 알림 없음) */ human?: boolean }): Promise<MakeDraftResult> {
   const { tenantId, brandId, chatId } = args;
   const channel = args.channel === 'miso' ? 'miso' : 'soomgo';
   // 상담사 답 본보기를 고를 때 쓸 말 — 고객이 가장 최근에 한 말 세 마디
@@ -1206,7 +1206,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 자동 상담 — 근무 단계가 「자동」이면 사람 확인 없이 바로 보낸다. 사람에게 넘기는 답·발주서가 걸린 답은 늘 사람이 본다.
   // 「쉬운 질문만」 단계는 입금 확인·서식이 붙지 않은 답만 자동으로 보낸다. 사람이 「초안 다시 쓰기」를 누른 것은 늘 확인을 받는다.
   const stageNow = args.force ? null : aiChatbotActiveStage(settings, brandId);
-  const autoSend = Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours));
+  const autoSend = !args.human && Boolean(text) && !handoffReason && !order && (stageNow === 'full' || (stageNow === 'partial' && !note && !forms.length && !args.nudgeHours));
   // 사람 속도 — 설정한 시간만큼 기다렸다가 나간다(보낼 글 목록에 그 시각부터 보인다)
   const waitSec = brand.replyDelayMinSec + Math.random() * Math.max(0, brand.replyDelayMaxSec - brand.replyDelayMinSec);
   try {
@@ -1234,7 +1234,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     });
     if (autoSend) setTimeout(() => notifyBot(tenantId, 'outbox'), waitSec * 1000 + 300);
     // 사람에게 넘긴 방은 텔레그램으로 알린다(브랜드 설정 「사람에게 넘길 때」)
-    if (handoffReason && brand.notify.onHandoff) {
+    if (handoffReason && brand.notify.onHandoff && !args.human) {
       void telegramHandoff({ id: (item as { id: string }).id, tenantId, operatingCompanyId: brandId, channel, chatId, customerLabel: rawName || '고객', customerMessage: args.nudgeHours ? `(고객 답 없음 ${args.nudgeHours}시간)` : customerMessage, draftText: text, handoffReason });
     }
     // 고객이 말을 이어서 새 초안이 나오면, 앞의 말만 보고 쓴 확인 대기 초안은 거둔다(방마다 확인할 초안은 하나만)
@@ -1722,17 +1722,18 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   // 사람이 이미 직접 답한 고객 말의 초안은 「기록만」으로 넘긴다(확인 기다림에 쌓이지 않게) — 실제로 보낸 답도 같이 적어 둔다
   await passAnsweredDrafts(tenantId, chatId, req.body?.messages, rawName, channel);
   notifyBot(tenantId, 'rooms');
-  const wantDraft = !ended && !room.humanTakeover && lastFrom === 'c';
+  // 사람이 맡은 방도 추천 답은 쓴다(CRM·관제 「직접 답하기」 칸에 들어간다) — 보내기는 늘 사람이
+  const wantDraft = !ended && lastFrom === 'c';
   // 대화를 올린 쪽(숨고·미소 창)은 초안을 기다리지 않고 바로 다음 방으로 간다 — 초안은 뒤에서 쓰고, 다 쓰면 관제에 알린다.
   // (같은 방의 다음 올리기는 이 초안이 끝난 뒤에 처리된다 — 방마다 차례는 그대로)
   res.json({ roomId: room.id, ended, draft: wantDraft ? 'writing' : null });
-  if (wantDraft) await draftInBackground({ tenantId, brandId, chatId, channel, roomId: room.id, roomStep: room.step, rawMessages: req.body?.messages, customerName: rawName || null });
+  if (wantDraft) await draftInBackground({ tenantId, brandId, chatId, channel, roomId: room.id, roomStep: room.step, rawMessages: req.body?.messages, customerName: rawName || null, human: room.humanTakeover });
 }
 
 /** 초안 쓰기(응답을 보낸 뒤에 돈다) — 실패해도 조용히 넘어가고, 끝나면 관제를 새로 그리게 알린다 */
-async function draftInBackground(a: { tenantId: string; brandId: string; chatId: string; channel: string; roomId: string; roomStep: number; rawMessages: unknown; customerName: string | null }): Promise<void> {
+async function draftInBackground(a: { tenantId: string; brandId: string; chatId: string; channel: string; roomId: string; roomStep: number; rawMessages: unknown; customerName: string | null; human?: boolean }): Promise<void> {
   try {
-    const draft = await makeDraft({ tenantId: a.tenantId, brandId: a.brandId, chatId: a.chatId, rawMessages: a.rawMessages, customerName: a.customerName, channel: a.channel });
+    const draft = await makeDraft({ tenantId: a.tenantId, brandId: a.brandId, chatId: a.chatId, rawMessages: a.rawMessages, customerName: a.customerName, channel: a.channel, human: a.human });
     if ('item' in draft && draft.step > a.roomStep) await prisma.aiChatbotRoom.update({ where: { id: a.roomId }, data: { step: draft.step } });
     if ('error' in draft) console.warn('[ai-chatbot] 초안 쓰기 실패', a.channel, a.chatId, draft.error);
   } catch (e) {
@@ -1810,13 +1811,13 @@ router.post('/rooms/live', async (req, res) => {
         });
         const label = room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : name;
         await passAnsweredDrafts(tenantId, chatId, merged, label, channel);
-        const want = !room.humanTakeover && lastFrom === 'c' && Boolean(room.operatingCompanyId ?? brandId);
+        const want = lastFrom === 'c' && Boolean(room.operatingCompanyId ?? brandId);
         return {
           chatId,
           appended: fresh.length,
           needRead: false,
           draft: want,
-          job: want ? () => draftInBackground({ tenantId, brandId: room.operatingCompanyId ?? brandId, chatId, channel, roomId: room.id, roomStep: room.step, rawMessages: merged, customerName: label || null }) : null,
+          job: want ? () => draftInBackground({ tenantId, brandId: room.operatingCompanyId ?? brandId, chatId, channel, roomId: room.id, roomStep: room.step, rawMessages: merged, customerName: label || null, human: room.humanTakeover }) : null,
         };
       }),
     ),
@@ -2318,7 +2319,7 @@ router.post('/rooms/:id/redraft', async (req, res) => {
   }
   await inRoomOrder(`${tenantId}:${room.channel === 'miso' ? 'miso' : 'soomgo'}:${room.chatId}`, async () => {
     const old = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, select: { id: true, draftText: true } });
-    const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, force: true, channel: room.channel });
+    const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, force: true, channel: room.channel, human: true });
     if (!('item' in r)) {
       res.status(502).json({ error: 'error' in r ? r.error : '초안을 다시 쓰지 못했어요.' });
       return;
