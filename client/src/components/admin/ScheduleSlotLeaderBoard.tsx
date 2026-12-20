@@ -33,7 +33,7 @@ function JobLine({ item, leaderId, onOpen, prefix }: { item: ScheduleItem; leade
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className="block w-full truncate text-left text-[11px] leading-[1.35] text-blue-950 hover:underline"
+      className="block w-full break-keep text-left text-[11px] leading-[1.35] text-blue-950 hover:underline"
       title={`${shortPlace(item)} ${crew.names.join(', ')}`}
     >
       {prefix ? <span className="text-slate-500">{prefix} </span> : null}
@@ -128,12 +128,12 @@ export function ScheduleSlotLeaderBoard({
         </div>
       ))}
       <div className="mt-0.5 space-y-px border-t border-slate-200 pt-1 text-[11px] leading-[1.4]">
-        <p className="truncate">
-          <span className="text-slate-500">안 붙은 팀원 오전 </span>
+        <p className="break-keep">
+          <span className="font-semibold text-slate-500">안 붙은 팀원 오전 </span>
           <span className="text-amber-800">{freeAm.length ? freeAm.join(', ') : '없음'}</span>
         </p>
-        <p className="truncate">
-          <span className="text-slate-500">안 붙은 팀원 오후 </span>
+        <p className="break-keep">
+          <span className="font-semibold text-slate-500">안 붙은 팀원 오후 </span>
           <span className="text-amber-800">{freePm.length ? freePm.join(', ') : '없음'}</span>
         </p>
       </div>

@@ -202,9 +202,13 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
   const scoped = useMemo(() => rooms.filter((r) => (channel === 'all' || r.channel === channel) && (brandFilter === 'all' || r.operatingCompanyId === brandFilter)), [rooms, channel, brandFilter]);
   const order: AiBotRoomState[] = ['wait', 'turn', 'human', 'marketer', 'bot', 'idle'];
-  // 새 고객 글이 온 방이 맨 위 — CRM 상담봇 목록과 같은 순서(고객 글 시각, 없으면 우리 글 시각)
+  // 같은 무리 안에서는 새 고객 글이 온 방이 위 — CRM 상담봇 목록과 같은 기준(고객 글 시각, 없으면 우리 글 시각)
   const newest = (r: (typeof rooms)[number]) => r.lastCustomerAt ?? r.lastOurAt ?? '';
-  const shown = scoped.filter((r) => filter === 'all' || r.state === filter).sort((a, b) => newest(b).localeCompare(newest(a)));
+  // 사람이 손볼 방(확인 기다림·답할 차례)이 맨 위, 그 안에서는 새 고객 글 순
+  const urgent = (r: (typeof rooms)[number]) => (r.state === 'wait' || r.state === 'turn' ? 0 : 1);
+  const shown = scoped
+    .filter((r) => filter === 'all' || r.state === filter)
+    .sort((a, b) => urgent(a) - urgent(b) || newest(b).localeCompare(newest(a)));
   const counts: [AiBotRoomState | 'all', string, string][] = [
     ['all', '전체', 'bg-slate-900'],
     ...order.map((k) => [k, STATE[k].label, STATE[k].dot] as [AiBotRoomState, string, string]),
