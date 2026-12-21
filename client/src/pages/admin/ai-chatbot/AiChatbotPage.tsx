@@ -211,6 +211,12 @@ export function AiChatbotPage() {
         }
       },
       saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => save(aiChatbotSaveBrandFollowing(settings, brandId, next), doneMessage, learn),
+      saveForms: (byBrand: Record<string, AiChatbotBrandSettings['forms']>, doneMessage?: string) => {
+        // 서식은 브랜드마다 따로(따라가기를 켜도 각자) — 고른 브랜드들의 서식만 바꿔 저장
+        const nextBrands = { ...settings.brands };
+        for (const [id, forms] of Object.entries(byBrand)) nextBrands[id] = { ...(settings.brands[id] ?? aiChatbotBrandFor(settings, id)), forms };
+        return save({ ...settings, brands: nextBrands }, doneMessage);
+      },
       saveModel: (model: string) => save({ ...settings, model }, `이제 ${model} 이(가) 답을 써요.`),
     }),
     [settings, brandId, brandName, brand, canEdit, canWork, save, brands],

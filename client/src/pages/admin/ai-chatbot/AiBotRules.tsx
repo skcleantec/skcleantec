@@ -190,6 +190,15 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
   const [denyInput, setDenyInput] = useState('');
   const [editId, setEditId] = useState<string | null>(null);
   const [formEdit, setFormEdit] = useState<AiChatbotForm | null>(null);
+  // 서식은 브랜드마다 따로 — 위에서 브랜드를 바꾸지 않고 여기 드롭다운으로 골라 고친다
+  const formBrandIds = Object.keys(ctx.brandNames ?? {}).length ? Object.keys(ctx.brandNames ?? {}) : [ctx.brandId];
+  const [fBrand, setFBrand] = useState(ctx.brandId);
+  const [fm, setFm] = useState<Record<string, AiChatbotForm[]>>(() =>
+    Object.fromEntries(formBrandIds.map((id) => [id, id === ctx.brandId ? ctx.brand.forms : (ctx.settings.brands[id]?.forms ?? [])])),
+  );
+  const curForms = fm[fBrand] ?? [];
+  const setForms = (fn: (cur: AiChatbotForm[]) => AiChatbotForm[]) => setFm((p) => ({ ...p, [fBrand]: fn(p[fBrand] ?? []) }));
+  const brandLabel = (id: string) => ctx.brandNames?.[id] ?? (id === ctx.brandId ? ctx.brandName : '브랜드');
   const isRules = what === 'quote' || what === 'handoff' || what === 'forbid';
   const wide = isRules || what === 'forms' || what === 'pricing' || what === 'extras' || what === 'notes';
   const [newLabel, setNewLabel] = useState('');
@@ -215,7 +224,7 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
 
   const save = async () => {
     setSaving(true);
-    const ok = await saveBrand(d, `${TITLE[what]}을(를) 저장했어요.`);
+    const ok = what === 'forms' && ctx.saveForms ? await ctx.saveForms(fm, `${TITLE[what]}을(를) 저장했어요.`) : await saveBrand(d, `${TITLE[what]}을(를) 저장했어요.`);
     setSaving(false);
     if (ok) onClose();
   };
@@ -363,9 +372,10 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
       </div>
     );
   } else if (what === 'forms') {
-    const setForm = (id: string, patch: Partial<AiChatbotForm>) => setD((p) => ({ ...p, forms: p.forms.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+    const setForm = (id: string, patch: Partial<AiChatbotForm>) => setForms((cur) => cur.map((f) => (f.id === id ? { ...f, ...patch } : f)));
     body = formEdit ? (
       <div className="flex flex-col gap-3">
+        <p className="text-fluid-xs font-semibold text-slate-600">브랜드: {brandLabel(fBrand)}</p>
         <Row label="이름">
           <input type="text" aria-label="서식 이름" maxLength={40} value={formEdit.name} onChange={(e) => setFormEdit({ ...formEdit, name: e.target.value.replace(/[[\]]/g, '') })} placeholder="예: 예약금 입금 방법" className={`${FIELD_INPUT} w-full max-w-[320px]`} />
         </Row>
@@ -376,14 +386,14 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
           보낼 글 (글자 그대로 나가요. 한 줄에 --- 만 쓰면 거기서 메시지를 나눠 보내요)
         </label>
         <textarea id="aibot-form-body" rows={10} maxLength={3000} value={formEdit.body} onChange={(e) => setFormEdit({ ...formEdit, body: e.target.value })} className={TEXTAREA} />
-        {d.forms.some((f) => f.id !== formEdit.id && f.name === formEdit.name.trim()) ? <span className="text-fluid-xs text-rose-700">같은 이름의 서식이 있어요.</span> : null}
+        {curForms.some((f) => f.id !== formEdit.id && f.name === formEdit.name.trim()) ? <span className="text-fluid-xs text-rose-700">같은 이름의 서식이 있어요.</span> : null}
         <div className="flex gap-2">
           <Button
             variant="primary"
-            disabled={!formEdit.name.trim() || !formEdit.body.trim() || d.forms.some((f) => f.id !== formEdit.id && f.name === formEdit.name.trim())}
+            disabled={!formEdit.name.trim() || !formEdit.body.trim() || curForms.some((f) => f.id !== formEdit.id && f.name === formEdit.name.trim())}
             onClick={() => {
               const clean = { ...formEdit, name: formEdit.name.trim(), when: formEdit.when.trim() };
-              setD((p) => ({ ...p, forms: p.forms.some((f) => f.id === clean.id) ? p.forms.map((f) => (f.id === clean.id ? clean : f)) : [...p.forms, clean] }));
+              setForms((cur) => (cur.some((f) => f.id === clean.id) ? cur.map((f) => (f.id === clean.id ? clean : f)) : [...cur, clean]));
               setFormEdit(null);
             }}
           >
@@ -394,9 +404,27 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
       </div>
     ) : (
       <div className="flex flex-col gap-2.5">
+        {formBrandIds.length > 1 ? (
+          <label className="flex items-center gap-2 text-fluid-sm font-semibold text-slate-700">
+            브랜드
+            <select
+              aria-label="서식 브랜드"
+              value={fBrand}
+              onChange={(e) => setFBrand(e.target.value)}
+              className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-fluid-sm font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+            >
+              {formBrandIds.map((id) => (
+                <option key={id} value={id}>
+                  {brandLabel(id)} ({(fm[id] ?? []).length}개)
+                </option>
+              ))}
+            </select>
+            <span className="text-fluid-2xs font-normal text-slate-500">서식은 브랜드마다 따로예요. 고른 브랜드 방에서만 써요.</span>
+          </label>
+        ) : null}
         <p className="text-fluid-xs leading-relaxed text-slate-500">견적 안내, 예약금 입금 방법, 발주서 안내처럼 늘 같은 글은 여기에 넣어 두세요. 봇이 「언제 보내나요」를 보고 알맞을 때 글자 그대로 보내요.</p>
-        {d.forms.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 서식이 없어요.</p> : null}
-        {d.forms.map((f) => (
+        {curForms.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-fluid-xs text-slate-500">아직 서식이 없어요.</p> : null}
+        {curForms.map((f) => (
           <div key={f.id} className="flex items-start gap-3 rounded-xl bg-slate-50 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <button type="button" aria-expanded={isOpen(f.id)} onClick={() => toggle(f.id)} className={FOLD_BTN}>
@@ -411,7 +439,7 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
                 <button type="button" onClick={() => setFormEdit(f)} className="shrink-0 px-1 text-fluid-xs text-blue-700 hover:underline">
                   고치기
                 </button>
-                <button type="button" onClick={() => setD((p) => ({ ...p, forms: p.forms.filter((x) => x.id !== f.id) }))} className="shrink-0 px-1 text-fluid-xs text-rose-700 hover:underline">
+                <button type="button" onClick={() => setForms((cur) => cur.filter((x) => x.id !== f.id))} className="shrink-0 px-1 text-fluid-xs text-rose-700 hover:underline">
                   지우기
                 </button>
               </>
@@ -419,7 +447,7 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
             <OnOffSwitch checked={f.on} disabled={!canEdit} showState={false} title={`${f.name} 켜기`} onChange={(v) => setForm(f.id, { on: v })} />
           </div>
         ))}
-        {canEdit && d.forms.length < 30 ? (
+        {canEdit && curForms.length < 30 ? (
           <div className="flex justify-end">
             <Button onClick={() => setFormEdit({ id: `f${Date.now().toString(36)}`, name: '', when: '', body: '', on: true })}>+ 서식</Button>
           </div>
