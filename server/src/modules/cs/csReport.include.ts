@@ -53,6 +53,7 @@ export const csReportCompletedBySelect = {
 
 export const csReportFullInclude = {
   inquiry: csReportInquiryInclude,
+  operatingCompany: { select: { id: true, name: true, slug: true } },
   completedBy: csReportCompletedBySelect,
   forwardedToUser: { select: assignmentTeamLeaderSelect },
 } as const;

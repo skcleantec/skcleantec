@@ -1,5 +1,5 @@
 import { API } from './apiPrefix';
-import { appendPublicQuery } from '../utils/publicTenantQuery';
+import { appendPublicQuery, resolvePublicBrandSlug } from '../utils/publicTenantQuery';
 import { resolveInitialTenantSlug } from '../utils/tenantHostResolve';
 
 function authHeaders(token: string) {
@@ -21,6 +21,8 @@ export interface CsReport {
   memo: string | null;
   createdAt: string;
   inquiryId?: string | null;
+  /** 고객이 들어온 브랜드(브랜드별 C/S 링크) */
+  operatingCompany?: { id: string; name: string; slug: string } | null;
   completedAt?: string | null;
   completedBy?: {
     id: string;
@@ -101,10 +103,11 @@ export async function submitCsReport(data: {
   imageUrls?: string[];
 }): Promise<{ ok: boolean; id: string; inquiryId?: string }> {
   const tenantSlug = resolveInitialTenantSlug();
+  const brandSlug = resolvePublicBrandSlug();
   const res = await fetch(`${API}/cs/submit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...data, ...(tenantSlug ? { tenantSlug } : {}) }),
+    body: JSON.stringify({ ...data, ...(tenantSlug ? { tenantSlug } : {}), ...(brandSlug ? { brandSlug } : {}) }),
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

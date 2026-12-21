@@ -65,7 +65,8 @@ router.post('/upload', upload.single('image'), async (req, res) => {
 
 /** 공개: C/S 제출 */
 router.post('/submit', async (req, res) => {
-  const { customerName, customerPhone, content, imageUrls, serviceRating } = req.body as {
+  const { customerName, customerPhone, content, imageUrls, serviceRating, brandSlug } = req.body as {
+    brandSlug?: unknown;
     customerName: string;
     customerPhone: string;
     content: string;
@@ -106,9 +107,19 @@ router.post('/submit', async (req, res) => {
     });
     if (inv?.tenantId) tenantId = inv.tenantId;
   }
+  // 브랜드 — 고객이 들어온 브랜드 링크(?brand=)를 먼저, 없으면 찾은 접수의 브랜드
+  const slug = typeof brandSlug === 'string' ? brandSlug.trim().toLowerCase().slice(0, 48) : '';
+  const linkBrand = slug
+    ? await prisma.operatingCompany.findFirst({ where: { tenantId, slug, isActive: true }, select: { id: true } })
+    : null;
+  const inquiryBrand = !linkBrand && inquiryId
+    ? await prisma.inquiry.findUnique({ where: { id: inquiryId }, select: { operatingCompanyId: true } })
+    : null;
+  const operatingCompanyId = linkBrand?.id ?? inquiryBrand?.operatingCompanyId ?? null;
   const report = await prisma.csReport.create({
     data: {
       tenantId,
+      ...(operatingCompanyId ? { operatingCompanyId } : {}),
       customerName: customerName.trim(),
       customerPhone: customerPhone.trim(),
       content: content.trim(),
