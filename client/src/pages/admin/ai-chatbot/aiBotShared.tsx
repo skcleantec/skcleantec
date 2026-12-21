@@ -24,6 +24,8 @@ export type AiBotCtx = {
   saveBrand: (next: AiChatbotBrandSettings, doneMessage?: string, learn?: { source: string; instruction?: string }) => Promise<boolean>;
   /** 바뀔 것만 서버의 지금 설정에 얹어 저장한다 — 말로 가르치기·학습 내용 고치기 */
   applyChanges: (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }) => Promise<boolean>;
+  /** 서식을 브랜드별로 한꺼번에 저장한다 (브랜드 id → 서식 목록) */
+  saveForms?: (byBrand: Record<string, AiChatbotBrandSettings['forms']>, doneMessage?: string) => Promise<boolean>;
   /** 답을 쓰는 AI 모델을 바꾼다 (모든 브랜드 공통) */
   saveModel: (model: string) => Promise<boolean>;
 };
