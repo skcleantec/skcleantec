@@ -18,8 +18,10 @@ export type RoomCrmMatch = {
   step: number | null;
   /** 청소 날짜(있으면) YYYY-MM-DD */
   date: string | null;
-  /** 지역이 맞지 않아 「비슷한 고객」으로만 보는 것 */
+  /** 지역이 맞지 않거나 동명이인이 있어 「비슷한 고객」으로만 보는 것 */
   weak: boolean;
+  /** 이름이 같은 다른 고객(전화번호가 다른 사람)이 여럿 — 그 사람 수. 이때는 봇이 이 기록을 쓰지 않는다 */
+  ambiguous?: number;
   /** 봇이 알아야 할 한 줄(이름·연락처 없이) */
   botNote: string;
 };
@@ -68,6 +70,16 @@ const ymd = (d: Date | null | undefined) => (d ? new Date(d.getTime() + 9 * 3600
 
 const LOOKBACK_MS = 120 * 24 * 3600_000;
 
+/** 동명이인 세기 — 전화번호(끝 8자리)가 다르면 다른 사람. 번호가 없는 기록은 따로 세지 않는다(같은 사람일 수도 있어서) */
+function peopleCount(rows: { customerPhone: string | null }[]): number {
+  const keys = new Set<string>();
+  for (const r of rows) {
+    const d = (r.customerPhone ?? '').replace(/\D/g, '');
+    if (d.length >= 8) keys.add(d.slice(-8));
+  }
+  return keys.size;
+}
+
 /** 여러 방을 한 번에 맞춘다 — 키: 방 id */
 export async function matchRoomsToCrm(
   tenantId: string,
@@ -81,13 +93,13 @@ export async function matchRoomsToCrm(
   const [inqs, fus] = await Promise.all([
     prisma.inquiry.findMany({
       where: { tenantId, deletedAt: null, createdAt: { gte: since }, OR: [{ nickname: { in: names } }, { customerName: { in: names } }] },
-      select: { id: true, operatingCompanyId: true, nickname: true, customerName: true, status: true, address: true, preferredDate: true, createdAt: true },
+      select: { id: true, operatingCompanyId: true, nickname: true, customerName: true, customerPhone: true, status: true, address: true, preferredDate: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: 600,
     }),
     prisma.orderFollowup.findMany({
       where: { tenantId, updatedAt: { gte: since }, OR: [{ nickname: { in: names } }, { customerName: { in: names } }] },
-      select: { id: true, operatingCompanyId: true, nickname: true, customerName: true, status: true, address: true, preferredMoveInCleaningDate: true, updatedAt: true },
+      select: { id: true, operatingCompanyId: true, nickname: true, customerName: true, customerPhone: true, status: true, address: true, preferredMoveInCleaningDate: true, updatedAt: true },
       orderBy: { updatedAt: 'desc' },
       take: 600,
     }),
@@ -107,12 +119,16 @@ export async function matchRoomsToCrm(
     if (pickInq) {
       const m = INQUIRY[pickInq.status] ?? { label: pickInq.status, step: null, booked: false };
       const date = ymd(pickInq.preferredDate);
-      const weak = !strongInq;
+      // 동명이인 — 지역까지 맞는 후보가 서로 다른 사람(전화번호)이면 누구인지 모른다
+      const people = peopleCount(inq.filter((i) => placeOk(r.meta, i.address)));
+      const ambiguous = people >= 2 ? people : undefined;
+      const weak = !strongInq || Boolean(ambiguous);
       out.set(r.id, {
         kind: 'inquiry',
         id: pickInq.id,
         status: pickInq.status,
-        label: m.label,
+        ambiguous,
+        label: ambiguous ? `동명이인 ${ambiguous}명` : m.label,
         step: weak ? null : m.step,
         date,
         weak,
@@ -125,12 +141,15 @@ export async function matchRoomsToCrm(
     const pickFu = strongFu ?? fu[0];
     if (pickFu) {
       const m = FOLLOWUP[pickFu.status] ?? { label: pickFu.status, step: null };
-      const weak = !strongFu;
+      const people = peopleCount(fu.filter((f) => placeOk(r.meta, f.address)));
+      const ambiguous = people >= 2 ? people : undefined;
+      const weak = !strongFu || Boolean(ambiguous);
       out.set(r.id, {
         kind: 'followup',
         id: pickFu.id,
         status: pickFu.status,
-        label: m.label,
+        ambiguous,
+        label: ambiguous ? `동명이인 ${ambiguous}명` : m.label,
         step: weak ? null : m.step,
         date: pickFu.preferredMoveInCleaningDate ?? null,
         weak,
