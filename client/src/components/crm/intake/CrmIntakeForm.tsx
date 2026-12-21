@@ -7,6 +7,7 @@ import { ORDER_FOLLOWUP_STATUS_LABEL } from '../../../constants/orderFollowupSta
 import { INQUIRY_STATUS_LABELS } from '../../inquiries/inquiriesUiParts';
 import { confirmDialog } from '../../ui/Toast';
 import { findSameNameOtherInquiries } from './crmSameNameCheck';
+import { getInquiry } from '../../../api/inquiries';
 import { isCrmIntakeContinuableInquiryStatus } from './crmIntakeSubmit';
 import type { TelecrmConsultationQuotePayload } from '@shared/telecrmConsultationQuote';
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
@@ -510,6 +511,24 @@ export function CrmIntakeForm({
         }
       }
       targetFollowupId = targetFollowupId ?? null;
+      // 예전 고객(청소일이 이미 지난 접수)에 덮어쓰려 할 때 — 옛 채팅을 보다 나가면서 무심코 「네, 저장」을 눌러 옛 접수의 이름·주소가 바뀌던 일 막기
+      if (existingInquiry?.id) {
+        const old = await getInquiry(token, existingInquiry.id).catch(() => null);
+        const ymd = typeof old?.preferredDate === 'string' ? old.preferredDate.slice(0, 10) : '';
+        const todayYmd = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+        if (ymd && ymd < todayYmd) {
+          const [, m, d] = ymd.split('-');
+          const label = (INQUIRY_STATUS_LABELS as Record<string, string>)[String(old?.status ?? '')] ?? '';
+          const ok = await confirmDialog({
+            title: '이미 지난 예약이에요',
+            body: `이 고객은 ${Number(m)}월 ${Number(d)}일 청소${label ? ` · ${label}` : ''}로 끝난 예전 접수예요. 저장하면 그 예전 접수의 이름·주소 같은 내용이 지금 접수란 내용으로 바뀌어요. 정말 고칠 때만 저장하세요.`,
+            confirmLabel: '예전 접수 고치기',
+            cancelLabel: '저장 안 함',
+            danger: true,
+          });
+          if (!ok) return;
+        }
+      }
       // 새 접수를 만들 때 — 이름이 같은 다른 고객(전화번호가 다른 사람)이 있으면 같은 사람인지 먼저 묻는다
       const continuing = Boolean(existingInquiry?.id) && isCrmIntakeContinuableInquiryStatus(existingInquiry?.status);
       if (kind === 'received' && !continuing && customerName.trim().length >= 2) {
