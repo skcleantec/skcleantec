@@ -53,6 +53,8 @@ import { InquiryIntakeMetaLabels } from '../inquiry/InquiryIntakeMetaLabels';
 import { getAssignableScheduleUsers, formatAssignableUserLabel, type UserItem } from '../../api/users';
 import { getCsPublicUrl } from '../../utils/orderFormCustomerCopy';
 import { useStaffTenantSlugForLinks } from '../../hooks/useStaffTenantSlugForLinks';
+import { useOperatingCompanies } from '../../hooks/useOperatingCompanies';
+import { toast } from '../ui/Toast';
 import { teamPreviewDepsKey } from '../../utils/teamPreviewQuery';
 
 const STATUS_OPTIONS = [
@@ -576,6 +578,11 @@ export function CsWorkdesk({ mode }: CsWorkdeskProps) {
   };
 
   const csLink = getCsPublicUrl(undefined, staffTenantSlug || null);
+  // 브랜드별 고객 링크 — 그 브랜드 이름으로 C/S 페이지가 열리고, 보낸 C/S에 브랜드가 남는다
+  const brandList = useOperatingCompanies(mode === 'admin' ? token : null).filter((b) => b.isActive);
+  const csLinks = brandList.length
+    ? brandList.map((b) => ({ key: b.id, label: b.displayName || b.name, url: getCsPublicUrl(undefined, staffTenantSlug || null, b.slug) }))
+    : [{ key: 'all', label: '', url: csLink }];
   const pageTitle = mode === 'admin' ? 'C/S 관리' : 'C/S';
   const statusSelectOptions =
     mode === 'team'
@@ -665,28 +672,38 @@ export function CsWorkdesk({ mode }: CsWorkdeskProps) {
         </PageTitleWithFavorite>
         {mode === 'admin' ? (
           <div className="flex w-full min-w-0 flex-col gap-2 sm:ml-4 sm:max-w-2xl sm:flex-1 sm:items-stretch">
-            <div className="flex min-w-0 items-center gap-2 overflow-hidden text-fluid-sm">
-              <span className="shrink-0 text-fluid-xs font-medium text-slate-500">고객 링크</span>
-              <code className="min-w-0 flex-1 truncate rounded-lg bg-slate-100 px-2 py-1.5 text-fluid-xs text-slate-800 sm:max-w-md sm:text-fluid-sm">
-                {csLink}
-              </code>
-              <button
-                type="button"
-                onClick={() => navigator.clipboard.writeText(csLink)}
-                className="shrink-0 touch-manipulation rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:scale-[1.03] hover:border-slate-300 hover:bg-slate-50 active:scale-[0.97] min-h-[36px]"
-              >
-                복사
-              </button>
-            </div>
-            <a
-              href={csLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center justify-center gap-2 min-h-[44px] self-start rounded-xl border border-slate-200 bg-white px-4 py-2 text-fluid-sm font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:scale-[1.015] hover:border-slate-300 hover:bg-slate-50 active:scale-[0.98] touch-manipulation sm:self-end"
-            >
-              <OpenInNewIcon className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">고객용 C/S 페이지 미리보기</span>
-            </a>
+            {csLinks.map((l) => (
+              <div key={l.key} data-cs-brand-link={l.label || 'all'} className="flex min-w-0 items-center gap-2 overflow-hidden text-fluid-sm">
+                <span className="w-24 shrink-0 truncate text-fluid-xs font-medium text-slate-500" title={l.label || '고객 링크'}>
+                  {l.label ? `${l.label} 링크` : '고객 링크'}
+                </span>
+                <code className="min-w-0 flex-1 truncate rounded-lg bg-slate-100 px-2 py-1.5 text-fluid-xs text-slate-800 sm:max-w-md sm:text-fluid-sm">
+                  {l.url}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(l.url).then(
+                      () => toast.success(`${l.label || 'C/S'} 링크를 복사했어요.`),
+                      () => toast.error('복사하지 못했어요.'),
+                    );
+                  }}
+                  className="shrink-0 touch-manipulation rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50 min-h-[36px]"
+                >
+                  복사
+                </button>
+                <a
+                  href={l.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="고객용 C/S 페이지 미리보기"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-700 shadow-sm hover:border-slate-300 hover:bg-slate-50 min-h-[36px]"
+                >
+                  <OpenInNewIcon className="h-3.5 w-3.5 shrink-0" />
+                  미리보기
+                </a>
+              </div>
+            ))}
           </div>
         ) : null}
       </div>
@@ -850,6 +867,9 @@ export function CsWorkdesk({ mode }: CsWorkdeskProps) {
                                 <span className="truncate text-fluid-sm font-semibold text-slate-900">
                                   {item.customerName}
                                 </span>
+                                {item.operatingCompany ? (
+                                  <span className="shrink-0 rounded bg-slate-100 px-1.5 text-fluid-2xs font-semibold leading-5 text-slate-700">{item.operatingCompany.name}</span>
+                                ) : null}
                               </div>
                               <p className="mt-1 text-fluid-xs text-slate-500 tabular-nums">
                                 {formatDateTimeCompactWithWeekday(item.createdAt)} · {item.customerPhone}
@@ -971,9 +991,10 @@ export function CsWorkdesk({ mode }: CsWorkdeskProps) {
                       </td>
                       <td
                         className={`${tdPad} max-w-[4rem] sm:max-w-[6rem] md:max-w-[10rem] truncate text-slate-800`}
-                        title={item.customerName}
+                        title={item.operatingCompany ? `${item.customerName} · ${item.operatingCompany.name}` : item.customerName}
                       >
                         {item.customerName}
+                        {item.operatingCompany ? <span className="ml-1 rounded bg-slate-100 px-1 text-fluid-2xs font-semibold text-slate-600">{item.operatingCompany.name}</span> : null}
                       </td>
                       <td
                         className={`${tdPad} tabular-nums whitespace-nowrap max-w-[6.5rem] sm:max-w-none text-slate-700`}

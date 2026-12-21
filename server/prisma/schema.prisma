@@ -1819,6 +1819,7 @@ model OperatingCompany {
   landingContactInquiries    LandingContactInquiry[]
   landingContactSourceLinks  LandingContactSourceLink[]
   orderFollowups             OrderFollowup[]
+  csReports                  CsReport[]
   crmQuickScheduleLeads      CrmQuickScheduleLead[]
   telecrmConsultationQuotes  TelecrmConsultationQuote[]
   telecrmWorkEntries         TelecrmWorkEntry[]
@@ -4208,6 +4209,9 @@ model CsReport {
   /// 접수 목록(inquiries)과 이름·연락처 매칭 시 연결 (미매칭이면 null)
   inquiryId     String?  @map("inquiry_id")
   inquiry       Inquiry? @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
+  /// 고객이 들어온 브랜드 C/S 링크(?brand=) — 접수를 못 찾아도 어느 브랜드인지 남긴다
+  operatingCompanyId String?           @map("operating_company_id")
+  operatingCompany   OperatingCompany? @relation(fields: [operatingCompanyId], references: [id], onDelete: SetNull)
   /// 처리완료 시각 (상태가 DONE으로 최초 전환될 때 기록)
   completedAt       DateTime? @map("completed_at")
   completedById     String?   @map("completed_by_id")
@@ -4222,6 +4226,7 @@ model CsReport {
 
   @@index([tenantId, createdAt])
   @@index([inquiryId])
+  @@index([operatingCompanyId])
   @@index([completedById])
   @@index([status])
   @@index([tenantId, status])
