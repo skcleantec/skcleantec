@@ -7,7 +7,7 @@ import { suggestAiBotRules, teachAiBot, type AiBotRuleSuggestion } from '../../.
 import { Modal } from './AiChatbotKnowledge';
 import { CARD, type AiBotCtx } from './aiBotShared';
 
-type Row = AiBotRuleSuggestion & { state: 'idle' | 'busy' | 'done' | 'skip' };
+type Row = AiBotRuleSuggestion & { state: 'idle' | 'busy' | 'done' | 'skip'; editing?: boolean; extra?: string; edited?: boolean };
 
 /**
  * 상담사 답에서 규칙 후보 찾기 — 봇 초안 대신 상담사가 다르게 보낸 답을 견줘, 되풀이되는 차이를 규칙 후보로 보여 준다.
@@ -42,13 +42,20 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
   };
 
   const setState = (i: number, state: Row['state']) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, state } : r)));
+  const patch = (i: number, p: Partial<Row>) => setRows((cur) => cur.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const apply = async (i: number) => {
     const t = getToken();
     const r = rows[i];
     if (!t || !r) return;
     setState(i, 'busy');
     try {
-      const instruction = `응대 규칙으로 넣어 줘(상담사 답 분석에서 찾은 것). 같은 내용의 규칙이 있으면 그 규칙을 고쳐 줘.\n[제목] ${r.title}\n[내용] ${r.body}`;
+      const extra = (r.extra ?? '').trim();
+      const instruction = [
+        `응대 규칙으로 넣어 줘(상담사 답 분석에서 찾은 것${r.edited || extra ? ', 관리자가 고치고 덧붙인 내용이 우선' : ''}). 같은 내용의 규칙이 있으면 그 규칙을 고쳐 줘.`,
+        `[제목] ${r.title.trim()}`,
+        `[내용] ${r.body.trim()}`,
+        ...(extra ? [`[관리자가 덧붙인 말 — 꼭 반영] ${extra}`] : []),
+      ].join('\n');
       const out = await teachAiBot(t, brandId, [{ role: 'user', text: instruction }]);
       if (!out.changes.length) {
         toast.info(out.reply || '바꿀 것이 없다고 해요.');
@@ -56,7 +63,8 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
         return;
       }
       const desc = out.changes.map((c) => describeAiChatbotChange(c, brand)).join(' / ');
-      const ok = await applyChanges(out.changes, `규칙을 넣었어요 — ${desc.slice(0, 80)}`, { source: '상담사 답 분석', instruction: `${r.title} — ${r.body}` });
+      const ok = await applyChanges(out.changes, `규칙을 넣었어요 — ${desc.slice(0, 80)}`, { source: r.edited || extra ? '상담사 답 분석(고쳐서)' : '상담사 답 분석', instruction: `${r.title} — ${r.body}${extra ? ` / 덧붙임: ${extra}` : ''}` });
+      if (ok) patch(i, { editing: false });
       setState(i, ok ? 'done' : 'idle');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '넣지 못했어요.');
@@ -87,7 +95,16 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
                 {rows.map((r, i) => (
                   <article key={i} className={`flex flex-col gap-2 rounded-xl p-3.5 ring-1 ring-inset ${r.state === 'done' ? 'bg-emerald-50 ring-emerald-200' : r.state === 'skip' ? 'bg-slate-50 opacity-60 ring-slate-200' : 'ring-slate-200'}`}>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-fluid-sm font-bold text-slate-900">{r.title}</h3>
+                      {r.editing ? (
+                        <input
+                          value={r.title}
+                          onChange={(e) => patch(i, { title: e.target.value, edited: true })}
+                          aria-label="규칙 제목"
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-slate-300 px-2 text-fluid-sm font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+                        />
+                      ) : (
+                        <h3 className="text-fluid-sm font-bold text-slate-900">{r.title}</h3>
+                      )}
                       <span className="rounded bg-slate-100 px-1.5 text-fluid-2xs font-bold leading-5 text-slate-700">근거 {r.count}건</span>
                       <span className="flex-1" />
                       {r.state === 'done' ? (
@@ -101,13 +118,44 @@ export function AiBotRuleSuggest({ ctx }: { ctx: AiBotCtx }) {
                           <Button size="sm" variant="quiet" disabled={r.state === 'busy'} onClick={() => setState(i, 'skip')}>
                             빼기
                           </Button>
+                          <Button size="sm" variant="secondary" disabled={r.state === 'busy'} onClick={() => patch(i, { editing: !r.editing })}>
+                            {r.editing ? '고치기 닫기' : '고치기·더하기'}
+                          </Button>
                           <Button size="sm" variant="primary" disabled={r.state === 'busy'} onClick={() => void apply(i)}>
                             {r.state === 'busy' ? '넣는 중…' : '규칙에 넣기'}
                           </Button>
                         </>
                       )}
                     </div>
-                    <p className="whitespace-pre-wrap text-fluid-sm leading-relaxed text-slate-800">{r.body}</p>
+                    {r.editing && r.state !== 'done' ? (
+                      <div className="flex flex-col gap-2">
+                        <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-600">
+                          규칙 내용 (고칠 수 있어요)
+                          <textarea
+                            value={r.body}
+                            onChange={(e) => patch(i, { body: e.target.value, edited: true })}
+                            rows={Math.min(10, Math.max(3, r.body.split('\n').length + 1))}
+                            className="rounded-lg border border-slate-300 px-2.5 py-2 text-fluid-sm font-normal leading-relaxed text-slate-900 focus:border-blue-500 focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 text-fluid-xs font-bold text-slate-600">
+                          더 가르칠 말 (선택)
+                          <textarea
+                            value={r.extra ?? ''}
+                            onChange={(e) => patch(i, { extra: e.target.value })}
+                            rows={2}
+                            placeholder="예: 단, 입주 청소는 예외로 해 줘 / 이런 말투로 답해 줘"
+                            className="rounded-lg border border-slate-300 px-2.5 py-2 text-fluid-sm font-normal leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                          />
+                        </label>
+                        <p className="text-fluid-2xs text-slate-500">고친 뒤 「규칙에 넣기」를 누르면 고친 내용으로 들어가요.</p>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="whitespace-pre-wrap text-fluid-sm leading-relaxed text-slate-800">{r.body}</p>
+                        {r.extra?.trim() ? <p className="whitespace-pre-wrap text-fluid-xs text-violet-900">덧붙임: {r.extra.trim()}</p> : null}
+                      </>
+                    )}
                     {r.why ? <p className="text-fluid-xs text-slate-500">찾은 까닭: {r.why}</p> : null}
                     {r.examples.length ? (
                       <details className="text-fluid-xs text-slate-700">
