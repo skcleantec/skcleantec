@@ -531,6 +531,17 @@ export function CrmIntakeForm({
       }
       // 새 접수를 만들 때 — 이름이 같은 다른 고객(전화번호가 다른 사람)이 있으면 같은 사람인지 먼저 묻는다
       const continuing = Boolean(existingInquiry?.id) && isCrmIntakeContinuableInquiryStatus(existingInquiry?.status);
+      // 예약완료는 보통 발주서를 내는 과정에서 생긴다 — CRM에서 바로 새 「예약완료」 접수를 만들 때는 한 번 더 묻는다
+      if (kind === 'received' && !continuing) {
+        const ok = await confirmDialog({
+          title: '「예약완료」로 저장할까요?',
+          body: '저장하면 이 고객이 서비스접수 목록에 「예약완료」로 새로 올라가요. 아직 예약이 확정되지 않았다면 「저장 안 함」을 누르고 처리 구분을 부재·보류 등으로 바꿔 주세요.',
+          confirmLabel: '예약완료로 저장',
+          cancelLabel: '저장 안 함',
+          danger: true,
+        });
+        if (!ok) return;
+      }
       if (kind === 'received' && !continuing && customerName.trim().length >= 2) {
         const stored = resolveCrmStoredPhones(contactPhone, safePhone);
         const others = await findSameNameOtherInquiries(token, {
