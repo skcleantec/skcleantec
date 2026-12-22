@@ -378,6 +378,22 @@ export function SkTeamTrainingSlideViewer({
         >
           <LineMdIcon name="chevron-right" className="size-6" />
         </button>
+        {/* 닫기 — 휴대폰 뒤로가기도 이 단추를 눌러 닫는다(앱 뒤로가기가 열린 창의 「닫기」를 찾는다) */}
+        <div className="absolute right-2 top-2 z-20 flex items-center gap-2">
+          <span className="rounded-full bg-black/55 px-2.5 py-1 text-fluid-xs tabular-nums text-white">
+            {index + 1} / {items.length}
+          </span>
+          <button
+            type="button"
+            aria-label="닫기"
+            className="inline-flex h-11 items-center justify-center gap-1 rounded-full bg-black/60 px-4 text-fluid-sm font-semibold text-white hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => onCloseRef.current()}
+          >
+            <span aria-hidden className="text-lg leading-none">×</span>
+            닫기
+          </button>
+        </div>
       </div>
     </div>,
     document.body,
