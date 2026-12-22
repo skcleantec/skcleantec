@@ -1369,6 +1369,10 @@ export function CrmPage() {
     const restoredSafe = (draft.safePhone ?? '').trim();
     const restoreMode: CrmCustomerMode =
       draft.mode === 'existing' && (restoredContact || restoredSafe) ? 'existing' : 'new';
+    // 「예약완료·예약금 대기·입금 완료」는 발주서 과정에서 생기는 상태 — 이전 입력을 되살릴 때 그 상태가 따라와
+    // 모르는 사이 예약완료로 저장되지 않게 「부재」로 되돌린다
+    const restoredKind: CrmIntakeKind =
+      draft.kind === 'received' || draft.kind === 'deposit' || draft.kind === 'reserved' ? 'absent' : draft.kind;
     resetQuotePricingState();
     setFollowupImport(null);
     setSoomgoImportBanner(null);
@@ -1378,7 +1382,7 @@ export function CrmPage() {
     setContactUnknown(Boolean(draft.contactUnknown ?? draft.phoneUnknown));
     setCustomerName(draft.customerName);
     setPyeong(draft.pyeong);
-    setIntakeKind(draft.kind);
+    setIntakeKind(restoredKind);
     setIntakeStructure({
       roomCount: draft.roomCount ?? '',
       bathroomCount: draft.bathroomCount ?? '',
@@ -1404,7 +1408,7 @@ export function CrmPage() {
       structureBalconyNonExpanded: draft.structureBalconyNonExpanded ?? null,
       structurePartitionWall: draft.structurePartitionWall ?? null,
       structureOutdoorTerrace: draft.structureOutdoorTerrace ?? null,
-      kind: draft.kind,
+      kind: restoredKind,
       goldDb: draft.goldDb,
       leadSource: draft.leadSource ?? '',
       extractPlatform: draft.extractPlatform,
