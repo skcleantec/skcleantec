@@ -125,7 +125,7 @@ export function AiBotDashboard({
   );
 }
 
-const USAGE_KIND: Record<string, string> = { draft: '초안', practice: '연습', compare: '비교', teach: '가르치기', rules: '규칙 후보' };
+const USAGE_KIND: Record<string, string> = { draft: '초안', practice: '연습', compare: '비교', teach: '가르치기', rules: '규칙 후보', quote: 'CRM AI 견적', 'quote-rules': 'AI 견적 가르치기' };
 const tok = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
 
 /** AI 에 쓴 양 — 오늘과 최근 7일. 「기억에서 꺼냄」은 값이 1/20 이라 많을수록 싸다 */

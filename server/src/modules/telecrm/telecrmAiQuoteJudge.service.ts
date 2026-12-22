@@ -27,7 +27,7 @@ export type TelecrmAiQuoteJudgeInput = {
   similar: TelecrmAiQuoteJudgeSimilar[];
 };
 
-type JudgeCaller = (input: { model: string; system: string; user: string }) => Promise<{ text: string; error?: string }>;
+type JudgeCaller = (input: { model: string; system: string; user: string; tenantId?: string }) => Promise<{ text: string; error?: string }>;
 
 function maxRatio(): number {
   const n = Number(process.env.TELECRM_AI_JUDGE_MAX_RATIO);
@@ -134,7 +134,7 @@ function judgePrompt(input: TelecrmAiQuoteJudgeInput): { system: string; user: s
   return { system, user };
 }
 
-async function defaultJudgeCaller(input: { model: string; system: string; user: string }): Promise<{ text: string; error?: string }> {
+async function defaultJudgeCaller(input: { model: string; system: string; user: string; tenantId?: string }): Promise<{ text: string; error?: string }> {
   // 상담봇과 같은 규칙의 호출(telecrmAiModelCall) — 키·모델 이름·요청 형식이 검증된 길
   if (!anthropicKey()) return { text: '', error: 'Claude 키가 없어요.' };
   const answer = await callBotModel({
@@ -142,6 +142,7 @@ async function defaultJudgeCaller(input: { model: string; system: string; user: 
     system: input.system,
     messages: [{ role: 'user', content: input.user }],
     maxTokens: 400,
+    tag: input.tenantId ? { tenantId: input.tenantId, kind: 'quote' } : undefined,
   });
   if (answer.error) return { text: '', error: answer.error };
   return { text: answer.text };
@@ -176,7 +177,7 @@ export async function judgeTelecrmAiQuote(
   const prompt = judgePrompt(input);
   const call = opts?.callModel ?? defaultJudgeCaller;
   try {
-    const answer = await withTimeout(call({ model, system: prompt.system, user: prompt.user }), opts?.timeoutMs ?? JUDGE_TIMEOUT_MS);
+    const answer = await withTimeout(call({ model, system: prompt.system, user: prompt.user, tenantId: input.tenantId }), opts?.timeoutMs ?? JUDGE_TIMEOUT_MS);
     if (answer.error || !answer.text) {
       console.warn('[telecrm-ai-quote] judge failed', answer.error || 'empty', model);
       return settleTelecrmAiQuoteJudge({ baseAmountWon: input.base.amountWon, guidelines: input.guidelines, raw: null, maxRatio: ratio, failed: true });
