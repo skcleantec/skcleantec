@@ -114,9 +114,16 @@ export async function savePlatformAgencyFromPartner(input: {
       }, rail === 'KEYIN');
       data[`${prefix}Mid`] = checked.mid;
       data[`${prefix}Oid`] = checked.oid;
-      data[`${prefix}TidEnc`] = encryptTenantSecret(checked.tid || '-');
+      // TID 칸을 비우고 키만 바꾸면 저장돼 있던 TID 를 그대로 둔다(「바꿀 때만 입력」). 지우면 이용료 결제창이 예전 키로 돌아간다
+      const storedTid = rail === 'KEYIN' ? existing?.keyinTidEnc : existing?.linkTidEnc;
+      if (checked.tid) {
+        data[`${prefix}TidEnc`] = encryptTenantSecret(checked.tid);
+        data[`${prefix}TidMasked`] = maskTid(checked.tid);
+      } else if (!storedTid) {
+        data[`${prefix}TidEnc`] = encryptTenantSecret('-');
+        data[`${prefix}TidMasked`] = '';
+      }
       data[`${prefix}ApiKeyEnc`] = encryptTenantSecret(checked.apiKey);
-      data[`${prefix}TidMasked`] = checked.tid ? maskTid(checked.tid) : '';
       data[`${prefix}ApiKeyLast4`] = maskSecretLast4(checked.apiKey);
     } else if (storedKey) {
       const mid = input.mid?.trim() || (rail === 'KEYIN' ? existing?.keyinMid : existing?.linkMid) || null;
