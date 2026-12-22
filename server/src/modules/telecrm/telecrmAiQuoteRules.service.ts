@@ -414,11 +414,11 @@ function resolveGuidelineBrand(
   return null;
 }
 
-type ClaudeRuleCaller = (input: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[] }) => Promise<{ text: string; error?: string }>;
+type ClaudeRuleCaller = (input: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; tenantId?: string }) => Promise<{ text: string; error?: string }>;
 
-async function defaultClaudeRuleCaller(input: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[] }): Promise<{ text: string; error?: string }> {
+async function defaultClaudeRuleCaller(input: { model: string; system: string; messages: { role: 'user' | 'assistant'; content: string }[]; tenantId?: string }): Promise<{ text: string; error?: string }> {
   if (/^claude/i.test(input.model) && !anthropicKey()) return { text: '', error: 'Claude 키가 없어요.' };
-  const answer = await callBotModel({ model: input.model, system: input.system, messages: input.messages, maxTokens: 1200 });
+  const answer = await callBotModel({ model: input.model, system: input.system, messages: input.messages, maxTokens: 1200, tag: input.tenantId ? { tenantId: input.tenantId, kind: 'quote-rules' } : undefined });
   return { text: answer.text, error: answer.error };
 }
 
@@ -440,7 +440,7 @@ export async function requestTelecrmAiQuoteRuleChatJson(args: {
   const callClaude = args.callClaude ?? defaultClaudeRuleCaller;
   try {
     const answer = await withTimeout(
-      callClaude({ model: claudeModel, system: args.system, messages: args.messages }),
+      callClaude({ model: claudeModel, system: args.system, messages: args.messages, tenantId: args.tenantId }),
       args.claudeTimeoutMs ?? CLAUDE_RULE_TIMEOUT_MS,
     );
     if (!answer.error && answer.text) {

@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
-import { anthropicKey, buildSystemPrompt, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+import { anthropicKey, autoExamplesBlock, buildSystemPrompt, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
@@ -30,6 +30,33 @@ import {
  * 보기는 텔레CRM 을 쓰는 직원 모두, 바꾸기는 관리자만. (/api/telecrm/ai-chatbot)
  */
 const router = Router();
+
+// AI 에 쓴 양을 하루·일 종류·모델별로 더해 둔다(실패해도 답에는 영향 없음)
+setBotUsageSink((u) => {
+  const day = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+  const where = { tenantId_day_kind_model: { tenantId: u.tag.tenantId, day, kind: u.tag.kind.slice(0, 20), model: u.model.slice(0, 60) } };
+  void prisma.aiChatbotUsageDay
+    .upsert({
+      where,
+      create: { ...where.tenantId_day_kind_model, calls: 1, inputTokens: u.input, cacheWrite: u.cacheWrite, cacheRead: u.cacheRead, outputTokens: u.output },
+      update: { calls: { increment: 1 }, inputTokens: { increment: u.input }, cacheWrite: { increment: u.cacheWrite }, cacheRead: { increment: u.cacheRead }, outputTokens: { increment: u.output } },
+    })
+    .catch(() => null);
+});
+
+/** AI 에 쓴 양 — 최근 며칠(하루·일 종류별) */
+router.get('/usage', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const days = Math.min(31, Math.max(1, Number(req.query.days) || 7));
+  const since = new Date(Date.now() + 9 * 3600_000 - (days - 1) * 24 * 3600_000).toISOString().slice(0, 10);
+  const rows = await prisma.aiChatbotUsageDay.findMany({
+    where: { tenantId, day: { gte: since } },
+    orderBy: [{ day: 'desc' }, { kind: 'asc' }],
+    select: { day: true, kind: true, model: true, calls: true, inputTokens: true, cacheWrite: true, cacheRead: true, outputTokens: true },
+  });
+  res.json({ items: rows });
+});
 
 // 플랫폼에서 AI 상담봇을 켜 준 업체만 쓴다(텔레CRM 은 이 경로 앞에서 이미 확인).
 // 「누가 보냈는지 적어 두기」는 CRM 을 쓰는 직원 누구나 부르므로 예외.
@@ -494,11 +521,12 @@ router.post('/compare/:id/generate', async (req, res) => {
     res.json({ ok: true, skipped: true });
     return;
   }
-  const { system } = await loadBotSetup(tenantId, it.operatingCompanyId);
+  const { system, extra } = await loadBotSetup(tenantId, it.operatingCompanyId);
   const messages = toChatMessages(it.context as unknown as BotTurn[], it.customerMessage);
+  const tag = { tenantId, kind: 'compare' };
   const [a, b] = await Promise.all([
-    okA ? Promise.resolve(it.answerA as unknown as BotAnswer) : callBotModel({ model: it.modelA, system, messages }),
-    okB ? Promise.resolve(it.answerB as unknown as BotAnswer) : callBotModel({ model: it.modelB, system, messages }),
+    okA ? Promise.resolve(it.answerA as unknown as BotAnswer) : callBotModel({ model: it.modelA, system, systemExtra: extra, messages, tag }),
+    okB ? Promise.resolve(it.answerB as unknown as BotAnswer) : callBotModel({ model: it.modelB, system, systemExtra: extra, messages, tag }),
   ]);
   await prisma.aiChatbotCompareItem.update({ where: { id: it.id }, data: { answerA: a as unknown as Prisma.InputJsonValue, answerB: b as unknown as Prisma.InputJsonValue } });
   res.json({ ok: !a.error && !b.error, errorA: a.error ?? null, errorB: b.error ?? null });
@@ -726,7 +754,13 @@ async function loadBotSetup(tenantId: string, brandId: string | null, query?: st
     .filter((e) => e.customer.trim() && e.answer.trim() && !e.customer.startsWith('(고객 답 없음'));
   // 상담사가 실제로 보낸 답 — 자동으로 배운다. 쌓인 답 전체에서 지금 고객 말과 가장 비슷한 것을 골라 본보기로 넣는다
   for (const e of pickHumanExamples(await humanAnswerPool(tenantId, brandId, followId), query ?? '')) examples.push({ customer: e.customer, answer: e.answer, auto: true });
-  return { settings, brand, system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge, examples }) };
+  // system 은 매번 같은 큰 지침(1시간 기억), extra 는 고객 말마다 고른 상담사 답 본보기(기억하지 않음)
+  return {
+    settings,
+    brand,
+    system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge, examples }),
+    extra: autoExamplesBlock(examples.filter((e) => e.auto)),
+  };
 }
 function cleanTurns(raw: unknown, max = 80): BotTurn[] {
   if (!Array.isArray(raw)) return [];
@@ -795,11 +829,12 @@ async function lookupDeposit(tenantId: string, brandId: string | null, nameRaw: 
 }
 
 /** 답을 쓴다 — 봇이 입금 확인을 청하면 내역을 찾아 알려 주고 한 번 더 쓰게 한다 */
-async function writeBotReply(args: { tenantId: string; brandId: string | null; model: string; system: string; brand: Parameters<typeof parseBotReply>[1]; context: BotTurn[]; customerMessage: string; systemNote?: string }) {
+async function writeBotReply(args: { tenantId: string; brandId: string | null; model: string; system: string; systemExtra?: string; kind?: string; brand: Parameters<typeof parseBotReply>[1]; context: BotTurn[]; customerMessage: string; systemNote?: string }) {
   const messages = toChatMessages(args.context, args.customerMessage);
   // 시스템 알림은 고객 말 뒤에 같은 차례로 붙인다(고객이 한 말이 아니라는 표시와 함께)
   if (args.systemNote) messages[messages.length - 1].content += `\n\n${args.systemNote}\n(위 [시스템] 줄은 시스템이 알려 준 것이고 고객의 말이 아니다.)`;
-  let ans = await callBotModel({ model: args.model, system: args.system, messages });
+  const tag = { tenantId: args.tenantId, kind: args.kind ?? 'draft' };
+  let ans = await callBotModel({ model: args.model, system: args.system, systemExtra: args.systemExtra, messages, tag });
   if (ans.error || !ans.text) return { error: ans.error ?? '빈 답', ms: ans.ms };
   let parsed = parseBotReply(ans.text, args.brand);
   let note: string | null = null;
@@ -810,6 +845,8 @@ async function writeBotReply(args: { tenantId: string; brandId: string | null; m
     ans = await callBotModel({
       model: args.model,
       system: args.system,
+      systemExtra: args.systemExtra,
+      tag,
       messages: [...messages, { role: 'assistant', content: `[입금확인: ${parsed.depositQuery}]` }, { role: 'user', content: `${dep.forBot}\n(위 줄은 시스템이 알려 준 것이고 고객의 말이 아니다. 이 결과에 맞춰 고객의 마지막 말에 답장을 쓴다.)` }],
     });
     if (ans.error || !ans.text) return { error: ans.error ?? '빈 답', ms: ms1 + ans.ms };
@@ -848,8 +885,8 @@ router.post('/practice', async (req, res) => {
     res.status(400).json({ error: '고객 말을 먼저 적어 주세요.' });
     return;
   }
-  const { settings, brand, system } = await loadBotSetup(tenantId, brandId, scene.customerMessage);
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, brand, context: scene.context, customerMessage: scene.customerMessage });
+  const { settings, brand, system, extra } = await loadBotSetup(tenantId, brandId, scene.customerMessage);
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: extra, kind: 'practice', brand, context: scene.context, customerMessage: scene.customerMessage });
   if ('error' in out) {
     res.status(502).json({ error: `답을 쓰지 못했어요 — ${out.error}` });
     return;
@@ -955,7 +992,7 @@ router.post('/teach', async (req, res) => {
     now,
   ].join('\n');
   const model = anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model;
-  const ans = await callBotModel({ model, system, messages: msgs, maxTokens: 2500 });
+  const ans = await callBotModel({ model, system, messages: msgs, maxTokens: 2500, tag: { tenantId, kind: 'teach' } });
   if (ans.error || !ans.text) {
     res.status(502).json({ error: `답을 받지 못했어요 — ${ans.error ?? '빈 답'}` });
     return;
@@ -1060,7 +1097,7 @@ async function suggestRules(tenantId: string, brandId: string): Promise<{ items:
     '## 지금 있는 규칙',
     ...brand.rules.filter((r) => r.on).map((r) => `- ${r.title} — ${r.body.slice(0, 160)}`),
   ].join('\n');
-  const ans = await callBotModel({ model: anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model, system, messages: [{ role: 'user', content: sample }], maxTokens: 3000, timeoutMs: 240_000 });
+  const ans = await callBotModel({ model: anthropicKey() ? AI_CHATBOT_DEFAULT_MODEL : settings.model, system, messages: [{ role: 'user', content: sample }], maxTokens: 3000, timeoutMs: 240_000, tag: { tenantId, kind: 'rules' } });
   if (ans.error || !ans.text) throw new Error(`분석하지 못했어요 — ${ans.error ?? '빈 답'}`);
   let raw: unknown = [];
   const a = ans.text.indexOf('[');
@@ -1208,10 +1245,11 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
       : `\n\n## 리뷰 페이백\n- 이 고객의 접수 기록을 찾지 못했다. 고객이 리뷰 페이백을 요청하면 「확인해서 페이백 신청 링크 보내 드릴게요」라고만 하고 사람에게 넘긴다. 링크를 지어내지 않는다.`;
   let reqInfo = maskPhones(roomInfo?.requestInfo ?? '').trim();
   if (nameToHide.length >= 2) reqInfo = reqInfo.split(nameToHide).join('○○');
-  const systemWithRequest = reqInfo
-    ? `${system}\n\n## 이 고객이 견적 요청서에 이미 적은 내용\n${reqInfo}\n- 위에 적힌 것은 고객이 이미 알려 준 것이다. 다시 묻지 않고 그대로 쓴다. 평수가 적혀 있으면 「요청서에 적어 주신 ○○평 기준으로」라고 하며 바로 금액을 안내한다.`
-    : `${system}\n\n## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system: systemWithRequest + crmNote + paybackNote, brand, context, customerMessage, systemNote });
+  // 방마다 다른 내용(요청서·업체 기록·페이백)은 큰 지침 뒤에 따로 붙인다 — 큰 지침은 1시간 기억해 두고 싸게 다시 읽는다
+  const requestNote = reqInfo
+    ? `## 이 고객이 견적 요청서에 이미 적은 내용\n${reqInfo}\n- 위에 적힌 것은 고객이 이미 알려 준 것이다. 다시 묻지 않고 그대로 쓴다. 평수가 적혀 있으면 「요청서에 적어 주신 ○○평 기준으로」라고 하며 바로 금액을 안내한다.`
+    : `## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, requestNote + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
   let { text, handoffReason } = out;
