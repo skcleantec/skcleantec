@@ -1,6 +1,8 @@
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { AI_CHATBOT_WORK_STAGE_SHORT, aiChatbotPlanForDate, type AiChatbotStage } from '@shared/aiChatbot';
-import type { AiChatbotDocSummary } from '../../../api/aiChatbot';
+import { useEffect, useState } from 'react';
+import { fetchAiBotUsage, type AiBotUsageRow, type AiChatbotDocSummary } from '../../../api/aiChatbot';
+import { getToken } from '../../../stores/auth';
 import { fmtChars } from './AiChatbotKnowledge';
 import { CARD, DOW, MonthGrid, StageLegend, todayYmdKst, type AiBotCtx } from './aiBotShared';
 
@@ -63,6 +65,7 @@ export function AiBotDashboard({
         </p>
       </section>
 
+      <AiBotUsageCard />
       <section aria-label="준비된 것" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {stats.map((s) => (
           <button key={s.label} type="button" onClick={() => onGo(s.go)} className={`${CARD} flex flex-col gap-1 px-5 py-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300`}>
@@ -119,5 +122,60 @@ export function AiBotDashboard({
         </div>
       </div>
     </div>
+  );
+}
+
+const USAGE_KIND: Record<string, string> = { draft: '초안', practice: '연습', compare: '비교', teach: '가르치기', rules: '규칙 후보' };
+const tok = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
+
+/** AI 에 쓴 양 — 오늘과 최근 7일. 「기억에서 꺼냄」은 값이 1/20 이라 많을수록 싸다 */
+function AiBotUsageCard() {
+  const [rows, setRows] = useState<AiBotUsageRow[] | null>(null);
+  useEffect(() => {
+    const t = getToken();
+    if (!t) return;
+    fetchAiBotUsage(t, 7).then(setRows).catch(() => setRows([]));
+  }, []);
+  if (!rows) return null;
+  const today = todayYmdKst();
+  const sum = (xs: AiBotUsageRow[]) =>
+    xs.reduce(
+      (a, r) => ({ calls: a.calls + r.calls, input: a.input + r.inputTokens, write: a.write + r.cacheWrite, read: a.read + r.cacheRead, out: a.out + r.outputTokens }),
+      { calls: 0, input: 0, write: 0, read: 0, out: 0 },
+    );
+  const t = sum(rows.filter((r) => r.day === today));
+  const allIn = t.input + t.write + t.read;
+  const hit = allIn ? Math.round((t.read / allIn) * 100) : 0;
+  const days = [...new Set(rows.map((r) => r.day))].sort().reverse();
+  const kinds = [...new Set(rows.filter((r) => r.day === today).map((r) => r.kind))];
+  return (
+    <section aria-label="AI 사용량" className={`${CARD} flex flex-col gap-2 px-5 py-3`}>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span className="text-fluid-sm font-bold text-slate-900">오늘 AI 사용량</span>
+        <span className="text-fluid-xs text-slate-600">
+          {t.calls}번 · 새로 읽음 {tok(t.input + t.write)} · 기억에서 꺼냄 {tok(t.read)}({hit}%) · 답 {tok(t.out)}
+        </span>
+        {kinds.length ? (
+          <span className="text-fluid-2xs text-slate-500">
+            {kinds.map((k) => `${USAGE_KIND[k] ?? k} ${sum(rows.filter((r) => r.day === today && r.kind === k)).calls}번`).join(' · ')}
+          </span>
+        ) : null}
+      </div>
+      <p className="text-fluid-2xs leading-snug text-slate-500">
+        「기억에서 꺼냄」은 가격·규칙·자료처럼 매번 같은 내용을 다시 읽은 몫이라 값이 1/20이에요. 이 비율이 높을수록 싸게 쓰고 있어요.
+      </p>
+      {days.length > 1 ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-fluid-2xs tabular-nums text-slate-500">
+          {days.slice(0, 7).map((d) => {
+            const x = sum(rows.filter((r) => r.day === d));
+            return (
+              <span key={d}>
+                {d.slice(5).replace('-', '/')} {x.calls}번 · 새로 {tok(x.input + x.write)}
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </section>
   );
 }

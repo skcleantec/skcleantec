@@ -7155,3 +7155,24 @@ model AiChatbotRoom {
   @@index([tenantId, endedAt, updatedAt])
   @@map("ai_chatbot_rooms")
 }
+
+/// AI 상담봇이 Claude·GPT에 쓴 양 — 하루·일 종류·모델별로 더해 둔다(얼마 쓰는지 보려고)
+model AiChatbotUsageDay {
+  id          String   @id @default(uuid())
+  tenantId    String   @map("tenant_id")
+  /// 한국 날짜 YYYY-MM-DD
+  day         String
+  /// draft(초안)·practice(연습)·compare(비교)·teach(가르치기)·rules(규칙 후보)
+  kind        String
+  model       String
+  calls       Int      @default(0)
+  inputTokens Int      @default(0) @map("input_tokens")
+  cacheWrite  Int      @default(0) @map("cache_write_tokens")
+  cacheRead   Int      @default(0) @map("cache_read_tokens")
+  outputTokens Int     @default(0) @map("output_tokens")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([tenantId, day, kind, model])
+  @@index([tenantId, day])
+  @@map("ai_chatbot_usage_days")
+}

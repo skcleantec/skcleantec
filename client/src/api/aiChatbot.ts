@@ -204,6 +204,15 @@ export type AiBotDraft = {
   reviewedAt?: string | null;
   createdAt: string;
 };
+export type AiBotUsageRow = { day: string; kind: string; model: string; calls: number; inputTokens: number; cacheWrite: number; cacheRead: number; outputTokens: number };
+/** AI 에 쓴 양(최근 며칠) */
+export async function fetchAiBotUsage(token: string, days = 7): Promise<AiBotUsageRow[]> {
+  const res = await fetch(`${API}/usage?days=${days}`, { headers: { Authorization: `Bearer ${token}` } });
+  const data = (await res.json().catch(() => ({}))) as { items?: AiBotUsageRow[]; error?: string };
+  if (!res.ok) throw new Error(data.error || '쓴 양을 불러오지 못했어요.');
+  return data.items ?? [];
+}
+
 export async function fetchAiBotDrafts(token: string, tab: 'pending' | 'done' | 'dismissed'): Promise<{ items: AiBotDraft[]; pending: number; canEdit: boolean }> {
   return jsonOrThrow(await fetch(`${API}/drafts?tab=${tab}`, { headers: auth(token) }), '초안을 불러오지 못했어요.');
 }
