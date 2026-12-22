@@ -89,13 +89,17 @@ export type CrmIntakeExistingInquiry = {
 };
 
 /** 접수 진행 단계 — 높을수록 더 진행됨(보류·대기는 처음 단계로 봄) */
+/**
+ * 접수가 흘러가는 순서 — 예약금 대기 → 입금완료 → 발주서 미제출 → 접수(예약완료) → 배정 …
+ * (예전에는 「접수」를 맨 앞 단계로 잘못 두어, 발주서까지 낸 고객을 CRM에서 저장하면 「입금완료」로 되돌아갔다)
+ */
 const INQUIRY_STATUS_RANK: Record<string, number> = {
   PENDING: 0,
   ON_HOLD: 0,
-  RECEIVED: 1,
-  DEPOSIT_PENDING: 2,
-  DEPOSIT_COMPLETED: 3,
-  ORDER_FORM_PENDING: 4,
+  DEPOSIT_PENDING: 1,
+  DEPOSIT_COMPLETED: 2,
+  ORDER_FORM_PENDING: 3,
+  RECEIVED: 4,
   ASSIGNED: 5,
   IN_PROGRESS: 6,
   CS_PROCESSING: 7,
@@ -103,6 +107,12 @@ const INQUIRY_STATUS_RANK: Record<string, number> = {
 };
 
 const CRM_INTAKE_CONTINUABLE_BLOCKED = new Set(['CANCELLED', 'COMPLETED']);
+
+/**
+ * CRM 저장으로 접수 상태를 올려도 되는 단계 — 아직 발주서 과정에 들어가지 않은 접수뿐이다.
+ * 발주서 발급·제출 이후(발주서 미제출·접수·배정…)의 상태는 발주서 과정에서만 바뀐다.
+ */
+const CRM_INTAKE_STATUS_UPGRADABLE_FROM = new Set(['PENDING', 'ON_HOLD', 'DEPOSIT_PENDING']);
 
 export function isCrmIntakeContinuableInquiryStatus(status: string | null | undefined): boolean {
   const st = String(status ?? '').trim();
@@ -355,7 +365,8 @@ export async function submitCrmIntake(
       values.kind === 'received' ? 'RECEIVED' : values.kind === 'deposit' ? 'DEPOSIT_PENDING' : 'DEPOSIT_COMPLETED';
     const currentRank = INQUIRY_STATUS_RANK[existing.status] ?? 0;
     const targetRank = INQUIRY_STATUS_RANK[targetStatus] ?? 0;
-    const upgrade = targetRank > currentRank;
+    // 발주서 과정에 들어간 접수는 CRM 저장으로 상태를 건드리지 않는다(메모·연락처 등만 덧붙임)
+    const upgrade = CRM_INTAKE_STATUS_UPGRADABLE_FROM.has(existing.status) && targetRank > currentRank;
     const mergedMemo = appendCrmIntakeMemo(existing.memo, followupMemo);
     const address = values.address.trim();
     const patch: Record<string, unknown> = {
