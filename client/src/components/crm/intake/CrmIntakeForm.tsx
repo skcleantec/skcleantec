@@ -358,7 +358,8 @@ export function CrmIntakeForm({
     if (kind === 'received') setShowMore(true);
   }, [kind]);
 
-  // 전화번호가 없으면 처리 구분을 「채팅」으로 자동 선택 — 번호가 들어오면 자동으로 고른 것만 「부재」로 되돌린다
+  // 전화번호가 없으면 처리 구분을 「채팅」으로 자동 선택 — 번호가 들어오면 자동으로 고른 것만 되돌린다
+  // (숨고·미소 채팅방에서 불러온 고객은 「보류」로, 직접 입력하던 고객은 「부재」로)
   const autoChatRef = useRef(false);
   const hasAnyPhone = [contactPhone, safePhone].some((p) => p.replace(/\D/g, '').length >= 4);
   useEffect(() => {
@@ -369,11 +370,11 @@ export function CrmIntakeForm({
       }
       if (hasAnyPhone && prev === 'chat' && autoChatRef.current) {
         autoChatRef.current = false;
-        return 'absent';
+        return extractPlatform ? 'hold' : 'absent';
       }
       return prev;
     });
-  }, [hasAnyPhone, formResetKey, lookupImportKey, soomgoImportFlashKey, initialFormDraft]);
+  }, [hasAnyPhone, formResetKey, lookupImportKey, soomgoImportFlashKey, initialFormDraft, extractPlatform]);
 
   useEffect(() => {
     if (oneRoomLoft != null) return;
