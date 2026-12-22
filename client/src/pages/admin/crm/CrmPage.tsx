@@ -243,15 +243,6 @@ function parseMisoRoomCount(raw: string | null | undefined): string {
   return '';
 }
 
-/**
- * 숨고·미소 채팅방에서 불러온 고객의 처리 구분 기본값.
- * 전화번호가 있는 고객은 「부재」가 아니라 「보류」로 둔다(방금 채팅방에 들어온 것이지 전화를 안 받은 것이 아니다).
- * 번호가 없는 고객(요청)은 그대로 두면 접수란이 「채팅」으로 고른다.
- */
-function chatRoomIntakeDefaults<T extends { kind: CrmIntakeKind }>(defaults: T): T {
-  return defaults.kind === 'absent' ? { ...defaults, kind: 'hold' } : defaults;
-}
-
 export function CrmPage() {
   const [searchParams] = useSearchParams();
   // AI 상담봇을 쓰는 업체: 상담사가 숨고 창에서 열어 둔 방의 대화를 관제로 올린다(읽기만, 쓰지 않는 업체는 서버가 거절하면 멈춘다)
@@ -1549,8 +1540,7 @@ export function CrmPage() {
 
       resetQuotePricingState();
       const split = splitSoomgoPhones(data);
-      // 채팅방에서 불러온 고객은 전화번호가 있으면 「보류」가 기본 — 번호가 없으면 접수란이 「채팅」으로 바꾼다
-      const intakeDefaults = chatRoomIntakeDefaults(deriveSoomgoIntakeDefaults(data));
+      const intakeDefaults = deriveSoomgoIntakeDefaults(data);
       const name = soomgoCustomerNameForIntake(data);
       const preferredYmd = resolveSoomgoPreferredDate(data);
       const requestMemo = (data.requestMemo || data.memo)?.trim() || '';
@@ -1632,7 +1622,7 @@ export function CrmPage() {
       intakeOriginRef.current = 'miso';
       if (data.chatId?.trim()) rememberIntakeChat('miso', data.chatId.trim());
       resetQuotePricingState();
-      const intakeDefaults = chatRoomIntakeDefaults(deriveMisoIntakeDefaults(data));
+      const intakeDefaults = deriveMisoIntakeDefaults(data);
       const name = data.customerName?.trim() || '';
       // 미소 웹은 고객번호(예: 3882923)로 방을 찾으므로 닉네임 칸에는 고객번호를 넣는다
       const misoCustomerNo = /^\d{5,10}$/.test(data.chatId?.trim() ?? '') ? data.chatId!.trim() : '';
