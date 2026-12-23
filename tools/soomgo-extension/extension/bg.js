@@ -864,6 +864,30 @@ function transcriptInPage() {
       var su = imgEls[q].currentSrc || imgEls[q].src || imgEls[q].getAttribute('data-src') || '';
       if (/^https:\/\//.test(su) && su.length <= 600 && imgUrls.indexOf(su) < 0) imgUrls.push(su);
     }
+    // 화면에 사진이 아직 안 그려졌거나(늦게 불러옴) 주소가 비어 있으면, 숨고가 들고 있는 메시지 정보(files.images)에서 주소를 꺼낸다
+    if (imgUrls.length < Math.min(imgs || 1, 10)) {
+      try {
+        var nodes = li.querySelectorAll('*');
+        for (var v = 0; v < nodes.length && imgUrls.length < 10; v++) {
+          var vmm = nodes[v].__vue__ && nodes[v].__vue__.message;
+          if (!vmm || typeof vmm !== 'object') continue;
+          var list = [];
+          if (vmm.files && Array.isArray(vmm.files.images)) list = list.concat(vmm.files.images);
+          if (Array.isArray(vmm.files)) list = list.concat(vmm.files);
+          if (vmm.file) list.push(vmm.file);
+          for (var w = 0; w < list.length && imgUrls.length < 10; w++) {
+            var f = list[w];
+            var fu = typeof f === 'string' ? f : f && (f.file || f.url || f.thumbnail || '');
+            var isImg = typeof f === 'string' || !f.type || /IMAGE/i.test(String(f.type));
+            if (isImg && typeof fu === 'string' && /^https:\/\//.test(fu) && fu.length <= 600 && imgUrls.indexOf(fu) < 0) imgUrls.push(fu);
+          }
+          if (list.length) break;
+        }
+        if (!imgs && imgUrls.length) imgs = imgUrls.length;
+      } catch (e) {
+        /* 메시지 정보를 못 읽으면 화면에 보이는 사진만 */
+      }
+    }
     var isSystem = !right && (!!li.querySelector('[class*="system-"]') || /^(숨고 알리미|거래가 성사됐다면|고객이 견적을|고객에게 고용을|고용이 완료|숨고페이|안전결제|리뷰를 요청)/.test(lines[0] || ''));
     var isQuote = li.classList.contains('is-quote-msg');
     var text = lines.join('\n');
