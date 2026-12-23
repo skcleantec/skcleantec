@@ -1793,6 +1793,23 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   const lastFrom = masked.length ? masked[masked.length - 1].from : null;
   const now = new Date();
   const existing = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId } });
+  // 다시 읽기만(사진 채우기 등) — 대화 내용만 바꾸고, 시간·초안·끝내기는 건드리지 않는다
+  if (req.body?.refreshOnly === true) {
+    if (!existing || !masked.length) {
+      res.json({ roomId: existing?.id ?? null, ended: null, draft: null });
+      return;
+    }
+    await prisma.aiChatbotRoom.update({
+      where: { id: existing.id },
+      data: {
+        messages: masked as unknown as Prisma.InputJsonValue,
+        ...(typeof req.body?.requestInfo === 'string' && req.body.requestInfo.trim() ? { requestInfo: req.body.requestInfo.trim().slice(0, 1900) } : {}),
+      },
+    });
+    notifyBot(tenantId, 'rooms');
+    res.json({ roomId: existing.id, ended: null, draft: null });
+    return;
+  }
   const prevCount = existing && Array.isArray(existing.messages) ? (existing.messages as unknown[]).length : 0;
   const newCustomer = lastFrom === 'c' && (!existing || masked.length !== prevCount);
   const ended = req.body?.hiredMe === true ? 'hired_me' : req.body?.hiredOther === true ? 'hired_other' : null;
@@ -2297,6 +2314,8 @@ router.get('/rooms', async (req, res) => {
       chatId: r.chatId,
       customerLabel: r.customerLabel,
       meta: r.meta,
+      // 「[사진 N장]」 글만 있고 사진 주소가 없는 말이 있음 — 수집 쪽이 한가할 때 방을 다시 읽어 사진을 채운다
+      photoGap: msgs.some((m) => /\[사진 \d+장\]|\(사진 \d+장\)/.test(m.text) && !(m.images && m.images.length)),
       step: crm?.step != null ? Math.max(r.step, crm.step) : r.step,
       crm,
       state: roomState(r, Boolean(draft), lastBy),

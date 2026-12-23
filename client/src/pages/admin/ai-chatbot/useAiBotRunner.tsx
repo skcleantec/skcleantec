@@ -122,7 +122,9 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
   /** 실시간 신호: 이미 처리한 메시지 / 고객 말로 센 메시지 / 진행 중인 방 번호(우리가 보낸 말은 이 방들만 다시 읽는다) */
   const liveDoneRef = useRef<Set<string>>(new Set());
   const liveCountedRef = useRef<Set<string>>(new Set());
-  const activeIdsRef = useRef<{ at: number; ids: Set<string> }>({ at: 0, ids: new Set() });
+  const activeIdsRef = useRef<{ at: number; ids: Set<string>; photoGap?: string[] }>({ at: 0, ids: new Set() });
+  /** 사진 채우려고 다시 읽은 방 — 이번에 켠 동안 한 방에 한 번만 */
+  const photoFixedRef = useRef<Set<string>>(new Set());
   const liveRef = useRef({ customer: 0, pending: -1 });
   /** 방마다 이 창이 마지막으로 대화를 읽어 올린 때 — 진행 중인 방을 돌아가며 다시 확인하는 데 쓴다 */
   const readAtRef = useRef<Map<string, number>>(new Map());
@@ -354,7 +356,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
       if (Array.isArray(st.chatEvents) && st.chatEvents.length) {
         if (Date.now() - activeIdsRef.current.at > 60_000) {
           const act = await fetchAiBotRooms(t).catch(() => null);
-          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)) };
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId) };
         }
         const quick = st.chatEvents.filter(
           (e) =>
@@ -404,7 +406,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
       if (Array.isArray(st.chatEvents)) {
         if (Date.now() - activeIdsRef.current.at > 60_000) {
           const act = await fetchAiBotRooms(t).catch(() => null);
-          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)) };
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId) };
         }
         const events = st.chatEvents.filter((e) => e && e.id && e.chatId && (e.capturedAt ?? e.at ?? 0) >= startedRef.current - 60_000);
         for (const e of events) {
@@ -440,6 +442,27 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
         if (liveCountedRef.current.size > 2000) liveCountedRef.current = new Set([...liveCountedRef.current].slice(-1000));
       }
       const row = liveRow ?? fresh[0];
+      // 3) 할 일이 없을 때 — 사진 글자만 있고 사진이 안 들어온 방을 한 번씩 다시 읽어 사진을 채운다(초안·시간은 건드리지 않는다)
+      if (!row?.chatId && st.page !== 'chat_room') {
+        if (Date.now() - activeIdsRef.current.at > 60_000) {
+          const act = await fetchAiBotRooms(t).catch(() => null);
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId) };
+        }
+        const gapId = (activeIdsRef.current.photoGap ?? []).find((id) => !photoFixedRef.current.has(id));
+        if (gapId) {
+          photoFixedRef.current.add(gapId);
+          setRunLog('사진이 안 들어온 방을 다시 읽는 중…');
+          const tr = await soomgoExtRequest('learnReadTranscript', { chatId: gapId, withRequest: false }, 90000);
+          await soomgoExtRequest('backToList', null, 30000);
+          if (tr.ok) {
+            const data = tr as unknown as { messages: (AiBotTurn & { from: string })[] };
+            const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+            if (messages.length) await syncAiBotRoom(t, { operatingCompanyId: brandId, chatId: gapId, customerName: null, messages, refreshOnly: true }).catch(() => null);
+          }
+          againRef.current = true;
+          return setRunLog('사진이 안 들어온 방을 다시 읽었어요.');
+        }
+      }
       if (row?.chatId) {
         // 같은 방에 쌓인 알림은 한 번 읽으면 모두 처리된 것으로 본다
         // (읽는 동안 새로 온 말은 이보다 늦게 잡히므로 다음 바퀴에 다시 읽는다)
