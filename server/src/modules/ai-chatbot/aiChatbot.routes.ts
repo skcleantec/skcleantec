@@ -342,6 +342,20 @@ router.patch('/knowledge/:id', async (req, res) => {
     data.charCount = body.length;
   }
   if (typeof b.isActive === 'boolean') data.isActive = b.isActive;
+  // 브랜드: null(공통) 또는 이 업체의 브랜드 id — 공통 자료는 모든 브랜드 봇이, 브랜드 자료는 그 브랜드(와 따라가는 브랜드) 봇만 쓴다
+  if ('operatingCompanyId' in b) {
+    const ocId = typeof b.operatingCompanyId === 'string' && b.operatingCompanyId ? b.operatingCompanyId : null;
+    if (ocId) {
+      const oc = await prisma.operatingCompany.findFirst({ where: { id: ocId, tenantId }, select: { id: true } });
+      if (!oc) {
+        res.status(400).json({ error: '브랜드를 찾을 수 없어요.' });
+        return;
+      }
+      data.operatingCompany = { connect: { id: ocId } };
+    } else {
+      data.operatingCompany = { disconnect: true };
+    }
+  }
   const item = await prisma.aiChatbotKnowledgeDoc.update({ where: { id: cur.id }, data });
   res.json({ item });
 });
@@ -734,7 +748,8 @@ async function loadBotSetup(tenantId: string, brandId: string | null, query?: st
   const brandIn = brandId ? { OR: [{ operatingCompanyId: { in: [brandId, ...(followId ? [followId] : [])] } }, { operatingCompanyId: null }] } : {};
   const oc = brandId ? await prisma.operatingCompany.findFirst({ where: { id: brandId, tenantId }, select: { name: true } }) : null;
   const knowledge = await prisma.aiChatbotKnowledgeDoc.findMany({
-    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...brandIn },
+    // 학습 자료는 따라가기와 상관없이 「공통 + 이 브랜드 전용」만 — 다른 브랜드 전용 자료(그쪽 장점·계좌 등)가 섞이지 않게
+    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
     select: { kind: true, title: true, body: true },
     orderBy: { updatedAt: 'desc' },
     take: 40,

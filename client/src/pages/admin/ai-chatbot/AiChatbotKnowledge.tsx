@@ -12,6 +12,7 @@ import {
   type AiChatbotDocUpload,
 } from '../../../api/aiChatbot';
 import { SoomgoTranscriptImport } from './SoomgoTranscriptImport';
+import { useOperatingCompanies } from '../../../hooks/useOperatingCompanies';
 import {
   AI_CHATBOT_DOC_KINDS,
   AI_CHATBOT_DOC_KIND_LABEL,
@@ -28,6 +29,34 @@ const KIND_TONE: Record<AiChatbotDocKind, string> = {
   CHAT_LOG: 'bg-teal-50 text-teal-900 border-teal-200',
   ETC: 'bg-white text-slate-600 border-slate-200',
 };
+
+type BrandOpt = { id: string; name: string };
+/** 자료 브랜드 — 공통(모든 브랜드 봇이 씀) 또는 한 브랜드 전용 */
+function BrandSelect({ value, brands, onChange, label, disabled }: { value: string | null; brands: BrandOpt[]; onChange: (v: string | null) => void; label: string; disabled?: boolean }) {
+  return (
+    <select
+      value={value ?? ''}
+      aria-label={label}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value || null)}
+      className={`shrink-0 rounded-lg border px-1.5 py-0.5 text-[11px] font-semibold ${value ? 'border-indigo-200 bg-indigo-50 text-indigo-900' : 'border-slate-200 bg-white text-slate-600'}`}
+      title="공통은 모든 브랜드 봇이, 브랜드를 고르면 그 브랜드 봇만 이 자료를 써요"
+    >
+      <option value="">공통</option>
+      {brands.map((b) => (
+        <option key={b.id} value={b.id}>
+          {b.name} 전용
+        </option>
+      ))}
+    </select>
+  );
+}
+/** 파일 이름에 브랜드 이름이 들어 있으면 그 브랜드 전용으로 미리 골라 둔다 */
+function guessBrand(title: string, brands: BrandOpt[]): string | null {
+  const t = title.replace(/\s/g, '').toLowerCase();
+  const hit = brands.filter((b) => b.name && t.includes(b.name.replace(/\s/g, '').toLowerCase()));
+  return hit.length === 1 ? hit[0].id : null;
+}
 
 export function fmtChars(n: number): string {
   if (n >= 10000) return `${(n / 10000).toFixed(1)}만 자`;
@@ -58,6 +87,7 @@ export function KnowledgeTab({
   const [pending, setPending] = useState<AiChatbotDocUpload[] | null>(null);
   const [busy, setBusy] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
+  const brands: BrandOpt[] = useOperatingCompanies(getToken()).map((b) => ({ id: b.id, name: b.name }));
   const [importOpen, setImportOpen] = useState(false);
 
   const shown = useMemo(() => {
@@ -85,7 +115,8 @@ export function KnowledgeTab({
         continue;
       }
       const name = f.name.normalize('NFC');
-      list.push({ kind: guessAiChatbotDocKind(name), title: name.replace(/\.[^.]+$/, '').slice(0, 200), body, sourceName: name });
+      const title = name.replace(/\.[^.]+$/, '').slice(0, 200);
+      list.push({ kind: guessAiChatbotDocKind(name), title, body, sourceName: name, operatingCompanyId: guessBrand(title, brands) });
     }
     if (skipped) toast.error(`${skipped}개는 올릴 수 없는 파일이라 뺐어요 (글 파일 .md .txt .json .csv, 2MB까지)`);
     if (list.length) setPending(list);
@@ -115,6 +146,16 @@ export function KnowledgeTab({
       await onChanged();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '바꾸지 못했어요.');
+    }
+  };
+  const setBrand = async (d: AiChatbotDocSummary, operatingCompanyId: string | null) => {
+    const t = getToken();
+    if (!t) return;
+    try {
+      await patchAiChatbotDoc(t, d.id, { operatingCompanyId });
+      await onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '브랜드를 바꾸지 못했어요.');
     }
   };
 
@@ -199,6 +240,13 @@ export function KnowledgeTab({
                 {d.title}
               </button>
               <span className="shrink-0 text-fluid-xs tabular-nums text-slate-400">{fmtChars(d.charCount)}</span>
+              {canEdit && brands.length > 1 ? (
+                <BrandSelect value={d.operatingCompanyId} brands={brands} label={`${d.title} 브랜드`} onChange={(v) => void setBrand(d, v)} />
+              ) : d.operatingCompanyId ? (
+                <span className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-900">
+                  {brands.find((b) => b.id === d.operatingCompanyId)?.name ?? '브랜드'} 전용
+                </span>
+              ) : null}
               {canEdit ? (
                 <button
                   type="button"
@@ -219,7 +267,7 @@ export function KnowledgeTab({
       )}
 
       {pending ? (
-        <UploadConfirm pending={pending} busy={busy} onChange={setPending} onCancel={() => setPending(null)} onUpload={() => void upload()} />
+        <UploadConfirm brands={brands} pending={pending} busy={busy} onChange={setPending} onCancel={() => setPending(null)} onUpload={() => void upload()} />
       ) : null}
       {importOpen ? (
         <Modal title="숨고 지난 대화 가져오기" onClose={() => setImportOpen(false)}>
@@ -260,12 +308,14 @@ export function Modal({ title, onClose, children, footer, narrow }: { title: str
 }
 
 function UploadConfirm({
+  brands,
   pending,
   busy,
   onChange,
   onCancel,
   onUpload,
 }: {
+  brands: BrandOpt[];
   pending: AiChatbotDocUpload[];
   busy: string;
   onChange: (next: AiChatbotDocUpload[]) => void;
@@ -288,7 +338,7 @@ function UploadConfirm({
         </>
       }
     >
-      <p className="mb-2 text-fluid-xs text-slate-500">종류가 맞는지 보고 올려 주세요. 종류는 나중에도 바꿀 수 있어요.</p>
+      <p className="mb-2 text-fluid-xs text-slate-500">종류와 브랜드가 맞는지 보고 올려 주세요. 공통은 모든 브랜드 봇이 써요. 둘 다 나중에도 바꿀 수 있어요.</p>
       <ul className="divide-y divide-slate-100">
         {pending.map((d, i) => (
           <li key={`${d.sourceName}-${i}`} className="flex items-center gap-2 py-1.5">
@@ -307,6 +357,14 @@ function UploadConfirm({
             <span className="min-w-0 flex-1 truncate text-fluid-sm text-slate-800" title={d.title}>
               {d.title}
             </span>
+            {brands.length > 1 ? (
+              <BrandSelect
+                value={d.operatingCompanyId ?? null}
+                brands={brands}
+                label={`${d.title} 브랜드`}
+                onChange={(v) => onChange(pending.map((x, j) => (j === i ? { ...x, operatingCompanyId: v } : x)))}
+              />
+            ) : null}
             <span className="shrink-0 text-fluid-xs tabular-nums text-slate-400">{fmtChars(d.body.length)}</span>
           </li>
         ))}
