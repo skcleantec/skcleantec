@@ -246,6 +246,8 @@ export type AiBotRoomCard = {
   chatId: string;
   customerLabel: string;
   meta: string | null;
+  /** 「[사진 N장]」 글만 있고 사진이 안 들어온 말이 있음 */
+  photoGap?: boolean;
   step: number;
   state: AiBotRoomState;
   crm?: AiBotCrmMatch | null;
@@ -309,7 +311,7 @@ export async function sayInAiBotRoom(token: string, id: string, text: string): P
 }
 export async function syncAiBotRoom(
   token: string,
-  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[]; requestInfo?: string; /** 기본 soomgo */ channel?: 'soomgo' | 'miso' },
+  body: { operatingCompanyId: string; chatId: string; customerName: string | null; meta?: string | null; hiredMe?: boolean; hiredOther?: boolean; messages: AiBotTurn[]; requestInfo?: string; /** 기본 soomgo */ channel?: 'soomgo' | 'miso'; /** 대화만 바꾸기(사진 채우기) — 초안·시간은 그대로 */ refreshOnly?: boolean },
 ): Promise<{ roomId: string | null; ended: string | null; draft: string | null }> {
   return jsonOrThrow(await fetch(`${API}/rooms/sync`, { method: 'POST', headers: auth(token), body: JSON.stringify(body) }), '대화를 올리지 못했어요.');
 }

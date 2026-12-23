@@ -624,11 +624,18 @@ export function RoomModal({
       if (!got.ok) throw new Error(got.error || '숨고에서 읽지 못했어요.');
       const data = got as unknown as { hiredOther?: boolean; messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
       const info = requestInfoText(data.request);
-      if (!info) throw new Error('이 방에서는 요청서를 찾지 못했어요. 「숨고 채팅방 열기」로 직접 확인해 주세요.');
       const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
-      await syncAiBotRoom(t, { operatingCompanyId: room.operatingCompanyId, chatId: room.chatId, customerName: null, hiredOther: Boolean(data.hiredOther), messages, requestInfo: info });
+      // 대화(사진 포함)는 요청서가 없어도 새로 읽은 것으로 바꾼다 — 초안·시간은 그대로
+      if (!info) {
+        if (!messages.length) throw new Error('이 방에서는 대화와 요청서를 찾지 못했어요. 「숨고 채팅방 열기」로 직접 확인해 주세요.');
+        await syncAiBotRoom(t, { operatingCompanyId: room.operatingCompanyId, chatId: room.chatId, customerName: null, messages, refreshOnly: true });
+        await load();
+        toast.success('대화를 다시 읽었어요 (요청서는 찾지 못했어요).');
+        return;
+      }
+      await syncAiBotRoom(t, { operatingCompanyId: room.operatingCompanyId, chatId: room.chatId, customerName: null, hiredOther: Boolean(data.hiredOther), messages, requestInfo: info, refreshOnly: true });
       await load();
-      toast.success('요청서를 불러왔어요.');
+      toast.success('요청서와 대화(사진 포함)를 다시 읽었어요.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '요청서를 불러오지 못했어요.');
     } finally {
