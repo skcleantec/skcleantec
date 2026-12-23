@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- clean-buddy-app-icon.png 배경(블루)과 동일 -->
-    <color name="ic_launcher_background">#0C89FD</color>
+    <!-- 레터링 아이콘 v5 (2026-12-23) 배경색과 동일 -->
+    <color name="ic_launcher_background">#058CF9</color>
 </resources>
