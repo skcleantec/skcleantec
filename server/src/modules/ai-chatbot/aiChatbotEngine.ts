@@ -172,6 +172,71 @@ function examplesBlock(all: BotExample[] | undefined, budget = 6000): string {
 }
 
 /** 상담사가 고객에게 실제로 보낸 답 — 자동으로 모은 참고 본보기 */
+const knowGrams = (text: string): Set<string> => {
+  const t = text.replace(/[^0-9A-Za-z가-힣]/g, '');
+  const out = new Set<string>();
+  for (let i = 0; i + 1 < t.length; i++) out.add(t.slice(i, i + 2));
+  return out;
+};
+
+/** 대응 카드·교본을 제목(#·■·숫자.)이나 빈 줄 기준으로 1,500자 안팎 토막으로 나눈다 */
+export function knowledgeChunks(docs: BotKnowledge[], size = 1500): { title: string; text: string }[] {
+  const out: { title: string; text: string }[] = [];
+  for (const d of docs) {
+    if (d.kind !== 'CARD' && d.kind !== 'MANUAL') continue;
+    const lines = d.body.replace(/\r/g, '').split('\n');
+    let buf: string[] = [];
+    let len = 0;
+    const flush = () => {
+      const text = buf.join('\n').trim();
+      if (text) out.push({ title: d.title, text });
+      buf = [];
+      len = 0;
+    };
+    for (const line of lines) {
+      const head = /^\s*(#{1,6}\s|■|▶|【|\[|\d{1,2}[.)]\s)/.test(line);
+      if ((head && len > 300) || len + line.length > size) flush();
+      // 아주 긴 한 줄은 잘라서 넣는다
+      for (let i = 0; i < Math.max(1, line.length); i += size) {
+        const piece = line.slice(i, i + size);
+        if (len + piece.length > size) flush();
+        buf.push(piece);
+        len += piece.length + 1;
+      }
+    }
+    flush();
+  }
+  return out;
+}
+
+/** 지금 고객 말과 가장 겹치는 대응 카드·교본 토막을 골라 붙인다(드문 글자 조각일수록 무겁게). 기억(캐시)하지 않는 칸에 들어간다 */
+export function pickKnowledgeBlock(docs: BotKnowledge[], query: string, budget = 6000): string {
+  const q = knowGrams(query);
+  if (!q.size) return '';
+  const chunks = knowledgeChunks(docs).map((c) => ({ ...c, g: knowGrams(`${c.title} ${c.text}`) }));
+  if (!chunks.length) return '';
+  const df = new Map<string, number>();
+  for (const c of chunks) for (const g of c.g) df.set(g, (df.get(g) ?? 0) + 1);
+  const w = (g: string) => Math.log(1 + chunks.length / (1 + (df.get(g) ?? 0)));
+  const scored = chunks
+    .map((c) => {
+      let hit = 0;
+      for (const g of q) if (c.g.has(g)) hit += w(g);
+      return { c, score: hit / Math.sqrt(1 + c.g.size / 50) };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const parts: string[] = [];
+  let left = budget;
+  for (const { c } of scored) {
+    if (left < 300) break;
+    const text = c.text.slice(0, left);
+    parts.push(`### ${c.title}\n${text}`);
+    left -= text.length;
+  }
+  return parts.length ? ['## 지금 대화에 맞는 자료 (대응 카드·교본에서 고름 — 업체 자료로 믿고 쓴다)', ...parts].join('\n\n') : '';
+}
+
 export function autoExamplesBlock(examples: BotExample[], budget = 4500): string {
   if (!examples.length) return '';
   const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t);
@@ -201,8 +266,8 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
       .filter((r) => r.kind === kind)
       .map((r) => `- ${r.title}: ${r.body}`)
       .join('\n') || '- (없음)';
-  // 자료는 견적 기준 → 상담 원칙 → 대응 카드 → 교본 순으로, 정해진 분량까지만
-  const order = ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'];
+  // 늘 넣는 자료는 견적 기준 → 상담 원칙만. 대응 카드·교본은 길어서, 고객 말에 맞는 부분만 따로 골라 넣는다(pickKnowledgeBlock)
+  const order = ['PRICE', 'PRINCIPLE'];
   const docs = [...args.knowledge].filter((d) => order.includes(d.kind)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   let left = budget;
   const parts: string[] = [];
@@ -265,6 +330,9 @@ export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBra
     '',
     '## 업체 자료 (여기 있는 내용만 사실로 쓴다)',
     parts.join('\n\n') || '(자료 없음)',
+    ...(args.knowledge.some((d) => d.kind === 'CARD' || d.kind === 'MANUAL')
+      ? ['', `대응 카드·교본(${args.knowledge.filter((d) => d.kind === 'CARD' || d.kind === 'MANUAL').map((d) => d.title).join(', ')})은 지금 고객 말에 맞는 부분만 아래 「지금 대화에 맞는 자료」로 따로 준다. 그 내용도 업체 자료로 믿고 쓴다.`]
+      : []),
     '',
     '답장 본문만 쓴다. 설명이나 따옴표를 붙이지 않는다.',
     '메시지를 둘 이상으로 나눠 보내야 하면(규칙에서 「따로」「두 번째 메시지로」 보내라고 한 것 등) 메시지 사이에 `---` 한 줄만 쓴다. 그 줄을 기준으로 따로따로 보내진다.',

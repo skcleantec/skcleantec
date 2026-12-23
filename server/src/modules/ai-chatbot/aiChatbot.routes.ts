@@ -14,7 +14,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
-import { anthropicKey, autoExamplesBlock, buildSystemPrompt, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+import { anthropicKey, autoExamplesBlock,
+  pickKnowledgeBlock, buildSystemPrompt, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
@@ -521,7 +522,7 @@ router.post('/compare/:id/generate', async (req, res) => {
     res.json({ ok: true, skipped: true });
     return;
   }
-  const { system, extra } = await loadBotSetup(tenantId, it.operatingCompanyId);
+  const { system, extra } = await loadBotSetup(tenantId, it.operatingCompanyId, it.customerMessage);
   const messages = toChatMessages(it.context as unknown as BotTurn[], it.customerMessage);
   const tag = { tenantId, kind: 'compare' };
   const [a, b] = await Promise.all([
@@ -759,7 +760,8 @@ async function loadBotSetup(tenantId: string, brandId: string | null, query?: st
     settings,
     brand,
     system: buildSystemPrompt({ brandName: oc?.name ?? '우리 업체', brand, knowledge, examples }),
-    extra: autoExamplesBlock(examples.filter((e) => e.auto)),
+    extra: [autoExamplesBlock(examples.filter((e) => e.auto)), pickKnowledgeBlock(knowledge, query ?? '')].filter(Boolean).join('\n\n'),
+    knowledge,
   };
 }
 function cleanTurns(raw: unknown, max = 80): BotTurn[] {
@@ -934,8 +936,17 @@ router.post('/teach', async (req, res) => {
     res.status(400).json({ error: '시킬 말을 적어 주세요.' });
     return;
   }
-  const { settings, brand } = await loadBotSetup(tenantId, brandId);
+  const { settings, brand, knowledge } = await loadBotSetup(tenantId, brandId);
   const kst = new Date(Date.now() + 9 * 3600 * 1000);
+  // 학습 자료 — 제목은 늘 보여 주고, 관리자가 제목을 말한 자료는 내용까지 넣는다(「교본에 ○○ 확인해 봐」)
+  const squashName = (t: string) => t.replace(/[\s_\-·.]/g, '').toLowerCase();
+  const lastAsk = squashName(msgs.filter((m) => m.role === 'user').map((m) => m.content).join(' '));
+  const namedDocs = knowledge.filter((d) => {
+    const full = squashName(d.title);
+    const core = squashName(d.title.replace(/_?v\d+.*$/i, ''));
+    return (full.length >= 4 && lastAsk.includes(full)) || (core.length >= 4 && lastAsk.includes(core));
+  });
+  const KIND_KO: Record<string, string> = { PRICE: '견적 기준', PRINCIPLE: '상담 원칙', CARD: '대응 카드', MANUAL: '교본' };
   const today = kst.toISOString().slice(0, 10);
   const dow = ['일', '월', '화', '수', '목', '금', '토'][kst.getUTCDay()];
   const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
@@ -958,6 +969,9 @@ router.post('/teach', async (req, res) => {
     '### 기억하고 있는 것 (id · 내용)',
     ...(brand.notes.length ? brand.notes.map((n) => `- ${n.id} · ${n.text}`) : ['(없음)']),
     `### 서식 이름: ${brand.forms.map((f) => f.name).join(', ') || '(없음)'}`,
+    '### 학습 자료 (봇이 답할 때 참고함 — 견적 기준·상담 원칙은 늘, 대응 카드·교본은 고객 말에 맞는 부분만)',
+    ...(knowledge.length ? knowledge.map((d) => `- [${KIND_KO[d.kind] ?? d.kind}] ${d.title} (${d.body.length.toLocaleString('ko-KR')}자)`) : ['(없음)']),
+    ...namedDocs.slice(0, 2).map((d) => `### 자료 내용 — ${d.title}\n${d.body.slice(0, 15000)}${d.body.length > 15000 ? '\n…(뒤는 생략)' : ''}`),
   ].join('\n');
   const system = [
     '너는 청소 업체의 AI 상담봇 「청소비서」의 설정을 관리자의 말을 듣고 고쳐 주는 도우미다. 관리자는 개발자가 아니다. 쉬운 한국어로 짧게 답한다(코딩 용어 금지).',
@@ -971,6 +985,7 @@ router.post('/teach', async (req, res) => {
     '- 숫자는 원 단위 정수로 쓴다(35만 원 → 350000).',
     '- 끌 수 없는 규칙은 바꾸거나 뺄 수 없다고 알려 준다.',
     '- 설정으로 표현할 수 없는 부탁(화면을 고쳐 달라, 새 기능 등)은 여기서는 못 한다고 말한다.',
+    '- 「지금 설정」 아래 학습 자료 목록은 봇이 이미 참고하는 자료다. 관리자가 자료 이름을 말하면 그 내용이 아래에 붙어 있으니 읽고 답한다. 자료 내용을 규칙·기억으로 옮길 필요는 없다(봇이 이미 자료를 본다). 다만 자료와 설정이 서로 다르면 알려 준다.',
     '',
     '## 쓸 수 있는 변경 (JSON 배열의 원소)',
     '- {"op":"rule_add","kind":"quote|handoff|forbid","title":"짧은 제목","body":"봇이 따를 내용"}  (quote 견적 규칙, handoff 사람에게 넘기기, forbid 하면 안 되는 말)',
