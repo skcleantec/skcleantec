@@ -57,7 +57,7 @@ export function CustomerChangeNoticeHost() {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-900/50 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]"
+      className="fixed inset-0 z-[1900] flex items-center justify-center bg-slate-900/50 px-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ccn-title"
