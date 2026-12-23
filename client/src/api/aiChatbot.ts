@@ -107,7 +107,7 @@ export async function uploadAiChatbotDocs(
 export async function patchAiChatbotDoc(
   token: string,
   id: string,
-  patch: Partial<{ kind: AiChatbotDocKind; title: string; body: string; isActive: boolean }>,
+  patch: Partial<{ kind: AiChatbotDocKind; title: string; body: string; isActive: boolean; operatingCompanyId: string | null }>,
 ): Promise<void> {
   const res = await fetch(`${API}/knowledge/${encodeURIComponent(id)}`, { method: 'PATCH', headers: authHeaders(token), body: JSON.stringify(patch) });
   if (!res.ok) await fail(res, '자료를 고치지 못했어요.');
