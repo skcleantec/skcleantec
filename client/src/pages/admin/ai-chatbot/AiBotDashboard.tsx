@@ -244,15 +244,16 @@ function ChannelChip({ on, label }: { on: boolean; label: string }) {
 
 const USAGE_KIND: Record<string, string> = { draft: '초안', practice: '연습', compare: '비교', teach: '가르치기', rules: '규칙 후보', quote: 'CRM AI 견적', 'quote-rules': 'AI 견적 가르치기' };
 const tok = (n: number) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`);
-/** Claude Sonnet 5.5 표 가격(100만 토큰당 달러) — 대략 값. 새로 읽음 2, 1시간 기억에 넣기 4, 기억에서 꺼냄 0.1, 답 10 */
-const PRICE = { input: 2, write: 4, read: 0.1, out: 10 };
+/** 모델별 표 가격(100만 토큰당 달러) — 대략 값. 새로 읽음 · 1시간 기억에 넣기 · 기억에서 꺼냄 · 답 */
+type Price = { input: number; write: number; read: number; out: number };
+const PRICE_SONNET: Price = { input: 2, write: 4, read: 0.1, out: 10 };
+const PRICE_HAIKU: Price = { input: 0.1, write: 0.2, read: 0.01, out: 0.5 };
+const PRICE_OPUS: Price = { input: 5, write: 10, read: 0.5, out: 25 };
+const priceOf = (model: string): Price => (/haiku/i.test(model) ? PRICE_HAIKU : /opus/i.test(model) ? PRICE_OPUS : PRICE_SONNET);
 const usd = (n: number) => (n >= 10 ? `$${n.toFixed(1)}` : n >= 0.1 ? `$${n.toFixed(2)}` : `$${n.toFixed(3)}`);
-type Sum = { calls: number; input: number; write: number; read: number; out: number };
-const costOf = (x: Sum) => ({
-  fresh: ((x.input * PRICE.input + x.write * PRICE.write) / 1e6),
-  read: (x.read * PRICE.read) / 1e6,
-  out: (x.out * PRICE.out) / 1e6,
-});
+/** 토큰 수와, 줄마다 그 모델 가격으로 셈한 돈(달러)을 함께 더한다 */
+type Sum = { calls: number; input: number; write: number; read: number; out: number; fresh$: number; read$: number; out$: number; saved$: number };
+const costOf = (x: Sum) => ({ fresh: x.fresh$, read: x.read$, out: x.out$ });
 // 그래프 색 — 검증한 기본 범주색 1~3번(파랑·청록·주황). 값은 글자로도 함께 보여 준다
 const SERIES = [
   { key: 'fresh', label: '새로 읽음', color: '#257de0' },
@@ -272,12 +273,25 @@ function AiBotUsageCard() {
   if (!rows) return null;
   const today = todayYmdKst();
   const sum = (xs: AiBotUsageRow[]): Sum =>
-    xs.reduce((a, r) => ({ calls: a.calls + r.calls, input: a.input + r.inputTokens, write: a.write + r.cacheWrite, read: a.read + r.cacheRead, out: a.out + r.outputTokens }), { calls: 0, input: 0, write: 0, read: 0, out: 0 });
+    xs.reduce((a, r) => {
+      const p = priceOf(r.model);
+      return {
+        calls: a.calls + r.calls,
+        input: a.input + r.inputTokens,
+        write: a.write + r.cacheWrite,
+        read: a.read + r.cacheRead,
+        out: a.out + r.outputTokens,
+        fresh$: a.fresh$ + (r.inputTokens * p.input + r.cacheWrite * p.write) / 1e6,
+        read$: a.read$ + (r.cacheRead * p.read) / 1e6,
+        out$: a.out$ + (r.outputTokens * p.out) / 1e6,
+        saved$: a.saved$ + (r.cacheRead * (p.input - p.read)) / 1e6,
+      };
+    }, { calls: 0, input: 0, write: 0, read: 0, out: 0, fresh$: 0, read$: 0, out$: 0, saved$: 0 });
   const t = sum(rows.filter((r) => r.day === today));
   const c = costOf(t);
   const total = c.fresh + c.read + c.out;
   // 기억이 없었다면 — 꺼낸 몫을 제값(2)으로 읽었을 때와의 차이
-  const saved = (t.read * (PRICE.input - PRICE.read)) / 1e6;
+  const saved = t.saved$;
   const allIn = t.input + t.write + t.read;
   const hit = allIn ? Math.round((t.read / allIn) * 100) : 0;
   const kinds = [...new Set(rows.filter((r) => r.day === today).map((r) => r.kind))];
@@ -298,7 +312,7 @@ function AiBotUsageCard() {
         <div className="flex items-center gap-2">
           <CoinIcon className="size-4 text-slate-500" />
           <h2 className="text-fluid-sm font-bold text-slate-900">오늘 AI 사용량</h2>
-          <span className="text-fluid-2xs text-slate-500">Claude 표 가격 기준 대략</span>
+          <span className="text-fluid-2xs text-slate-500">모델별 표 가격 기준 대략</span>
         </div>
         <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
           <span className="text-fluid-3xl font-bold leading-none tabular-nums text-slate-900">{usd(total)}</span>
