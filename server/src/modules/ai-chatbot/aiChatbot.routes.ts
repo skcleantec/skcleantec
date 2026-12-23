@@ -748,7 +748,8 @@ async function loadBotSetup(tenantId: string, brandId: string | null, query?: st
   const brandIn = brandId ? { OR: [{ operatingCompanyId: { in: [brandId, ...(followId ? [followId] : [])] } }, { operatingCompanyId: null }] } : {};
   const oc = brandId ? await prisma.operatingCompany.findFirst({ where: { id: brandId, tenantId }, select: { name: true } }) : null;
   const knowledge = await prisma.aiChatbotKnowledgeDoc.findMany({
-    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...brandIn },
+    // 학습 자료는 따라가기와 상관없이 「공통 + 이 브랜드 전용」만 — 다른 브랜드 전용 자료(그쪽 장점·계좌 등)가 섞이지 않게
+    where: { tenantId, isActive: true, kind: { in: ['PRICE', 'PRINCIPLE', 'CARD', 'MANUAL'] }, ...(brandId ? { OR: [{ operatingCompanyId: brandId }, { operatingCompanyId: null }] } : {}) },
     select: { kind: true, title: true, body: true },
     orderBy: { updatedAt: 'desc' },
     take: 40,
