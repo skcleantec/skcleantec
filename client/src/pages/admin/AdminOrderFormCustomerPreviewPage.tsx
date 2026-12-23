@@ -34,6 +34,7 @@ import { OrderFormTemplateEditorPanel } from '../../components/admin/order-templ
 import { PageTitleWithFavorite } from '../../components/layout/NavFavoritePageTitle';
 import { useStaffAppEditPanelKeyboardAvoidance } from '../../hooks/useMobileInputVisibility';
 import { useStaffTenantSlugForLinks } from '../../hooks/useStaffTenantSlugForLinks';
+import { useMarkOrderFormSettingsSeen } from '../../hooks/useMarkOrderFormSettingsSeen';
 import { getToken } from '../../stores/auth';
 import { normalizeMsgConfigForEditor, type FormMessagesState } from '../../utils/orderFormCustomerCopy';
 import { appendPublicQuery } from '../../utils/publicTenantQuery';
@@ -68,6 +69,7 @@ import { AdminOrderFormSpecialtySettingsPage } from './AdminOrderFormSpecialtySe
 export function AdminOrderFormCustomerPreviewPage() {
   const token = getToken();
   const staffTenantSlug = useStaffTenantSlugForLinks(token);
+  useMarkOrderFormSettingsSeen();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusSection = parseSettingsSection(searchParams.get('section'), searchParams.get('panel'));
 

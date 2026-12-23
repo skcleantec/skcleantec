@@ -12,10 +12,12 @@ type Props = {
   redirectTo?: string;
   /** 기능 off 시 redirect 대신 표시 (팝업 등) */
   fallback?: ReactNode;
+  /** 플랜 잠금일 때 잠금 안내 대신 보여 줄 화면 (예: 메시지 → 운영팀 대화만) */
+  lockedFallback?: ReactNode;
 };
 
 /** 테넌트 기능 모듈 off 시 redirectTo 로 돌려보냄 */
-export function FeatureGate({ module, children, redirectTo = '/admin/dashboard', fallback }: Props) {
+export function FeatureGate({ module, children, redirectTo = '/admin/dashboard', fallback, lockedFallback }: Props) {
   const { features, plan } = useTenantCapabilities();
   const location = useLocation();
 
@@ -30,6 +32,7 @@ export function FeatureGate({ module, children, redirectTo = '/admin/dashboard',
     return <>{children}</>;
   }
   if (visibility?.state === 'locked') {
+    if (lockedFallback) return <>{lockedFallback}</>;
     return <PlanLockedNotice module={module} planLabel={visibility.requiredPlanLabel ?? ''} />;
   }
 

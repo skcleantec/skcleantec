@@ -10,6 +10,8 @@ export type AdminStaffSessionValue = {
   staffMe: StaffAdminMeFields | null;
   isTenantOwner: boolean;
   isSuperAdmin: boolean;
+  /** 플랫폼 「지원 접속」으로 들어온 세션 — 업체 사용자용 안내를 띄우지 않는다 */
+  isPlatformSupportAccess?: boolean;
   canCrmSettings: boolean;
   userId: string | null;
   userName: string | null;

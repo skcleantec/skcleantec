@@ -29,6 +29,7 @@ import { useMessageThreadPoll } from '../../hooks/useMessageThreadPoll';
 import { useInboxRealtime } from '../../hooks/useInboxRealtime';
 import { PageTitleWithFavorite, StaffPageTitle } from '../../components/layout/NavFavoritePageTitle';
 import { StaffChatComposer } from '../../components/messages/StaffChatComposer';
+import { MessagesSupportOnlyNotice } from '../../components/messages/MessagesSupportOnlyNotice';
 import { flattenStaffChatPreview } from '../../utils/staffChatComposer';
 
 interface Conversation {
@@ -259,7 +260,12 @@ function MineMessageMeta({ message, onOpenReaders }: { message: Message; onOpenR
   );
 }
 
-export function AdminMessagesPage() {
+type AdminMessagesPageProps = {
+  /** 메시지가 잠긴 플랜 — 「청소비서 운영팀」 대화만 연다 (사내 대화·공지는 부르지 않음) */
+  supportOnly?: boolean;
+};
+
+export function AdminMessagesPage({ supportOnly = false }: AdminMessagesPageProps = {}) {
   const token = getToken();
   const [searchParams, setSearchParams] = useSearchParams();
   const openUserFromUrl = searchParams.get('openUser');
@@ -302,7 +308,10 @@ export function AdminMessagesPage() {
   const loadConversations = useCallback((opts?: { refreshBadges?: boolean }) => {
     if (!token) return Promise.resolve();
     const refreshBadges = opts?.refreshBadges !== false;
-    return Promise.all([getConversations(token), getTenantSupportSummary(token).catch(() => null)])
+    return Promise.all([
+      supportOnly ? Promise.resolve<Conversation[]>([]) : getConversations(token),
+      getTenantSupportSummary(token).catch(() => null),
+    ])
       .then(([list, support]) => {
         setConversations(list);
         if (support) setSupportSummary(support);
@@ -316,7 +325,7 @@ export function AdminMessagesPage() {
           (window as { __refreshUnreadCount?: () => void }).__refreshUnreadCount?.();
         }
       });
-  }, [token]);
+  }, [token, supportOnly]);
 
   useEffect(() => {
     if (!token) return;
@@ -339,7 +348,7 @@ export function AdminMessagesPage() {
   }, [openSupportFromUrl, setSearchParams]);
 
   useEffect(() => {
-    if (!openUserFromUrl) return;
+    if (!openUserFromUrl || supportOnly) return;
     setSelectedId(openUserFromUrl);
     setSearchParams(
       (prev) => {
@@ -349,7 +358,7 @@ export function AdminMessagesPage() {
       },
       { replace: true },
     );
-  }, [openUserFromUrl, setSearchParams]);
+  }, [openUserFromUrl, supportOnly, setSearchParams]);
 
   useEffect(() => {
     if (!openMessageFromUrl || messages.length === 0) return;
@@ -574,6 +583,7 @@ export function AdminMessagesPage() {
         </StaffPageTitle>
       </PageTitleWithFavorite>
 
+      {supportOnly ? null : (
       <div
         role="tablist"
         aria-label="메시지 보기"
@@ -599,6 +609,7 @@ export function AdminMessagesPage() {
           </button>
         ))}
       </div>
+      )}
 
       {/* 일괄 공지 패널 - 모바일에서 채팅중일 때 숨김 */}
       <div
@@ -610,7 +621,7 @@ export function AdminMessagesPage() {
           boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
           overflow: 'hidden',
         }}
-        className={view === 'archive' ? 'hidden' : mobileChatActive ? 'max-md:hidden' : undefined}
+        className={supportOnly || view === 'archive' ? 'hidden' : mobileChatActive ? 'max-md:hidden' : undefined}
       >
         <button
           type="button"
@@ -943,7 +954,9 @@ export function AdminMessagesPage() {
                   </div>
                 </div>
               </button>
-              {conversations.length === 0 && !conversationsLoading ? (
+              {supportOnly ? (
+                <MessagesSupportOnlyNotice />
+              ) : conversations.length === 0 && !conversationsLoading ? (
                 <div style={{ padding: 16, textAlign: 'center', fontSize: 13, color: '#94a3b8' }}>
                   사내 대화 상대가 없습니다.
                 </div>

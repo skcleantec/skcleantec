@@ -142,6 +142,7 @@ import { useHasTenantFeature, useTenantCapabilities } from '../../hooks/useTenan
 import { useSkCleantecOpsUi } from '../../hooks/useSkCleantecOpsUi';
 import { useVisibilityInterval } from '../../hooks/useVisibilityInterval';
 import { useIsLgUp } from '../../hooks/useMediaQuery';
+import { InquiryEmptyStartHint } from '../../components/admin/start-guide/InquiryEmptyStartHint';
 import { getPoolTeamMembers, getCrewLeaderMemberSpacing, type TeamMemberItem } from '../../api/teams';
 import { mergeCrewPickPoolWithSelections } from '../../utils/crewPickPool';
 import { resolveTeamLeaderIdForCrewSpacing } from '../../utils/crewLeaderSpacing';
@@ -3622,6 +3623,7 @@ export function AdminInquiriesPage() {
         ) : items.length === 0 ? (
           <div className="p-8 text-center text-slate-500 text-fluid-sm">
             등록된 문의가 없습니다.
+            <InquiryEmptyStartHint />
           </div>
         ) : (
           <>

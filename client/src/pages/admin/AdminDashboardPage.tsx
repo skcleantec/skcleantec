@@ -21,6 +21,8 @@ import { useTelecrmDashboardVisible } from '../../hooks/useTelecrmDashboardVisib
 import { usePlatformPromos, filterPromosForMobile, filterPromosForDesktop } from '../../hooks/usePlatformPromos';
 import { PlatformPromoCarousel, PlatformPromoDashboardCard } from '../../components/platformPromo/PlatformPromoDisplay';
 import { PageTitleWithFavorite } from '../../components/layout/NavFavoritePageTitle';
+import { StartGuideCard } from '../../components/admin/start-guide/StartGuideCard';
+import { useStartGuideCard } from '../../hooks/useStartGuideCard';
 
 export function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -28,6 +30,7 @@ export function AdminDashboardPage() {
   const { tenantName } = useAdminStaffSession();
   const showTelecrmDashboard = useTelecrmDashboardVisible();
   const tenantCaps = useTenantCapabilities();
+  const startGuide = useStartGuideCard();
   const { items: promoItems } = usePlatformPromos('admin');
   const mobilePromoItems = useMemo(() => filterPromosForMobile(promoItems), [promoItems]);
   const desktopPromoItems = useMemo(() => filterPromosForDesktop(promoItems), [promoItems]);
@@ -117,7 +120,7 @@ export function AdminDashboardPage() {
 
   return (
     <div className="min-w-0 w-full">
-      <div className="mb-6 lg:mb-8 flex flex-wrap items-center gap-2 lg:gap-3 min-w-0">
+      <div className={`${startGuide.visible ? 'mb-3 lg:mb-4' : 'mb-6 lg:mb-8'} flex flex-wrap items-center gap-2 lg:gap-3 min-w-0`}>
         <PageTitleWithFavorite label="대시보드">
           <h1 className="text-fluid-xl lg:text-fluid-2xl font-extrabold tracking-tight text-slate-900 flex items-baseline gap-2 whitespace-nowrap min-w-0">
             <span className="truncate">{tenantName ? tenantName : 'Dashboard'}</span>
@@ -131,6 +134,8 @@ export function AdminDashboardPage() {
           {new Date().toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}
         </span>
       </div>
+
+      {startGuide.visible ? <StartGuideCard progress={startGuide.progress} onDismiss={startGuide.dismiss} /> : null}
 
       {apiError ? (
         <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-fluid-sm">

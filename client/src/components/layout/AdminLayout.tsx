@@ -1550,6 +1550,7 @@ export function AdminLayout() {
               staffMe,
               isTenantOwner,
               isSuperAdmin,
+              isPlatformSupportAccess,
               canCrmSettings,
               userId: meUserId,
               userName: meName,
