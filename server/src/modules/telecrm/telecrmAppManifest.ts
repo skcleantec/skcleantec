@@ -1,7 +1,7 @@
 /** 텔레CRM Android sideload 배포 매니페스트 — Railway Variables 단일 소스 */
 
-const TELECRM_APP_FALLBACK_VERSION_CODE = 80;
-const TELECRM_APP_FALLBACK_VERSION_NAME = '0.9.40-internal';
+const TELECRM_APP_FALLBACK_VERSION_CODE = 81;
+const TELECRM_APP_FALLBACK_VERSION_NAME = '0.9.41-internal';
 
 export type TelecrmAppManifest = {
   latestVersionCode: number;

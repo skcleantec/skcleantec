@@ -7,18 +7,18 @@
 
 ---
 
-## 현재 상태 (최종 갱신: 2026-12-20)
+## 현재 상태 (최종 갱신: 2026-12-23)
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 80 |
-| **최신 versionName** | `0.9.40-internal` |
+| **최신 versionCode** | 81 |
+| **최신 versionName** | `0.9.41-internal` |
 | **targetSdk** | **36** |
 | **Play 공개 테스트** | v30 AAB · API 36 |
-| **Play 내부 테스트** | **v80 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
+| **Play 내부 테스트** | **v81 AAB** 로컬 빌드 · Play Console 업로드는 표마왕이 직접 |
 | **Play 비공개 테스트** | v35 기준 · v38 승격은 별도 |
-| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v80 AAB는 로컬 빌드만** |
-| **sideload (`/telecrm-app`)** | v80 · `0.9.40-internal` · Railway LATEST 80 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
+| **Play 프로덕션** | 검토 완료 · 출시 (2026-09-03) · 스토어 최신은 v35 · **v81 AAB는 로컬 빌드만** |
+| **sideload (`/telecrm-app`)** | v81 · `0.9.41-internal` · Railway LATEST 81 · **MIN 35** (Play 프로덕션 번호. 그 위로 올리면 스토어에 없는 필수 업데이트 팝업이 반복됨) |
 | **release 최적화** | `isMinifyEnabled` + `isShrinkResources` + R8 fullMode |
 
 ---
@@ -51,6 +51,21 @@
 ---
 
 ## 버전 로그 (최신 → 과거)
+
+### v81 · `0.9.41-internal` — 2026-12-23
+
+| 항목 | 내용 |
+|------|------|
+| **Play 트랙** | 내부 테스트 · 표마왕이 직접 업로드 예정 |
+| **AAB** | `dist/telecrm-play-0.9.41-internal-81.aab` |
+| **SHA256** | `be769f22e10f2a6bf41a559ca45ebda7cd9d7236714b7cbdf441869b8e904cd3` |
+| **mapping** | `dist/telecrm-play-0.9.41-internal-81-mapping.txt` |
+| **sideload APK** | `dist/telecrm-release-0.9.41-internal.apk` · SHA256 `fa67ad72ece7c08e603bab974657080f223d591c7b4e3591ce4bd4646943c9af` |
+| **Git** | staging — 앱 아이콘 레터링 v5로 교체 (청소비서·마케터) + 스토어 512 아이콘 |
+| **변경 요약** | 앱 아이콘을 레터링 v5로 교체 |
+| **서버/CRM** | fallback 81 / `0.9.41-internal` · Railway LATEST 81 · **MIN 35** · Release `telecrm-v0.9.41-internal` |
+| **검증** | `bundlePlayRelease`·`assembleSideloadRelease` 성공 · versionCode 81 · R8 minify 유지 · AAB 안 아이콘이 새 레터링 |
+| **메모** | 78·80은 이미 사용됨. 스토어 512는 이미 검토 중이라 다시 올리지 않음. Play 업로드는 표마왕 |
 
 ### v80 · `0.9.40-internal` — 2026-12-20
 

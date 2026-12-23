@@ -7,18 +7,18 @@
 
 ---
 
-## 현재 상태 (최종 갱신: 2026-12-18)
+## 현재 상태 (최종 갱신: 2026-12-23)
 
 | 항목 | 값 |
 |------|-----|
-| **최신 versionCode** | 41 |
+| **최신 versionCode** | 42 |
 | **targetSdk** | **36** (Play 2026-08-31 정책 대응) |
 | **최신 versionName** | `1.0.0` |
-| **Play 프로덕션** | Play에 **39까지 문서상 업로드** · **41 AAB는 내부 테스트용으로 빌드, 업로드는 별도** |
-| **인앱 업데이트 매니페스트** | 업로드 후 `latestVersionCode` **41** 권장 · `minVersionCode` **31** |
-| **Play 경고** | v39 권장 4건은 **40**에서 반영. **41**에서 화면 잠금·Display API·R8 끄기를 다시 넣지 않음. 다음은 **42** |
-| **최신 AAB** | `dist/cbiseo-play-1.0.0-41.aab` |
-| **AAB SHA256** | `d0dc74e09c42f8f1659291c2844cf9cea53d68bef573f8ae71c78230a2a4eac7` |
+| **Play 프로덕션** | Play에 **39까지 문서상 업로드** · **42 AAB는 내부 테스트용으로 빌드, 업로드는 별도** |
+| **인앱 업데이트 매니페스트** | 업로드 후 `latestVersionCode` **42** 권장 · `minVersionCode` **31** |
+| **Play 경고** | v39 권장 4건은 **40**에서 반영. **42**에서 화면 잠금·Display API·R8 끄기를 다시 넣지 않음. 다음은 **43** |
+| **최신 AAB** | `dist/cbiseo-play-1.0.0-42.aab` |
+| **AAB SHA256** | `a138f04e59608f9456ba41cd03c9f0bb3fb85b6d3d65e8ec8a919fd6a6062bb4` |
 
 ---
 
@@ -34,10 +34,20 @@
 | 36 | AGP 8.0+ 로 빌드 최적화 | 메모리 사용량 | **이미 AGP 8.7.3.** 내리지 말 것 |
 | 39 | `setDecorFitsSystemWindows` · 인셋 CONSUMED | 사용자 환경 | **40**에서 우리 호출 삭제. 리스너는 `insets`를 그대로 반환 |
 | 41 | (대시보드 재확인 전) 넓은 화면·지원 중단 API·R8 | 사용자 환경 · 메모리 | 화면 잠금·Display API·minify 끄기를 넣지 않음. 파일 공유만 추가. Play 업로드 후 대시보드 재확인 |
+| 42 | (대시보드 재확인 전) 넓은 화면·지원 중단 API·R8 | 사용자 환경 · 메모리 | 아이콘만 교체. 화면 잠금·Display API·minify 끄기·`setDecorFitsSystemWindows` 재도입 없음. AAB 약 4.6MB. Play 업로드 후 대시보드 재확인 |
 
 ---
 
 ## 버전 로그
+
+### v1.0.0 (versionCode 42) — 2026-12-23
+
+| 항목 | 내용 |
+|------|------|
+| **범위** | 앱 아이콘을 레터링 v5로 교체. 스토어 512 아이콘 `brand/cbiseo-app-icon-512.png` |
+| **Play** | 내부 테스트용 빌드. 업로드는 직접. 스토어 512는 이미 검토 중이라 다시 올리지 않음 |
+| **AAB** | `dist/cbiseo-play-1.0.0-42.aab` (4,586,527 bytes) · SHA256 `a138f04e59608f9456ba41cd03c9f0bb3fb85b6d3d65e8ec8a919fd6a6062bb4` |
+| **확인** | `bundlePlayRelease` 성공 · versionCode 42 · 업로드 키 SHA1 일치 · R8 minify 유지 |
 
 ### v1.0.0 (versionCode 41) — 2026-12-18
 
