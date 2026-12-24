@@ -1076,8 +1076,19 @@ router.post('/booking-check', async (req, res) => {
     const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN;
     return Number.isFinite(n) && n >= 0 && n <= 9999 ? n : null;
   };
+  // 같은 숨고 채팅방 / 미소 고객으로 저장했던 건이 이미 접수에 묶여 있으면(발주서 발급 등) 그 접수를 근거로 삼는다
+  const checkChatKey = typeof body.chatKey === 'string' ? body.chatKey.trim() : '';
+  let chatLinkedInquiryId: string | null = null;
+  if (/^(sg|miso):\d{3,20}$/.test(checkChatKey)) {
+    const linked = await prisma.orderFollowup.findFirst({
+      where: { tenantId, operatingCompanyId, chatKey: checkChatKey, inquiryId: { not: null } },
+      orderBy: { updatedAt: 'desc' },
+      select: { inquiryId: true },
+    });
+    chatLinkedInquiryId = linked?.inquiryId ?? null;
+  }
   const input = followupMatchInput({
-    inquiryId: null,
+    inquiryId: chatLinkedInquiryId,
     operatingCompanyId,
     customerName: text('customerName', 100),
     nickname: text('nickname', 100),

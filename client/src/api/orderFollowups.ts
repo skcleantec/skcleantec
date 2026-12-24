@@ -258,6 +258,8 @@ export async function checkOrderFollowupBooking(
     preferredMoveInCleaningDate?: string | null;
     leadSource?: string | null;
     operatingCompanyId?: string;
+    /** 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) — 같은 방으로 이미 접수된 고객인지 본다 */
+    chatKey?: string;
   },
 ): Promise<{ booking: OrderFollowupBooking | null }> {
   const res = await fetch(`${API}/order-followups/booking-check`, {

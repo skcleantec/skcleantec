@@ -484,6 +484,7 @@ export function CrmIntakeForm({
             preferredMoveInCleaningDate: preferredMoveInCleanYmd.trim() || null,
             leadSource: leadSource.trim() || null,
             operatingCompanyId,
+            ...(chatKey ? { chatKey } : {}),
           });
           const b = check.booking;
           if (b && (b.level === 'booked' || b.level === 'otherBrand' || b.level === 'suspect')) {
