@@ -8,6 +8,8 @@ import {
   type TeamLeaderMonthWithOffs,
 } from '../../api/dayoffs';
 import { isPublicHoliday } from '../../utils/holidays';
+import { StaffDayOffModal } from '../../components/admin/StaffDayOffModal';
+import { Button } from '../../components/ui/Button';
 
 function formatYmdToKoreanLabel(ymd: string): string {
   const [ys, ms, ds] = ymd.split('-');
@@ -90,6 +92,7 @@ export function AdminTeamHolidayCalendarPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -148,20 +151,25 @@ export function AdminTeamHolidayCalendarPage() {
   const selectedEntry =
     selectedKey && byDate[selectedKey]
       ? byDate[selectedKey]
-      : { teamLeaderOffs: [], teamMemberOffs: [] };
+      : { teamLeaderOffs: [], teamMemberOffs: [], marketerOffs: [] };
+  const selectedMarketerOffs = selectedEntry.marketerOffs ?? [];
 
   return (
     <div className="flex flex-col gap-6 min-w-0 max-w-4xl">
-      <div>
-        <PageTitleWithFavorite label="휴일 캘린더">
-          <h1 className="text-xl font-semibold text-gray-800">휴일 캘린더</h1>
-        </PageTitleWithFavorite>
-        <p className="text-sm text-gray-600 mt-1">
-          팀장 휴무(로그인 계정)와 현장 팀원 휴무를 월 단위로 한눈에 봅니다. 공휴일(고정)은 참고용으로 표시합니다.
-          휴무 등록·변경은 각각{' '}
-          <span className="text-gray-800">팀장 화면(휴무)</span> 또는 <span className="text-gray-800">팀원</span> 목록에서
-          할 수 있습니다.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <PageTitleWithFavorite label="휴일 캘린더">
+            <h1 className="text-xl font-semibold text-gray-800">휴일 캘린더</h1>
+          </PageTitleWithFavorite>
+          <p className="text-sm text-gray-600 mt-1">
+            팀장·마케터·현장 팀원 휴무를 월 단위로 한눈에 봅니다. 공휴일(고정)은 참고용으로 표시합니다.
+            팀장·마케터 휴무는 「휴무 직접 설정」에서 바로 넣고 뺄 수 있고, 팀원 휴무는{' '}
+            <span className="text-gray-800">팀원</span> 목록에서 바꿉니다.
+          </p>
+        </div>
+        <Button variant="primary" size="md" onClick={() => setStaffModalOpen(true)}>
+          휴무 직접 설정
+        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -172,6 +180,10 @@ export function AdminTeamHolidayCalendarPage() {
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-sm bg-sky-200 border border-sky-500" aria-hidden />
           팀원 휴무
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-3 h-3 rounded-sm bg-violet-200 border border-violet-500" aria-hidden />
+          마케터 휴무
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-3 rounded-sm bg-rose-100 border border-rose-300" aria-hidden />
@@ -305,6 +317,7 @@ export function AdminTeamHolidayCalendarPage() {
                 const entry = byDate[key] ?? { teamLeaderOffs: [], teamMemberOffs: [] };
                 const tl = entry.teamLeaderOffs.length;
                 const tm = entry.teamMemberOffs.length;
+                const mk = entry.marketerOffs?.length ?? 0;
                 const holiday = isPublicHoliday(year, month, d);
                 const wday = new Date(year, month - 1, d).getDay();
                 const isWeekend = wday === 0 || wday === 6;
@@ -345,6 +358,11 @@ export function AdminTeamHolidayCalendarPage() {
                           팀원 {tm}
                         </span>
                       )}
+                      {mk > 0 && (
+                        <span className="text-[11px] px-1 py-0.5 rounded bg-violet-100 text-violet-900 border border-violet-300">
+                          마케터 {mk}
+                        </span>
+                      )}
                     </div>
                   </button>
                 );
@@ -357,7 +375,7 @@ export function AdminTeamHolidayCalendarPage() {
               {selectedKey ? `${selectedKey} 상세` : '날짜를 선택하세요'}
             </h2>
             {selectedKey ? (
-              <div className="grid sm:grid-cols-2 gap-4 text-sm">
+              <div className="grid sm:grid-cols-3 gap-4 text-sm">
                 <div>
                   <p className="text-xs font-medium text-gray-500 mb-1.5">팀장 휴무</p>
                   {selectedEntry.teamLeaderOffs.length === 0 ? (
@@ -382,6 +400,18 @@ export function AdminTeamHolidayCalendarPage() {
                     </ul>
                   )}
                 </div>
+                <div>
+                  <p className="text-xs font-medium text-gray-500 mb-1.5">마케터 휴무</p>
+                  {selectedMarketerOffs.length === 0 ? (
+                    <p className="text-gray-500">없음</p>
+                  ) : (
+                    <ul className="list-disc list-inside text-gray-800 space-y-0.5">
+                      {selectedMarketerOffs.map((p) => (
+                        <li key={p.id}>{p.name}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
             ) : (
               <p className="text-sm text-gray-500">캘린더에서 날짜를 누르면 해당일 휴무 명단이 표시됩니다.</p>
@@ -389,6 +419,16 @@ export function AdminTeamHolidayCalendarPage() {
           </div>
         </>
       )}
+      {token ? (
+        <StaffDayOffModal
+          open={staffModalOpen}
+          onClose={() => setStaffModalOpen(false)}
+          token={token}
+          initialYear={year}
+          initialMonth={month}
+          onChanged={() => void load()}
+        />
+      ) : null}
     </div>
   );
 }
