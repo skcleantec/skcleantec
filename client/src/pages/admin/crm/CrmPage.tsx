@@ -2290,8 +2290,9 @@ export function CrmPage() {
         // 이름으로 못 찾았어도(발주서에는 실명, 숨고에는 닉네임) 찾은 접수를 번호로 바로 불러온다
         if (inqPhone.replace(/\D/g, '').length < 8 && saved.kind === 'inquiry' && saved.id && token) {
           try {
-            const full = await getInquiry(token, saved.id);
-            inqPhone = (full.customerPhone || full.customerPhone2 || '').trim();
+            const full = (await getInquiry(token, saved.id)) as { customerPhone?: unknown; customerPhone2?: unknown };
+            const pick = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+            inqPhone = pick(full.customerPhone) || pick(full.customerPhone2);
           } catch {
             /* 못 읽으면 예전처럼 이름으로 찾는다 */
           }
