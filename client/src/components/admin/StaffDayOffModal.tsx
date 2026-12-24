@@ -132,10 +132,10 @@ export function StaffDayOffModal({ open, onClose, token, initialYear, initialMon
       }}
     >
       <div
-        className="w-full max-w-md max-h-[calc(100dvh-env(safe-area-inset-top,0px)-8px)] sm:max-h-[min(92vh,760px)] rounded-t-2xl sm:rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden flex flex-col"
+        className="relative w-full max-w-md max-h-[calc(100dvh-env(safe-area-inset-top,0px)-8px)] sm:max-h-[min(92vh,760px)] rounded-t-2xl sm:rounded-2xl bg-white shadow-xl border border-gray-200 overflow-hidden flex flex-col"
         style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       >
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-gray-200 shrink-0">
+        <div className="flex items-center justify-between gap-2 pl-4 pr-14 py-3 border-b border-gray-200 shrink-0">
           <div className="min-w-0">
             <h2 id="staff-day-off-title" className="text-[15px] font-semibold text-gray-900">
               휴무 직접 설정
