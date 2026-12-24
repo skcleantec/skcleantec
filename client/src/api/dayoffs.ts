@@ -153,6 +153,8 @@ export async function putScheduleSlotToAdjustment(
 export interface TeamCalendarDayEntry {
   teamLeaderOffs: { id: string; name: string }[];
   teamMemberOffs: { id: string; name: string }[];
+  /** 관리자가 직접 넣은 마케터 휴무 */
+  marketerOffs?: { id: string; name: string }[];
 }
 
 /** 팀장별: 해당 월 휴무일·등록 시각(ISO), 미등록 팀장 목록 */
@@ -222,5 +224,47 @@ export async function putTeamLeaderDayOffsForDate(
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error((err as { error?: string }).error ?? '팀장 휴무 저장에 실패했습니다.');
+  }
+}
+
+export type StaffDayOffRole = 'TEAM_LEADER' | 'MARKETER';
+
+export type StaffDayOffMonth = {
+  role: StaffDayOffRole;
+  start: string;
+  end: string;
+  people: { id: string; name: string }[];
+  offsByUser: Record<string, string[]>;
+};
+
+/** 관리자: 팀장·마케터 휴무 직접 설정용 월 목록 */
+export async function getStaffDayOffs(
+  token: string,
+  role: StaffDayOffRole,
+  start: string,
+  end: string,
+): Promise<StaffDayOffMonth> {
+  const q = new URLSearchParams({ role, start, end }).toString();
+  const res = await fetch(`${API}/dayoffs/staff-day-offs?${q}`, { headers: headers(token) });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || '휴무를 불러올 수 없습니다.');
+  }
+  return res.json();
+}
+
+/** 관리자: 팀장·마케터 휴무 추가·해제 */
+export async function putStaffDayOffs(
+  token: string,
+  body: { userId: string; add: string[]; remove: string[] },
+): Promise<void> {
+  const res = await fetch(`${API}/dayoffs/staff-day-offs`, {
+    method: 'PUT',
+    headers: headers(token),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error((err as { error?: string }).error || '휴무 저장에 실패했습니다.');
   }
 }

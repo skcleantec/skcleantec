@@ -185,7 +185,7 @@ router.get('/team-calendar', authMiddleware, adminOnly, async (req, res) => {
   const { start, end } = req.query as { start?: string; end?: string };
   const { startYmd, endYmd, startDate, endDate } = resolveScheduleRangeYmd(start, end);
 
-  const [userDayOffRows, memberDayOffRows, activeTeamLeaders] = await Promise.all([
+  const [userDayOffRows, memberDayOffRows, activeTeamLeaders, marketerDayOffRows] = await Promise.all([
     prisma.userDayOff.findMany({
       where: {
         date: { gte: startDate, lte: endDate },
@@ -212,15 +212,34 @@ router.get('/team-calendar', authMiddleware, adminOnly, async (req, res) => {
       select: { id: true, name: true, hireDate: true, resignationDate: true },
       orderBy: { name: 'asc' },
     }),
+    prisma.userDayOff.findMany({
+      where: {
+        date: { gte: startDate, lte: endDate },
+        teamLeader: { tenantId, isActive: true, role: 'MARKETER' },
+      },
+      select: { date: true, teamLeader: { select: { id: true, name: true } } },
+    }),
   ]);
 
   const byDate: Record<
     string,
-    { teamLeaderOffs: { id: string; name: string }[]; teamMemberOffs: { id: string; name: string }[] }
+    {
+      teamLeaderOffs: { id: string; name: string }[];
+      teamMemberOffs: { id: string; name: string }[];
+      marketerOffs: { id: string; name: string }[];
+    }
   > = {};
 
   for (const key of kstYmdKeysInRange(startYmd, endYmd)) {
-    byDate[key] = { teamLeaderOffs: [], teamMemberOffs: [] };
+    byDate[key] = { teamLeaderOffs: [], teamMemberOffs: [], marketerOffs: [] };
+  }
+  for (const row of marketerDayOffRows) {
+    const key = kstDateKey(row.date);
+    if (!byDate[key]) continue;
+    byDate[key].marketerOffs.push({ id: row.teamLeader.id, name: row.teamLeader.name });
+  }
+  for (const k of Object.keys(byDate)) {
+    byDate[k].marketerOffs.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
   }
 
   const leaderByDay = new Map<string, Map<string, { id: string; name: string }>>();
@@ -926,6 +945,116 @@ router.put('/team-leader-day-offs', authMiddleware, requireStaffPermission('sche
   const notifyIds = leaderIds.filter((id) => items.some((row) => row.teamLeaderId?.trim() === id));
   if (notifyIds.length > 0) notifyInboxRefresh(notifyIds);
   res.json({ ok: true });
+});
+
+/** 관리자: 팀장·마케터 휴무 직접 설정 — 사람 목록과 월 휴무일 */
+const STAFF_DAY_OFF_ROLES = ['TEAM_LEADER', 'MARKETER'] as const;
+type StaffDayOffRole = (typeof STAFF_DAY_OFF_ROLES)[number];
+
+function parseStaffDayOffRole(v: unknown): StaffDayOffRole | null {
+  return typeof v === 'string' && (STAFF_DAY_OFF_ROLES as readonly string[]).includes(v) ? (v as StaffDayOffRole) : null;
+}
+
+router.get('/staff-day-offs', authMiddleware, adminOnly, async (req, res) => {
+  const tenantId = getTenantIdFromAuth((req as unknown as { user: AuthPayload }).user);
+  if (!tenantId) {
+    res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+    return;
+  }
+  const role = parseStaffDayOffRole(req.query.role);
+  if (!role) {
+    res.status(400).json({ error: '팀장 또는 마케터를 선택해 주세요.' });
+    return;
+  }
+  const { start, end } = req.query as { start?: string; end?: string };
+  const { startYmd, endYmd, startDate, endDate } = resolveScheduleRangeYmd(start, end);
+  const [people, rows] = await Promise.all([
+    prisma.user.findMany({
+      where: { tenantId, role, isActive: true },
+      select: { id: true, name: true, hireDate: true, resignationDate: true },
+      orderBy: { name: 'asc' },
+    }),
+    prisma.userDayOff.findMany({
+      where: {
+        date: { gte: startDate, lte: endDate },
+        teamLeader: { tenantId, role, isActive: true },
+        ...(role === 'TEAM_LEADER' ? { selfRegistered: true } : {}),
+      },
+      select: { teamLeaderId: true, date: true },
+    }),
+  ]);
+  const offsByUser: Record<string, string[]> = {};
+  for (const r of rows) {
+    (offsByUser[r.teamLeaderId] ??= []).push(kstDateKey(r.date));
+  }
+  for (const k of Object.keys(offsByUser)) offsByUser[k].sort();
+  res.json({
+    role,
+    start: startYmd,
+    end: endYmd,
+    people: people
+      .filter((u) => employmentOverlapsMonthKst(u.hireDate, u.resignationDate, startYmd, endYmd))
+      .map((u) => ({ id: u.id, name: u.name })),
+    offsByUser,
+  });
+});
+
+/** 관리자: 팀장·마케터 휴무 직접 추가·해제 (팀장은 본인 등록 휴무와 같은 휴무로 저장) */
+router.put('/staff-day-offs', authMiddleware, adminOnly, async (req, res) => {
+  const tenantId = getTenantIdFromAuth((req as unknown as { user: AuthPayload }).user);
+  if (!tenantId) {
+    res.status(403).json({ error: '테넌트 업무 세션이 필요합니다.' });
+    return;
+  }
+  const body = req.body as { userId?: string; add?: unknown; remove?: unknown };
+  const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+  const toList = (v: unknown) =>
+    [...new Set((Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && YMD.test(x)))];
+  const add = toList(body.add);
+  const remove = toList(body.remove).filter((d) => !add.includes(d));
+  if (!userId || add.length + remove.length === 0) {
+    res.status(400).json({ error: '사람과 날짜를 선택해 주세요.' });
+    return;
+  }
+  if (add.length + remove.length > 120) {
+    res.status(400).json({ error: '한 번에 120일까지 바꿀 수 있습니다.' });
+    return;
+  }
+  const user = await prisma.user.findFirst({
+    where: { id: userId, tenantId, isActive: true, role: { in: [...STAFF_DAY_OFF_ROLES] } },
+    select: { id: true, role: true },
+  });
+  if (!user) {
+    res.status(400).json({ error: '팀장 또는 마케터를 찾을 수 없습니다.' });
+    return;
+  }
+  const toDate = (ymd: string) => new Date(`${ymd}T12:00:00+09:00`);
+  await prisma.$transaction(async (tx) => {
+    for (const ymd of add) {
+      const d = toDate(ymd);
+      await tx.userDayOff.upsert({
+        where: { teamLeaderId_date: { teamLeaderId: userId, date: d } },
+        create: { teamLeaderId: userId, date: d, adminSlotAdjust: false, selfRegistered: true },
+        update: { selfRegistered: true },
+      });
+    }
+    for (const ymd of remove) {
+      const d = toDate(ymd);
+      // 스케줄 「팀장조정」으로 뺀 날은 그대로 두고 휴무 표시만 끈다.
+      await tx.userDayOff.updateMany({
+        where: { teamLeaderId: userId, date: d, adminSlotAdjust: true },
+        data: { selfRegistered: false },
+      });
+      await tx.userDayOff.deleteMany({
+        where: { teamLeaderId: userId, date: d, adminSlotAdjust: false },
+      });
+    }
+  });
+  if (user.role === 'TEAM_LEADER') {
+    scheduleStatsCache.deleteByPrefix(`ss:${tenantId}:`);
+    notifyInboxRefresh([userId]);
+  }
+  res.json({ ok: true, added: add.length, removed: remove.length });
 });
 
 export default router;
