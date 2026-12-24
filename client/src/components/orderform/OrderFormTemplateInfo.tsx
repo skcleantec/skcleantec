@@ -14,6 +14,23 @@ export interface OrderFormTemplateLite {
   fields?: Array<{ fieldKey: string; label: string }>;
 }
 
+/** 양식에 이름이 없는 기본 구조 항목 — 화면에는 항상 우리말 이름으로 보여 준다 */
+const BUILT_IN_ANSWER_LABELS: Record<string, string> = {
+  oneRoomLoft: '복층',
+  oneRoomSlidingPartition: '미닫이 분리형',
+  structureBalconyNonExpanded: '비확장 베란다',
+  structurePartitionWall: '증축(가벽)',
+  structureOutdoorTerrace: '야외 테라스',
+};
+
+/** 양식에서 이름을 찾고, 없으면 기본 이름, 그래도 없으면 영문 내부 이름 대신 「추가 항목」 */
+function answerLabel(labelByKey: Map<string, string>, key: string): string {
+  const fromTemplate = labelByKey.get(key)?.trim();
+  if (fromTemplate) return fromTemplate;
+  if (BUILT_IN_ANSWER_LABELS[key]) return BUILT_IN_ANSWER_LABELS[key];
+  return /[가-힣]/.test(key) ? key : '추가 항목';
+}
+
 function renderAnswerValue(v: unknown, fieldKey?: string): string {
   return formatOrderFormListSnapshotValue(v, fieldKey);
 }
@@ -57,7 +74,7 @@ export function OrderFormCustomAnswers({
     .filter(([, v]) => renderAnswerValue(v).trim() !== '')
     .map(([k, v]) => ({
       key: k,
-      label: labelByKey.get(k) ?? k,
+      label: answerLabel(labelByKey, k),
       value: renderAnswerValue(v, k),
     }));
   if (entries.length === 0) return null;
@@ -84,7 +101,7 @@ export function OrderFormCustomAnswers({
       <dl className="divide-y divide-gray-100">
         {entries.map((e) => (
           <div key={e.key} className="grid grid-cols-1 gap-0.5 px-3 py-2 sm:grid-cols-[8rem_1fr] sm:gap-3">
-            <dt className="text-fluid-xs font-medium text-gray-500">{e.label}</dt>
+            <dt className="min-w-0 break-words text-fluid-xs font-medium text-gray-500">{e.label}</dt>
             <dd className="min-w-0 whitespace-pre-wrap break-words text-fluid-sm text-gray-900">{e.value}</dd>
           </div>
         ))}

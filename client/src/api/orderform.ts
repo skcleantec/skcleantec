@@ -558,6 +558,10 @@ export async function createOrderForm(
     pendingInquiryId?: string;
     /** CRM 에서 불러온 부재·보류 건 — 발급하면 접수에 묶고 부재·보류 목록에서 내린다 */
     followupId?: string;
+    /** CRM 이 아는 이 고객의 다른 부재·보류 건(방금 저장한 건, 「기존」에서 찾은 건) */
+    followupIds?: string[];
+    /** CRM 접수란의 안심번호 — 같은 안심번호로 저장된 부재·보류 건을 찾아 내린다 */
+    followupSafePhone?: string;
     /** CRM 팀장 전달 메모 — 접수 「마케터 메모」에 덧붙인다 */
     teamLeaderMemo?: string;
     /** 대기 접수 연결 시 내부 고객 등급 — GOOD|NORMAL|BAD|SEVERE|ELDERLY */

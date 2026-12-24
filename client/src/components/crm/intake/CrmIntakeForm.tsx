@@ -108,6 +108,8 @@ const HIDDEN_KINDS: ReadonlySet<CrmIntakeKind> = new Set<CrmIntakeKind>(['deposi
 export type CrmIntakeSavedMeta = {
   /** true — 「저장」: 접수란·견적 초기화 (「저장 후 계속」은 false) */
   freshStart?: boolean;
+  /** 부재·보류로 저장했을 때 그 건 — 이어서 발주서를 발급하면 이 건을 목록에서 내린다 */
+  followupId?: string | null;
 };
 
 export function CrmIntakeForm({
@@ -636,7 +638,7 @@ export function CrmIntakeForm({
         if (incrementDefer) parts.push('부재+1');
         onSaveFlash({ tone: 'ok', text: parts.filter(Boolean).join(' · ') });
       }
-      onSaved(result, { freshStart });
+      onSaved(result, { freshStart, followupId: result.kind === 'followup' ? (result.followupId ?? null) : null });
     } catch (e) {
       flashSaveError(e instanceof Error ? e.message : '저장 실패');
     } finally {

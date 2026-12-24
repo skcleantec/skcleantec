@@ -198,7 +198,12 @@ export function CrmIntakePanel({
   permissionsLoading?: boolean;
   onOpenOrderIssue?: (inquiryId: string | null) => void;
   onDispatchNotice?: (message: string) => void;
-  onContextChange?: (ctx: { inquiryId: string | null; customerMatch: 'new' | 'existing' | 'pick' | 'unknown' }) => void;
+  onContextChange?: (ctx: {
+    inquiryId: string | null;
+    customerMatch: 'new' | 'existing' | 'pick' | 'unknown';
+    /** 「기존」에서 찾은 이 고객의 진행 중인 부재·보류 건 */
+    openFollowupIds?: string[];
+  }) => void;
   formResetKey?: number;
   /** 팀장 전달 메모판 — 저장 단추 바로 아래 */
   leaderMemoSlot?: import('react').ReactNode;
@@ -381,9 +386,32 @@ export function CrmIntakePanel({
   const activeCustomerMatch: 'new' | 'existing' | 'pick' | 'unknown' =
     mode === 'new' ? 'new' : data?.match === 'pick' ? 'pick' : data?.match === 'existing' ? 'existing' : 'unknown';
 
+  /** 찾은 고객의 진행 중인 부재·보류 건 — 발주서를 발급하면 함께 목록에서 내린다 */
+  const openFollowupIdsKey = useMemo(() => {
+    if (activeCustomerMatch !== 'existing' || !data) return '';
+    const tail = (raw: string | null | undefined) => (raw ?? '').replace(/\D/g, '').slice(-8);
+    const customerTail = tail(data.customer.phone);
+    const customerNameKey = (data.customer.name ?? '').replace(/\s+/g, '');
+    return data.followups
+      .filter((row) => ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'CHAT'].includes(row.status))
+      .filter((row) => {
+        const samePhone =
+          customerTail.length === 8 && [tail(row.customerPhone), tail(row.customerPhone2)].includes(customerTail);
+        const sameName = customerNameKey.length >= 2 && row.customerName.replace(/\s+/g, '') === customerNameKey;
+        return samePhone || sameName;
+      })
+      .slice(0, 5)
+      .map((row) => row.id)
+      .join(',');
+  }, [activeCustomerMatch, data]);
+
   useEffect(() => {
-    onContextChange?.({ inquiryId: activeInquiryId, customerMatch: activeCustomerMatch });
-  }, [activeInquiryId, activeCustomerMatch, onContextChange]);
+    onContextChange?.({
+      inquiryId: activeInquiryId,
+      customerMatch: activeCustomerMatch,
+      openFollowupIds: openFollowupIdsKey ? openFollowupIdsKey.split(',') : [],
+    });
+  }, [activeInquiryId, activeCustomerMatch, openFollowupIdsKey, onContextChange]);
 
   const intakeSeed = useMemo(
     () => ({
