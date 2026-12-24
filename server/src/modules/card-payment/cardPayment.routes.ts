@@ -308,8 +308,9 @@ router.get('/', async (req, res) => {
     month: typeof req.query.month === 'string' ? req.query.month : undefined,
     day: typeof req.query.day === 'string' ? req.query.day : undefined,
   });
-  const createdById =
-    user.role === 'TEAM_LEADER' && req.query.mine === '1' ? user.userId : undefined;
+  // 팀장은 언제나 본인이 만든 결제만 본다 (다른 팀장 결제·플랫폼 원가는 보이지 않게).
+  const isTeamLeader = user.role === 'TEAM_LEADER';
+  const createdById = isTeamLeader ? user.userId : undefined;
   const result = await listCardPayments({
     tenantId,
     createdById,
@@ -320,6 +321,19 @@ router.get('/', async (req, res) => {
     limit,
     offset,
   });
+  if (isTeamLeader) {
+    res.json({
+      total: result.total,
+      items: result.items.map((it) => ({
+        ...it,
+        platformCostBps: 0,
+        platformCostWon: 0,
+        platformSpreadWon: 0,
+      })),
+      summary: { ...result.summary, platformCostWon: 0, platformSpreadWon: 0 },
+    });
+    return;
+  }
   res.json(result);
 });
 
