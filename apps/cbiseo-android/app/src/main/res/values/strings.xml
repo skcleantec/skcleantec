@@ -19,7 +19,7 @@
     <string name="open_settings">설정 열기</string>
     <string name="later">나중에</string>
     <string name="onboarding_next">다음</string>
-    <string name="onboarding_start">시작하기</string>
+    <string name="onboarding_start">시작하기 →</string>
     <!-- 캡처+설명을 PNG 한 장에 넣을 때는 아래 title/body 를 비워 두세요 -->
     <string name="onboarding_slide_1_title"></string>
     <string name="onboarding_slide_1_body"></string>
@@ -27,4 +27,14 @@
     <string name="onboarding_slide_2_body"></string>
     <string name="onboarding_slide_3_title"></string>
     <string name="onboarding_slide_3_body"></string>
+    <string name="onboarding_slide_4_title"></string>
+    <string name="onboarding_slide_4_body"></string>
+    <string name="onboarding_slide_5_title"></string>
+    <string name="onboarding_slide_5_body"></string>
+    <string name="onboarding_slide_6_title"></string>
+    <string name="onboarding_slide_6_body"></string>
+    <string name="onboarding_slide_7_title"></string>
+    <string name="onboarding_slide_7_body"></string>
+    <string name="onboarding_slide_8_title"></string>
+    <string name="onboarding_slide_8_body"></string>
 </resources>
