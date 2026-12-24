@@ -4,6 +4,7 @@ import type { TelecrmCustomerCandidateDto, TelecrmCustomerLookupDto } from '../.
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
 import { emitCrmWorkAction } from '../../../hooks/useCrmWorkTracker';
 import { CrmLinkedCustomerPhones } from './CrmLinkedCustomerPhones';
+import { CrmOrderFormInfoBar } from './CrmOrderFormInfoBar';
 import { CrmBookedNoticeDialog, detectCrmBookedNotice, type CrmBookedNotice } from './CrmBookedNoticeDialog';
 import { buildCrmLookupApply } from '../../../utils/crmLookupApply';
 import type { TelecrmConsultationQuotePayload } from '@shared/telecrmConsultationQuote';
@@ -371,6 +372,12 @@ export function CrmIntakePanel({
       createdAt: inq.createdAt,
     };
   }, [mode, activeInquiryId, data?.inquiries]);
+  /** 찾은 기존 고객의 접수에 발주서가 등록돼 있으면 그 접수 */
+  const activeOrderFormInquiry = useMemo(() => {
+    if (mode !== 'existing' || !activeInquiryId) return null;
+    const inq = data?.inquiries?.find((row) => row.id === activeInquiryId);
+    return inq?.orderForm ? inq : null;
+  }, [mode, activeInquiryId, data?.inquiries]);
   const activeCustomerMatch: 'new' | 'existing' | 'pick' | 'unknown' =
     mode === 'new' ? 'new' : data?.match === 'pick' ? 'pick' : data?.match === 'existing' ? 'existing' : 'unknown';
 
@@ -628,6 +635,11 @@ export function CrmIntakePanel({
               callLabel={isTelecrmNativeApp() ? '앱 통화' : '통화'}
             />
             </div>
+
+            {/* 발주서가 등록된 고객 — 발주서 기준 요약과 접수 수정의 「정보 보기·복사」 */}
+            {activeOrderFormInquiry && !followupImport?.snapshot ? (
+              <CrmOrderFormInfoBar inquiry={activeOrderFormInquiry} />
+            ) : null}
 
             {/* 찾은 고객의 연락처 — 보고·고치고·바로 통화 (저장하면 그 접수 연락처가 바뀐다) */}
             {data && (data.match === 'existing' || existingInquiryForSave || (data.inquiries?.length ?? 0) > 0) && !followupImport?.snapshot ? (

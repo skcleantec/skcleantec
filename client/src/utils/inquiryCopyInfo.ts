@@ -1,7 +1,10 @@
 import type { ScheduleItem } from '../api/schedule';
-import { formatDateCompactWithWeekday } from './dateFormat';
-import { formatInquiryAreaKoShortFromEditStrings } from './inquiryAreaDisplay';
+import { formatDateCompactWithWeekday, formatPreferredDateInputYmd } from './dateFormat';
+import { formatInquiryAreaKoShortFromEditStrings, inquiryAreaEditFormStringsFromItem } from './inquiryAreaDisplay';
+import { inquiryEditFormAddress } from './inquiryListDisplay';
+import { inquiryMoveInEditFormFields } from './orderFormMoveInDisplay';
 import {
+  effectiveAdminTeamSpecialNotes,
   effectiveCustomerOrderNotes,
   effectiveTeamSharedAdminNotes,
 } from './inquirySpecialNotesDisplay';
@@ -35,6 +38,8 @@ export type InquiryCopyEditForm = {
   externalTransferFee: string;
   memo: string;
   specialNotes: string;
+  /** 접수 수정 화면의 「고객 발주서 특이사항」 칸 — 있으면 저장 전 고친 내용까지 그대로 보여 준다 */
+  customerOrderNotes?: string;
   consultationMemo: string;
 };
 
@@ -136,19 +141,25 @@ export function buildInquiryCopySections(
   addRow('총액', formatWonText(totalAmount));
   addRow('예약금', formatWonText(depositAmount));
   addRow('잔금', formatWonText(balanceAmount));
-  const hasExternalAssignment = item.assignments.some((a) => !!a.teamLeader.externalCompany);
+  const hasExternalAssignment = (item.assignments ?? []).some((a) => !!a.teamLeader?.externalCompany);
   if (hasExternalAssignment) {
     const externalFee =
       parseWonText(editForm.externalTransferFee) ?? item.externalTransferFee ?? null;
     addRow('수수료', externalFee != null ? formatWonText(externalFee) : '미입력');
   }
 
-  pushSection('비고');
-  addRow(
+  // 특이사항은 비어 있어도 항상 보여 준다(「없음」) — 빠진 것인지, 원래 없는 것인지 헷갈리지 않게
+  pushSection('특이사항');
+  const addNotesRow = (label: string, value: string) => {
+    const current = sections[sections.length - 1];
+    current?.rows.push({ label, value: value.trim() || '없음' });
+  };
+  addNotesRow(
     '고객 발주서 특이사항',
-    effectiveCustomerOrderNotes({ specialNotes: item.specialNotes, orderForm: item.orderForm }),
+    editForm.customerOrderNotes ??
+      effectiveCustomerOrderNotes({ specialNotes: item.specialNotes, orderForm: item.orderForm }),
   );
-  addRow(
+  addNotesRow(
     '특이사항(전달용)',
     effectiveTeamSharedAdminNotes({
       memo: editForm.memo,
@@ -156,11 +167,53 @@ export function buildInquiryCopySections(
       orderForm: item.orderForm,
     }),
   );
+
+  pushSection('비고');
   if (editForm.consultationMemo.trim()) {
     addRow('상담·마케터 메모', editForm.consultationMemo.trim());
   }
 
   return sections.filter((s) => s.rows.length > 0);
+}
+
+/**
+ * 저장돼 있는 접수 그대로 「정보 보기·복사」용 값으로 바꾼다.
+ * 접수 수정 화면 밖(텔레CRM 등)에서 같은 정보 보기·복사를 쓸 때 쓴다.
+ */
+export function inquiryCopyEditFormFromItem(item: ScheduleItem): InquiryCopyEditForm {
+  const amt = effectiveAmounts(item);
+  const notesCtx = { specialNotes: item.specialNotes, orderForm: item.orderForm };
+  const moveIn = inquiryMoveInEditFormFields(item);
+  return {
+    customerName: item.customerName ?? '',
+    nickname: item.nickname || '',
+    customerPhone: item.customerPhone ?? '',
+    customerPhone2: item.customerPhone2 || '',
+    address: inquiryEditFormAddress(item.address),
+    addressDetail: item.addressDetail || '',
+    propertyType: item.propertyType || '',
+    isOneRoom: Boolean(item.isOneRoom),
+    areaBasis: item.areaBasis || '',
+    ...inquiryAreaEditFormStringsFromItem(item),
+    roomCount: item.roomCount != null ? String(item.roomCount) : '',
+    bathroomCount: item.bathroomCount != null ? String(item.bathroomCount) : '',
+    balconyCount: item.balconyCount != null ? String(item.balconyCount) : '',
+    kitchenCount: item.kitchenCount != null ? String(item.kitchenCount) : '',
+    moveInDate: moveIn.moveInDate,
+    moveInDateUndecided: moveIn.moveInDateUndecided,
+    preferredDate: formatPreferredDateInputYmd(item.preferredDate),
+    preferredTime: item.preferredTime || '',
+    betweenScheduleSlot: item.betweenScheduleSlot ?? '',
+    preferredTimeDetail: item.preferredTimeDetail || '',
+    amountTotal: amt.total != null ? String(amt.total) : '',
+    amountDeposit: amt.deposit != null ? String(amt.deposit) : '',
+    amountBalance: amt.balance != null ? String(amt.balance) : '',
+    externalTransferFee: item.externalTransferFee != null ? String(item.externalTransferFee) : '',
+    memo: item.memo || '',
+    specialNotes: effectiveAdminTeamSpecialNotes(notesCtx),
+    customerOrderNotes: effectiveCustomerOrderNotes(notesCtx),
+    consultationMemo: item.consultationMemo ?? '',
+  };
 }
 
 /** 타업체 공유용 접수 정보 텍스트 (클립보드) */
