@@ -793,6 +793,8 @@ export async function closeFollowupsForIssuedOrder(
     orderFormId?: string | null;
     followupIds: string[];
     safePhone?: string | null;
+    /** 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) — 같은 방으로 저장된 진행 중인 건을 내린다 */
+    chatKey?: string | null;
   },
   now = new Date(),
 ): Promise<number> {
@@ -812,6 +814,44 @@ export async function closeFollowupsForIssuedOrder(
       })
     ) {
       closed += 1;
+    }
+  }
+  const chatKey = (params.chatKey ?? '').trim();
+  if (/^(sg|miso):\d{3,20}$/.test(chatKey)) {
+    try {
+      const inquiry = await db.inquiry.findFirst({
+        where: { id: params.inquiryId, tenantId: params.tenantId, deletedAt: null },
+        select: { operatingCompanyId: true },
+      });
+      const rows = inquiry
+        ? await db.orderFollowup.findMany({
+            where: {
+              tenantId: params.tenantId,
+              operatingCompanyId: inquiry.operatingCompanyId,
+              chatKey,
+              status: { in: [...OPEN_STATUSES] },
+            },
+            select: { id: true },
+            take: 20,
+          })
+        : [];
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        if (
+          await closeFollowupForIssuedOrder(db, {
+            tenantId: params.tenantId,
+            followupId: row.id,
+            inquiryId: params.inquiryId,
+            actorUserId: params.actorUserId,
+            orderFormId: params.orderFormId,
+          })
+        ) {
+          closed += 1;
+        }
+      }
+    } catch (error) {
+      console.error('[order-followups] close by chat key failed', error instanceof Error ? error.message : error);
     }
   }
   const safe = digitsOnly(params.safePhone);

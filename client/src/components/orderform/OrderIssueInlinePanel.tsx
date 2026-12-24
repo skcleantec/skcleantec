@@ -57,6 +57,8 @@ export type CrmOrderIssueSeed = {
   followupIds?: string[];
   /** CRM 접수란의 안심번호 — 같은 안심번호로 저장된 부재·보류 건을 찾아 내린다 */
   followupSafePhone?: string;
+  /** CRM 접수란이 속한 숨고 채팅방 / 미소 고객 번호 */
+  followupChatKey?: string;
   /** CRM 팀장 전달 메모 — 발급한 접수의 「마케터 메모」로 들어간다 */
   teamLeaderMemo?: string;
 };

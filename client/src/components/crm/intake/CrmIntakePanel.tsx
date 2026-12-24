@@ -170,6 +170,7 @@ export function CrmIntakePanel({
   misoHiredOther = false,
   onIntakeReset,
   operatingCompanyId = null,
+  chatKey = null,
   followupImport = null,
   onSelectFollowup,
   onPricingReset,
@@ -215,6 +216,8 @@ export function CrmIntakePanel({
   misoHiredOther?: boolean;
   onIntakeReset?: () => void;
   operatingCompanyId?: string | null;
+  /** 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+  chatKey?: string | null;
   followupImport?: { key: number; snapshot: CrmFollowupApplySnapshot } | null;
   onSelectFollowup?: (row: TelecrmCustomerLookupDto['followups'][number]) => void;
   onPricingReset?: () => void;
@@ -861,6 +864,7 @@ export function CrmIntakePanel({
             soomgoImportFlashKey={soomgoImportFlashKey}
             soomgoHiredOther={soomgoHiredOther}
             operatingCompanyId={operatingCompanyId}
+            chatKey={chatKey}
             existingInquiry={existingInquiryForSave}
             linkedFollowupId={followupImport?.snapshot.followupId ?? null}
             linkedIdentity={

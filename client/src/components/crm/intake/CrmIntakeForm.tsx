@@ -134,6 +134,7 @@ export function CrmIntakeForm({
   lookupImportKey = 0,
   seedSyncDisabled = false,
   operatingCompanyId = null,
+  chatKey = null,
   existingInquiry = null,
   linkedFollowupId = null,
   linkedIdentity = null,
@@ -159,6 +160,8 @@ export function CrmIntakeForm({
   onSaved: (result: CrmIntakeSubmitResult, meta?: CrmIntakeSavedMeta) => void;
   lastInquiryId: string | null;
   operatingCompanyId?: string | null;
+  /** 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+  chatKey?: string | null;
   onOpenOrderIssue?: (inquiryId: string | null) => void;
   canSubmitKind: (kind: CrmIntakeKind) => boolean;
   permissionsLoading?: boolean;
@@ -606,6 +609,7 @@ export function CrmIntakeForm({
           incrementDefer,
           existingInquiry,
           targetFollowupId,
+          chatKey,
         },
       );
       const freshStart = incrementDefer || !keepForm;

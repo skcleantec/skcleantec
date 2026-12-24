@@ -1675,6 +1675,7 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     followupId: followupIdRaw,
     followupIds: followupIdsRaw,
     followupSafePhone: followupSafePhoneRaw,
+    followupChatKey: followupChatKeyRaw,
     teamLeaderMemo: teamLeaderMemoRaw,
     internalCustomerTone: internalCustomerToneRaw,
     operatingCompanyId: bodyOperatingCompanyIdRaw,
@@ -1699,6 +1700,8 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     followupIds?: unknown;
     /** CRM 접수란의 안심번호 — 같은 안심번호로 저장된 부재·보류 건을 찾아 내린다 */
     followupSafePhone?: unknown;
+    /** CRM 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+    followupChatKey?: unknown;
     /** CRM 팀장 전달 메모 — 발급한 접수의 마케터 메모(consultationMemo)에 덧붙인다 */
     teamLeaderMemo?: string;
     /** 대기 접수 연결 시 접수에 저장 — GOOD|NORMAL|BAD|ELDERLY, 기본 NORMAL */
@@ -1804,6 +1807,7 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     .map((v) => v.trim())
     .filter(Boolean);
   const issueFollowupSafePhone = typeof followupSafePhoneRaw === 'string' ? followupSafePhoneRaw.trim() : '';
+  const issueFollowupChatKey = typeof followupChatKeyRaw === 'string' ? followupChatKeyRaw.trim() : '';
   const requestedIssueTemplateId = typeof templateIdRaw === 'string' ? templateIdRaw.trim() : '';
   let issueTemplateHint = requestedIssueTemplateId;
   if (!issueTemplateHint && pid) {
@@ -1997,11 +2001,12 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
         );
       });
       await appendTeamLeaderMemoToInquiry(authTenantId, pid, teamLeaderMemoRaw);
-      if (issueFollowupIds.length > 0 || issueFollowupSafePhone) {
+      if (issueFollowupIds.length > 0 || issueFollowupSafePhone || issueFollowupChatKey) {
         await closeFollowupsForIssuedOrder(prisma, {
           tenantId: authTenantId,
           followupIds: issueFollowupIds,
           safePhone: issueFollowupSafePhone,
+          chatKey: issueFollowupChatKey,
           inquiryId: pid,
           actorUserId: userId,
           orderFormId: orderForm.id,
@@ -2149,11 +2154,12 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     });
     const issuedInquiryId = orderForm.inquiries?.[0]?.id;
     if (issuedInquiryId) await appendTeamLeaderMemoToInquiry(authTenantId, issuedInquiryId, teamLeaderMemoRaw);
-    if (issuedInquiryId && (issueFollowupIds.length > 0 || issueFollowupSafePhone)) {
+    if (issuedInquiryId && (issueFollowupIds.length > 0 || issueFollowupSafePhone || issueFollowupChatKey)) {
       await closeFollowupsForIssuedOrder(prisma, {
         tenantId: authTenantId,
         followupIds: issueFollowupIds,
         safePhone: issueFollowupSafePhone,
+        chatKey: issueFollowupChatKey,
         inquiryId: issuedInquiryId,
         actorUserId: userId,
         orderFormId: orderForm.id,

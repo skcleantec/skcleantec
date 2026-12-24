@@ -3477,6 +3477,7 @@ export function CrmPage() {
       ...(followupImport?.snapshot.followupId ? { followupId: followupImport.snapshot.followupId } : {}),
       ...(extraFollowupIds.length > 0 ? { followupIds: extraFollowupIds } : {}),
       ...(isExpiringSafePhone(safePhone) ? { followupSafePhone: safePhone.trim() } : {}),
+      ...(intakeChatKey ? { followupChatKey: intakeChatKey } : {}),
       ...(leaderMemo.trim() ? { teamLeaderMemo: leaderMemo.trim() } : {}),
     };
   }, [
@@ -3484,6 +3485,7 @@ export function CrmPage() {
     crmContext.openFollowupIds,
     sessionFollowup,
     safePhone,
+    intakeChatKey,
     leaderMemo,
     customerName,
     contactPhone,
@@ -4110,6 +4112,7 @@ export function CrmPage() {
                 onOpenInquiryEdit={openInquiryEdit}
                 lookupRefreshKey={lookupRefreshKey}
                 operatingCompanyId={activeOperatingCompanyId}
+                chatKey={intakeChatKey || null}
                 onSaved={handleIntakeSaved}
                 initialFormDraft={initialFormDraft}
                 onFormChange={handleFormChange}

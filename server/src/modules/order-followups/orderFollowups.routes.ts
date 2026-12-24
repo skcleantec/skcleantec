@@ -1323,6 +1323,8 @@ router.post('/', async (req, res) => {
    * 없으면 같은 접수, 또는 연락처가 겹치는 열린 부재현황에 합친다.
    */
   const targetFollowupId = typeof body.targetFollowupId === 'string' ? body.targetFollowupId.trim() : '';
+  const chatKeyRaw = typeof body.chatKey === 'string' ? body.chatKey.trim() : '';
+  const chatKey = /^(sg|miso):\d{3,20}$/.test(chatKeyRaw) ? chatKeyRaw : '';
   let targetReplace = false;
   let existing: FollowupWithRelations | null = null;
   if (targetFollowupId) {
@@ -1344,6 +1346,25 @@ router.post('/', async (req, res) => {
       include: FOLLOWUP_INCLUDE,
       orderBy: { updatedAt: 'desc' },
     });
+  }
+  /** 같은 숨고 채팅방 / 미소 고객으로 저장해 둔 진행 중인 건이 있으면 그 건에 합친다(이름·번호가 바뀌었어도 같은 고객) */
+  if (!existing && chatKey) {
+    const sameChat = await prisma.orderFollowup.findFirst({
+      where: { tenantId, operatingCompanyId, chatKey, status: { in: [...OPEN_FOLLOWUP_MERGE_STATUSES] } },
+      include: FOLLOWUP_INCLUDE,
+      orderBy: { updatedAt: 'desc' },
+    });
+    // 양쪽에 실제 번호(안심번호 제외)가 다 있는데 서로 다르면 다른 고객으로 본다
+    const realTails = (phones: (string | null | undefined)[]) =>
+      phones
+        .map((p) => (p ?? '').replace(/\D/g, ''))
+        .filter((d) => d.length >= 8 && !d.startsWith('0504'))
+        .map((d) => d.slice(-8));
+    if (sameChat) {
+      const before = realTails([sameChat.customerPhone, sameChat.customerPhone2]);
+      const now = realTails([customerPhone, customerPhone2 ?? null]);
+      if (before.length === 0 || now.length === 0 || before.some((t) => now.includes(t))) existing = sameChat;
+    }
   }
   if (!existing) {
     existing = await findOpenFollowupForPhones(prisma, {
@@ -1418,6 +1439,7 @@ router.post('/', async (req, res) => {
         ...(resolvedLeadSource != null ? { leadSource: resolvedLeadSource } : {}),
         ...(preferredMoveInCleaningDate !== undefined ? { preferredMoveInCleaningDate } : {}),
         ...intakeExtrasData,
+        ...(chatKey && !existing.chatKey ? { chatKey } : {}),
         ...(connectInquiryId && !existing.inquiryId ? { inquiry: { connect: { id: connectInquiryId } } } : {}),
       };
 
@@ -1516,6 +1538,7 @@ router.post('/', async (req, res) => {
         ? { preferredMoveInCleaningDate }
         : {}),
       ...intakeExtrasData,
+      ...(chatKey ? { chatKey } : {}),
       ...(connectInquiryId ? { inquiryId: connectInquiryId } : {}),
     },
     include: FOLLOWUP_INCLUDE,
