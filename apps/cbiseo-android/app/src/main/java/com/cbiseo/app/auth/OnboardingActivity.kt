@@ -39,6 +39,31 @@ class OnboardingActivity : AppCompatActivity() {
                 R.string.onboarding_slide_3_title,
                 R.string.onboarding_slide_3_body,
             ),
+            OnboardingSlide(
+                R.drawable.onboarding_slide_4,
+                R.string.onboarding_slide_4_title,
+                R.string.onboarding_slide_4_body,
+            ),
+            OnboardingSlide(
+                R.drawable.onboarding_slide_5,
+                R.string.onboarding_slide_5_title,
+                R.string.onboarding_slide_5_body,
+            ),
+            OnboardingSlide(
+                R.drawable.onboarding_slide_6,
+                R.string.onboarding_slide_6_title,
+                R.string.onboarding_slide_6_body,
+            ),
+            OnboardingSlide(
+                R.drawable.onboarding_slide_7,
+                R.string.onboarding_slide_7_title,
+                R.string.onboarding_slide_7_body,
+            ),
+            OnboardingSlide(
+                R.drawable.onboarding_slide_8,
+                R.string.onboarding_slide_8_title,
+                R.string.onboarding_slide_8_body,
+            ),
         )
     }
 
@@ -123,6 +148,13 @@ class OnboardingActivity : AppCompatActivity() {
         val isLast = position >= slides.lastIndex
         binding.onboardingPrimaryAction.setText(
             if (isLast) R.string.onboarding_start else R.string.onboarding_next,
+        )
+        // 마지막 장(시작하기)은 노란 강조 단추, 그 외는 흰 단추
+        binding.onboardingPrimaryAction.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            androidx.core.content.ContextCompat.getColor(this, if (isLast) R.color.onboarding_start_bg else R.color.onboarding_primary),
+        )
+        binding.onboardingPrimaryAction.setTextColor(
+            androidx.core.content.ContextCompat.getColor(this, if (isLast) R.color.onboarding_start_text else R.color.onboarding_on_primary),
         )
     }
 

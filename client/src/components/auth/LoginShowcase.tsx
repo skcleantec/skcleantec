@@ -19,12 +19,12 @@ function PanelBackdrop() {
 /** 로그인 상단 남색 밴드 (PC·모바일 공통) */
 export function LoginMobileBand({ signupHref }: { signupHref: string }) {
   return (
-    <section className="relative shrink-0 overflow-hidden bg-[#111A2E]">
+    <section className="relative shrink-0 overflow-hidden bg-[#058CF9]">
       <PanelBackdrop />
       <div className="relative mx-auto w-full max-w-[452px] px-5 pb-11 pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-4 sm:pb-14 sm:pt-8">
         <div className="flex items-center justify-between gap-3">
           <img src={`${ASSET}/logo-white.png`} alt="청소비서" className="h-7 w-auto" />
-          <a href={signupHref} className="text-[13px] text-[#B7C3DA]">
+          <a href={signupHref} className="text-[13px] text-white/85">
             처음이신가요? <span className="font-semibold text-white">회원가입</span>
           </a>
         </div>
@@ -33,10 +33,10 @@ export function LoginMobileBand({ signupHref }: { signupHref: string }) {
           <br />
           오늘 업무를 한 화면에서.
         </h2>
-        <div className="mt-4 flex flex-wrap gap-1.5 text-[12px] text-[#C9D4EA]">
-          <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1">카드결제 다음 날 입금</span>
-          <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1">세금계산서 바로 발급</span>
-          <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1">고객 직접 발주서</span>
+        <div className="mt-4 flex flex-wrap gap-1.5 text-[12px] text-white">
+          <span className="rounded-full border border-white/45 bg-white/15 px-2.5 py-1">카드결제 다음 날 입금</span>
+          <span className="rounded-full border border-white/45 bg-white/15 px-2.5 py-1">세금계산서 바로 발급</span>
+          <span className="rounded-full border border-white/45 bg-white/15 px-2.5 py-1">고객 직접 발주서</span>
         </div>
       </div>
     </section>

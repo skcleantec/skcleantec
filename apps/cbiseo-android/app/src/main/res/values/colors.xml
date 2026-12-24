@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_blue">#10ADFF</color>
-    <color name="splash_window_bg">#10ADFF</color>
-    <color name="onboarding_bg">#10ADFF</color>
+    <color name="brand_blue">#058CF9</color>
+    <color name="splash_window_bg">#058CF9</color>
+    <color name="onboarding_bg">#058CF9</color>
     <color name="onboarding_title">#0F172A</color>
     <color name="onboarding_body">#475569</color>
-    <color name="onboarding_primary">#0F172A</color>
-    <color name="onboarding_dot_active">#FFFFFF</color>
+    <color name="onboarding_primary">#FFFFFF</color>
+    <color name="onboarding_on_primary">#058CF9</color>
+    <color name="onboarding_start_bg">#FFD84D</color>
+    <color name="onboarding_start_text">#0B1F3A</color>
+    <color name="onboarding_dot_active">#FFD84D</color>
     <color name="onboarding_dot_inactive">#66FFFFFF</color>
     <color name="onboarding_footer_divider">#33FFFFFF</color>
-    <color name="onboarding_footer_gradient_top">#10ADFF</color>
+    <color name="onboarding_footer_gradient_top">#058CF9</color>
 </resources>
