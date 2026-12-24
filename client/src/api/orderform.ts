@@ -564,6 +564,8 @@ export async function createOrderForm(
     followupSafePhone?: string;
     /** CRM 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) — 같은 방의 부재·보류 건을 내린다 */
     followupChatKey?: string;
+    /** CRM 접수란의 닉네임(숨고 이름 등) — 접수에 닉네임이 비어 있으면 채운다 */
+    crmNickname?: string;
     /** CRM 팀장 전달 메모 — 접수 「마케터 메모」에 덧붙인다 */
     teamLeaderMemo?: string;
     /** 대기 접수 연결 시 내부 고객 등급 — GOOD|NORMAL|BAD|SEVERE|ELDERLY */

@@ -1,3 +1,4 @@
+import { getInquiry } from '../../../api/inquiries';
 import { toast } from '../../../components/ui/Toast';
 import { setChatConsultDone } from '../../../api/chatConsultDone';
 import { CrmLeaderMemoPad } from '../../../components/crm/memo/CrmLeaderMemoPad';
@@ -2285,7 +2286,17 @@ export function CrmPage() {
         intakeOriginRef.current = 'soomgo';
         resetQuotePricingState();
         setMode('existing');
-        const inqPhone = (inq?.customerPhone || inq?.customerPhone2 || '').trim();
+        let inqPhone = (inq?.customerPhone || inq?.customerPhone2 || '').trim();
+        // 이름으로 못 찾았어도(발주서에는 실명, 숨고에는 닉네임) 찾은 접수를 번호로 바로 불러온다
+        if (inqPhone.replace(/\D/g, '').length < 8 && saved.kind === 'inquiry' && saved.id && token) {
+          try {
+            const full = (await getInquiry(token, saved.id)) as { customerPhone?: unknown; customerPhone2?: unknown };
+            const pick = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+            inqPhone = pick(full.customerPhone) || pick(full.customerPhone2);
+          } catch {
+            /* 못 읽으면 예전처럼 이름으로 찾는다 */
+          }
+        }
         if (inqPhone.replace(/\D/g, '').length >= 8) {
           setContactPhone(inqPhone);
           setSafePhone('');
@@ -3478,6 +3489,7 @@ export function CrmPage() {
       ...(extraFollowupIds.length > 0 ? { followupIds: extraFollowupIds } : {}),
       ...(isExpiringSafePhone(safePhone) ? { followupSafePhone: safePhone.trim() } : {}),
       ...(intakeChatKey ? { followupChatKey: intakeChatKey } : {}),
+      ...(form?.nickname?.trim() ? { crmNickname: form.nickname.trim() } : {}),
       ...(leaderMemo.trim() ? { teamLeaderMemo: leaderMemo.trim() } : {}),
     };
   }, [

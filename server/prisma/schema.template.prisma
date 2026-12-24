@@ -3092,6 +3092,8 @@ model Inquiry {
   customerName    String       @map("customer_name")
   /// 선택 입력: 고객 호칭·별칭(예: 어머님, 관리실)
   nickname        String?      @map("nickname")
+  /// CRM 에서 발주서를 발급한 숨고 채팅방 / 미소 고객 번호 — sg:채팅방번호 / miso:고객번호
+  crmChatKey      String?      @map("crm_chat_key") @db.VarChar(32)
   customerPhone   String       @map("customer_phone")
   customerPhone2  String?      @map("customer_phone_2")
   /// 고객 발주서 제출 시 입력 — 접수 확인 메일 수신
@@ -3243,6 +3245,7 @@ model Inquiry {
   @@index([status, createdAt])
   @@index([createdById])
   @@index([tenantId, collaborationMarketerId])
+  @@index([tenantId, crmChatKey], map: "inquiries_tenant_crm_chat_key_idx")
   @@index([tenantId, createdAt])
   @@index([tenantId, preferredDate])
   @@index([tenantId, status, createdAt(sort: Desc)])

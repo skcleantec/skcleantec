@@ -384,6 +384,15 @@ export function matchFollowupToInquiry(
   }
   if (has('name') && (has('address') || has('structure') || has('date'))) return { level: 'suspect', reasons };
   if (!has('name') && has('address') && has('structure') && has('date')) return { level: 'suspect', reasons };
+  // 실제 번호 없이(또는 안심번호만) 저장한 건 — 이름이 같고 한 달 안에 생긴 접수면 「의심」으로 알린다.
+  // 동명이인일 수 있어 자동으로 내리지는 않는다.
+  if (
+    has('name') &&
+    splitPhones(followup.customerPhone, followup.customerPhone2).plain.length === 0 &&
+    withinCreatedWindow(followup, inquiry, NAME_DATE_BOOKED_WINDOW_MS)
+  ) {
+    return { level: 'suspect', reasons };
+  }
   return { level: null, reasons };
 }
 
