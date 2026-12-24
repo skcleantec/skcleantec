@@ -1735,6 +1735,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
         ...(editor.create.crmSeed?.followupIds?.length ? { followupIds: editor.create.crmSeed.followupIds } : {}),
         ...(editor.create.crmSeed?.followupSafePhone ? { followupSafePhone: editor.create.crmSeed.followupSafePhone } : {}),
         ...(editor.create.crmSeed?.followupChatKey ? { followupChatKey: editor.create.crmSeed.followupChatKey } : {}),
+        ...(editor.create.crmSeed?.crmNickname ? { crmNickname: editor.create.crmSeed.crmNickname } : {}),
         ...(editor.create.crmSeed?.teamLeaderMemo ? { teamLeaderMemo: editor.create.crmSeed.teamLeaderMemo } : {}),
         internalCustomerTone: internalCustomerToneForApi(editor.create.internalCustomerTone),
         templateId: editor.create.templateId || undefined,

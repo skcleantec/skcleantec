@@ -4,6 +4,9 @@ import type { TelecrmInquiryBriefDto } from '../../../api/telecrm';
 import { getInquiry } from '../../../api/inquiries';
 import { getToken } from '../../../stores/auth';
 import { useSkCleantecOpsUi } from '../../../hooks/useSkCleantecOpsUi';
+import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
+import { getOrderFormPublicUrl } from '../../../utils/orderFormCustomerCopy';
+import { CustomerOrderFormPreviewModal } from '../../orderform/CustomerOrderFormPreviewModal';
 import { formatDateCompactWithWeekday, formatPreferredDateInputYmd } from '../../../utils/dateFormat';
 import {
   buildInquiryCopySections,
@@ -22,12 +25,15 @@ export function CrmOrderFormInfoBar({ inquiry }: { inquiry: TelecrmInquiryBriefD
   const [item, setItem] = useState<ScheduleItem | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [orderFormOpen, setOrderFormOpen] = useState(false);
+  const { tenantSlug } = useTenantCapabilities();
   const [hint, setHint] = useState<string | null>(null);
 
   // 다른 고객으로 바뀌면 받아 둔 접수를 버린다
   useEffect(() => {
     setItem(null);
     setOpen(false);
+    setOrderFormOpen(false);
     setHint(null);
   }, [inquiry.id]);
 
@@ -67,6 +73,17 @@ export function CrmOrderFormInfoBar({ inquiry }: { inquiry: TelecrmInquiryBriefD
     if (full) setOpen(true);
   };
 
+  /** 고객이 작성한 발주서 화면 그대로 보기(접수 수정의 「발주서」 단추와 같다) */
+  const handleOrderForm = async () => {
+    const full = await load();
+    if (!full) return;
+    if (!full.orderForm?.token) {
+      flash('발주서를 열 수 없어요');
+      return;
+    }
+    setOrderFormOpen(true);
+  };
+
   const handleCopy = async () => {
     const full = await load();
     if (!full) return;
@@ -101,6 +118,15 @@ export function CrmOrderFormInfoBar({ inquiry }: { inquiry: TelecrmInquiryBriefD
           발주서 {of.submittedAt ? '제출 완료' : '발급(미제출)'}
         </p>
         {hint ? <span className="text-fluid-2xs font-medium text-emerald-700">{hint}</span> : null}
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void handleOrderForm()}
+          className={btnCls}
+          title="고객이 작성한 발주서를 봅니다."
+        >
+          발주서 보기
+        </button>
         <button type="button" disabled={loading} onClick={() => void handleView()} className={btnCls}>
           {loading ? '불러오는 중' : '정보 보기'}
         </button>
@@ -120,6 +146,15 @@ export function CrmOrderFormInfoBar({ inquiry }: { inquiry: TelecrmInquiryBriefD
         sections={sections}
         copyText={copyText}
       />
+      {item?.orderForm?.token ? (
+        <CustomerOrderFormPreviewModal
+          open={orderFormOpen}
+          onClose={() => setOrderFormOpen(false)}
+          url={getOrderFormPublicUrl(item.orderForm.token, undefined, tenantSlug, item.operatingCompany?.slug ?? null)}
+          customerName={item.customerName}
+          submitted={Boolean(item.orderForm.submittedAt)}
+        />
+      ) : null}
     </div>
   );
 }

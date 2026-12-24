@@ -123,7 +123,7 @@ function pickAmong(rows: SoomgoCustomerStoredRow[], region: string | undefined):
   return newest(inRegion.length > 0 ? inRegion : rows);
 }
 
-function toMatch(chatId: string, kind: MisoCustomerKind, row: SoomgoCustomerStoredRow): SoomgoCustomerMatch {
+export function toMatch(chatId: string, kind: MisoCustomerKind, row: SoomgoCustomerStoredRow): SoomgoCustomerMatch {
   return {
     chatId,
     id: row.id,

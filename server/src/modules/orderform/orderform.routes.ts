@@ -1676,6 +1676,7 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     followupIds: followupIdsRaw,
     followupSafePhone: followupSafePhoneRaw,
     followupChatKey: followupChatKeyRaw,
+    crmNickname: crmNicknameRaw,
     teamLeaderMemo: teamLeaderMemoRaw,
     internalCustomerTone: internalCustomerToneRaw,
     operatingCompanyId: bodyOperatingCompanyIdRaw,
@@ -1702,6 +1703,8 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     followupSafePhone?: unknown;
     /** CRM 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
     followupChatKey?: unknown;
+    /** CRM 접수란의 닉네임(숨고 이름 등) — 접수에 닉네임이 비어 있으면 채운다 */
+    crmNickname?: unknown;
     /** CRM 팀장 전달 메모 — 발급한 접수의 마케터 메모(consultationMemo)에 덧붙인다 */
     teamLeaderMemo?: string;
     /** 대기 접수 연결 시 접수에 저장 — GOOD|NORMAL|BAD|ELDERLY, 기본 NORMAL */
@@ -1808,6 +1811,26 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     .filter(Boolean);
   const issueFollowupSafePhone = typeof followupSafePhoneRaw === 'string' ? followupSafePhoneRaw.trim() : '';
   const issueFollowupChatKey = typeof followupChatKeyRaw === 'string' ? followupChatKeyRaw.trim() : '';
+  const issueCrmNickname = typeof crmNicknameRaw === 'string' ? crmNicknameRaw.trim().slice(0, 80) : '';
+  /** CRM 에서 발급한 접수에 채팅방 번호와 닉네임을 남긴다 — 그 방에 다시 들어가면 이 접수를 바로 찾게 */
+  const tagIssuedInquiryForCrm = async (inquiryId: string) => {
+    try {
+      const chatKeyOk = /^(sg|miso):\d{3,20}$/.test(issueFollowupChatKey);
+      if (!chatKeyOk && !issueCrmNickname) return;
+      const row = await prisma.inquiry.findFirst({
+        where: { id: inquiryId, tenantId: authTenantId },
+        select: { nickname: true, crmChatKey: true },
+      });
+      if (!row) return;
+      const data: { crmChatKey?: string; nickname?: string } = {};
+      if (chatKeyOk && row.crmChatKey !== issueFollowupChatKey) data.crmChatKey = issueFollowupChatKey;
+      if (issueCrmNickname && !(row.nickname ?? '').trim()) data.nickname = issueCrmNickname;
+      if (Object.keys(data).length === 0) return;
+      await prisma.inquiry.updateMany({ where: { id: inquiryId, tenantId: authTenantId }, data });
+    } catch (error) {
+      console.error('[orderform] tagIssuedInquiryForCrm failed', error instanceof Error ? error.message : error);
+    }
+  };
   const requestedIssueTemplateId = typeof templateIdRaw === 'string' ? templateIdRaw.trim() : '';
   let issueTemplateHint = requestedIssueTemplateId;
   if (!issueTemplateHint && pid) {
@@ -2001,6 +2024,7 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
         );
       });
       await appendTeamLeaderMemoToInquiry(authTenantId, pid, teamLeaderMemoRaw);
+      await tagIssuedInquiryForCrm(pid);
       if (issueFollowupIds.length > 0 || issueFollowupSafePhone || issueFollowupChatKey) {
         await closeFollowupsForIssuedOrder(prisma, {
           tenantId: authTenantId,
@@ -2154,6 +2178,7 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     });
     const issuedInquiryId = orderForm.inquiries?.[0]?.id;
     if (issuedInquiryId) await appendTeamLeaderMemoToInquiry(authTenantId, issuedInquiryId, teamLeaderMemoRaw);
+    if (issuedInquiryId) await tagIssuedInquiryForCrm(issuedInquiryId);
     if (issuedInquiryId && (issueFollowupIds.length > 0 || issueFollowupSafePhone || issueFollowupChatKey)) {
       await closeFollowupsForIssuedOrder(prisma, {
         tenantId: authTenantId,
