@@ -15,7 +15,7 @@ import {
   loadPendingInquiryCrmPrefill,
 } from './pendingInquiryPrefill.js';
 import { rematchInquiryDeposits } from '../bank-deposit/bankDepositTeam.service.js';
-import { closeFollowupForIssuedOrder, scheduleFollowupBookingSync } from '../order-followups/orderFollowupBooking.service.js';
+import { closeFollowupsForIssuedOrder, scheduleFollowupBookingSync } from '../order-followups/orderFollowupBooking.service.js';
 import { normalizeCustomerLinkBlockOrder } from '../../lib/orderFormCustomerLinkBlocks.js';
 import { computeEstimateTotalFromPyeong } from '../../lib/estimateTotal.js';
 import { authMiddleware, adminOrMarketerOrTeamLeader } from '../auth/auth.middleware.js';
@@ -1673,6 +1673,9 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     preferredTimeDetail,
     pendingInquiryId,
     followupId: followupIdRaw,
+    followupIds: followupIdsRaw,
+    followupSafePhone: followupSafePhoneRaw,
+    followupChatKey: followupChatKeyRaw,
     teamLeaderMemo: teamLeaderMemoRaw,
     internalCustomerTone: internalCustomerToneRaw,
     operatingCompanyId: bodyOperatingCompanyIdRaw,
@@ -1693,6 +1696,12 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     pendingInquiryId?: string;
     /** CRM 에서 불러온 부재·보류 건 — 발급하면 이 접수에 묶고 목록에서 내린다 */
     followupId?: string;
+    /** CRM 이 아는 이 고객의 다른 부재·보류 건(방금 저장한 건, 「기존」에서 찾은 건) */
+    followupIds?: unknown;
+    /** CRM 접수란의 안심번호 — 같은 안심번호로 저장된 부재·보류 건을 찾아 내린다 */
+    followupSafePhone?: unknown;
+    /** CRM 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+    followupChatKey?: unknown;
     /** CRM 팀장 전달 메모 — 발급한 접수의 마케터 메모(consultationMemo)에 덧붙인다 */
     teamLeaderMemo?: string;
     /** 대기 접수 연결 시 접수에 저장 — GOOD|NORMAL|BAD|ELDERLY, 기본 NORMAL */
@@ -1791,6 +1800,14 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     : undefined;
 
   const pid = typeof pendingInquiryId === 'string' ? pendingInquiryId.trim() : '';
+  const issueFollowupIds = [
+    typeof followupIdRaw === 'string' ? followupIdRaw : '',
+    ...(Array.isArray(followupIdsRaw) ? followupIdsRaw.filter((v): v is string => typeof v === 'string') : []),
+  ]
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const issueFollowupSafePhone = typeof followupSafePhoneRaw === 'string' ? followupSafePhoneRaw.trim() : '';
+  const issueFollowupChatKey = typeof followupChatKeyRaw === 'string' ? followupChatKeyRaw.trim() : '';
   const requestedIssueTemplateId = typeof templateIdRaw === 'string' ? templateIdRaw.trim() : '';
   let issueTemplateHint = requestedIssueTemplateId;
   if (!issueTemplateHint && pid) {
@@ -1984,10 +2001,12 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
         );
       });
       await appendTeamLeaderMemoToInquiry(authTenantId, pid, teamLeaderMemoRaw);
-      if (typeof followupIdRaw === 'string' && followupIdRaw.trim()) {
-        await closeFollowupForIssuedOrder(prisma, {
+      if (issueFollowupIds.length > 0 || issueFollowupSafePhone || issueFollowupChatKey) {
+        await closeFollowupsForIssuedOrder(prisma, {
           tenantId: authTenantId,
-          followupId: followupIdRaw.trim(),
+          followupIds: issueFollowupIds,
+          safePhone: issueFollowupSafePhone,
+          chatKey: issueFollowupChatKey,
           inquiryId: pid,
           actorUserId: userId,
           orderFormId: orderForm.id,
@@ -2135,10 +2154,12 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     });
     const issuedInquiryId = orderForm.inquiries?.[0]?.id;
     if (issuedInquiryId) await appendTeamLeaderMemoToInquiry(authTenantId, issuedInquiryId, teamLeaderMemoRaw);
-    if (issuedInquiryId && typeof followupIdRaw === 'string' && followupIdRaw.trim()) {
-      await closeFollowupForIssuedOrder(prisma, {
+    if (issuedInquiryId && (issueFollowupIds.length > 0 || issueFollowupSafePhone || issueFollowupChatKey)) {
+      await closeFollowupsForIssuedOrder(prisma, {
         tenantId: authTenantId,
-        followupId: followupIdRaw.trim(),
+        followupIds: issueFollowupIds,
+        safePhone: issueFollowupSafePhone,
+        chatKey: issueFollowupChatKey,
         inquiryId: issuedInquiryId,
         actorUserId: userId,
         orderFormId: orderForm.id,

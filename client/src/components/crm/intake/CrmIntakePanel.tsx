@@ -4,6 +4,7 @@ import type { TelecrmCustomerCandidateDto, TelecrmCustomerLookupDto } from '../.
 import type { CrmIntakeFormSnapshot } from '../../../utils/crmIntakeDraft';
 import { emitCrmWorkAction } from '../../../hooks/useCrmWorkTracker';
 import { CrmLinkedCustomerPhones } from './CrmLinkedCustomerPhones';
+import { CrmOrderFormInfoBar } from './CrmOrderFormInfoBar';
 import { CrmBookedNoticeDialog, detectCrmBookedNotice, type CrmBookedNotice } from './CrmBookedNoticeDialog';
 import { buildCrmLookupApply } from '../../../utils/crmLookupApply';
 import type { TelecrmConsultationQuotePayload } from '@shared/telecrmConsultationQuote';
@@ -169,6 +170,7 @@ export function CrmIntakePanel({
   misoHiredOther = false,
   onIntakeReset,
   operatingCompanyId = null,
+  chatKey = null,
   followupImport = null,
   onSelectFollowup,
   onPricingReset,
@@ -197,7 +199,12 @@ export function CrmIntakePanel({
   permissionsLoading?: boolean;
   onOpenOrderIssue?: (inquiryId: string | null) => void;
   onDispatchNotice?: (message: string) => void;
-  onContextChange?: (ctx: { inquiryId: string | null; customerMatch: 'new' | 'existing' | 'pick' | 'unknown' }) => void;
+  onContextChange?: (ctx: {
+    inquiryId: string | null;
+    customerMatch: 'new' | 'existing' | 'pick' | 'unknown';
+    /** 「기존」에서 찾은 이 고객의 진행 중인 부재·보류 건 */
+    openFollowupIds?: string[];
+  }) => void;
   formResetKey?: number;
   /** 팀장 전달 메모판 — 저장 단추 바로 아래 */
   leaderMemoSlot?: import('react').ReactNode;
@@ -209,6 +216,8 @@ export function CrmIntakePanel({
   misoHiredOther?: boolean;
   onIntakeReset?: () => void;
   operatingCompanyId?: string | null;
+  /** 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+  chatKey?: string | null;
   followupImport?: { key: number; snapshot: CrmFollowupApplySnapshot } | null;
   onSelectFollowup?: (row: TelecrmCustomerLookupDto['followups'][number]) => void;
   onPricingReset?: () => void;
@@ -371,12 +380,41 @@ export function CrmIntakePanel({
       createdAt: inq.createdAt,
     };
   }, [mode, activeInquiryId, data?.inquiries]);
+  /** 찾은 기존 고객의 접수에 발주서가 등록돼 있으면 그 접수 */
+  const activeOrderFormInquiry = useMemo(() => {
+    if (mode !== 'existing' || !activeInquiryId) return null;
+    const inq = data?.inquiries?.find((row) => row.id === activeInquiryId);
+    return inq?.orderForm ? inq : null;
+  }, [mode, activeInquiryId, data?.inquiries]);
   const activeCustomerMatch: 'new' | 'existing' | 'pick' | 'unknown' =
     mode === 'new' ? 'new' : data?.match === 'pick' ? 'pick' : data?.match === 'existing' ? 'existing' : 'unknown';
 
+  /** 찾은 고객의 진행 중인 부재·보류 건 — 발주서를 발급하면 함께 목록에서 내린다 */
+  const openFollowupIdsKey = useMemo(() => {
+    if (activeCustomerMatch !== 'existing' || !data) return '';
+    const tail = (raw: string | null | undefined) => (raw ?? '').replace(/\D/g, '').slice(-8);
+    const customerTail = tail(data.customer.phone);
+    const customerNameKey = (data.customer.name ?? '').replace(/\s+/g, '');
+    return data.followups
+      .filter((row) => ['REQUESTED', 'ABSENT', 'ON_HOLD', 'DEPOSIT_PENDING', 'CHAT'].includes(row.status))
+      .filter((row) => {
+        const samePhone =
+          customerTail.length === 8 && [tail(row.customerPhone), tail(row.customerPhone2)].includes(customerTail);
+        const sameName = customerNameKey.length >= 2 && row.customerName.replace(/\s+/g, '') === customerNameKey;
+        return samePhone || sameName;
+      })
+      .slice(0, 5)
+      .map((row) => row.id)
+      .join(',');
+  }, [activeCustomerMatch, data]);
+
   useEffect(() => {
-    onContextChange?.({ inquiryId: activeInquiryId, customerMatch: activeCustomerMatch });
-  }, [activeInquiryId, activeCustomerMatch, onContextChange]);
+    onContextChange?.({
+      inquiryId: activeInquiryId,
+      customerMatch: activeCustomerMatch,
+      openFollowupIds: openFollowupIdsKey ? openFollowupIdsKey.split(',') : [],
+    });
+  }, [activeInquiryId, activeCustomerMatch, openFollowupIdsKey, onContextChange]);
 
   const intakeSeed = useMemo(
     () => ({
@@ -629,6 +667,11 @@ export function CrmIntakePanel({
             />
             </div>
 
+            {/* 발주서가 등록된 고객 — 발주서 기준 요약과 접수 수정의 「정보 보기·복사」 */}
+            {activeOrderFormInquiry && !followupImport?.snapshot ? (
+              <CrmOrderFormInfoBar inquiry={activeOrderFormInquiry} />
+            ) : null}
+
             {/* 찾은 고객의 연락처 — 보고·고치고·바로 통화 (저장하면 그 접수 연락처가 바뀐다) */}
             {data && (data.match === 'existing' || existingInquiryForSave || (data.inquiries?.length ?? 0) > 0) && !followupImport?.snapshot ? (
               <div className="space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/40 p-2.5">
@@ -821,6 +864,7 @@ export function CrmIntakePanel({
             soomgoImportFlashKey={soomgoImportFlashKey}
             soomgoHiredOther={soomgoHiredOther}
             operatingCompanyId={operatingCompanyId}
+            chatKey={chatKey}
             existingInquiry={existingInquiryForSave}
             linkedFollowupId={followupImport?.snapshot.followupId ?? null}
             linkedIdentity={

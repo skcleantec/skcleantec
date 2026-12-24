@@ -4641,6 +4641,8 @@ model OrderFollowup {
   preferredMoveInCleaningDate String?     @map("preferred_move_in_cleaning_date") @db.VarChar(10)
   /// 유입 플랫폼(접수 전 부재·보류) — Inquiry.source 와 동일 라벨 체계
   leadSource         String?              @map("lead_source") @db.VarChar(64)
+  /// 숨고 채팅방 / 미소 고객 번호 — sg:채팅방번호 / miso:고객번호. 같은 방 고객을 한 건으로 묶는다
+  chatKey            String?              @map("chat_key") @db.VarChar(32)
   /// CRM 추가 필드 — 접수 전 부재·보류 스냅샷
   address            String?              @map("address") @db.Text
   areaPyeong         Float?               @map("area_pyeong")
@@ -4680,6 +4682,7 @@ model OrderFollowup {
   @@index([status, createdAt(sort: Desc)])
   @@index([handledById])
   @@index([inquiryId])
+  @@index([tenantId, operatingCompanyId, chatKey], map: "order_followups_tenant_brand_chat_key_idx")
   @@map("order_followups")
 }
 

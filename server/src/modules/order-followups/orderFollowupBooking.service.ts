@@ -762,3 +762,140 @@ export async function closeFollowupForIssuedOrder(
     return false;
   }
 }
+
+
+const SAFE_PHONE_FRESH_MS = 3 * DAY_MS;
+const SAFE_PHONE_LOOKBACK_MS = 60 * DAY_MS;
+
+function digitsOnly(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/\D/g, '');
+}
+
+function nameKey(raw: string | null | undefined): string {
+  const key = (raw ?? '').replace(/\s+/g, '').toLowerCase();
+  return key.length >= 2 ? key : '';
+}
+
+/**
+ * CRM 에서 발주서를 발급할 때 — 이 고객의 부재·보류 건을 빠짐없이 접수에 묶고 목록에서 내린다.
+ * 전화번호로 자동 맞춤이 안 되는 건(안심번호만 있거나 번호 없는 채팅 고객)을 위해
+ * CRM 이 알고 있는 건 id 들과 접수란의 안심번호를 함께 받는다.
+ * - followupIds: 불러온 건, 방금 저장한 건, 「기존」에서 찾은 고객의 진행 중인 건
+ * - safePhone: 같은 브랜드·같은 안심번호로 저장된 진행 중인 건.
+ *   안심번호는 기한이 지나면 다른 고객에게 다시 쓰이므로, 3일이 넘은 건은 이름(닉네임)까지 같아야 내린다.
+ */
+export async function closeFollowupsForIssuedOrder(
+  db: Db,
+  params: {
+    tenantId: string;
+    inquiryId: string;
+    actorUserId: string;
+    orderFormId?: string | null;
+    followupIds: string[];
+    safePhone?: string | null;
+    /** 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) — 같은 방으로 저장된 진행 중인 건을 내린다 */
+    chatKey?: string | null;
+  },
+  now = new Date(),
+): Promise<number> {
+  let closed = 0;
+  const seen = new Set<string>();
+  for (const raw of params.followupIds) {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (!id || seen.has(id) || seen.size >= 10) continue;
+    seen.add(id);
+    if (
+      await closeFollowupForIssuedOrder(db, {
+        tenantId: params.tenantId,
+        followupId: id,
+        inquiryId: params.inquiryId,
+        actorUserId: params.actorUserId,
+        orderFormId: params.orderFormId,
+      })
+    ) {
+      closed += 1;
+    }
+  }
+  const chatKey = (params.chatKey ?? '').trim();
+  if (/^(sg|miso):\d{3,20}$/.test(chatKey)) {
+    try {
+      const inquiry = await db.inquiry.findFirst({
+        where: { id: params.inquiryId, tenantId: params.tenantId, deletedAt: null },
+        select: { operatingCompanyId: true },
+      });
+      const rows = inquiry
+        ? await db.orderFollowup.findMany({
+            where: {
+              tenantId: params.tenantId,
+              operatingCompanyId: inquiry.operatingCompanyId,
+              chatKey,
+              status: { in: [...OPEN_STATUSES] },
+            },
+            select: { id: true },
+            take: 20,
+          })
+        : [];
+      for (const row of rows) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        if (
+          await closeFollowupForIssuedOrder(db, {
+            tenantId: params.tenantId,
+            followupId: row.id,
+            inquiryId: params.inquiryId,
+            actorUserId: params.actorUserId,
+            orderFormId: params.orderFormId,
+          })
+        ) {
+          closed += 1;
+        }
+      }
+    } catch (error) {
+      console.error('[order-followups] close by chat key failed', error instanceof Error ? error.message : error);
+    }
+  }
+  const safe = digitsOnly(params.safePhone);
+  if (!safe.startsWith('0504') || safe.length < 10) return closed;
+  try {
+    const inquiry = await db.inquiry.findFirst({
+      where: { id: params.inquiryId, tenantId: params.tenantId, deletedAt: null },
+      select: { operatingCompanyId: true, customerName: true, nickname: true },
+    });
+    if (!inquiry) return closed;
+    const last4 = safe.slice(-4);
+    const rows = await db.orderFollowup.findMany({
+      where: {
+        tenantId: params.tenantId,
+        operatingCompanyId: inquiry.operatingCompanyId,
+        status: { in: [...OPEN_STATUSES] },
+        createdAt: { gte: new Date(now.getTime() - SAFE_PHONE_LOOKBACK_MS) },
+        OR: [{ customerPhone: { endsWith: last4 } }, { customerPhone2: { endsWith: last4 } }],
+      },
+      select: { id: true, customerPhone: true, customerPhone2: true, customerName: true, nickname: true, createdAt: true },
+      take: 50,
+    });
+    const inquiryNames = new Set([nameKey(inquiry.customerName), nameKey(inquiry.nickname)].filter(Boolean));
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      if (digitsOnly(row.customerPhone) !== safe && digitsOnly(row.customerPhone2) !== safe) continue;
+      const fresh = now.getTime() - row.createdAt.getTime() <= SAFE_PHONE_FRESH_MS;
+      const sameName = [nameKey(row.customerName), nameKey(row.nickname)].some((key) => key && inquiryNames.has(key));
+      if (!fresh && !sameName) continue;
+      seen.add(row.id);
+      if (
+        await closeFollowupForIssuedOrder(db, {
+          tenantId: params.tenantId,
+          followupId: row.id,
+          inquiryId: params.inquiryId,
+          actorUserId: params.actorUserId,
+          orderFormId: params.orderFormId,
+        })
+      ) {
+        closed += 1;
+      }
+    }
+  } catch (error) {
+    console.error('[order-followups] closeFollowupsForIssuedOrder failed', error instanceof Error ? error.message : error);
+  }
+  return closed;
+}

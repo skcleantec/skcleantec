@@ -415,7 +415,10 @@ export function CrmPage() {
   const [crmContext, setCrmContext] = useState<{
     inquiryId: string | null;
     customerMatch: 'new' | 'existing' | 'pick' | 'unknown';
+    openFollowupIds?: string[];
   }>({ inquiryId: null, customerMatch: 'new' });
+  /** 「저장 후 계속」으로 방금 부재·보류에 저장한 건 — 이어서 발주서를 발급하면 목록에서 내린다 */
+  const [sessionFollowup, setSessionFollowup] = useState<{ id: string; name: string } | null>(null);
   const [formResetKey, setFormResetKey] = useState(0);
   const [soomgoImportBanner, setSoomgoImportBanner] = useState<string | null>(null);
   const [soomgoImportFlashKey, setSoomgoImportFlashKey] = useState(0);
@@ -1308,6 +1311,7 @@ export function CrmPage() {
       // 저장한 뒤라면 이미 마무리돼 있어 아무 일도 없다
       work.leave('reset');
       resetQuotePricingState();
+      setSessionFollowup(null);
       setContactPhone('');
       setSafePhone('');
       setContactUnknown(false);
@@ -2788,6 +2792,11 @@ export function CrmPage() {
     (meta?: CrmIntakeSavedMeta) => {
       clearCrmIntakeDraft();
       setHasUnsavedDraft(false);
+      setSessionFollowup(
+        meta?.followupId && !meta.freshStart
+          ? { id: meta.followupId, name: (formSnapshotRef.current?.customerName ?? '').replace(/\s+/g, '') }
+          : null,
+      );
       // 미소 고객을 저장했으면 미소 목록 딱지를 바로 새로
       const misoNo = lastIntakeChatIdRef.current ?? '';
       if (misoWebMode && /^\d{5,10}$/.test(misoNo)) window.setTimeout(() => void refreshMisoBadges([misoNo], true), 800);
@@ -3435,6 +3444,14 @@ export function CrmPage() {
   const issueSeed = useMemo((): CrmOrderIssueSeed => {
     const form = formSnapshotRef.current;
     const profIds = crmQuoteProfessionalOptionIdsFromLines(quoteLines);
+    // 이 고객의 다른 부재·보류 건 — 방금 저장한 건(이름이 그대로일 때만)과 「기존」에서 찾은 진행 중인 건
+    const issueName = (form?.customerName?.trim() || customerName.trim()).replace(/\s+/g, '');
+    const extraFollowupIds = [
+      ...(sessionFollowup && (!sessionFollowup.name || !issueName || sessionFollowup.name === issueName)
+        ? [sessionFollowup.id]
+        : []),
+      ...(crmContext.openFollowupIds ?? []),
+    ].filter((id, index, all) => id && all.indexOf(id) === index);
     return {
       customerName: form?.customerName?.trim() || customerName.trim() || undefined,
       // 안심번호(0504)는 발주서에 넣지 않는다 — 실제 연락처만
@@ -3458,10 +3475,17 @@ export function CrmPage() {
       ...(profIds.length > 0 ? { professionalOptionIds: profIds } : {}),
       ...(quotePayload.copyText.trim() ? { crmQuoteBreakdown: quotePayload.copyText } : {}),
       ...(followupImport?.snapshot.followupId ? { followupId: followupImport.snapshot.followupId } : {}),
+      ...(extraFollowupIds.length > 0 ? { followupIds: extraFollowupIds } : {}),
+      ...(isExpiringSafePhone(safePhone) ? { followupSafePhone: safePhone.trim() } : {}),
+      ...(intakeChatKey ? { followupChatKey: intakeChatKey } : {}),
       ...(leaderMemo.trim() ? { teamLeaderMemo: leaderMemo.trim() } : {}),
     };
   }, [
     followupImport,
+    crmContext.openFollowupIds,
+    sessionFollowup,
+    safePhone,
+    intakeChatKey,
     leaderMemo,
     customerName,
     contactPhone,
@@ -4088,6 +4112,7 @@ export function CrmPage() {
                 onOpenInquiryEdit={openInquiryEdit}
                 lookupRefreshKey={lookupRefreshKey}
                 operatingCompanyId={activeOperatingCompanyId}
+                chatKey={intakeChatKey || null}
                 onSaved={handleIntakeSaved}
                 initialFormDraft={initialFormDraft}
                 onFormChange={handleFormChange}

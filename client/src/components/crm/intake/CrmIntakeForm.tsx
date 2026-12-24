@@ -108,6 +108,8 @@ const HIDDEN_KINDS: ReadonlySet<CrmIntakeKind> = new Set<CrmIntakeKind>(['deposi
 export type CrmIntakeSavedMeta = {
   /** true — 「저장」: 접수란·견적 초기화 (「저장 후 계속」은 false) */
   freshStart?: boolean;
+  /** 부재·보류로 저장했을 때 그 건 — 이어서 발주서를 발급하면 이 건을 목록에서 내린다 */
+  followupId?: string | null;
 };
 
 export function CrmIntakeForm({
@@ -132,6 +134,7 @@ export function CrmIntakeForm({
   lookupImportKey = 0,
   seedSyncDisabled = false,
   operatingCompanyId = null,
+  chatKey = null,
   existingInquiry = null,
   linkedFollowupId = null,
   linkedIdentity = null,
@@ -157,6 +160,8 @@ export function CrmIntakeForm({
   onSaved: (result: CrmIntakeSubmitResult, meta?: CrmIntakeSavedMeta) => void;
   lastInquiryId: string | null;
   operatingCompanyId?: string | null;
+  /** 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+  chatKey?: string | null;
   onOpenOrderIssue?: (inquiryId: string | null) => void;
   canSubmitKind: (kind: CrmIntakeKind) => boolean;
   permissionsLoading?: boolean;
@@ -479,6 +484,7 @@ export function CrmIntakeForm({
             preferredMoveInCleaningDate: preferredMoveInCleanYmd.trim() || null,
             leadSource: leadSource.trim() || null,
             operatingCompanyId,
+            ...(chatKey ? { chatKey } : {}),
           });
           const b = check.booking;
           if (b && (b.level === 'booked' || b.level === 'otherBrand' || b.level === 'suspect')) {
@@ -604,6 +610,7 @@ export function CrmIntakeForm({
           incrementDefer,
           existingInquiry,
           targetFollowupId,
+          chatKey,
         },
       );
       const freshStart = incrementDefer || !keepForm;
@@ -636,7 +643,7 @@ export function CrmIntakeForm({
         if (incrementDefer) parts.push('부재+1');
         onSaveFlash({ tone: 'ok', text: parts.filter(Boolean).join(' · ') });
       }
-      onSaved(result, { freshStart });
+      onSaved(result, { freshStart, followupId: result.kind === 'followup' ? (result.followupId ?? null) : null });
     } catch (e) {
       flashSaveError(e instanceof Error ? e.message : '저장 실패');
     } finally {

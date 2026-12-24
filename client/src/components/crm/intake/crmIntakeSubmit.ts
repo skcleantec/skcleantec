@@ -239,6 +239,8 @@ export async function submitCrmIntake(
     existingInquiry?: CrmIntakeExistingInquiry | null;
     /** 열려 있는 부재·보류에 덮어쓸 때. 없으면 예전처럼 번호가 겹칠 때만 합친다 */
     targetFollowupId?: string | null;
+    /** 접수란이 속한 숨고 채팅방 / 미소 고객 번호(sg:… / miso:…) */
+    chatKey?: string | null;
   },
 ): Promise<CrmIntakeSubmitResult> {
   if (opts.incrementDefer && !CRM_INTAKE_FOLLOWUP_DEFER_KINDS.has(values.kind)) {
@@ -256,6 +258,8 @@ export async function submitCrmIntake(
   const followupExtras = followupIntakeExtras(values, pyeong);
   const extras = inquiryExtras(pyeong, values.preferredMoveInCleanYmd, values);
   const brandBody = { operatingCompanyId };
+  const chatKey = opts.chatKey?.trim() || '';
+  const followupBody = { ...brandBody, ...(chatKey ? { chatKey } : {}) };
   const stored = resolveCrmStoredPhones(values.contactPhone, values.safePhone);
   const outbound = resolveCrmOutboundPhone(values.contactPhone, values.safePhone);
   const intakeMeta = {
@@ -340,7 +344,7 @@ export async function submitCrmIntake(
       strictLeadSource: true,
       ...(targetFollowupId ? { targetFollowupId } : {}),
       ...followupExtras,
-      ...brandBody,
+      ...followupBody,
     });
     const followupId = created.item.id;
     if (opts.incrementDefer) {
@@ -400,7 +404,7 @@ export async function submitCrmIntake(
         strictLeadSource: true,
         ...(targetFollowupId ? { targetFollowupId } : {}),
         ...followupExtras,
-        ...brandBody,
+        ...followupBody,
       });
       const fromFollowup = existingSummaryFromFollowup(linked);
       if (fromFollowup) existingSummary = fromFollowup;
@@ -466,7 +470,7 @@ export async function submitCrmIntake(
     strictLeadSource: true,
     ...(targetFollowupId ? { targetFollowupId } : {}),
     ...followupExtras,
-    ...brandBody,
+    ...followupBody,
   });
   const fromFollowup = existingSummaryFromFollowup(linked);
   return {
