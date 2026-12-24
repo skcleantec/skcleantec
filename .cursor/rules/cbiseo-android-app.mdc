@@ -36,7 +36,7 @@ alwaysApply: false
 
 > **keystore·AAB는 터미널만** — `.cursor/rules/cbiseo-android-play-terminal.mdc`
 
-`versionCode` bump **직전:** `.cursor/rules/play-console-quality.mdc` **「다음 AAB」**(지금 **43**. **42**는 아이콘만 교체하고, **40**의 `setDecorFitsSystemWindows` 삭제·R8을 유지함)를 코드에 반영한 뒤 빌드한다.
+`versionCode` bump **직전:** `.cursor/rules/play-console-quality.mdc` **「다음 AAB」**(지금 **44**. **43**는 온보딩·스플래시·로그인 배경만 교체하고, **40**의 `setDecorFitsSystemWindows` 삭제·R8을 유지함)를 코드에 반영한 뒤 빌드한다.
 
 `versionCode` bump·AAB·Play 업로드 완료 시:
 
