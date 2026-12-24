@@ -102,7 +102,7 @@ export const TeamExternalSettlementPage = lazyWithRetry(() =>
   import('../pages/team/TeamExternalSettlementPage').then((m) => ({ default: m.TeamExternalSettlementPage }))
 );
 export const TeamHouseholdLedgerPage = lazyWithRetry(() =>
-  import('../pages/team/TeamHouseholdLedgerPage').then((m) => ({ default: m.TeamHouseholdLedgerPage }))
+  import('../pages/team/TeamHouseholdLedgerTabsPage').then((m) => ({ default: m.TeamHouseholdLedgerTabsPage }))
 );
 export const TeamDbMarketplacePage = lazyWithRetry(() =>
   import('../pages/team/TeamDbMarketplacePage').then((m) => ({ default: m.TeamDbMarketplacePage }))
