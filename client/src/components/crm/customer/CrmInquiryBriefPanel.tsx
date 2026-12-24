@@ -218,7 +218,16 @@ export function CrmInquiryBriefPanel({
 
       {inquiry.orderFormTemplate && inquiry.orderForm?.customAnswers?.length ? (
         <OrderFormCustomAnswers
-          template={inquiry.orderFormTemplate}
+          template={{
+            ...inquiry.orderFormTemplate,
+            // 서버가 함께 준 항목 이름을 쓴다(영문 내부 이름 그대로인 것은 빼고 기본 이름에 맡긴다)
+            fields: [
+              ...(inquiry.orderFormTemplate.fields ?? []),
+              ...inquiry.orderForm.customAnswers
+                .filter((a) => a.label && a.label !== a.key)
+                .map((a) => ({ fieldKey: a.key, label: a.label })),
+            ],
+          }}
           answers={Object.fromEntries(inquiry.orderForm.customAnswers.map((a) => [a.key, a.value]))}
           className="text-fluid-xs"
         />
