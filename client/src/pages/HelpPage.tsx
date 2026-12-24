@@ -14,6 +14,7 @@ import { HelpCustomerBoardView } from '../components/customer-board/HelpCustomer
 import { HelpCmsBrowseView } from '../components/help-cms/HelpCmsBrowseView';
 import { fetchPublicHelpCmsCategories } from '../api/publicHelpCms';
 import type { HelpCmsCategory } from '../api/platformHelpCms';
+import { useHelpGuideRedirect } from '../hooks/useHelpGuideRedirect';
 
 type MainCategory = 'usage' | 'inquiry' | 'notice';
 
@@ -25,13 +26,15 @@ const MAIN_CATEGORIES: { id: MainCategory; label: string }[] = [
 
 export function HelpPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const categoryParam = (searchParams.get('category') || 'usage') as MainCategory;
-  const roleParam = searchParams.get('role') || '';
-  const sectionParam = searchParams.get('section') || '';
-  const articleParam = searchParams.get('article') || '';
+  /** `/help?guide=start` 짧은 링크 — 첫 화면부터 그 글을 보여 주고 주소는 글 주소로 바꾼다 */
+  const guideArticle = useHelpGuideRedirect(searchParams, setSearchParams);
+  const categoryParam = guideArticle ? 'usage' : ((searchParams.get('category') || 'usage') as MainCategory);
+  const roleParam = guideArticle ? '' : searchParams.get('role') || '';
+  const sectionParam = guideArticle ? guideArticle.section : searchParams.get('section') || '';
+  const articleParam = guideArticle ? guideArticle.slug : searchParams.get('article') || '';
   const postParam = searchParams.get('post') || '';
-  const cmsSearchQ = searchParams.get('q') || '';
-  const hasRoleParam = searchParams.has('role');
+  const cmsSearchQ = guideArticle ? '' : searchParams.get('q') || '';
+  const hasRoleParam = !guideArticle && searchParams.has('role');
 
   const [mainCategory, setMainCategory] = useState<MainCategory>(categoryParam);
   const [canEdit, setCanEdit] = useState(false);

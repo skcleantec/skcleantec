@@ -74,6 +74,8 @@ export function canShowAdminNavItem(id: AdminNavId, ctx: AdminNavContext | boole
 /** 상단 메뉴가 플랜 잠금이면 「Standard부터」 같은 문구. 숨김·사용 가능이면 null. */
 export function adminNavLockLabel(id: AdminNavId, ctx: AdminNavContext): string | null {
   if (!ctx.enabledModules || !ctx.plan) return null;
+  /** 메시지는 잠긴 플랜에서도 「청소비서 운영팀」 대화가 열리므로 잠금 표시를 달지 않는다 */
+  if (id === 'messages') return null;
   const mod = ADMIN_NAV_MODULE_MAP[id as keyof typeof ADMIN_NAV_MODULE_MAP];
   if (!mod) return null;
   const vis = getModuleVisibility(mod, ctx.plan, ctx.enabledModules);

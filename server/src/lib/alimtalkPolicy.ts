@@ -25,6 +25,25 @@ export const ALIMTALK_TEMPLATE_LABELS: Record<AlimtalkTemplateCode, string> = {
   CBISEO_CUST_CHANGE: '예약 변경 안내 (확인 후)',
 };
 
+/**
+ * 운영사 부담 안내 서식. 업체 서식 목록(ALIMTALK_TEMPLATE_CODES)과 따로 둔다.
+ * 업체 설정·요금제·지갑과 무관하고, 업체 화면에 나오지 않는다.
+ * @see docs/알림톡/메시지/바로빌_템플릿_명세.md
+ */
+export const ALIMTALK_PLATFORM_TEMPLATE_CODES = ['CBISEO_BIZ_SIGNUP_DONE'] as const;
+
+export type AlimtalkPlatformTemplateCode = (typeof ALIMTALK_PLATFORM_TEMPLATE_CODES)[number];
+
+export const ALIMTALK_PLATFORM_TEMPLATE_LABELS: Record<AlimtalkPlatformTemplateCode, string> = {
+  CBISEO_BIZ_SIGNUP_DONE: '가입 완료 안내 (자동·운영사 부담)',
+};
+
+/**
+ * 운영사 부담 발송이 접수된 기록의 상태. 결과 확인·지갑 차감(AWAITING_RESULT)과
+ * 사용량 집계(FREE·PAID) 어디에도 잡히지 않는다.
+ */
+export const ALIMTALK_PLATFORM_PAID_CHARGE_STATUS = 'PLATFORM_PAID' as const;
+
 /** 알림톡 지갑 차감 단가 — 부가세 별도(공급가). */
 export const ALIMTALK_UNIT_PRICE_ATA_KRW = 20;
 export const ALIMTALK_UNIT_PRICE_LMS_KRW = 60;

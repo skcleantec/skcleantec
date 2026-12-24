@@ -29,6 +29,7 @@ import {
 } from '../auth-signup/signupBusiness.service.js';
 import type { SignupBusinessInput } from '../auth-signup/signupBusiness.validation.js';
 import { createUserAuthIdentity } from '../auth-signup/signupOAuthIdentity.service.js';
+import { triggerSignupWelcomeAlimtalk } from '../alimtalk/alimtalkSignupWelcome.service.js';
 
 export type SignupOAuthIdentityInput = {
   provider: 'google' | 'kakao';
@@ -269,6 +270,9 @@ export async function provisionTenantSelfServe(input: SelfServeTenantSignupInput
     }
     throw e;
   }
+
+  // 가입 완료 안내 알림톡(운영사 부담). 기다리지 않고, 실패해도 가입에는 영향이 없다.
+  void triggerSignupWelcomeAlimtalk({ tenantId: result.tenant.id });
 
   return result;
 }
