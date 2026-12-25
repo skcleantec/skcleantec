@@ -367,6 +367,8 @@ export function AdminOrderFormPage() {
   const [issueInternalCustomerTone, setIssueInternalCustomerTone] =
     useState<InternalCustomerTone>(DEFAULT_INTERNAL_CUSTOMER_TONE);
   const [issueExtraWorkNotice, setIssueExtraWorkNotice] = useState(false);
+  /** 발급 화면 「그 밖의 설정」 펼침 — 처음엔 접혀 있다 */
+  const [issueMoreOpen, setIssueMoreOpen] = useState(false);
   const [orderTemplates, setOrderTemplates] = useState<OrderFormTemplate[]>([]);
   const [issueTemplateId, setIssueTemplateId] = useState('');
   const [issueLeadSource, setIssueLeadSource] = useState('');
@@ -750,7 +752,7 @@ export function AdminOrderFormPage() {
             <div className="mx-auto w-full max-w-md lg:mx-0 lg:max-w-none">
               <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2 md:gap-x-8 lg:grid-cols-12 lg:gap-x-8 lg:gap-y-5">
                 {issueTemplatesLoaded ? (
-                  <div className="md:col-span-2 lg:col-span-12">
+                  <div className="order-3 md:col-span-2 lg:col-span-4">
                     <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                       발주서 양식
                     </label>
@@ -770,7 +772,7 @@ export function AdminOrderFormPage() {
                           ))}
                         </select>
                         <p className="mt-1 text-fluid-2xs text-slate-500">
-                          고객에게 보낼 발주서 양식을 선택합니다. 「발주서 양식」 메뉴에서 직접 만들 수 있습니다.
+                          「발주서 양식」 메뉴에서 직접 만들 수 있습니다.
                         </p>
                       </>
                     ) : (
@@ -781,7 +783,7 @@ export function AdminOrderFormPage() {
                     )}
                   </div>
                 ) : null}
-                <div className="md:col-span-2 lg:col-span-12">
+                <div className={`${issueMoreOpen ? '' : 'hidden '}order-5 md:col-span-2 lg:col-span-12`}>
                   <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                     대기 접수 연결 (선택)
                   </label>
@@ -808,7 +810,7 @@ export function AdminOrderFormPage() {
                   </select>
                 </div>
                 {issueBrands.items.length > 0 ? (
-                  <div className="md:col-span-2 lg:col-span-12">
+                  <div className="order-1 md:col-span-2 lg:col-span-4">
                     <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                       영업 브랜드 *
                     </label>
@@ -837,7 +839,7 @@ export function AdminOrderFormPage() {
                     ) : null}
                   </div>
                 ) : null}
-                <div className="md:col-span-2 lg:col-span-12">
+                <div className={`${issueMoreOpen ? '' : 'hidden '}order-5 md:col-span-2 lg:col-span-12`}>
                   <CollaborationMarketerSelect
                     value={issueCollaborationMarketerId}
                     onChange={setIssueCollaborationMarketerId}
@@ -851,7 +853,7 @@ export function AdminOrderFormPage() {
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
                   />
                 </div>
-                <div className="md:col-span-2 lg:col-span-12">
+                <div className="order-2 md:col-span-2 lg:col-span-4">
                   <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                     유입 경로 *
                   </label>
@@ -862,7 +864,7 @@ export function AdminOrderFormPage() {
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
                   />
                 </div>
-                <div className="md:col-span-2 lg:col-span-12">
+                <div className={`${issueMoreOpen ? '' : 'hidden '}order-5 md:col-span-2 lg:col-span-12`}>
                   <InternalCustomerToneRadio
                     value={issueInternalCustomerTone}
                     onChange={setIssueInternalCustomerTone}
@@ -872,6 +874,27 @@ export function AdminOrderFormPage() {
                     checked={issueExtraWorkNotice}
                     onChange={setIssueExtraWorkNotice}
                   />
+                </div>
+                <div className="order-4 md:col-span-2 lg:col-span-12">
+                  <button
+                    type="button"
+                    aria-expanded={issueMoreOpen}
+                    onClick={() => setIssueMoreOpen((v) => !v)}
+                    className="flex min-h-[2.75rem] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
+                  >
+                    <span className="text-fluid-xs font-semibold text-slate-900">그 밖의 설정</span>
+                    <span className="min-w-0 flex-1 break-keep text-fluid-2xs text-slate-500">
+                      {[
+                        pendingLinkId ? '대기 접수 연결됨' : '',
+                        issueCollaborationMarketerId ? '협업 마케터 지정' : '',
+                        issueInternalCustomerTone !== DEFAULT_INTERNAL_CUSTOMER_TONE ? '내부 표시 선택' : '',
+                        issueExtraWorkNotice ? '추가 시공비 안내 켬' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '대기 접수 연결 · 협업 마케터 · 내부 표시 · 추가 시공비 안내'}
+                    </span>
+                    <span className="shrink-0 text-fluid-xs font-medium text-slate-700">{issueMoreOpen ? '접기' : '펼치기'}</span>
+                  </button>
                 </div>
               </div>
               {token ? (
