@@ -106,6 +106,8 @@ export function OrderIssueInlinePanel({
   const [issueInternalCustomerTone, setIssueInternalCustomerTone] =
     useState<InternalCustomerTone>(DEFAULT_INTERNAL_CUSTOMER_TONE);
   const [issueExtraWorkNotice, setIssueExtraWorkNotice] = useState(false);
+  /** 「그 밖의 설정」 펼침 — 처음엔 접혀 있다 */
+  const [moreOpen, setMoreOpen] = useState(false);
   const [orderTemplates, setOrderTemplates] = useState<OrderFormTemplate[]>([]);
   const [issueTemplateId, setIssueTemplateId] = useState('');
   const [issueLeadSource, setIssueLeadSource] = useState('');
@@ -338,6 +340,16 @@ export function OrderIssueInlinePanel({
     crmSeed,
   };
 
+  // 「그 밖의 설정」 — 이미 고른 것이 있으면 접힌 줄에 요약으로 보여 준다
+  const moreSummary = [
+    pendingLinkId ? '대기 접수 연결됨' : '',
+    issueCollaborationMarketerId ? '협업 마케터 지정' : '',
+    issueInternalCustomerTone !== DEFAULT_INTERNAL_CUSTOMER_TONE ? '내부 표시 선택' : '',
+    issueExtraWorkNotice ? '추가 시공비 안내 켬' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ') || '대기 접수 연결 · 협업 마케터 · 내부 표시 · 추가 시공비 안내';
+
   return (
     <div className={compact ? 'space-y-4' : 'min-w-0 w-full max-w-full space-y-4'}>
       {hideTitle ? null : (
@@ -350,118 +362,134 @@ export function OrderIssueInlinePanel({
         </div>
       )}
 
-      <div className="space-y-4">
-        {issueTemplatesLoaded ? (
-          <label className="block space-y-1">
-            <span className="text-fluid-xs font-medium text-gray-700">발주서 양식</span>
-            {orderTemplates.length > 0 ? (
+      <div className="space-y-3">
+        {/* 꼭 고르는 것 — 영업 브랜드 · 유입 경로 · 발주서 양식을 한 줄에 */}
+        <div className={compact ? 'space-y-3' : 'grid grid-cols-1 gap-3 md:grid-cols-3 md:items-start'}>
+          {issueBrands.items.length > 0 ? (
+            <label className="block space-y-1">
+              <span className="text-fluid-xs font-medium text-gray-700">영업 브랜드 *</span>
               <select
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
-                value={issueTemplateId}
-                onChange={(e) => setIssueTemplateId(e.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm disabled:bg-gray-50 disabled:text-gray-600"
+                value={effectiveIssueOperatingCompanyId}
+                disabled={issueBrandLocked || issueBrands.loading}
+                onChange={(e) => setIssueOperatingCompanyId(e.target.value)}
               >
-                {orderTemplates.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.icon ? `${t.icon} ` : ''}
-                    {t.title}
-                    {t.isDefault ? ' (기본)' : ''}
+                {issueBrands.items.map((oc) => (
+                  <option key={oc.operatingCompanyId} value={oc.operatingCompanyId}>
+                    {oc.displayName}
+                    {oc.isPrimary ? ' (기본)' : ''}
                   </option>
                 ))}
               </select>
-            ) : (
-              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-fluid-xs text-amber-950">
-                {issueTemplatesError ??
-                  '발행된 발주서 양식이 없습니다. 「발주서 양식」 메뉴에서 발행 후 다시 시도해 주세요.'}
-              </p>
-            )}
-          </label>
-        ) : null}
-
-        <label className="block space-y-1">
-          <span className="text-fluid-xs font-medium text-gray-700">대기 접수 연결 (선택)</span>
-          <select
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
-            value={pendingLinkId}
-            onChange={(e) => {
-              const id = e.target.value;
-              setPendingLinkId(id);
-              const row = pendingLinkOptions.find((o) => o.id === id);
-              if (row?.internalCustomerTone) {
-                setIssueInternalCustomerTone(normalizeInternalCustomerTone(row.internalCustomerTone));
-              } else {
-                setIssueInternalCustomerTone(DEFAULT_INTERNAL_CUSTOMER_TONE);
-              }
-            }}
-          >
-            <option value="">없음 (일반 발급)</option>
-            {pendingLinkOptions.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.customerName} · {o.customerPhone || o.id.slice(0, 8)}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {issueBrands.items.length > 0 ? (
+              <span className="block text-fluid-2xs text-gray-500">
+                {issueBrandLocked
+                  ? '대기 접수에 연결된 영업 브랜드로 발급됩니다.'
+                  : issueBrands.isAdmin
+                    ? '관리자는 지정 여부와 관계없이 브랜드를 선택할 수 있습니다.'
+                    : '본인에게 지정된 영업 브랜드만 선택할 수 있습니다.'}
+              </span>
+            </label>
+          ) : null}
           <label className="block space-y-1">
-            <span className="text-fluid-xs font-medium text-gray-700">영업 브랜드 *</span>
-            <select
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm disabled:bg-gray-50 disabled:text-gray-600"
-              value={effectiveIssueOperatingCompanyId}
-              disabled={issueBrandLocked || issueBrands.loading}
-              onChange={(e) => setIssueOperatingCompanyId(e.target.value)}
-            >
-              {issueBrands.items.map((oc) => (
-                <option key={oc.operatingCompanyId} value={oc.operatingCompanyId}>
-                  {oc.displayName}
-                  {oc.isPrimary ? ' (기본)' : ''}
-                </option>
-              ))}
-            </select>
-            <span className="block text-fluid-2xs text-gray-500">
-              {issueBrandLocked
-                ? '대기 접수에 연결된 영업 브랜드로 발급됩니다.'
-                : issueBrands.isAdmin
-                  ? '관리자는 지정 여부와 관계없이 브랜드를 선택할 수 있습니다.'
-                  : '본인에게 지정된 영업 브랜드만 선택할 수 있습니다.'}
-            </span>
+            <span className="text-fluid-xs font-medium text-gray-700">유입 경로 *</span>
+            <InquiryLeadSourceSelect
+              value={issueLeadSource}
+              onChange={setIssueLeadSource}
+              required
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
+            />
           </label>
-        ) : null}
+          {issueTemplatesLoaded ? (
+            <label className="block space-y-1">
+              <span className="text-fluid-xs font-medium text-gray-700">발주서 양식</span>
+              {orderTemplates.length > 0 ? (
+                <select
+                  className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
+                  value={issueTemplateId}
+                  onChange={(e) => setIssueTemplateId(e.target.value)}
+                >
+                  {orderTemplates.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.icon ? `${t.icon} ` : ''}
+                      {t.title}
+                      {t.isDefault ? ' (기본)' : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-fluid-xs text-amber-950">
+                  {issueTemplatesError ??
+                    '발행된 발주서 양식이 없습니다. 「발주서 양식」 메뉴에서 발행 후 다시 시도해 주세요.'}
+                </p>
+              )}
+            </label>
+          ) : null}
+        </div>
 
-        <CollaborationMarketerSelect
-          value={issueCollaborationMarketerId}
-          onChange={setIssueCollaborationMarketerId}
-          marketerOptions={collaborationMarketerOptions}
-          excludeMarketerId={issuePrimaryMarketerId}
-          meUser={
-            issueUserId && issueUserName
-              ? { id: issueUserId, name: issueUserName, role: issueUserRole ?? undefined }
-              : null
-          }
-          labelClassName="text-fluid-xs font-medium text-gray-700"
-          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
-        />
-
-        <label className="block space-y-1">
-          <span className="text-fluid-xs font-medium text-gray-700">유입 경로 *</span>
-          <InquiryLeadSourceSelect
-            value={issueLeadSource}
-            onChange={setIssueLeadSource}
-            required
-            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
-          />
-        </label>
-
-        <div>
-          <InternalCustomerToneRadio
-            value={issueInternalCustomerTone}
-            onChange={setIssueInternalCustomerTone}
-            name="crmIssueInternalCustomerTone"
-          />
-          <OrderFormExtraWorkNoticeCheckbox
-            checked={issueExtraWorkNotice}
-            onChange={setIssueExtraWorkNotice}
-          />
+        {/* 가끔 쓰는 것 — 접어 두고 누르면 펼친다 */}
+        <div className="rounded-lg border border-gray-200 bg-white">
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((v) => !v)}
+            className="flex min-h-[2.75rem] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-left hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+          >
+            <span className="text-fluid-xs font-semibold text-gray-900">그 밖의 설정</span>
+            <span className="min-w-0 flex-1 break-keep text-fluid-2xs text-gray-500">{moreSummary}</span>
+            <span className="shrink-0 text-fluid-xs font-medium text-gray-700">{moreOpen ? '접기' : '펼치기'}</span>
+          </button>
+          {moreOpen ? (
+            <div className="space-y-4 border-t border-gray-100 px-3 py-3">
+            <label className="block space-y-1">
+              <span className="text-fluid-xs font-medium text-gray-700">대기 접수 연결 (선택)</span>
+              <select
+                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
+                value={pendingLinkId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setPendingLinkId(id);
+                  const row = pendingLinkOptions.find((o) => o.id === id);
+                  if (row?.internalCustomerTone) {
+                    setIssueInternalCustomerTone(normalizeInternalCustomerTone(row.internalCustomerTone));
+                  } else {
+                    setIssueInternalCustomerTone(DEFAULT_INTERNAL_CUSTOMER_TONE);
+                  }
+                }}
+              >
+                <option value="">없음 (일반 발급)</option>
+                {pendingLinkOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.customerName} · {o.customerPhone || o.id.slice(0, 8)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <CollaborationMarketerSelect
+              value={issueCollaborationMarketerId}
+              onChange={setIssueCollaborationMarketerId}
+              marketerOptions={collaborationMarketerOptions}
+              excludeMarketerId={issuePrimaryMarketerId}
+              meUser={
+                issueUserId && issueUserName
+                  ? { id: issueUserId, name: issueUserName, role: issueUserRole ?? undefined }
+                  : null
+              }
+              labelClassName="text-fluid-xs font-medium text-gray-700"
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-fluid-sm"
+            />
+            <div>
+              <InternalCustomerToneRadio
+                value={issueInternalCustomerTone}
+                onChange={setIssueInternalCustomerTone}
+                name="crmIssueInternalCustomerTone"
+              />
+              <OrderFormExtraWorkNoticeCheckbox
+                checked={issueExtraWorkNotice}
+                onChange={setIssueExtraWorkNotice}
+              />
+            </div>
+            </div>
+          ) : null}
         </div>
       </div>
 

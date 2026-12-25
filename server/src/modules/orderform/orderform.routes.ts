@@ -641,7 +641,8 @@ router.get(
       }
       for (const name of ORDER_FORM_EXTRA_WORK_SUGGESTED_NAMES) push(name, null, 'used');
       for (const item of priceItems) push(item.name, null, 'used');
-      for (const opt of options) push(opt.label, null, 'option');
+      // 「담당 마케터에게 별도 문의」처럼 시공 이름이 아닌 안내 문구는 뺀다
+      for (const opt of options) if (!/문의|상담/.test(opt.label)) push(opt.label, null, 'option');
       res.json({ items: out });
     } catch (err) {
       console.error('extra-work-names error:', err);

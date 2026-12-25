@@ -1961,6 +1961,17 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   const reqLabelCls = isCreate ? 'block text-sm font-bold text-red-600 mb-1' : labelCls;
   const whoBadge = (key: OrderFormFillRuleKey) =>
     isEditor ? <OrderFormIssueFillWhoBadge flags={fillRuleOf(staffFillRules, key)} /> : null;
+  /**
+   * 발급 화면에서만 — 마케터가 꼭 적어야 하는 칸을 위로, 고객이 적어도 되는 칸을 아래로 보낸다.
+   * 칸 자체(이름·검사·저장)는 그대로 두고 보이는 순서만 바꾼다. 고객 화면·수정 화면은 원래 순서다.
+   */
+  const issueFieldIsTop = (keys: OrderFormFillRuleKey[], alwaysAtIssue?: boolean) =>
+    Boolean(alwaysAtIssue) || keys.some((key) => marketerMustFillAtIssue(fillRuleOf(staffFillRules, key)));
+  const issueOrder = (base: number, keys: OrderFormFillRuleKey[], alwaysAtIssue?: boolean) =>
+    isCreate ? { order: (issueFieldIsTop(keys, alwaysAtIssue) ? 100 : 500) + base } : undefined;
+  const issueTopCount = isCreate ? 1 : 0;
+  /** 순서를 바꾼 발급 화면에서는 「1. 2. 3.」 번호를 떼고 보여 준다 */
+  const fieldNo = (n: number) => (isCreate ? '' : `${n}. `);
   const radioGroupCls = 'flex flex-wrap gap-x-4 gap-y-2 text-sm text-gray-800';
   const radioLabelCls = 'inline-flex items-center gap-2 cursor-pointer';
   const dateLockedByAdmin = !isEditor && isOrderFormDateLockedFromOrder(order);
@@ -2874,8 +2885,20 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           noValidate
           onSubmit={handleSubmit}
           onFocusCapture={isInline ? undefined : onFieldFocus}
-          className={isEditor || isCreate ? 'space-y-4 pb-20' : 'space-y-4'}
+          className={isCreate ? 'flex flex-col gap-4 pb-20' : isEditor ? 'space-y-4 pb-20' : 'space-y-4'}
         >
+          {isCreate && issueTopCount > 0 ? (
+            <p style={{ order: 100 }} className="-mb-1 flex flex-wrap items-baseline gap-x-2 text-sm font-bold text-gray-900">
+              꼭 적어야 하는 것
+              <span className="text-fluid-2xs font-normal text-gray-500">발급하려면 마케터가 채워야 하는 칸입니다</span>
+            </p>
+          ) : null}
+          {isCreate ? (
+            <p style={{ order: 500 }} className="-mb-1 mt-2 flex flex-wrap items-baseline gap-x-2 border-t border-gray-200 pt-4 text-sm font-bold text-gray-900">
+              고객이 적어도 되는 것
+              <span className="text-fluid-2xs font-normal text-gray-500">비워 두면 고객이 발주서에서 적습니다</span>
+            </p>
+          ) : null}
           {!isEditor && order?.extraWorks?.length ? (
             <div id="order-field-cleaningKind" className="space-y-2">
               <p className="text-base font-bold text-gray-900">예약하신 청소를 확인해 주세요</p>
@@ -2891,7 +2914,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               />
             </div>
           ) : shouldShowCustomerCleaningKindPicker(order?.template, isEditor) ? (
-          <div id="order-field-cleaningKind">
+          <div id="order-field-cleaningKind" style={issueOrder(1, [])}>
             <label className={`${reqLabelCls} flex flex-wrap items-center gap-1.5`}>
               청소 종류 *
             </label>
@@ -2918,9 +2941,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           </div>
           ) : null}
           {stdFieldOn('customerName') && (
-          <div id="order-field-customerName">
+          <div id="order-field-customerName" style={issueOrder(2, ['customerName'], true)}>
             <label className={`${reqLabelCls} flex flex-wrap items-center gap-1.5`}>
-              1. 성함 *{whoBadge('customerName')}
+              {fieldNo(1)}성함 *{whoBadge('customerName')}
             </label>
             <input
               type="text"
@@ -2934,9 +2957,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('address') && (
-          <div id="order-field-address">
+          <div id="order-field-address" style={issueOrder(3, ['address'])}>
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
-              2. 주소(청소해야할 위치) *{whoBadge('address')}
+              {fieldNo(2)}주소(청소해야할 위치) *{whoBadge('address')}
             </label>
             {isCreate ? (
               <p className="text-xs text-gray-500 mb-2 leading-relaxed">
@@ -2999,9 +3022,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {showContactSection && (
-          <div>
+          <div style={issueOrder(4, ['customerPhone'])}>
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
-              3. 전화번호 *{whoBadge('customerPhone')}
+              {fieldNo(3)}전화번호 *{whoBadge('customerPhone')}
             </label>
             {isEditor ? (
               <p className="mb-3 text-fluid-2xs leading-snug text-slate-700">{ISSUE_ALIMTALK_PHONE_HINT}</p>
@@ -3058,11 +3081,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {showPropertyAreaSection && (
-          <div>
+          <div style={issueOrder(5, ['propertyType', 'areaPyeong'])}>
             {stdFieldOn('propertyType') ? (
             <div id="order-field-propertyType">
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
-              4. 건축물 유형 및 면적 *{whoBadge('propertyType')}
+              {fieldNo(4)}건축물 유형 및 면적 *{whoBadge('propertyType')}
             </label>
             <p className="text-xs font-medium text-gray-700 mb-2">건축물 유형 (하나 선택) *</p>
             <div className={radioGroupCls} role="radiogroup" aria-label="건축물 유형">
@@ -3324,10 +3347,10 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('preferredDate') && (
-          <div id="order-field-schedule">
+          <div id="order-field-schedule" style={issueOrder(6, ['preferredDate'], true)}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
             <OrderFormScheduleHighlightLabel>
-              5. 청소날짜(서비스받으실 날짜){isCreate ? ' *' : ''}
+              {fieldNo(5)}청소날짜(서비스받으실 날짜){isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredDate')}
             </div>
@@ -3382,10 +3405,10 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('preferredTime') && (
-          <div>
+          <div style={issueOrder(7, ['preferredTime'], true)}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
             <OrderFormScheduleHighlightLabel>
-              6. 시간대 선택{isCreate ? ' *' : ''}
+              {fieldNo(6)}시간대 선택{isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredTime')}
             </div>
@@ -3428,7 +3451,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('preferredTimeDetail') && (
-          <div id="order-field-preferredTimeDetail">
+          <div id="order-field-preferredTimeDetail" style={issueOrder(8, ['preferredTimeDetail'])}>
             <label
               className={`${
                 !detailLockedByAdmin && isPreferredTimeDetailRequired(form.preferredTime)
@@ -3436,7 +3459,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                   : labelCls
               } flex flex-wrap items-center gap-1.5`}
             >
-              7. 구체적 시각
+              {fieldNo(7)}구체적 시각
               {!detailLockedByAdmin && isPreferredTimeDetailRequired(form.preferredTime)
                 ? ' *'
                 : ' (선택)'}
@@ -3487,9 +3510,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('roomCount') && (
-          <div id="order-field-roomCount">
+          <div id="order-field-roomCount" style={issueOrder(9, ['roomCount'])}>
             <p className={`${labelCls} mb-2 flex flex-wrap items-center gap-1.5`}>
-              8. 방·화장실·베란다·주방 *{whoBadge('roomCount')}
+              {fieldNo(8)}방·화장실·베란다·주방 *{whoBadge('roomCount')}
             </p>
             <p className="text-xs text-gray-500 mb-2 leading-relaxed">
               {ORDER_FORM_SPACE_COUNT_HINT} 0이거나 비워 둔 칸은 고객이 발주서에서 고칩니다. 1 이상만 넣으면 그 칸은
@@ -3552,9 +3575,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('buildingType') && (
-          <div id="order-field-buildingType">
+          <div id="order-field-buildingType" style={issueOrder(10, ['buildingType'])}>
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
-              9. 신축/구축/인테리어/거주 선택 *{whoBadge('buildingType')}
+              {fieldNo(9)}신축/구축/인테리어/거주 선택 *{whoBadge('buildingType')}
             </label>
             <select
               className={clsWithLock('buildingType', inputCls)}
@@ -3581,9 +3604,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('moveInDate') && (
-          <div id="order-field-moveInDate">
+          <div id="order-field-moveInDate" style={issueOrder(11, ['moveInDate'])}>
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
-              10. 이사 날짜
+              {fieldNo(10)}이사 날짜
               <span className="text-red-600"> *</span>
               {whoBadge('moveInDate')}
             </label>
@@ -3624,9 +3647,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('specialNotes') && (
-          <div>
+          <div style={issueOrder(12, ['specialNotes'], true)}>
             <label className={`${reqLabelCls} flex flex-wrap items-center gap-1.5`}>
-              11. 특이사항{isCreate ? ' *' : ''}
+              {fieldNo(11)}특이사항{isCreate ? ' *' : ''}
               {whoBadge('specialNotes')}
             </label>
             {isEditor && (
@@ -3657,7 +3680,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {visibleOrderFormCustomFields.length > 0 ? (
-            <div className="rounded border border-gray-200 bg-white p-3 space-y-3">
+            <div className="rounded border border-gray-200 bg-white p-3 space-y-3" style={issueOrder(13, [])}>
               <p className={labelCls}>추가 정보</p>
               {visibleOrderFormCustomFields.map((cf) => {
                 const opts = Array.isArray(cf.options) ? (cf.options as unknown[]).map((o) => String(o)) : [];
@@ -3740,7 +3763,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('professionalOptions') && (
-          <div>
+          <div style={issueOrder(14, ['professionalOptions'])}>
             <p className={`${labelCls} mb-2 flex flex-wrap items-center gap-1.5`}>
               {ORDER_FORM_PROFESSIONAL_OPTIONS_SECTION_LABEL}
               {whoBadge('professionalOptions')}
@@ -3938,6 +3961,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           <div
+            style={isCreate ? { order: 999 } : undefined}
             className={
               isInline
                 ? 'mt-4'
