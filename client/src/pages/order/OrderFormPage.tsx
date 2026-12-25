@@ -83,6 +83,7 @@ import {
 } from '@shared/orderFormMoveInTiming';
 import { MoveInTimingFieldGroup } from '../../components/orderform/MoveInTimingFieldGroup';
 import { formatDateCompactWithWeekday, kstTodayYmd } from '../../utils/dateFormat';
+import { OrderFormFarDateWarning, isOrderFormFarDate } from '../../components/orderform/OrderFormFarDateWarning';
 import { formatInquiryAreaKoLine } from '../../utils/inquiryAreaDisplay';
 import {
   cleaningKindOption,
@@ -335,6 +336,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   const [pendingTimeSlot, setPendingTimeSlot] = useState<string | null>(null);
   const [serviceDateAckOpen, setServiceDateAckOpen] = useState(false);
   const [pendingServiceDate, setPendingServiceDate] = useState<string | null>(null);
+  /** 3개월 이상 먼 희망일 — 고객이 「맞아요」를 누르기 전까지 들고 있는 날짜 / 이미 확인한 날짜 */
+  const [farDatePending, setFarDatePending] = useState<string | null>(null);
+  const farDateConfirmedRef = useRef<string | null>(null);
   const [moveDateMismatchWarnOpen, setMoveDateMismatchWarnOpen] = useState(false);
   const submitAfterValidationRef = useRef<(() => Promise<void>) | null>(null);
   const submitFormElRef = useRef<HTMLFormElement | null>(null);
@@ -520,7 +524,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     }
   }, [pendingServiceDate]);
 
-  const handleCustomerPreferredDateChange = useCallback(
+  const applyCustomerPreferredDate = useCallback(
     (v: string) => {
       const nextDate = normalizeOrderFormYmd(v);
       if (!customerScheduleAckEnabled) {
@@ -564,6 +568,32 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     },
     [customerScheduleAckEnabled, form.preferredDate, serviceDateConsent?.date],
   );
+
+  /** 고객이 날짜를 고름 — 3개월 이상 먼 날짜면 먼저 「이 날짜가 맞으신가요?」로 확인받는다 */
+  const handleCustomerPreferredDateChange = useCallback(
+    (v: string) => {
+      const nextDate = normalizeOrderFormYmd(v);
+      if (
+        nextDate &&
+        nextDate >= kstTodayYmd() &&
+        isOrderFormFarDate(nextDate) &&
+        farDateConfirmedRef.current !== nextDate &&
+        normalizeOrderFormYmd(form.preferredDate) !== nextDate
+      ) {
+        setFarDatePending(nextDate);
+        return;
+      }
+      applyCustomerPreferredDate(v);
+    },
+    [applyCustomerPreferredDate, form.preferredDate],
+  );
+  const confirmFarDate = useCallback(() => {
+    const next = farDatePending;
+    setFarDatePending(null);
+    if (!next) return;
+    farDateConfirmedRef.current = next;
+    applyCustomerPreferredDate(next);
+  }, [applyCustomerPreferredDate, farDatePending]);
 
   const handleEditorPreferredTimeChange = useCallback((raw: string) => {
     if (raw === '') {
@@ -2207,6 +2237,12 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             </div>
           </div>
         ) : null}
+
+        <OrderFormFarDateWarning
+          dateYmd={farDatePending}
+          onConfirm={confirmFarDate}
+          onRepick={() => setFarDatePending(null)}
+        />
 
         {customerScheduleAckEnabled && serviceDateAckOpen && pendingServiceDate ? (
           <div
