@@ -1976,7 +1976,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded text-sm';
   const labelCls = 'block text-sm font-medium text-gray-700 mb-1';
   // 마케터 발급(작성) 시 마케터가 반드시 채워야 하는 항목은 굵은 빨강으로 강조
-  const reqLabelCls = isCreate ? 'block text-sm font-bold text-red-600 mb-1' : labelCls;
+  const reqLabelCls = isCreate ? 'block text-sm font-semibold text-gray-800 mb-1' : labelCls;
   const whoBadge = (key: OrderFormFillRuleKey) =>
     isEditor && !isCreate ? <OrderFormIssueFillWhoBadge flags={fillRuleOf(staffFillRules, key)} /> : null;
   /**
@@ -3325,7 +3325,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             ) : null}
             {stdFieldOn('areaPyeong') ? (
             <div id="order-field-area">
-            <p className={`mt-4 mb-2 flex flex-wrap items-center gap-1.5 text-xs ${isCreate ? 'font-bold text-red-600' : 'font-medium text-gray-700'}`}>
+            <p className={`mt-4 mb-2 flex flex-wrap items-center gap-1.5 text-xs ${isCreate ? 'font-semibold text-gray-800' : 'font-medium text-gray-700'}`}>
               면적 기준 (하나 선택) *{whoBadge('areaPyeong')}
             </p>
             {areaLockedByAdmin ? (
@@ -3337,7 +3337,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 <span className="text-xs text-gray-500">(관리자 지정·수정 불가)</span>
               </div>
             ) : (
-            <div className="flex flex-col gap-3" role="radiogroup" aria-label="면적 기준">
+            <div className={`flex flex-col gap-3${wideIssue ? ' lg:grid lg:grid-cols-2' : ''}`} role="radiogroup" aria-label="면적 기준">
               <div
                 className={`rounded-lg border px-3 py-3 ${
                   form.areaBasis === '공급' ? 'border-gray-800 bg-gray-50' : 'border-gray-200 bg-white'
