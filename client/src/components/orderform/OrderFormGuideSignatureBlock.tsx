@@ -3,6 +3,7 @@ import { normalizeGuideTypedName } from '@shared/orderFormConsents';
 import { SignaturePad } from '../e-contract/SignaturePad';
 import { LineMdIcon } from '../ui/LineMdIcon';
 import { OrderFormGuideSignProof } from './OrderFormConsentUi';
+import { OrderFormNoticePopup } from './OrderFormNoticePopup';
 
 function blobToPngDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -28,6 +29,17 @@ export function OrderFormGuideSignatureBlock(props: {
   const { disabled, onSigned, existingUrl, typedName, agreedAt, viewOnly = false, missingCount = 0, onLockedPress } = props;
   const [nameDraft, setNameDraft] = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
+  /** 빠진 내용 알림 창 — after: 확인을 누른 뒤 할 일(빠진 항목으로 이동 등) */
+  const [notice, setNotice] = useState<{ message: string; after?: () => void } | null>(null);
+  /** 잠긴 서명칸·단추를 눌렀을 때 — 무엇이 빠졌는지 창으로 알리고, 확인하면 그 항목으로 데려간다 */
+  const askLocked = () =>
+    setNotice({
+      message:
+        missingCount > 0
+          ? `아직 체크하지 않은 필수 항목이 ${missingCount}개 있어요.\n확인을 누르면 빠진 항목으로 이동합니다.`
+          : '안내사항을 맨 아래까지 읽은 뒤 서명해 주세요.',
+      after: onLockedPress,
+    });
 
   if (viewOnly) {
     return (
@@ -68,7 +80,7 @@ export function OrderFormGuideSignatureBlock(props: {
       {disabled ? (
         <button
           type="button"
-          onClick={() => onLockedPress?.()}
+          onClick={askLocked}
           className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-fluid-xs font-semibold text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
         >
           <span>
@@ -85,7 +97,15 @@ export function OrderFormGuideSignatureBlock(props: {
         <p className="mb-1.5 text-fluid-2xs font-medium text-slate-700">서명</p>
         <SignaturePad
           locked={disabled}
-          onLockedPress={onLockedPress}
+          onLockedPress={askLocked}
+          onError={(message) =>
+            setNotice({
+              message:
+                message === '서명을 충분히 그린 뒤 다시 저장해 주세요.'
+                  ? '서명 칸에 서명을 그려 주세요.\n마우스나 손가락으로 칸 안에 그린 뒤 「서명으로 동의」를 눌러 주세요.'
+                  : message,
+            })
+          }
           minStrokePoints={3}
           saveButtonLabel="서명으로 동의"
           hint="손가락·펜·마우스로 박스 안에 서명을 그려 주세요."
@@ -105,6 +125,14 @@ export function OrderFormGuideSignatureBlock(props: {
           }}
         />
       </div>
+      <OrderFormNoticePopup
+        message={notice?.message ?? null}
+        onClose={() => {
+          const after = notice?.after;
+          setNotice(null);
+          after?.();
+        }}
+      />
     </section>
   );
 }

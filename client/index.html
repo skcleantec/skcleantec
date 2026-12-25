@@ -68,6 +68,36 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- 화면을 그리지 못하는 오래된 브라우저에서만 보이는 안내 (정상 브라우저에서는 보이지 않는다) -->
+    <div
+      id="cbiseo-old-browser"
+      style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;background:#f1f5f9;font-family:sans-serif;text-align:center;padding:72px 24px"
+    >
+      <p style="margin:0;font-size:20px;font-weight:bold;color:#111827">이 브라우저에서는 열리지 않습니다</p>
+      <p style="margin:16px 0 0;font-size:15px;line-height:1.7;color:#374151">
+        크롬이나 엣지에서 이 주소를 다시 열어 주세요.<br />휴대폰에서 받은 링크를 눌러도 됩니다.
+      </p>
+    </div>
+    <script>
+      (function () {
+        function showOldBrowserNotice() {
+          var root = document.getElementById('root');
+          if (root && root.firstChild) return;
+          var box = document.getElementById('cbiseo-old-browser');
+          if (box) box.style.display = 'block';
+        }
+        window.__cbiseoShowOldBrowserNotice = showOldBrowserNotice;
+        // 화면 프로그램을 읽다가 문법 오류가 나는 브라우저(아주 오래된 크롬·사파리 등)
+        window.addEventListener('error', function (e) {
+          var msg = (e && e.message) || '';
+          if (/SyntaxError|Unexpected token|Unexpected identifier/i.test(msg)) showOldBrowserNotice();
+        });
+      })();
+    </script>
+    <script nomodule>
+      // 인터넷 익스플로러처럼 화면 프로그램 자체를 실행하지 못하는 브라우저
+      window.__cbiseoShowOldBrowserNotice && window.__cbiseoShowOldBrowserNotice();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -505,10 +505,10 @@ export function GuideStep({
             className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-fluid-xs font-medium leading-relaxed text-amber-950"
             role="status"
           >
-            각 항목을 읽고 체크한 뒤, 맨 아래까지 내려 서명해야 제출할 수 있습니다.
+            아래 단추를 눌러 안내사항을 확인하고 서명해 주세요. 서명해야 제출할 수 있습니다.
           </p>
           <button type="button" className={WIZARD_CTA_CLS} onClick={() => setGuideAgreeModalOpen(true)}>
-            {agreeLinkLabel} (자세히 보기)
+            {agreeLinkLabel} 확인하고 서명하기
           </button>
         </div>
       )}
