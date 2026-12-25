@@ -27,6 +27,9 @@ const FIELD: Record<string, Omit<CrmMessageField, 'key'>> = {
   견적가: { meaning: '견적보내기 누를 때의 가격 안내 합계', sample: '250,000원' },
   이벤트가: { meaning: '견적가에서 페이백 금액을 뺀 금액', sample: '240,000원' },
   페이백금액: { meaning: '기본 단가 설정의 페이백 금액', sample: '10,000원' },
+  기본금액: { meaning: '추가 시공을 뺀 기본 청소 금액 (추가 시공이 없으면 견적가와 같아요)', sample: '200,000원' },
+  추가시공내역: { meaning: '견적에 넣은 추가 시공을 한 줄씩 (없으면 이 코드가 든 줄이 통째로 빠져요)', sample: '① 곰팡이제거 100,000원' },
+  추가시공합계: { meaning: '추가 시공 금액을 모두 더한 값 (없으면 이 코드가 든 줄이 통째로 빠져요)', sample: '100,000원' },
   발주서링크: { meaning: '이 접수에 연결된 발주서 주소 (발급한 뒤에만)', sample: 'cbiseo.com/o/AB12' },
 };
 
@@ -79,7 +82,7 @@ export const CRM_MESSAGE_FIELD_MENUS: Record<CrmMessageFieldsMenu, MenuDef> = {
   'soomgo-quote': {
     title: '견적보내기',
     when: '「견적보내기」를 누를 때 그 순간의 견적 금액으로 바뀌어요.',
-    fields: ['닉네임', '고객명', '평수', '견적가', '이벤트가', '페이백금액', '예상가'],
+    fields: ['닉네임', '고객명', '평수', '견적가', '이벤트가', '페이백금액', '예상가', '기본금액', '추가시공내역', '추가시공합계'],
     example:
       '{닉네임}님, {평수}평 입주청소 견적은 {견적가}입니다.\n리뷰 이벤트 참여 시 {페이백금액} 돌려드려서 실제 {이벤트가}예요.',
     meaningOverride: { 예상가: '견적가와 같아요' },

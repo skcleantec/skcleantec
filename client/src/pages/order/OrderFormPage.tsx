@@ -206,10 +206,12 @@ export type { OrderFormEditorContext };
 const ORDER_FORM_SCHEDULE_STAR_SRC = '/order-form/schedule-highlight-star.png';
 
 /** 청소날짜·시간대 라벨 — 별은 번호 왼쪽·위쪽에서 살짝 겹쳐 표시 */
-function OrderFormScheduleHighlightLabel({ children, padStar }: { children: React.ReactNode; padStar?: boolean }) {
+function OrderFormScheduleHighlightLabel({ children, plain }: { children: React.ReactNode; plain?: boolean }) {
+  // 발급 화면(마케터)은 다른 칸과 같은 제목 모양 — 별 강조는 고객 화면에서만
+  if (plain) return <span className="mb-1 block text-sm font-semibold text-gray-800">{children}</span>;
   return (
     <span className="relative mb-1 block w-fit max-w-full text-sm font-bold leading-snug text-red-600">
-      <span className={`relative z-0 block${padStar ? ' pl-5' : ''}`}>{children}</span>
+      <span className="relative z-0 block">{children}</span>
       <img
         src={ORDER_FORM_SCHEDULE_STAR_SRC}
         alt=""
@@ -1138,7 +1140,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   }, [isCreate, createCrmSeed, order, professionalOptions]);
 
   /** 발급 화면 「고객이 적어도 되는 것」 접기 */
-  const [issueOptCollapsed, setIssueOptCollapsed] = useState(false);
+  const [issueOptCollapsed, setIssueOptCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
+  );
+  /** 발급 화면 전문 시공 옵션 목록 펼침 — 길어서 접어 둔다 */
+  const [issueProfOpen, setIssueProfOpen] = useState(false);
   const floatingIssueBarOn = isCreate && Boolean(editor?.floatingIssueBar);
   useEffect(() => {
     if (!floatingIssueBarOn) return;
@@ -2860,7 +2866,13 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                   placeholder={
                     issueExtraWorkLines(issueExtraRows).length > 0 ? '총금액에서 자동 계산' : noDeposit ? '총액과 동일' : '비어 있으면 자동 계산'
                   }
-                  value={issueExtraWorkLines(issueExtraRows).length > 0 ? '' : issueAmounts.balanceAmount}
+                  value={
+                    issueExtraWorkLines(issueExtraRows).length > 0
+                      ? issueSummary
+                        ? `${Math.max(0, issueSummary.total - issueSummary.deposit).toLocaleString('ko-KR')} · 자동`
+                        : ''
+                      : issueAmounts.balanceAmount
+                  }
                   disabled={noDeposit || issueExtraWorkLines(issueExtraRows).length > 0}
                   onChange={(e) => setIssueAmounts((a) => ({ ...a, balanceAmount: e.target.value }))}
                 />
@@ -3432,7 +3444,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           {stdFieldOn('preferredDate') && (
           <div id="order-field-schedule" style={issueOrder(6, ['preferredDate'], true)}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <OrderFormScheduleHighlightLabel padStar={isCreate}>
+            <OrderFormScheduleHighlightLabel plain={isCreate}>
               {fieldNo(5)}청소날짜(서비스받으실 날짜){isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredDate')}
@@ -3490,7 +3502,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           {stdFieldOn('preferredTime') && (
           <div style={issueOrder(7, ['preferredTime'], true)}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <OrderFormScheduleHighlightLabel padStar={isCreate}>
+            <OrderFormScheduleHighlightLabel plain={isCreate}>
               {fieldNo(6)}시간대 선택{isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredTime')}
@@ -3846,10 +3858,26 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {stdFieldOn('professionalOptions') && (
-          <div style={issueOrder(14, ['professionalOptions'])}>
-            <p className={`${labelCls} mb-2 flex flex-wrap items-center gap-1.5`}>
-              {ORDER_FORM_PROFESSIONAL_OPTIONS_SECTION_LABEL}
+          <div
+            style={issueOrder(14, ['professionalOptions'])}
+            className={isCreate && !issueProfOpen ? '[&>*:not(:first-child)]:hidden' : undefined}
+          >
+            <p className={`${labelCls} ${isCreate && !issueProfOpen ? 'mb-0' : 'mb-2'} flex flex-wrap items-center gap-1.5`}>
+              {isCreate
+                ? ORDER_FORM_PROFESSIONAL_OPTIONS_SECTION_LABEL.replace(/^\s*\d+\.\s*/, '')
+                : ORDER_FORM_PROFESSIONAL_OPTIONS_SECTION_LABEL}
               {whoBadge('professionalOptions')}
+              {isCreate ? (
+                <button
+                  type="button"
+                  aria-expanded={issueProfOpen}
+                  onClick={() => setIssueProfOpen((v) => !v)}
+                  className="min-h-8 rounded-full border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
+                >
+                  {profSelectionSummary.rows.length > 0 ? `${profSelectionSummary.rows.length}개 고름 · ` : ''}
+                  {issueProfOpen ? '접기' : '펼쳐서 고르기'}
+                </button>
+              ) : null}
             </p>
             {profLocked ? (
               <div className="rounded-lg border border-gray-200 bg-gray-100 px-3 py-3 text-sm text-gray-700">

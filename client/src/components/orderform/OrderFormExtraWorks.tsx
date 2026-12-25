@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ORDER_FORM_EXTRA_WORK_MAX_LINES,
   ORDER_FORM_EXTRA_WORK_NAME_MAX,
@@ -42,7 +41,6 @@ function IconClose() {
 }
 
 /** 「눌러서 넣기」에 한 번에 보여 주는 이름 수 — 나머지는 「더 보기」 */
-const NAME_CHIPS_COLLAPSED = 8;
 
 /**
  * 총금액 · 청소 종류 금액 · 추가 ①② · 예약금 · 잔금 — 어느 화면에서나 같은 모양으로 보여 주는 금액 표.
@@ -176,7 +174,6 @@ export function ExtraWorkRowsEditor({
   inputCls: string;
   compact?: boolean;
 }) {
-  const [showAllNames, setShowAllNames] = useState(false);
   const setRow = (index: number, patch: Partial<IssueExtraWorkRow>) =>
     onRowsChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const full = rows.length >= ORDER_FORM_EXTRA_WORK_MAX_LINES;
@@ -187,7 +184,6 @@ export function ExtraWorkRowsEditor({
     if (emptyIndex >= 0) setRow(emptyIndex, { name: item.name, amount });
     else if (!full) onRowsChange([...rows, { name: item.name, amount }]);
   };
-  const chips = showAllNames ? suggestions : suggestions.slice(0, NAME_CHIPS_COLLAPSED);
 
   return (
     <div className="space-y-2">
@@ -198,10 +194,15 @@ export function ExtraWorkRowsEditor({
               key={index}
               className={`grid items-center gap-1.5 ${
                 compact
-                  ? 'grid-cols-[minmax(0,1fr)_6.5rem_auto]'
-                  : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_9rem_auto_auto]'
+                  ? 'grid-cols-[auto_minmax(0,1fr)_6.5rem_auto]'
+                  : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[7.5rem_minmax(0,1fr)_9rem_auto_auto] sm:gap-2'
               }`}
             >
+              <span
+                className={`text-xs font-bold text-violet-800 ${compact ? '' : 'col-span-2 -mb-0.5 sm:col-span-1 sm:mb-0'}`}
+              >
+                {compact ? extraWorkOrdinal(index) : `추가 시공 ${extraWorkOrdinal(index)}`}
+              </span>
               <input
                 type="text"
                 aria-label={`추가 시공 ${index + 1} 이름`}
@@ -247,7 +248,7 @@ export function ExtraWorkRowsEditor({
       {full ? (
         <p className="text-fluid-2xs text-gray-500">추가 시공은 {ORDER_FORM_EXTRA_WORK_MAX_LINES}줄까지 넣을 수 있어요.</p>
       ) : (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className={`flex flex-wrap items-center gap-1.5${compact ? '' : ' sm:pl-[8rem]'}`}>
           <button
             type="button"
             onClick={() => onRowsChange([...rows, { name: '', amount: '' }])}
@@ -255,33 +256,28 @@ export function ExtraWorkRowsEditor({
           >
             + 추가 시공
           </button>
-          {chips.length > 0 ? <span className="text-fluid-2xs text-gray-500">눌러서 넣기</span> : null}
-          {chips.map((item) => {
-            const used = usedNames.has(item.name.replace(/\s+/g, ''));
-            return (
-              <button
-                key={`${item.kind}:${item.name}`}
-                type="button"
-                disabled={used}
-                onClick={() => pickName(item)}
-                className={`inline-flex min-h-[2rem] items-center rounded-full border px-2.5 text-fluid-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
-                  used
-                    ? 'border-violet-300 bg-violet-100 font-medium text-violet-800'
-                    : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                {item.name}
-              </button>
-            );
-          })}
-          {suggestions.length > NAME_CHIPS_COLLAPSED ? (
-            <button
-              type="button"
-              onClick={() => setShowAllNames((v) => !v)}
-              className="inline-flex min-h-[2rem] items-center rounded-full border border-violet-200 bg-white px-2.5 text-fluid-xs font-medium text-violet-700 hover:bg-violet-50"
+          {suggestions.length > 0 ? (
+            <select
+              aria-label="전에 적은 이름에서 고르기"
+              value=""
+              onChange={(e) => {
+                const item = suggestions.find((it) => `${it.kind}:${it.name}` === e.target.value);
+                if (item) pickName(item);
+              }}
+              className="h-8 max-w-full rounded-lg border border-gray-300 bg-white px-2 text-fluid-xs text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
             >
-              {showAllNames ? '접기' : '더 보기'}
-            </button>
+              <option value="">전에 적은 이름에서 고르기</option>
+              {suggestions.map((item) => (
+                <option
+                  key={`${item.kind}:${item.name}`}
+                  value={`${item.kind}:${item.name}`}
+                  disabled={usedNames.has(item.name.replace(/\s+/g, ''))}
+                >
+                  {item.name}
+                  {item.lastAmountWon != null && item.lastAmountWon > 0 ? ` · ${item.lastAmountWon.toLocaleString('ko-KR')}원` : ''}
+                </option>
+              ))}
+            </select>
           ) : null}
         </div>
       )}
@@ -319,14 +315,10 @@ export function OrderFormIssueExtraWorksBox({
 
   return (
     <div className="space-y-2">
-      <div className="space-y-2.5 rounded-lg border border-violet-200 bg-white p-2.5 sm:p-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <span className="text-xs font-bold text-violet-800">추가 시공</span>
-          <span className="text-fluid-2xs text-gray-500">이름을 누르거나 직접 적어요. 금액은 언제든 고칠 수 있어요.</span>
-        </div>
+      <div className="space-y-2">
         <ExtraWorkRowsEditor rows={rows} onRowsChange={onRowsChange} suggestions={suggestions} inputCls={inputCls} />
         {rows.length > 0 ? (
-          <label className="flex flex-wrap items-center gap-2 text-fluid-2xs text-gray-600">
+          <label className="flex flex-wrap items-center gap-2 text-fluid-2xs text-gray-600 sm:pl-[8rem]">
             기본 청소 종류
             <select
               value={cleaningKind}
