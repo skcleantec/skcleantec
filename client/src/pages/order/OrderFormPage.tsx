@@ -208,10 +208,10 @@ export type { OrderFormEditorContext };
 const ORDER_FORM_SCHEDULE_STAR_SRC = '/order-form/schedule-highlight-star.png';
 
 /** 청소날짜·시간대 라벨 — 별은 번호 왼쪽·위쪽에서 살짝 겹쳐 표시 */
-function OrderFormScheduleHighlightLabel({ children }: { children: React.ReactNode }) {
+function OrderFormScheduleHighlightLabel({ children, padStar }: { children: React.ReactNode; padStar?: boolean }) {
   return (
     <span className="relative mb-1 block w-fit max-w-full text-sm font-bold leading-snug text-red-600">
-      <span className="relative z-0 block">{children}</span>
+      <span className={`relative z-0 block${padStar ? ' pl-5' : ''}`}>{children}</span>
       <img
         src={ORDER_FORM_SCHEDULE_STAR_SRC}
         alt=""
@@ -3385,7 +3385,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           {stdFieldOn('preferredDate') && (
           <div id="order-field-schedule" style={issueOrder(6, ['preferredDate'], true)}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <OrderFormScheduleHighlightLabel>
+            <OrderFormScheduleHighlightLabel padStar={isCreate}>
               {fieldNo(5)}청소날짜(서비스받으실 날짜){isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredDate')}
@@ -3443,7 +3443,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           {stdFieldOn('preferredTime') && (
           <div style={issueOrder(7, ['preferredTime'], true)}>
             <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            <OrderFormScheduleHighlightLabel>
+            <OrderFormScheduleHighlightLabel padStar={isCreate}>
               {fieldNo(6)}시간대 선택{isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredTime')}
