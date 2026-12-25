@@ -2221,6 +2221,19 @@ export function TeamInquiryDetailModal({
               initialAdditionalReceipts={item.additionalReceipts}
               tenantShare={item.tenantShare ?? null}
               compact={isExternalCompact}
+              issuedBreakdown={
+                item.orderForm?.extraWorks?.length
+                  ? orderFormAmountTableRows({
+                      baseLabel: cleaningKindOption(item.orderForm.prefillAnswers?.cleaningKind)?.label ?? '기본 청소',
+                      baseAmountWon: item.orderForm.baseAmount ?? null,
+                      extraWorks: item.orderForm.extraWorks,
+                      totalAmountWon: item.serviceTotalAmount ?? item.orderForm.totalAmount ?? null,
+                    }).map((line) => ({
+                      label: line.label.startsWith('추가 ') ? `예약 ${line.label}` : line.label,
+                      value: line.value,
+                    }))
+                  : undefined
+              }
             />
             <TeamDepositExpectationBox token={teamToken} inquiryId={item.id} ctl={depositCtl} />
             {teamToken && viewerMe?.role === 'TEAM_LEADER' ? (

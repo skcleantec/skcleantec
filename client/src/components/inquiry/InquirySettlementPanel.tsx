@@ -23,6 +23,8 @@ import { resolveTenantShareCollectibleBaseBalance } from '../../utils/tenantShar
 interface Props {
   inquiryId: string;
   token: string | null;
+  /** 발급 때 넣은 추가 시공 — 총액 아래에 「청소 종류 금액 · 예약 추가 ①②」로 나눠 보여 준다 */
+  issuedBreakdown?: Array<{ label: string; value: string }>;
   /** 사용할 API 경로 — 기본 'team'. 관리자/마케터 UI에서는 'admin'. */
   mode?: 'team' | 'admin';
   /** 발주서 스냅샷 금액 — 없으면 '—'로 표시 */
@@ -379,6 +381,7 @@ export function InquirySettlementPanel({
   onChanged,
   tenantShare = null,
   compact = false,
+  issuedBreakdown,
 }: Props) {
   const extraListApi =
     mode === 'admin' ? listAdminInquiryExtraCharges : listTeamInquiryExtraCharges;
@@ -716,6 +719,17 @@ export function InquirySettlementPanel({
 
       <div className={compact ? 'space-y-px' : 'divide-y divide-gray-100 bg-white'}>
         {row(isMarketplaceTargetShare ? '총액' : '총 결제금액 (서비스)', totalDisplay)}
+        {(issuedBreakdown ?? []).map((line) => (
+          <div
+            key={line.label}
+            className={`flex min-w-0 items-baseline justify-between gap-2 ${rowPad} ${
+              line.label.startsWith('예약 추가') ? 'text-violet-700' : 'text-gray-600'
+            }`}
+          >
+            <span className="min-w-0 break-keep pl-3 text-fluid-xs">{line.label}</span>
+            <span className="shrink-0 text-fluid-xs font-semibold tabular-nums">{line.value}</span>
+          </div>
+        ))}
         {row('예약금(선결제)', depositDisplay, 'minus')}
         {isMarketplaceTargetShare
           ? row('수수료', formatWon(tenantShareBalance.partnerFee))
