@@ -17,6 +17,8 @@ export type SignaturePadProps = {
   busy?: boolean;
   /** move 이벤트 누적 최소치(기본 8) */
   minStrokePoints?: number;
+  /** 저장하지 못한 이유를 바깥에도 알린다(알림 창으로 띄울 때) */
+  onError?: (message: string) => void;
   onSave: (blob: Blob) => void | Promise<void>;
   onClear?: () => void;
   saveButtonLabel?: string;
@@ -42,6 +44,7 @@ export function SignaturePad({
   disabled = false,
   busy = false,
   minStrokePoints = 8,
+  onError,
   onSave,
   onClear,
   saveButtonLabel = '서명을 이미지로 저장',
@@ -182,7 +185,9 @@ export function SignaturePad({
       return false;
     }
     if (sketchEventsRef.current < minStrokePoints) {
-      setPadErr(hideSaveButton ? '칸 안에 서명을 그려 주세요.' : '서명을 충분히 그린 뒤 다시 저장해 주세요.');
+      const shortMsg = hideSaveButton ? '칸 안에 서명을 그려 주세요.' : '서명을 충분히 그린 뒤 다시 저장해 주세요.';
+      setPadErr(shortMsg);
+      onError?.(shortMsg);
       return false;
     }
     const c = canvasRef.current;
@@ -210,7 +215,9 @@ export function SignaturePad({
       });
       return true;
     } catch (e) {
-      setPadErr(e instanceof Error ? e.message : '저장하지 못했습니다.');
+      const failMsg = e instanceof Error ? e.message : '저장하지 못했습니다.';
+      setPadErr(failMsg);
+      onError?.(failMsg);
       return false;
     } finally {
       setSaving(false);

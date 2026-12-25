@@ -8,6 +8,7 @@ import { useLoginScrollSurface } from '../../../hooks/useMobileInputVisibility';
 import { validateCustomerStep } from './validateCustomerStep';
 import { normalizeOrderFormYmd } from '@shared/orderFormMoveInTiming';
 import { OrderFormFarDateWarning, isOrderFormFarDate } from '../OrderFormFarDateWarning';
+import { OrderFormNoticePopup } from '../OrderFormNoticePopup';
 import { WIZARD_CTA_CLS, WIZARD_SECONDARY_CLS } from './wizardUi';
 import type { CustomerStepBodyProps, CustomerWizardShared } from './customerStepTypes';
 import type { OrderFormCustomerStep } from './orderFormCustomerSteps';
@@ -148,6 +149,13 @@ export function OrderFormCustomerWizard({
   /** 희망일이 3개월 이상 먼 날짜 — 「다음」을 누를 때 한 번 더 확인받는다 */
   const [farDateAsk, setFarDateAsk] = useState<string | null>(null);
   const farDateConfirmedRef = useRef<string | null>(null);
+  /** 빠진 내용 알림 창 — after: 확인을 누른 뒤 할 일(안내사항 창 열기 등) */
+  const [notice, setNotice] = useState<{ message: string; after?: () => void } | null>(null);
+  /** 빠진 내용을 화면 가운데 창으로 알린다(아래 빨간 글씨도 함께 남긴다) */
+  const raiseStepError = (message: string, after?: () => void) => {
+    setStepError(message);
+    setNotice({ message, after });
+  };
   const [extraWorkOpen, setExtraWorkOpen] = useState(false);
   const extraWorkCopy = extraWorkNoticeCopy(
     resolveCustomerPages(shared.order?.template?.customerPages ?? null).find((page) => page.id === 'review'),
@@ -198,11 +206,7 @@ export function OrderFormCustomerWizard({
       return;
     }
     if (stepInvalid) {
-      setStepError(stepInvalid);
-      // 안내 문구가 화면 아래에 가려지지 않게
-      window.requestAnimationFrame(() =>
-        document.getElementById('order-wizard-step-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
-      );
+      raiseStepError(stepInvalid);
       return;
     }
     if (currentStep.id === 'time' && timeSlotAckOpen) {
@@ -238,11 +242,14 @@ export function OrderFormCustomerWizard({
       return;
     }
     if (!shared.guideTermsAt || !shared.guideTermsSigned) {
-      setStepError('[필수] 성함을 적고 안내사항을 끝까지 읽고 서명해 주세요.');
+      // 서명 전에 「제출하기」를 누르면 — 이유를 알리고 바로 안내사항 창을 열어 준다
+      raiseStepError('안내사항을 확인하고 서명해야 제출할 수 있어요.\n확인을 누르면 안내사항이 열립니다.', () =>
+        shared.setGuideAgreeModalOpen(true),
+      );
       return;
     }
     if (stepInvalid) {
-      setStepError(stepInvalid);
+      raiseStepError(stepInvalid);
       return;
     }
     setStepError(null);
@@ -302,6 +309,17 @@ export function OrderFormCustomerWizard({
         ref={scrollRef}
         className="login-surface min-h-0 flex-1 overflow-y-auto overscroll-y-contain"
         onFocusCapture={onFieldFocus}
+        onKeyDown={(e) => {
+          // PC — 한 줄 입력 칸에서 엔터를 치면 「다음」. 한글 조합 중 엔터·여러 줄 칸·창 안·마지막 단계는 제외
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.shiftKey) return;
+          const el = e.target as HTMLElement;
+          if (!(el instanceof HTMLInputElement)) return;
+          if (!['text', 'tel', 'email', 'number', 'search'].includes(el.type)) return;
+          if (el.closest('[role="dialog"],[role="alertdialog"]')) return;
+          if (currentStep.kind === 'guide' || currentStep.kind === 'review' || currentStep.kind === 'welcome') return;
+          e.preventDefault();
+          tryNext();
+        }}
       >
         <div
           className={`login-scroll-content mx-auto flex min-h-full max-w-lg flex-col px-4 ${
@@ -401,7 +419,9 @@ export function OrderFormCustomerWizard({
                   <button
                     type="button"
                     className={`${browse ? PREVIEW_CTA_CLS : WIZARD_CTA_CLS} data-[invalid=true]:opacity-45`}
-                    disabled={viewOnly || submitting || (!browse && !shared.guideTermsSigned)}
+                    disabled={viewOnly || submitting}
+                    aria-disabled={!browse && !shared.guideTermsSigned}
+                    data-invalid={!browse && !viewOnly && !shared.guideTermsSigned ? 'true' : undefined}
                     onClick={trySubmit}
                   >
                     {viewOnly
@@ -451,6 +471,14 @@ export function OrderFormCustomerWizard({
       </footer>
 
       {dialogs}
+      <OrderFormNoticePopup
+        message={notice?.message ?? null}
+        onClose={() => {
+          const after = notice?.after;
+          setNotice(null);
+          after?.();
+        }}
+      />
       <OrderFormFarDateWarning
         dateYmd={currentStep.id === 'date' ? farDateAsk : null}
         onRepick={() => setFarDateAsk(null)}
