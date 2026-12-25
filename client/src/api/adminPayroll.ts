@@ -61,6 +61,9 @@ export type PayrollSheetRow = {
   leaderMonthSettlementDueGeneral?: number | null;
   /** 팀장: 추가결재 팀장 몫 예상 */
   leaderMonthSettlementDueAdditional?: number;
+  /** 추가 시공 비율로 따로 계산한 몫(일반 예상 안에 포함) */
+  leaderMonthSettlementDueExtraWork?: number;
+  leaderMonthExtraWorkSalesSum?: number;
   /** 팀장: 일반+추가 예상 합(일반 미산출 시 null) */
   leaderMonthSettlementDueTotal?: number | null;
   /** 팀장: 일반 미정산(예상 없으면 null) */

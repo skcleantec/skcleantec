@@ -704,6 +704,9 @@ router.get('/sheet', async (req, res) => {
     leaderMonthAdditionalSalesSum?: number;
     leaderMonthSettlementDueGeneral?: number | null;
     leaderMonthSettlementDueAdditional?: number;
+    /** 추가 시공 비율로 따로 계산한 몫(일반 예상 안에 포함) */
+    leaderMonthSettlementDueExtraWork?: number;
+    leaderMonthExtraWorkSalesSum?: number;
     leaderMonthSettlementDueTotal?: number | null;
     leaderMonthUnsettledGeneral?: number | null;
     leaderMonthUnsettledAdditional?: number;
@@ -940,6 +943,15 @@ router.get('/sheet', async (req, res) => {
       };
       const accrualFull = attachPaidAndUnsettled(accrualCore, paidGeneral, paidAdditional);
 
+      // 추가 시공 비율을 켠 팀장: 일반 예상 안에 들어 있는 추가 시공 몫을 메모로 밝힌다
+      const extraShareBps = u.teamLeaderExtraWorkShareBps ?? null;
+      if (extraShareBps != null) {
+        notes.push(
+          accrualFull.extraWorkSalesSum > 0
+            ? `추가 시공 ${accrualFull.extraWorkSalesSum.toLocaleString('ko-KR')}원 × ${extraShareBps / 100}% = ${accrualFull.settlementDueExtraWork.toLocaleString('ko-KR')}원 (일반 예상에 포함)`
+            : `추가 시공 비율 ${extraShareBps / 100}%`,
+        );
+      }
       rows.push({
         kind: 'TEAM_LEADER',
         id: u.id,
@@ -963,6 +975,8 @@ router.get('/sheet', async (req, res) => {
         leaderMonthAdditionalSalesSum: accrualFull.additionalSalesSum,
         leaderMonthSettlementDueGeneral: accrualFull.settlementDueGeneral,
         leaderMonthSettlementDueAdditional: accrualFull.settlementDueAdditional,
+        leaderMonthSettlementDueExtraWork: accrualFull.settlementDueExtraWork,
+        leaderMonthExtraWorkSalesSum: accrualFull.extraWorkSalesSum,
         leaderMonthSettlementDueTotal: accrualFull.settlementDueTotal,
         leaderMonthUnsettledGeneral: accrualFull.unsettledGeneral,
         leaderMonthUnsettledAdditional: accrualFull.unsettledAdditional,
