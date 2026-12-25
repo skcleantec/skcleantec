@@ -557,6 +557,7 @@ async function loadTeamLeaderPayrollSubject(
   teamLeaderGeneralSettlementMode: TeamLeaderGeneralSettlementMode | null;
   teamLeaderGeneralSettlementValue: number | null;
   teamLeaderAdditionalReceiptCompanyShareBps: number | null;
+  teamLeaderExtraWorkShareBps: number | null;
 } | null> {
   const range = kstMonthRangeYm(monthKey);
   if (!range) return null;
@@ -571,6 +572,7 @@ async function loadTeamLeaderPayrollSubject(
       teamLeaderGeneralSettlementMode: true,
       teamLeaderGeneralSettlementValue: true,
       teamLeaderAdditionalReceiptCompanyShareBps: true,
+      teamLeaderExtraWorkShareBps: true,
       hireDate: true,
       resignationDate: true,
     },
@@ -586,6 +588,7 @@ async function loadTeamLeaderPayrollSubject(
     teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
     teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
   };
 }
 
@@ -693,6 +696,7 @@ router.get('/sheet', async (req, res) => {
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementMode | null;
     teamLeaderGeneralSettlementValue?: number | null;
     teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+    teamLeaderExtraWorkShareBps?: number | null;
     /** 팀장: 귀속 월 예약일 기준 배정 접수 수·매출·예상 정산·미정산 */
     leaderMonthAssignedJobCount?: number;
     leaderMonthGeneralSalesSum?: number;
@@ -767,6 +771,7 @@ router.get('/sheet', async (req, res) => {
           teamLeaderGeneralSettlementMode: true,
           teamLeaderGeneralSettlementValue: true,
           teamLeaderAdditionalReceiptCompanyShareBps: true,
+          teamLeaderExtraWorkShareBps: true,
         },
         orderBy: [{ role: 'asc' }, { name: 'asc' }],
       })
@@ -812,6 +817,7 @@ router.get('/sheet', async (req, res) => {
     teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
     teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
   }));
 
   const leaderMonthAccrualById =
@@ -832,6 +838,7 @@ router.get('/sheet', async (req, res) => {
             teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
             teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
             teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+            teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
           })),
         );
 
@@ -925,6 +932,8 @@ router.get('/sheet', async (req, res) => {
         additionalSalesSum: 0,
         settlementDueGeneral: null,
         settlementDueAdditional: 0,
+        extraWorkSalesSum: 0,
+        settlementDueExtraWork: 0,
         settlementDueTotal: null,
       };
       const accrualFull = attachPaidAndUnsettled(accrualCore, paidGeneral, paidAdditional);
@@ -1327,6 +1336,7 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
       teamLeaderGeneralSettlementMode: subject.teamLeaderGeneralSettlementMode,
       teamLeaderGeneralSettlementValue: subject.teamLeaderGeneralSettlementValue,
       teamLeaderAdditionalReceiptCompanyShareBps: subject.teamLeaderAdditionalReceiptCompanyShareBps,
+      teamLeaderExtraWorkShareBps: subject.teamLeaderExtraWorkShareBps,
     },
   ]);
   const accrualCore = accrualMap.get(subject.id) ?? {
@@ -1336,6 +1346,8 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
     additionalSalesSum: 0,
     settlementDueGeneral: null,
     settlementDueAdditional: 0,
+    extraWorkSalesSum: 0,
+    settlementDueExtraWork: 0,
     settlementDueTotal: null,
   };
   const monthAccrual = attachPaidAndUnsettled(accrualCore, paidGeneralSum, paidAdditionalSum);
@@ -1348,6 +1360,7 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
     teamLeaderGeneralSettlementMode: subject.teamLeaderGeneralSettlementMode,
     teamLeaderGeneralSettlementValue: subject.teamLeaderGeneralSettlementValue,
     teamLeaderAdditionalReceiptCompanyShareBps: subject.teamLeaderAdditionalReceiptCompanyShareBps,
+    teamLeaderExtraWorkShareBps: subject.teamLeaderExtraWorkShareBps,
     monthPaidTotal,
     monthAccrual,
     monthPayments: monthRows.map(mapRow),

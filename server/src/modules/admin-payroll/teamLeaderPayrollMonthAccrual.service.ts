@@ -23,11 +23,32 @@ export type TeamLeaderPayrollMonthAccrualCore = {
   settlementDueGeneral: number | null;
   /** 회사입금 추가결재 팀장 몫 가산 + 현장수금 추가결재 회사 몫 일당 차감을 반영한 순액 */
   settlementDueAdditional: number;
+  /** 발급 때 넣은 추가 시공 매출 합 (generalSalesSum 안에 들어 있는 몫) */
+  extraWorkSalesSum: number;
+  /** 추가 시공 비율로 따로 계산한 지급 예정 — settlementDueGeneral 안에 이미 들어 있다. 비율 미설정이면 0 */
+  settlementDueExtraWork: number;
   /** 일반+추가 예정 합. 일반을 산출할 수 없으면 null */
   settlementDueTotal: number | null;
 };
 
-type InquiryAmt = { svc: number; addCompanyDepositSum: number; addFieldReceivedSum: number };
+type InquiryAmt = {
+  svc: number;
+  /** 발급 때 넣은 추가 시공 합계 — svc 안에 들어 있는 몫 */
+  extra: number;
+  addCompanyDepositSum: number;
+  addFieldReceivedSum: number;
+};
+
+/** 접수에 저장된 추가 시공 줄 합계. 일반 시공비(svc)를 넘지 않게 자른다. */
+function extraWorkSumWithin(svc: number, rawExtraWorks: unknown, skip: boolean): number {
+  if (skip || !Array.isArray(rawExtraWorks)) return 0;
+  let sum = 0;
+  for (const row of rawExtraWorks) {
+    const won = row && typeof row === 'object' ? (row as { amountWon?: unknown }).amountWon : null;
+    if (typeof won === 'number' && Number.isFinite(won) && won > 0) sum += won;
+  }
+  return Math.max(0, Math.min(svc, sum));
+}
 
 function splitAdditionalReceiptsForSettlement(
   receipts: { amount: number; settlementChannel: string }[],
@@ -47,6 +68,8 @@ export type LeaderProfile = {
   teamLeaderGeneralSettlementMode: TeamLeaderGeneralSettlementMode | null;
   teamLeaderGeneralSettlementValue: number | null;
   teamLeaderAdditionalReceiptCompanyShareBps: number | null;
+  /** 추가 시공 비율(만분율). null 이면 따로 계산하지 않는다 — 지금까지와 같은 계산 */
+  teamLeaderExtraWorkShareBps?: number | null;
 };
 
 export type LeaderProfileWithHire = LeaderProfile & { hireDate: Date | null };
@@ -93,14 +116,27 @@ function computeSettlementDueForLeader(
   const mode = prof.teamLeaderGeneralSettlementMode;
   const val = prof.teamLeaderGeneralSettlementValue;
   let settlementDueGeneral: number | null = null;
+  // 추가 시공 비율을 켠 팀장만: 추가 시공 합계 × 그 비율을 따로 계산해 더한다
+  const extraBpsRaw = prof.teamLeaderExtraWorkShareBps;
+  const extraBps = extraBpsRaw != null && extraBpsRaw >= 0 && extraBpsRaw <= 10000 ? extraBpsRaw : null;
+  let extraWorkSalesSum = 0;
+  let settlementDueExtraWork = 0;
+  for (const q of inquiries.values()) {
+    extraWorkSalesSum += q.extra;
+    if (extraBps != null) settlementDueExtraWork += Math.floor((q.extra * extraBps) / 10000);
+  }
   if (mode === 'FIXED_PER_JOB_WON' && val != null && val >= 0) {
-    settlementDueGeneral = inquiries.size * val;
+    settlementDueGeneral = inquiries.size * val + settlementDueExtraWork;
   } else if (mode === 'PERCENT_OF_GENERAL_SERVICE_BPS' && val != null && val >= 0) {
     let sum = 0;
     for (const q of inquiries.values()) {
-      sum += Math.floor((q.svc * val) / 10000);
+      // 비율을 켰으면 추가 시공분은 일반 비율에서 빼고 위에서 따로 계산한 값을 더한다
+      const generalBase = extraBps != null ? q.svc - q.extra : q.svc;
+      sum += Math.floor((generalBase * val) / 10000);
     }
-    settlementDueGeneral = sum;
+    settlementDueGeneral = sum + settlementDueExtraWork;
+  } else {
+    settlementDueExtraWork = 0;
   }
 
   let additionalReceiptInquiryCount = 0;
@@ -115,6 +151,8 @@ function computeSettlementDueForLeader(
     additionalSalesSum,
     settlementDueGeneral,
     settlementDueAdditional,
+    extraWorkSalesSum,
+    settlementDueExtraWork,
     settlementDueTotal: settlementDueTotalFromParts(settlementDueGeneral, settlementDueAdditional),
   };
 }
@@ -149,6 +187,7 @@ export async function computeTeamLeaderPayrollMonthAccrualMap(
     inquiry: {
       id: string;
       serviceTotalAmount: number | null;
+      extraWorks: unknown;
       additionalReceipts: { amount: number; settlementChannel: string }[];
     };
   };
@@ -175,6 +214,7 @@ export async function computeTeamLeaderPayrollMonthAccrualMap(
           select: {
             id: true,
             serviceTotalAmount: true,
+            extraWorks: true,
             additionalReceipts: { select: { amount: true, settlementChannel: true } },
           },
         },
@@ -202,7 +242,12 @@ export async function computeTeamLeaderPayrollMonthAccrualMap(
 
       const prev = bucket.get(inq.id);
       if (!prev) {
-        bucket.set(inq.id, { svc, addCompanyDepositSum, addFieldReceivedSum });
+        bucket.set(inq.id, {
+          svc,
+          extra: extraWorkSumWithin(svc, inq.extraWorks, buyerMetaMap.has(inq.id)),
+          addCompanyDepositSum,
+          addFieldReceivedSum,
+        });
       }
     }
 
@@ -280,6 +325,7 @@ export async function computeLeaderCumulativeUnsettledThroughMonth(
       id: string;
       preferredDate: Date | null;
       serviceTotalAmount: number | null;
+      extraWorks: unknown;
       additionalReceipts: { amount: number; settlementChannel: string }[];
     };
   };
@@ -310,6 +356,7 @@ export async function computeLeaderCumulativeUnsettledThroughMonth(
             id: true,
             preferredDate: true,
             serviceTotalAmount: true,
+            extraWorks: true,
             additionalReceipts: { select: { amount: true, settlementChannel: true } },
           },
         },
@@ -346,7 +393,12 @@ export async function computeLeaderCumulativeUnsettledThroughMonth(
       );
 
       if (!monthMap.has(inq.id)) {
-        monthMap.set(inq.id, { svc, addCompanyDepositSum, addFieldReceivedSum });
+        monthMap.set(inq.id, {
+          svc,
+          extra: extraWorkSumWithin(svc, inq.extraWorks, buyerMetaMap.has(inq.id)),
+          addCompanyDepositSum,
+          addFieldReceivedSum,
+        });
       }
     }
 

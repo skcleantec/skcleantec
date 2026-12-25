@@ -41,6 +41,10 @@ export interface UserItem {
   teamLeaderGeneralSettlementValue?: number | null;
   /** 팀장만: 추가결재 정산 시 회사 몫 만분율(0~10000). null이면 운영 기본값으로 해석 가능 */
   teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+  /** 추가 시공 비율(만분율). null이면 따로 계산하지 않음 */
+  teamLeaderExtraWorkShareBps?: number | null;
+  /** 마케터 추가 시공 수당 비율(만분율). null이면 지급하지 않음 */
+  marketerExtraWorkBonusBps?: number | null;
   /** scope=management · 팀장·마케터 */
   operatingCompanies?: UserOperatingCompanySummary[];
   /** 팀장 — 담당 서비스 권역 */
@@ -151,6 +155,10 @@ export async function createUser(
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementModeApi | null;
     teamLeaderGeneralSettlementValue?: number | null;
     teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+    /** 추가 시공 비율(만분율). null이면 따로 계산하지 않음 */
+    teamLeaderExtraWorkShareBps?: number | null;
+    /** 마케터 추가 시공 수당 비율(만분율). null이면 지급하지 않음 */
+    marketerExtraWorkBonusBps?: number | null;
     operatingCompanyIds?: string[];
     primaryOperatingCompanyId?: string;
     serviceZoneIds?: string[];
@@ -201,6 +209,10 @@ export async function updateUser(
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementModeApi | null;
     teamLeaderGeneralSettlementValue?: number | null;
     teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+    /** 추가 시공 비율(만분율). null이면 따로 계산하지 않음 */
+    teamLeaderExtraWorkShareBps?: number | null;
+    /** 마케터 추가 시공 수당 비율(만분율). null이면 지급하지 않음 */
+    marketerExtraWorkBonusBps?: number | null;
     operatingCompanyIds?: string[];
     primaryOperatingCompanyId?: string;
     serviceZoneIds?: string[];

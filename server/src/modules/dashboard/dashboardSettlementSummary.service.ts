@@ -53,6 +53,7 @@ export async function buildDashboardSettlementSummary(
       teamLeaderGeneralSettlementMode: true,
       teamLeaderGeneralSettlementValue: true,
       teamLeaderAdditionalReceiptCompanyShareBps: true,
+      teamLeaderExtraWorkShareBps: true,
     },
     orderBy: { name: 'asc' },
   });
@@ -86,6 +87,7 @@ export async function buildDashboardSettlementSummary(
     teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
     teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
   }));
 
   const accrualMap =
@@ -106,6 +108,8 @@ export async function buildDashboardSettlementSummary(
       additionalSalesSum: 0,
       settlementDueGeneral: null,
       settlementDueAdditional: 0,
+      extraWorkSalesSum: 0,
+      settlementDueExtraWork: 0,
       settlementDueTotal: null,
     };
     const paid = paidByLeader.get(tl.id) ?? { general: 0, additional: 0 };

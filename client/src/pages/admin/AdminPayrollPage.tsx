@@ -227,6 +227,9 @@ function LeaderMonthAccrualDashboard({
 
   const dueDetailTitle = [
     accrual.settlementDueGeneral != null ? `일반 예상 ${plainWon(accrual.settlementDueGeneral)}` : '일반 예상 —',
+    ...(accrual.settlementDueExtraWork
+      ? [`  이 중 추가 시공 ${plainWon(accrual.extraWorkSalesSum ?? 0)} × 비율 = ${plainWon(accrual.settlementDueExtraWork)}`]
+      : []),
     `추가 예상 ${plainWon(accrual.settlementDueAdditional)}`,
   ].join('\n');
   const paidTitle = `일반 ${plainWon(accrual.paidGeneralSum)}\n추가 ${plainWon(accrual.paidAdditionalSum)}`;
@@ -300,6 +303,11 @@ function LeaderMonthAccrualDashboard({
               <div className="font-medium text-gray-900">
                 {accrual.settlementDueGeneral != null ? plainWon(accrual.settlementDueGeneral) : '—'}
               </div>
+              {accrual.settlementDueExtraWork ? (
+                <div className="text-fluid-2xs text-violet-700">
+                  이 중 추가 시공 {plainWon(accrual.settlementDueExtraWork)}
+                </div>
+              ) : null}
             </div>
             <div className="text-center sm:text-left">
               <div className="text-gray-500">예상·추가</div>

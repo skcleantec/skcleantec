@@ -76,6 +76,8 @@ export type PayrollSheetRow = {
   teamLeaderGeneralSettlementMode?: 'FIXED_PER_JOB_WON' | 'PERCENT_OF_GENERAL_SERVICE_BPS' | null;
   teamLeaderGeneralSettlementValue?: number | null;
   teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+  /** 추가 시공 비율(만분율). null이면 따로 계산하지 않음 */
+  teamLeaderExtraWorkShareBps?: number | null;
   /** 마케터: 미정산 이월 합산 전 금액 */
   marketerOpeningCarryForward?: number;
   marketerMonthlySalary?: number | null;
@@ -500,6 +502,10 @@ export type PayrollTeamLeaderMonthAccrual = {
   additionalSalesSum: number;
   settlementDueGeneral: number | null;
   settlementDueAdditional: number;
+  /** 발급 때 넣은 추가 시공 매출 합 */
+  extraWorkSalesSum?: number;
+  /** 추가 시공 비율로 따로 계산한 몫 — settlementDueGeneral 안에 들어 있다 */
+  settlementDueExtraWork?: number;
   settlementDueTotal: number | null;
   paidGeneralSum: number;
   paidAdditionalSum: number;
@@ -516,6 +522,8 @@ export type PayrollTeamLeaderPaymentsResponse = {
   teamLeaderGeneralSettlementMode?: 'FIXED_PER_JOB_WON' | 'PERCENT_OF_GENERAL_SERVICE_BPS' | null;
   teamLeaderGeneralSettlementValue?: number | null;
   teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+  /** 추가 시공 비율(만분율). null이면 따로 계산하지 않음 */
+  teamLeaderExtraWorkShareBps?: number | null;
   monthPaidTotal: number;
   /** 귀속 월 배정·매출·예상 정산·입금·미정산 */
   monthAccrual: PayrollTeamLeaderMonthAccrual;

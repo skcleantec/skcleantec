@@ -132,6 +132,10 @@ type RegisterFormState = {
   teamLeaderGeneralSettlementValue: string;
   /** 추가결재 회사 몫 — 0~100 숫자만 (%). 빈 문자열이면 미설정 */
   teamLeaderAdditionalReceiptCompanySharePercent: string;
+  /** 추가 시공을 일반 정산과 다른 비율로 계산할지 */
+  teamLeaderExtraWorkOn: boolean;
+  /** 추가 시공 비율 — 0~100 숫자 (%) */
+  teamLeaderExtraWorkSharePercent: string;
   dispatch: TeamLeaderDispatchFormValue;
 };
 
@@ -147,6 +151,8 @@ function emptyRegisterForm(): RegisterFormState {
     teamLeaderGeneralSettlementMode: '',
     teamLeaderGeneralSettlementValue: '',
     teamLeaderAdditionalReceiptCompanySharePercent: '',
+    teamLeaderExtraWorkOn: false,
+    teamLeaderExtraWorkSharePercent: '',
     dispatch: emptyDispatchForm(),
   };
 }
@@ -187,6 +193,10 @@ type EditFormState = {
   teamLeaderGeneralSettlementMode: '' | TeamLeaderGeneralSettlementModeApi;
   teamLeaderGeneralSettlementValue: string;
   teamLeaderAdditionalReceiptCompanySharePercent: string;
+  /** 추가 시공을 일반 정산과 다른 비율로 계산할지 */
+  teamLeaderExtraWorkOn: boolean;
+  /** 추가 시공 비율 — 0~100 숫자 (%) */
+  teamLeaderExtraWorkSharePercent: string;
   dispatch: TeamLeaderDispatchFormValue;
 };
 
@@ -204,6 +214,8 @@ function emptyEditForm(): EditFormState {
     teamLeaderGeneralSettlementMode: '',
     teamLeaderGeneralSettlementValue: '',
     teamLeaderAdditionalReceiptCompanySharePercent: '',
+    teamLeaderExtraWorkOn: false,
+    teamLeaderExtraWorkSharePercent: '',
     dispatch: emptyDispatchForm(),
   };
 }
@@ -426,6 +438,7 @@ export function AdminTeamLeadersPage() {
         teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementModeApi | null;
         teamLeaderGeneralSettlementValue?: number | null;
         teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+        teamLeaderExtraWorkShareBps?: number | null;
         operatingCompanyIds?: string[];
         primaryOperatingCompanyId?: string;
         serviceZoneIds?: string[];
@@ -506,6 +519,17 @@ export function AdminTeamLeadersPage() {
           return;
         }
         payload.teamLeaderAdditionalReceiptCompanyShareBps = shareParsed.bps;
+        if (form.teamLeaderExtraWorkOn) {
+          const extraParsed = parseAdditionalReceiptCompanySharePercent(form.teamLeaderExtraWorkSharePercent);
+          if (!extraParsed.ok || extraParsed.bps == null) {
+            alert('추가 시공 비율을 0~100 숫자로 적어 주세요. (예: 30)');
+            setSubmitLoading(false);
+            return;
+          }
+          payload.teamLeaderExtraWorkShareBps = extraParsed.bps;
+        } else {
+          payload.teamLeaderExtraWorkShareBps = null;
+        }
         payload.serviceZoneIds = szForm.serviceZoneIds;
         payload.homeAddress = form.dispatch.homeAddress.trim() || null;
         payload.homeAddressDetail = form.dispatch.homeAddressDetail.trim() || null;
@@ -578,6 +602,12 @@ export function AdminTeamLeadersPage() {
         item.teamLeaderAdditionalReceiptCompanyShareBps != null
           ? companyShareBpsToPercentInput(item.teamLeaderAdditionalReceiptCompanyShareBps)
           : '',
+      // 팀장은 추가 시공 비율, 마케터는 추가 시공 수당 비율 — 같은 칸을 쓴다
+      teamLeaderExtraWorkOn: (item.teamLeaderExtraWorkShareBps ?? item.marketerExtraWorkBonusBps) != null,
+      teamLeaderExtraWorkSharePercent:
+        (item.teamLeaderExtraWorkShareBps ?? item.marketerExtraWorkBonusBps) != null
+          ? companyShareBpsToPercentInput((item.teamLeaderExtraWorkShareBps ?? item.marketerExtraWorkBonusBps) as number)
+          : '',
       dispatch: dispatchFormFromUser(item),
     });
     setEditOcForm(userOperatingCompanyFormFromUser(operatingCompanies, item.operatingCompanies));
@@ -601,6 +631,8 @@ export function AdminTeamLeadersPage() {
         teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementModeApi | null;
         teamLeaderGeneralSettlementValue?: number | null;
         teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+        teamLeaderExtraWorkShareBps?: number | null;
+        marketerExtraWorkBonusBps?: number | null;
         marketerAdminLevel?: MarketerAdminLevel;
         operatingCompanyIds?: string[];
         primaryOperatingCompanyId?: string;
@@ -694,6 +726,17 @@ export function AdminTeamLeadersPage() {
           return;
         }
         payload.teamLeaderAdditionalReceiptCompanyShareBps = shareParsed.bps;
+        if (editForm.teamLeaderExtraWorkOn) {
+          const extraParsed = parseAdditionalReceiptCompanySharePercent(editForm.teamLeaderExtraWorkSharePercent);
+          if (!extraParsed.ok || extraParsed.bps == null) {
+            alert('추가 시공 비율을 0~100 숫자로 적어 주세요. (예: 30)');
+            setEditLoading(false);
+            return;
+          }
+          payload.teamLeaderExtraWorkShareBps = extraParsed.bps;
+        } else {
+          payload.teamLeaderExtraWorkShareBps = null;
+        }
         payload.serviceZoneIds = editSzForm.serviceZoneIds;
         payload.homeAddress = editForm.dispatch.homeAddress.trim() || null;
         payload.homeAddressDetail = editForm.dispatch.homeAddressDetail.trim() || null;
@@ -712,6 +755,17 @@ export function AdminTeamLeadersPage() {
       }
 
       if (editingUser.role === 'MARKETER') {
+        if (editForm.teamLeaderExtraWorkOn) {
+          const bonusParsed = parseAdditionalReceiptCompanySharePercent(editForm.teamLeaderExtraWorkSharePercent);
+          if (!bonusParsed.ok || bonusParsed.bps == null) {
+            alert('추가 시공 수당 비율을 0~100 숫자로 적어 주세요. (예: 5)');
+            setEditLoading(false);
+            return;
+          }
+          payload.marketerExtraWorkBonusBps = bonusParsed.bps;
+        } else {
+          payload.marketerExtraWorkBonusBps = null;
+        }
         payload.marketerAdminLevel = editForm.marketerAdminLevel;
       }
 
@@ -1776,6 +1830,35 @@ export function AdminTeamLeadersPage() {
                           0~100 숫자만 입력합니다. 소수 가능합니다.
                         </p>
                       </div>
+                      <div className="sm:col-span-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                        <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 rounded border-gray-300"
+                            checked={form.teamLeaderExtraWorkOn}
+                            onChange={(e) => setForm((p) => ({ ...p, teamLeaderExtraWorkOn: e.target.checked }))}
+                          />
+                          {form.teamLeaderGeneralSettlementMode === 'FIXED_PER_JOB_WON'
+                            ? '추가 시공은 비율로 더 지급'
+                            : '추가 시공은 다른 비율로'}
+                        </label>
+                        {form.teamLeaderExtraWorkOn ? (
+                          <div className="mt-2">
+                            <label className="block text-sm text-gray-600 mb-1">추가 시공 비율 (%)</label>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={form.teamLeaderExtraWorkSharePercent}
+                              onChange={(e) => setForm((p) => ({ ...p, teamLeaderExtraWorkSharePercent: e.target.value }))}
+                              className="w-full px-3 py-2 border border-gray-300 rounded text-sm tabular-nums"
+                              placeholder="예: 30"
+                            />
+                          </div>
+                        ) : null}
+                        <p className="mt-1.5 text-fluid-2xs text-gray-500">
+                          발주서를 발급할 때 넣은 추가 시공 합계에만 이 비율을 씁니다. 체크를 끄면 지금까지와 같이 계산합니다.
+                        </p>
+                      </div>
                     </div>
                   </div>
                 ) : null}
@@ -2111,6 +2194,35 @@ export function AdminTeamLeadersPage() {
                         0~100 숫자만 입력합니다. 소수 가능합니다.
                       </p>
                     </div>
+                    <div className="sm:col-span-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                      <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 rounded border-gray-300"
+                          checked={editForm.teamLeaderExtraWorkOn}
+                          onChange={(e) => setEditForm((p) => ({ ...p, teamLeaderExtraWorkOn: e.target.checked }))}
+                        />
+                        {editForm.teamLeaderGeneralSettlementMode === 'FIXED_PER_JOB_WON'
+                          ? '추가 시공은 비율로 더 지급'
+                          : '추가 시공은 다른 비율로'}
+                      </label>
+                      {editForm.teamLeaderExtraWorkOn ? (
+                        <div className="mt-2">
+                          <label className="block text-sm text-gray-600 mb-1">추가 시공 비율 (%)</label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editForm.teamLeaderExtraWorkSharePercent}
+                            onChange={(e) => setEditForm((p) => ({ ...p, teamLeaderExtraWorkSharePercent: e.target.value }))}
+                            className="w-full px-3 py-2 border border-gray-300 rounded text-sm tabular-nums"
+                            placeholder="예: 30"
+                          />
+                        </div>
+                      ) : null}
+                      <p className="mt-1.5 text-fluid-2xs text-gray-500">
+                        발주서를 발급할 때 넣은 추가 시공 합계에만 이 비율을 씁니다. 체크를 끄면 지금까지와 같이 계산합니다.
+                      </p>
+                    </div>
                   </div>
                 )}
                 {editingUser.role === 'TEAM_LEADER' && (
@@ -2160,6 +2272,35 @@ export function AdminTeamLeadersPage() {
                     </div>
                   </details>
                 )}
+                {editingUser.role === 'MARKETER' ? (
+                  <div className="sm:col-span-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+                    <label className="flex items-center gap-2 text-sm font-medium text-gray-800">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-gray-300"
+                        checked={editForm.teamLeaderExtraWorkOn}
+                        onChange={(e) => setEditForm((p) => ({ ...p, teamLeaderExtraWorkOn: e.target.checked }))}
+                      />
+                      추가 시공 수당 지급
+                    </label>
+                    {editForm.teamLeaderExtraWorkOn ? (
+                      <div className="mt-2">
+                        <label className="block text-sm text-gray-600 mb-1">추가 시공 수당 비율 (%)</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={editForm.teamLeaderExtraWorkSharePercent}
+                          onChange={(e) => setEditForm((p) => ({ ...p, teamLeaderExtraWorkSharePercent: e.target.value }))}
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm tabular-nums"
+                          placeholder="예: 5"
+                        />
+                      </div>
+                    ) : null}
+                    <p className="mt-1.5 text-fluid-2xs text-gray-500">
+                      지금은 설정만 저장합니다. 급여 계산에는 아직 반영되지 않습니다.
+                    </p>
+                  </div>
+                ) : null}
                 {(editingUser.role === 'MARKETER' || editingUser.role === 'OFFICE_STAFF') && (
                   <div className="rounded-lg border border-gray-100 bg-gray-50 p-3 space-y-3">
                     {editingUser.role === 'MARKETER' ? (
