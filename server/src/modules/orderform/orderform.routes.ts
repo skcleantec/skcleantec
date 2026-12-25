@@ -212,6 +212,8 @@ import {
   shouldCollectOrderFormCleaningKind,
 } from '../../lib/orderFormCleaningKind.js';
 import {
+  ORDER_FORM_EXTRA_WORK_NAME_MAX,
+  ORDER_FORM_EXTRA_WORK_SUGGESTED_NAMES,
   normalizeOrderFormExtraWorks,
   resolveOrderFormIssueMoney,
   type ResolvedOrderFormIssueMoney,
@@ -581,6 +583,73 @@ router.get('/professional-options', async (req, res) => {
     res.status(500).json({ error: '전문 시공 옵션을 불러올 수 없습니다.' });
   }
 });
+
+/**
+ * 추가 시공 「눌러서 넣기」 이름 목록 — 설정 없이, 전에 적은 이름과 전문 시공 옵션 이름을 모아 준다.
+ * 금액은 저장해 두는 값이 아니라 그 이름으로 마지막에 적은 금액(참고용)이다.
+ */
+router.get(
+  '/extra-work-names',
+  authMiddleware,
+  requireStaffPermission('inquiry.view', 'inquiry.edit.basic', 'inquiry.edit.marketer', 'orderform.issue'),
+  async (req, res) => {
+    try {
+      const user = (req as unknown as { user: AuthPayload }).user;
+      const tenantId = await requireTenantIdFromAuth(res, user);
+      if (!tenantId) return;
+      const [forms, options, priceItems] = await Promise.all([
+        prisma.orderForm.findMany({
+          where: { tenantId, extraWorks: { not: Prisma.DbNull } },
+          orderBy: { createdAt: 'desc' },
+          take: 300,
+          select: { extraWorks: true },
+        }),
+        prisma.professionalSpecialtyOption.findMany({
+          where: { tenantId, isActive: true, isGroup: false },
+          orderBy: profOptionOrderBy,
+          select: { label: true, priceAmount: true },
+        }),
+        prisma.telecrmPriceItem.findMany({
+          where: { tenantId, isActive: true, category: { isActive: true, OR: [{ ownerUserId: null }, { ownerUserId: user.userId }] } },
+          orderBy: [{ sortOrder: 'asc' }],
+          take: 200,
+          select: { name: true },
+        }),
+      ]);
+      const out: Array<{ name: string; lastAmountWon: number | null; kind: 'used' | 'option' }> = [];
+      const seen = new Set<string>();
+      const push = (rawName: string, lastAmountWon: number | null, kind: 'used' | 'option') => {
+        const name = rawName.trim().slice(0, ORDER_FORM_EXTRA_WORK_NAME_MAX);
+        const key = name.replace(/\s+/g, '').toLowerCase();
+        if (!name || seen.has(key) || out.length >= 60) return;
+        seen.add(key);
+        out.push({ name, lastAmountWon, kind });
+      };
+      // 많이 쓴 이름이 앞에 오도록 — 횟수 순, 같으면 최근 순
+      const counts = new Map<string, { name: string; count: number; lastAmountWon: number; firstSeen: number }>();
+      let seq = 0;
+      for (const form of forms) {
+        for (const line of publicExtraWorkLines(form.extraWorks) ?? []) {
+          const key = line.name.replace(/\s+/g, '').toLowerCase();
+          const hit = counts.get(key);
+          if (hit) hit.count += 1;
+          else counts.set(key, { name: line.name, count: 1, lastAmountWon: line.amountWon, firstSeen: seq++ });
+        }
+      }
+      for (const row of [...counts.values()].sort((a, b) => b.count - a.count || a.firstSeen - b.firstSeen)) {
+        push(row.name, row.lastAmountWon, 'used');
+      }
+      for (const name of ORDER_FORM_EXTRA_WORK_SUGGESTED_NAMES) push(name, null, 'used');
+      for (const item of priceItems) push(item.name, null, 'used');
+      // 「담당 마케터에게 별도 문의」처럼 시공 이름이 아닌 안내 문구는 뺀다
+      for (const opt of options) if (!/문의|상담/.test(opt.label)) push(opt.label, null, 'option');
+      res.json({ items: out });
+    } catch (err) {
+      console.error('extra-work-names error:', err);
+      res.status(500).json({ error: '추가 시공 이름 목록을 불러올 수 없습니다.' });
+    }
+  },
+);
 
 /** 관리자/마케터: 전문 시공 옵션 전체 (비활성 포함) — 접수 수정·발주에도 필요 */
 router.get(

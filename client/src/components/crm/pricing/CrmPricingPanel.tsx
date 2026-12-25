@@ -1,6 +1,8 @@
 import { CrmAreaCalcButton } from '../CrmAreaCalcButton';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getToken } from '../../../stores/auth';
+import { getExtraWorkNameSuggestions, type ExtraWorkNameSuggestion } from '../../../api/orderform';
+import { ORDER_FORM_EXTRA_WORK_NAME_MAX } from '@shared/orderFormExtraWorks';
 import {
   fetchTelecrmOrderOptions,
   fetchTelecrmPricingCatalog,
@@ -246,6 +248,34 @@ export function CrmPricingPanel({
   }, [pricingResetKey]);
 
   const setQuoteLines = onQuoteLinesChange;
+  // 추가 시공 직접 적기 · 눌러서 넣기
+  const [customName, setCustomName] = useState('');
+  const [customAmount, setCustomAmount] = useState('');
+  const [extraWorkNames, setExtraWorkNames] = useState<ExtraWorkNameSuggestion[]>([]);
+  const [showAllExtraNames, setShowAllExtraNames] = useState(false);
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    void getExtraWorkNameSuggestions(token).then((items) => {
+      if (alive) setExtraWorkNames(items);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+  /** 이름과 금액(비워도 됨 — 아래 줄에서 적는다)으로 견적 줄을 만든다 */
+  const addCustomQuoteLine = (rawName: string, rawAmount: string) => {
+    const label = rawName.trim().slice(0, ORDER_FORM_EXTRA_WORK_NAME_MAX);
+    if (!label) return;
+    const parsed = Number.parseInt(rawAmount.replace(/,/g, ''), 10);
+    const amountWon = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    setQuoteLines([
+      ...quoteLines,
+      { key: `custom:${Date.now()}:${quoteLines.length}`, label, source: 'telecrm', catalogAmountWon: amountWon, amountWon },
+    ]);
+    setCustomName('');
+    setCustomAmount('');
+  };
 
   const loadCatalog = useCallback(async () => {
     if (!token) return;
@@ -685,6 +715,69 @@ export function CrmPricingPanel({
           {pyeongNote}
           {minimumApplied ? (
             <p className="text-fluid-2xs text-amber-800/80">최소 금액 적용됨</p>
+          ) : null}
+        </div>
+
+        {/* 추가 시공 — 설정 없이 이름을 적거나 눌러서 넣는다. 발주서 발급의 추가 시공 줄과 같은 이름 목록을 쓴다 */}
+        <div className="shrink-0 space-y-1.5 border-b border-slate-100 bg-violet-50/40 px-2 py-1.5">
+          <form
+            className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-center gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addCustomQuoteLine(customName, customAmount);
+            }}
+          >
+            <input
+              type="text"
+              aria-label="추가 시공 이름"
+              value={customName}
+              maxLength={ORDER_FORM_EXTRA_WORK_NAME_MAX}
+              onChange={(e) => setCustomName(e.target.value)}
+              placeholder="추가 시공 이름 적기"
+              className="h-7 min-w-0 rounded border border-slate-300 bg-white px-1.5 text-fluid-2xs text-slate-900"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="추가 시공 금액"
+              value={customAmount}
+              onChange={(e) => setCustomAmount(e.target.value.replace(/[^\d,]/g, ''))}
+              placeholder="금액"
+              className="h-7 min-w-0 rounded border border-slate-300 bg-white px-1.5 text-right text-fluid-2xs tabular-nums text-slate-900"
+            />
+            <button
+              type="submit"
+              disabled={!customName.trim()}
+              className="h-7 rounded bg-violet-700 px-2 text-fluid-2xs font-semibold text-white hover:bg-violet-800 disabled:bg-slate-300"
+            >
+              넣기
+            </button>
+          </form>
+          {extraWorkNames.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-fluid-2xs text-slate-500">눌러서 넣기</span>
+              {(showAllExtraNames ? extraWorkNames : extraWorkNames.slice(0, 6)).map((item) => (
+                <button
+                  key={`${item.kind}:${item.name}`}
+                  type="button"
+                  onClick={() =>
+                    addCustomQuoteLine(item.name, item.lastAmountWon != null && item.lastAmountWon > 0 ? String(item.lastAmountWon) : '')
+                  }
+                  className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-fluid-2xs text-slate-700 hover:bg-slate-50"
+                >
+                  {item.name}
+                </button>
+              ))}
+              {extraWorkNames.length > 6 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllExtraNames((v) => !v)}
+                  className="rounded-full border border-violet-200 bg-white px-2 py-0.5 text-fluid-2xs font-medium text-violet-700 hover:bg-violet-50"
+                >
+                  {showAllExtraNames ? '접기' : '더 보기'}
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
 

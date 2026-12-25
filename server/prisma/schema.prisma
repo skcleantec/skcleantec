@@ -2183,6 +2183,10 @@ model User {
   teamLeaderGeneralSettlementValue Int? @map("team_leader_general_settlement_value")
   /// 팀장만 사용 — 추가결재 정산 시 회사 몫 만분율(0~10000). null이면 UI에서 기본 50% 적용
   teamLeaderAdditionalReceiptCompanyShareBps Int? @map("team_leader_additional_receipt_company_share_bps")
+  /// 발급 때 넣은 추가 시공 합계에 따로 적용하는 팀장 비율(만분율). null이면 따로 계산하지 않고 지금까지와 같이 계산한다.
+  teamLeaderExtraWorkShareBps Int? @map("team_leader_extra_work_share_bps")
+  /// 마케터 추가 시공 수당 비율(만분율). null이면 지급하지 않음. 지금은 설정만 저장한다.
+  marketerExtraWorkBonusBps Int? @map("marketer_extra_work_bonus_bps")
   /// 팀장 가계부 — true면 예약금을 팀장 수입(가계부)에 포함. false(기본)면 회사 수입으로 제외
   teamLeaderHouseholdDepositAsTeamIncome Boolean @default(false) @map("team_leader_household_deposit_as_team_income")
   createdAt    DateTime @default(now()) @map("created_at")

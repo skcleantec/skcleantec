@@ -105,3 +105,38 @@ export function crmQuoteProfessionalOptionIdsFromLines(
   }
   return out;
 }
+
+/**
+ * CRM 견적 → 발주서 발급 금액 칸.
+ * 기본 견적은 「입주청소 금액」, 금액이 있는 항목은 추가 시공 줄(이름·금액)로 나눈다.
+ * 나눈 합이 견적 합계와 다르거나 줄이 너무 많으면 null — 그때는 합계만 총 금액으로 넘긴다.
+ */
+export function crmQuoteIssueSplit(
+  payload: TelecrmConsultationQuotePayload,
+  maxLines: number,
+  nameMax: number,
+): { baseAmountWon: number; extraWorks: Array<{ name: string; amountWon: number }> } | null {
+  const total = payload.grandTotalWon;
+  if (total == null) return null;
+  const priced = payload.lines.filter((line) => line.amountWon != null && line.amountWon > 0);
+  // 평수 없이 받은 AI 견적은 항목 줄로 들어와 있다 — 그 줄이 기본 청소 금액이다
+  const aiLines = priced.filter((line) => line.label.trim().startsWith('AI 견적'));
+  if (aiLines.length > 1 || (aiLines.length === 1 && payload.baseEstimateWon != null)) return null;
+  // 복층 가산은 추가 시공이 아니라 기본 청소 금액의 일부다
+  const loftWon = priced
+    .filter((line) => line.label.trim() === '복층')
+    .reduce((sum, line) => sum + (line.amountWon as number), 0);
+  const baseRaw = payload.baseEstimateWon ?? (aiLines[0]?.amountWon as number | undefined) ?? null;
+  if (baseRaw == null || !(baseRaw > 0)) return null;
+  const base = baseRaw + loftWon;
+  const extraWorks = priced
+    .filter((line) => !aiLines.includes(line) && line.label.trim() !== '복층')
+    .map((line) => ({
+      name: [line.label, line.sublabel].map((t) => (t ?? '').trim()).filter(Boolean).join(' ').slice(0, nameMax),
+      amountWon: line.amountWon as number,
+    }))
+    .filter((line) => line.name.length > 0);
+  if (extraWorks.length === 0 || extraWorks.length > maxLines) return null;
+  if (base + extraWorks.reduce((sum, line) => sum + line.amountWon, 0) !== total) return null;
+  return { baseAmountWon: base, extraWorks };
+}

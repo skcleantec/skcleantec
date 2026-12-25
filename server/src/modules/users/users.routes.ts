@@ -94,6 +94,8 @@ const assignableUserSelect = {
   teamLeaderGeneralSettlementMode: true,
   teamLeaderGeneralSettlementValue: true,
   teamLeaderAdditionalReceiptCompanyShareBps: true,
+  teamLeaderExtraWorkShareBps: true,
+  marketerExtraWorkBonusBps: true,
   staffIdCardUrl: true,
   externalCompany: { select: { id: true, name: true } },
 } as const;
@@ -111,6 +113,8 @@ function mapAssignableUserRow(
     teamLeaderGeneralSettlementMode: TeamLeaderGeneralSettlementMode | null;
     teamLeaderGeneralSettlementValue: number | null;
     teamLeaderAdditionalReceiptCompanyShareBps: number | null;
+    teamLeaderExtraWorkShareBps: number | null;
+    marketerExtraWorkBonusBps: number | null;
     staffIdCardUrl: string | null;
     externalCompany: { id: string; name: string } | null;
     hireDate: Date | null;
@@ -135,6 +139,8 @@ function mapAssignableUserRow(
     teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
     teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
+    marketerExtraWorkBonusBps: u.marketerExtraWorkBonusBps ?? null,
     staffIdCardUrl: u.staffIdCardUrl ?? null,
     operatingCompanies,
     serviceZones,
@@ -281,6 +287,8 @@ router.get('/', staffMarketerRoleOnly, async (req, res) => {
       teamLeaderGeneralSettlementMode: true,
       teamLeaderGeneralSettlementValue: true,
       teamLeaderAdditionalReceiptCompanyShareBps: true,
+      teamLeaderExtraWorkShareBps: true,
+      marketerExtraWorkBonusBps: true,
       staffIdCardUrl: true,
       homeAddress: true,
       homeAddressDetail: true,
@@ -327,6 +335,8 @@ router.get('/', staffMarketerRoleOnly, async (req, res) => {
         teamLeaderGeneralSettlementMode: true,
         teamLeaderGeneralSettlementValue: true,
         teamLeaderAdditionalReceiptCompanyShareBps: true,
+        teamLeaderExtraWorkShareBps: true,
+        marketerExtraWorkBonusBps: true,
         staffIdCardUrl: true,
         homeAddress: true,
         homeAddressDetail: true,
@@ -379,6 +389,8 @@ router.get('/', staffMarketerRoleOnly, async (req, res) => {
       teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
       teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
       teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+      teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
+      marketerExtraWorkBonusBps: u.marketerExtraWorkBonusBps ?? null,
       staffIdCardUrl: u.staffIdCardUrl ?? null,
       homeAddress: u.homeAddress ?? null,
       homeAddressDetail: u.homeAddressDetail ?? null,
@@ -464,6 +476,8 @@ router.post('/', requireStaffPermission('admin.users'), async (req, res) => {
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementMode | null | string;
     teamLeaderGeneralSettlementValue?: unknown;
     teamLeaderAdditionalReceiptCompanyShareBps?: unknown;
+    teamLeaderExtraWorkShareBps?: unknown;
+    marketerExtraWorkBonusBps?: unknown;
     operatingCompanyIds?: unknown;
     primaryOperatingCompanyId?: unknown;
     serviceZoneIds?: unknown;
@@ -559,6 +573,7 @@ router.post('/', requireStaffPermission('admin.users'), async (req, res) => {
   let teamLeaderGeneralSettlementMode: TeamLeaderGeneralSettlementMode | null | undefined;
   let teamLeaderGeneralSettlementValue: number | null | undefined;
   let teamLeaderAdditionalReceiptCompanyShareBps: number | null | undefined;
+  let teamLeaderExtraWorkShareBps: number | null | undefined;
 
   const TL_GEN_MODES_POST = new Set<string>(['FIXED_PER_JOB_WON', 'PERCENT_OF_GENERAL_SERVICE_BPS']);
 
@@ -601,6 +616,19 @@ router.post('/', requireStaffPermission('admin.users'), async (req, res) => {
           return;
         }
         teamLeaderAdditionalReceiptCompanyShareBps = n;
+      }
+    }
+    if (body.teamLeaderExtraWorkShareBps !== undefined) {
+      const v = body.teamLeaderExtraWorkShareBps;
+      if (v === null || v === '') {
+        teamLeaderExtraWorkShareBps = null;
+      } else {
+        const n = typeof v === 'number' ? Math.trunc(v) : parseInt(String(v).trim(), 10);
+        if (!Number.isFinite(n) || n < 0 || n > 10000) {
+          res.status(400).json({ error: '추가 시공 비율은 0~100% 사이여야 합니다.' });
+          return;
+        }
+        teamLeaderExtraWorkShareBps = n;
       }
     }
   }
@@ -703,6 +731,9 @@ router.post('/', requireStaffPermission('admin.users'), async (req, res) => {
         ...(userRole === 'TEAM_LEADER' && teamLeaderAdditionalReceiptCompanyShareBps !== undefined
           ? { teamLeaderAdditionalReceiptCompanyShareBps }
           : {}),
+        ...(userRole === 'TEAM_LEADER' && teamLeaderExtraWorkShareBps !== undefined
+          ? { teamLeaderExtraWorkShareBps }
+          : {}),
         ...(isProfileOnboardingRole(userRole)
           ? { profileCompletedAt: null }
           : { profileCompletedAt: new Date() }),
@@ -721,6 +752,8 @@ router.post('/', requireStaffPermission('admin.users'), async (req, res) => {
         teamLeaderGeneralSettlementMode: true,
         teamLeaderGeneralSettlementValue: true,
         teamLeaderAdditionalReceiptCompanyShareBps: true,
+        teamLeaderExtraWorkShareBps: true,
+        marketerExtraWorkBonusBps: true,
         staffIdCardUrl: true,
       },
     });
@@ -754,6 +787,10 @@ router.post('/', requireStaffPermission('admin.users'), async (req, res) => {
     teamLeaderGeneralSettlementValue: user.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps:
       user.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps:
+      user.teamLeaderExtraWorkShareBps ?? null,
+    marketerExtraWorkBonusBps:
+      user.marketerExtraWorkBonusBps ?? null,
     staffIdCardUrl: user.staffIdCardUrl ?? null,
     ...serializeUserDates(user),
   });
@@ -883,6 +920,8 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementMode | null | string;
     teamLeaderGeneralSettlementValue?: number | null | string;
     teamLeaderAdditionalReceiptCompanyShareBps?: number | string | null;
+    teamLeaderExtraWorkShareBps?: number | string | null;
+    marketerExtraWorkBonusBps?: number | string | null;
     operatingCompanyIds?: unknown;
     primaryOperatingCompanyId?: unknown;
     serviceZoneIds?: unknown;
@@ -973,6 +1012,8 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementMode | null;
     teamLeaderGeneralSettlementValue?: number | null;
     teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+    teamLeaderExtraWorkShareBps?: number | null;
+    marketerExtraWorkBonusBps?: number | null;
     homeAddress?: string | null;
     homeAddressDetail?: string | null;
     homeGeoLat?: number | null;
@@ -1205,6 +1246,44 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
     }
   }
 
+  // 마케터 추가 시공 수당 비율 — 설정만 저장한다(체크 끔 = null)
+  if (body.marketerExtraWorkBonusBps !== undefined) {
+    if (existing.role !== 'MARKETER') {
+      res.status(400).json({ error: '추가 시공 수당 비율은 마케터 계정만 변경할 수 있습니다.' });
+      return;
+    }
+    const v = body.marketerExtraWorkBonusBps;
+    if (v === null || v === '') {
+      data.marketerExtraWorkBonusBps = null;
+    } else {
+      const n = typeof v === 'number' ? Math.trunc(v) : parseInt(String(v).trim(), 10);
+      if (!Number.isFinite(n) || n < 0 || n > 10000) {
+        res.status(400).json({ error: '추가 시공 수당 비율은 0~100% 사이여야 합니다.' });
+        return;
+      }
+      data.marketerExtraWorkBonusBps = n;
+    }
+  }
+
+  // 추가 시공 비율 — null 이면 따로 계산하지 않음(체크 끔)
+  if (body.teamLeaderExtraWorkShareBps !== undefined) {
+    if (existing.role !== 'TEAM_LEADER') {
+      res.status(400).json({ error: '추가 시공 비율은 팀장 계정만 변경할 수 있습니다.' });
+      return;
+    }
+    const v = body.teamLeaderExtraWorkShareBps;
+    if (v === null || v === '') {
+      data.teamLeaderExtraWorkShareBps = null;
+    } else {
+      const n = typeof v === 'number' ? Math.trunc(v) : parseInt(String(v).trim(), 10);
+      if (!Number.isFinite(n) || n < 0 || n > 10000) {
+        res.status(400).json({ error: '추가 시공 비율은 0~100% 사이여야 합니다.' });
+        return;
+      }
+      data.teamLeaderExtraWorkShareBps = n;
+    }
+  }
+
   if (membershipInput && !userRoleSupportsOperatingMembership(existing.role)) {
     res.status(400).json({ error: '팀장·마케터만 영업 업체 소속을 설정할 수 있습니다.' });
     return;
@@ -1226,6 +1305,8 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
     teamLeaderGeneralSettlementMode: true,
     teamLeaderGeneralSettlementValue: true,
     teamLeaderAdditionalReceiptCompanyShareBps: true,
+    teamLeaderExtraWorkShareBps: true,
+    marketerExtraWorkBonusBps: true,
     staffIdCardUrl: true,
   } as const;
 
@@ -1287,6 +1368,8 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
       teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
       teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
       teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+      teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
+      marketerExtraWorkBonusBps: u.marketerExtraWorkBonusBps ?? null,
       staffIdCardUrl: u.staffIdCardUrl ?? null,
       ...serializeUserDates(u),
     });
@@ -1341,6 +1424,10 @@ router.patch('/:id', requireStaffPermission('admin.users'), async (req, res) => 
     teamLeaderGeneralSettlementValue: updated.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps:
       updated.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps:
+      updated.teamLeaderExtraWorkShareBps ?? null,
+    marketerExtraWorkBonusBps:
+      updated.marketerExtraWorkBonusBps ?? null,
     staffIdCardUrl: updated.staffIdCardUrl ?? null,
     operatingCompanies: ocMap?.get(updated.id),
     serviceZones: szMap?.get(updated.id),

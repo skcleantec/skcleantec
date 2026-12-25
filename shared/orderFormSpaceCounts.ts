@@ -1,8 +1,8 @@
-/** 고객 발주서 — 방·베란다·화장실·주방 개수 (표준 systemField) */
+/** 고객 발주서 — 방·화장실·베란다·주방 개수 (표준 systemField) */
 export const ORDER_FORM_SPACE_COUNT_FIELDS = [
   { key: 'roomCount', label: '방' },
-  { key: 'balconyCount', label: '베란다' },
   { key: 'bathroomCount', label: '화장실' },
+  { key: 'balconyCount', label: '베란다' },
   { key: 'kitchenCount', label: '주방' },
 ] as const;
 
@@ -36,7 +36,7 @@ export function parseOrderFormSpaceCount(raw: unknown): number | null {
   return n;
 }
 
-/** 입력 내용 — 방·발코니·화장실·주방을 한 줄로 */
+/** 입력 내용 — 방·화장실·발코니·주방을 한 줄로 */
 export function formatOrderFormSpaceCountsLine(counts: {
   roomCount?: number | string | null;
   balconyCount?: number | string | null;
@@ -45,7 +45,7 @@ export function formatOrderFormSpaceCountsLine(counts: {
 }): string {
   const n = (value: number | string | null | undefined) =>
     value == null || value === '' ? '—' : String(value);
-  return `방 ${n(counts.roomCount)} · 발코니 ${n(counts.balconyCount)} · 화장실 ${n(counts.bathroomCount)} · 주방 ${n(counts.kitchenCount)}`;
+  return `방 ${n(counts.roomCount)} · 화장실 ${n(counts.bathroomCount)} · 발코니 ${n(counts.balconyCount)} · 주방 ${n(counts.kitchenCount)}`;
 }
 
 /** 필드별 오류 — 방·화장실 필수, 베란다·주방은 비어 있으면 0으로 간주 */

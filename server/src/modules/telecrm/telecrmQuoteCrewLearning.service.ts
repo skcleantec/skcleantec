@@ -126,6 +126,8 @@ type LearningInquiryRow = {
   bathroomCount: number | null;
   balconyCount: number | null;
   serviceTotalAmount: number | null;
+  extraWorks: unknown;
+  baseAmount: number | null;
   crewMemberCount: number | null;
   updatedAt: Date;
   assignments: { id: string }[];
@@ -145,10 +147,26 @@ const LEARNING_INQUIRY_SELECT = {
   bathroomCount: true,
   balconyCount: true,
   serviceTotalAmount: true,
+  extraWorks: true,
+  baseAmount: true,
   crewMemberCount: true,
   updatedAt: true,
   assignments: { select: { id: true } },
 } as const;
+
+/**
+ * AI 견적이 배우는 금액 — 추가 시공이 있는 접수는 기본 청소 금액만 배운다.
+ * (총액으로 배우면 「24평 = 입주청소 + 곰팡이 + 새집증후군」 값이 평수 시세로 섞인다)
+ */
+export function learningAmountOfInquiry(row: {
+  serviceTotalAmount: number | null;
+  extraWorks: unknown;
+  baseAmount: number | null;
+}): number | null {
+  const hasExtraWorks = Array.isArray(row.extraWorks) && row.extraWorks.length > 0;
+  if (hasExtraWorks && row.baseAmount != null && row.baseAmount > 0) return row.baseAmount;
+  return row.serviceTotalAmount;
+}
 
 async function syncLearningSnapshotForRow(
   db: Prisma.TransactionClient | typeof prisma,
@@ -176,7 +194,7 @@ async function syncLearningSnapshotForRow(
     roomCount: inquiry.roomCount,
     bathroomCount: inquiry.bathroomCount,
     balconyCount: inquiry.balconyCount,
-    serviceTotalAmount: inquiry.serviceTotalAmount,
+    serviceTotalAmount: learningAmountOfInquiry(inquiry),
     teamLeaderCount: inquiry.assignments.length,
     crewMemberCount: inquiry.crewMemberCount,
     featureKey: featureKey.slice(0, 128),

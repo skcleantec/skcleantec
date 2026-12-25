@@ -1,4 +1,6 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { getToken } from '../../../stores/auth';
+import { getExtraWorkNameSuggestions, type ExtraWorkNameSuggestion } from '../../../api/orderform';
 import type { ScheduleItem } from '../../../api/schedule';
 import { formatAssignableUserLabel, type UserItem } from '../../../api/users';
 import { HelpTooltip } from '../../ui/HelpTooltip';
@@ -18,6 +20,133 @@ import {
   inqEditPartnerExternalRow,
 } from './inquiryEditFormClasses';
 import type { InquiryEditFormFields } from './inquiryEditTypes';
+import { cleaningKindOption } from '@shared/orderFormCleaningKind';
+import {
+  ExtraWorkRowsEditor,
+  OrderFormAmountTable,
+  issueExtraWorkLines,
+  type IssueExtraWorkRow,
+} from '../../orderform/OrderFormExtraWorks';
+
+/** 금액 칸 글자 → 원. 비었거나 숫자가 아니면 null */
+function wonOf(text: string): number | null {
+  const n = Number.parseInt(text.replace(/,/g, '').trim(), 10);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** 접수 수정 — 금액 구분 표와 「추가 시공 고치기」 */
+function InquiryEditExtraWorksBox({
+  item,
+  editForm,
+  setEditForm,
+}: {
+  item: ScheduleItem;
+  editForm: InquiryEditFormFields;
+  setEditForm: Dispatch<SetStateAction<InquiryEditFormFields>>;
+}) {
+  const of = item.orderForm!;
+  const [names, setNames] = useState<ExtraWorkNameSuggestion[]>([]);
+  const editing = editForm.extraWorkRows != null;
+  useEffect(() => {
+    if (!editing || names.length > 0) return;
+    const token = getToken();
+    if (!token) return;
+    let alive = true;
+    void getExtraWorkNameSuggestions(token).then((items) => {
+      if (alive) setNames(items);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [editing, names.length]);
+
+  const baseLabel = cleaningKindOption(of.prefillAnswers?.cleaningKind)?.label ?? '기본 청소';
+  const savedLines = of.extraWorks ?? [];
+  const total = wonOf(editForm.amountTotal) ?? item.serviceTotalAmount ?? of.totalAmount;
+  const deposit = wonOf(editForm.amountDeposit) ?? item.serviceDepositAmount ?? of.depositAmount;
+  const balance = wonOf(editForm.amountBalance) ?? item.serviceBalanceAmount ?? of.balanceAmount;
+
+  /** 줄·기본 금액이 바뀌면 총금액과 잔금을 다시 계산해 위 칸에 넣는다 */
+  const applyRows = (rows: IssueExtraWorkRow[], baseText: string) => {
+    const base = wonOf(baseText) ?? 0;
+    const nextTotal = base + issueExtraWorkLines(rows).reduce((sum, line) => sum + line.amountWon, 0);
+    setEditForm((p) => ({
+      ...p,
+      extraWorkRows: rows,
+      extraBaseAmount: baseText,
+      amountTotal: String(nextTotal),
+      amountBalance: String(Math.max(0, nextTotal - (wonOf(p.amountDeposit) ?? 0))),
+    }));
+  };
+  const startEdit = () => {
+    const base = savedLines.length > 0 ? (of.baseAmount ?? 0) : total;
+    applyRows(
+      savedLines.length > 0 ? savedLines.map((line) => ({ name: line.name, amount: String(line.amountWon) })) : [{ name: '', amount: '' }],
+      String(base ?? 0),
+    );
+  };
+
+  if (!editing && savedLines.length === 0) {
+    return (
+      <button
+        type="button"
+        onClick={startEdit}
+        className="self-start rounded text-fluid-xs font-semibold text-violet-700 hover:text-violet-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+      >
+        + 추가 시공 넣기
+      </button>
+    );
+  }
+
+  const rows = editForm.extraWorkRows ?? [];
+  return (
+    <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/50 px-3 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-fluid-2xs font-bold text-violet-800">금액 구분 — 발급 때 넣은 추가 시공 포함</p>
+        {editing ? null : (
+          <button
+            type="button"
+            onClick={startEdit}
+            className="rounded-full border border-violet-300 bg-white px-2.5 py-1 text-fluid-2xs font-semibold text-violet-700 hover:bg-violet-50"
+          >
+            추가 시공 고치기
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="space-y-2">
+          <label className="block">
+            <span className={inqEditLabel}>{baseLabel} 금액 (원)</span>
+            <input
+              value={editForm.extraBaseAmount ?? ''}
+              onChange={(e) => applyRows(rows, e.target.value.replace(/[^\d,]/g, ''))}
+              className={`${inqEditInput} text-right tabular-nums`}
+              inputMode="numeric"
+            />
+          </label>
+          <ExtraWorkRowsEditor
+            rows={rows}
+            onRowsChange={(next) => applyRows(next, editForm.extraBaseAmount ?? '')}
+            suggestions={names}
+            inputCls={inqEditInput}
+            compact
+          />
+          <p className="text-fluid-2xs text-gray-600">
+            줄을 고치면 위 총액과 잔금이 자동으로 바뀝니다. 아래 「저장」을 눌러야 반영됩니다.
+          </p>
+        </div>
+      ) : null}
+      <OrderFormAmountTable
+        baseLabel={baseLabel}
+        baseAmountWon={editing ? (wonOf(editForm.extraBaseAmount ?? '') ?? 0) : (of.baseAmount ?? null)}
+        extraWorks={editing ? issueExtraWorkLines(rows) : savedLines}
+        totalAmountWon={total}
+        depositAmountWon={deposit}
+        balanceAmountWon={balance}
+      />
+    </div>
+  );
+}
 
 type TenantSharePartnership = {
   id: string;
@@ -142,6 +271,9 @@ export function InquiryEditSettlementSection({
             />
           </div>
         </div>
+        {item?.orderForm ? (
+          <InquiryEditExtraWorksBox item={item} editForm={editForm} setEditForm={setEditForm} />
+        ) : null}
         {hasExternalCo ? (
         <div className={inqEditPartnerExternalRow}>
           <div>

@@ -140,6 +140,8 @@ export interface OrderFormEditorContext {
     crmSeed?: CrmOrderIssueSeed;
   };
   inline?: boolean;
+  /** 발급 화면 — 발급 단추가 화면 밖에 있을 때 금액 요약과 발급 단추를 화면 아래(PC는 오른쪽 아래)에 띄운다 */
+  floatingIssueBar?: boolean;
 }
 
 export const PROPERTY_TYPE_OPTIONS = [

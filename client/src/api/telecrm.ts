@@ -126,6 +126,8 @@ export type TelecrmInquiryBriefDto = {
     balanceAmount: number;
     customerSpecialNotes: string | null;
     optionNote: string | null;
+    /** 발급 때 넣은 추가 시공 줄 */
+    extraWorks?: { name: string; amountWon: number }[];
     customAnswers: { key: string; label: string; value: string }[];
   } | null;
 };

@@ -24,11 +24,11 @@ describe('추가 시공 정리', () => {
     assert.equal(orderFormExtraWorksTotalMatches(150000, out.lines, 230000), true);
   });
 
-  it('이름이 너무 길거나 줄이 6개거나 금액이 정수가 아니면 거절한다', () => {
+  it('이름이 너무 길거나 줄이 11개거나 금액이 정수가 아니면 거절한다', () => {
     assert.equal(normalizeOrderFormExtraWorks([{ name: '가'.repeat(31), amountWon: 0 }]).ok, false);
     assert.equal(
       normalizeOrderFormExtraWorks(
-        Array.from({ length: 6 }, (_, i) => ({ name: `작업${i}`, amountWon: 1000 })),
+        Array.from({ length: 11 }, (_, i) => ({ name: `작업${i}`, amountWon: 1000 })),
       ).ok,
       false,
     );

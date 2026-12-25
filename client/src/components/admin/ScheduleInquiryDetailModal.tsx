@@ -351,6 +351,15 @@ function buildPatchFromEditForm(
         ? editForm.moveInDate.trim()
         : null,
     serviceTotalAmount: parseWon(editForm.amountTotal),
+    // 「추가 시공 고치기」를 열었을 때만 줄을 보낸다 — 이름이 있는 줄만
+    ...(editForm.extraWorkRows
+      ? {
+          extraWorks: editForm.extraWorkRows
+            .map((row) => ({ name: row.name.trim(), amountWon: parseWon(row.amount) ?? 0 }))
+            .filter((row) => row.name.length > 0),
+          baseAmount: parseWon(editForm.extraBaseAmount ?? '') ?? 0,
+        }
+      : {}),
     serviceDepositAmount: parseWon(editForm.amountDeposit),
     serviceBalanceAmount: parseWon(editForm.amountBalance),
     scheduleMemo: editForm.scheduleMemo.trim() || null,

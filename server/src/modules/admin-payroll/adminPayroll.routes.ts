@@ -557,6 +557,7 @@ async function loadTeamLeaderPayrollSubject(
   teamLeaderGeneralSettlementMode: TeamLeaderGeneralSettlementMode | null;
   teamLeaderGeneralSettlementValue: number | null;
   teamLeaderAdditionalReceiptCompanyShareBps: number | null;
+  teamLeaderExtraWorkShareBps: number | null;
 } | null> {
   const range = kstMonthRangeYm(monthKey);
   if (!range) return null;
@@ -571,6 +572,8 @@ async function loadTeamLeaderPayrollSubject(
       teamLeaderGeneralSettlementMode: true,
       teamLeaderGeneralSettlementValue: true,
       teamLeaderAdditionalReceiptCompanyShareBps: true,
+      teamLeaderExtraWorkShareBps: true,
+          marketerExtraWorkBonusBps: true,
       hireDate: true,
       resignationDate: true,
     },
@@ -586,6 +589,7 @@ async function loadTeamLeaderPayrollSubject(
     teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
     teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
   };
 }
 
@@ -693,12 +697,16 @@ router.get('/sheet', async (req, res) => {
     teamLeaderGeneralSettlementMode?: TeamLeaderGeneralSettlementMode | null;
     teamLeaderGeneralSettlementValue?: number | null;
     teamLeaderAdditionalReceiptCompanyShareBps?: number | null;
+    teamLeaderExtraWorkShareBps?: number | null;
     /** 팀장: 귀속 월 예약일 기준 배정 접수 수·매출·예상 정산·미정산 */
     leaderMonthAssignedJobCount?: number;
     leaderMonthGeneralSalesSum?: number;
     leaderMonthAdditionalSalesSum?: number;
     leaderMonthSettlementDueGeneral?: number | null;
     leaderMonthSettlementDueAdditional?: number;
+    /** 추가 시공 비율로 따로 계산한 몫(일반 예상 안에 포함) */
+    leaderMonthSettlementDueExtraWork?: number;
+    leaderMonthExtraWorkSalesSum?: number;
     leaderMonthSettlementDueTotal?: number | null;
     leaderMonthUnsettledGeneral?: number | null;
     leaderMonthUnsettledAdditional?: number;
@@ -767,6 +775,8 @@ router.get('/sheet', async (req, res) => {
           teamLeaderGeneralSettlementMode: true,
           teamLeaderGeneralSettlementValue: true,
           teamLeaderAdditionalReceiptCompanyShareBps: true,
+          teamLeaderExtraWorkShareBps: true,
+          marketerExtraWorkBonusBps: true,
         },
         orderBy: [{ role: 'asc' }, { name: 'asc' }],
       })
@@ -812,6 +822,7 @@ router.get('/sheet', async (req, res) => {
     teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
     teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
     teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+    teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
   }));
 
   const leaderMonthAccrualById =
@@ -832,6 +843,7 @@ router.get('/sheet', async (req, res) => {
             teamLeaderGeneralSettlementMode: u.teamLeaderGeneralSettlementMode ?? null,
             teamLeaderGeneralSettlementValue: u.teamLeaderGeneralSettlementValue ?? null,
             teamLeaderAdditionalReceiptCompanyShareBps: u.teamLeaderAdditionalReceiptCompanyShareBps ?? null,
+            teamLeaderExtraWorkShareBps: u.teamLeaderExtraWorkShareBps ?? null,
           })),
         );
 
@@ -925,10 +937,21 @@ router.get('/sheet', async (req, res) => {
         additionalSalesSum: 0,
         settlementDueGeneral: null,
         settlementDueAdditional: 0,
+        extraWorkSalesSum: 0,
+        settlementDueExtraWork: 0,
         settlementDueTotal: null,
       };
       const accrualFull = attachPaidAndUnsettled(accrualCore, paidGeneral, paidAdditional);
 
+      // 추가 시공 비율을 켠 팀장: 일반 예상 안에 들어 있는 추가 시공 몫을 메모로 밝힌다
+      const extraShareBps = u.teamLeaderExtraWorkShareBps ?? null;
+      if (extraShareBps != null) {
+        notes.push(
+          accrualFull.extraWorkSalesSum > 0
+            ? `추가 시공 ${accrualFull.extraWorkSalesSum.toLocaleString('ko-KR')}원 × ${extraShareBps / 100}% = ${accrualFull.settlementDueExtraWork.toLocaleString('ko-KR')}원 (일반 예상에 포함)`
+            : `추가 시공 비율 ${extraShareBps / 100}%`,
+        );
+      }
       rows.push({
         kind: 'TEAM_LEADER',
         id: u.id,
@@ -952,6 +975,8 @@ router.get('/sheet', async (req, res) => {
         leaderMonthAdditionalSalesSum: accrualFull.additionalSalesSum,
         leaderMonthSettlementDueGeneral: accrualFull.settlementDueGeneral,
         leaderMonthSettlementDueAdditional: accrualFull.settlementDueAdditional,
+        leaderMonthSettlementDueExtraWork: accrualFull.settlementDueExtraWork,
+        leaderMonthExtraWorkSalesSum: accrualFull.extraWorkSalesSum,
         leaderMonthSettlementDueTotal: accrualFull.settlementDueTotal,
         leaderMonthUnsettledGeneral: accrualFull.unsettledGeneral,
         leaderMonthUnsettledAdditional: accrualFull.unsettledAdditional,
@@ -978,6 +1003,40 @@ router.get('/sheet', async (req, res) => {
     if (salary == null) notes.push('월 급여 미설정');
 
     const marketerAccrual = payrollAccrualPeriodForPaymentDate(payDateYmd, payDayStaff);
+
+    // 마케터 추가 시공 수당 — 설정을 켠 마케터만. 그 마케터가 발급한 발주서의 추가 시공 합계 × 비율.
+    // 이월·정산 계산을 건드리지 않도록 합계에는 넣지 않고 메모 한 줄로 알려 준다.
+    const bonusBps = u.role === 'MARKETER' ? (u.marketerExtraWorkBonusBps ?? null) : null;
+    if (bonusBps != null && bonusBps > 0 && marketerAccrual?.startYmd && marketerAccrual?.endYmd) {
+      const bonusRows = await prisma.inquiry.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          status: { not: 'CANCELLED' },
+          preferredDate: {
+            gte: new Date(`${marketerAccrual.startYmd}T00:00:00+09:00`),
+            lte: new Date(`${marketerAccrual.endYmd}T23:59:59.999+09:00`),
+          },
+          extraWorks: { not: Prisma.DbNull },
+          orderForm: { createdById: u.id },
+        },
+        select: { extraWorks: true },
+      });
+      let extraSum = 0;
+      for (const row of bonusRows) {
+        if (!Array.isArray(row.extraWorks)) continue;
+        for (const line of row.extraWorks) {
+          const won = line && typeof line === 'object' ? (line as { amountWon?: unknown }).amountWon : null;
+          if (typeof won === 'number' && Number.isFinite(won) && won > 0) extraSum += won;
+        }
+      }
+      if (extraSum > 0) {
+        const bonus = Math.floor((extraSum * bonusBps) / 10000);
+        notes.push(
+          `추가 시공 수당 예상 ${bonus.toLocaleString('ko-KR')}원 (추가 시공 ${extraSum.toLocaleString('ko-KR')}원 × ${bonusBps / 100}%) · 위 금액에 포함되지 않음`,
+        );
+      }
+    }
 
     const ascFull = marketerAscSlicesByUserId.get(u.id) ?? [];
     const ascBefore = ascFull.filter((s) => compareMonthKey(s.monthKey, monthKey) < 0);
@@ -1327,6 +1386,7 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
       teamLeaderGeneralSettlementMode: subject.teamLeaderGeneralSettlementMode,
       teamLeaderGeneralSettlementValue: subject.teamLeaderGeneralSettlementValue,
       teamLeaderAdditionalReceiptCompanyShareBps: subject.teamLeaderAdditionalReceiptCompanyShareBps,
+      teamLeaderExtraWorkShareBps: subject.teamLeaderExtraWorkShareBps,
     },
   ]);
   const accrualCore = accrualMap.get(subject.id) ?? {
@@ -1336,6 +1396,8 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
     additionalSalesSum: 0,
     settlementDueGeneral: null,
     settlementDueAdditional: 0,
+    extraWorkSalesSum: 0,
+    settlementDueExtraWork: 0,
     settlementDueTotal: null,
   };
   const monthAccrual = attachPaidAndUnsettled(accrualCore, paidGeneralSum, paidAdditionalSum);
@@ -1348,6 +1410,7 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
     teamLeaderGeneralSettlementMode: subject.teamLeaderGeneralSettlementMode,
     teamLeaderGeneralSettlementValue: subject.teamLeaderGeneralSettlementValue,
     teamLeaderAdditionalReceiptCompanyShareBps: subject.teamLeaderAdditionalReceiptCompanyShareBps,
+    teamLeaderExtraWorkShareBps: subject.teamLeaderExtraWorkShareBps,
     monthPaidTotal,
     monthAccrual,
     monthPayments: monthRows.map(mapRow),

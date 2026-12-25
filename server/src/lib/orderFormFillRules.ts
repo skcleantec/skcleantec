@@ -139,7 +139,7 @@ export const ORDER_FORM_FILL_RULE_FIELDS: readonly OrderFormFillRuleFieldMeta[] 
   {
     key: 'roomCount',
     section: 'rooms',
-    label: '방·베란다·화장실·주방',
+    label: '방·화장실·베란다·주방',
     help: '없는 공간은 0으로 적습니다. 0이거나 비어 있으면 고객이 고칠 수 있습니다.',
   },
   {
@@ -186,7 +186,7 @@ export const ISSUE_FORM_SECTION_TABS: readonly {
   { id: 'date', label: '청소날짜', help: '서비스를 받을 날입니다.' },
   { id: 'time', label: '시간대', help: '오전·오후 등 시간대입니다.' },
   { id: 'timeDetail', label: '구체적 시각', help: '사이청소처럼 시각이 필요할 때 씁니다.' },
-  { id: 'rooms', label: '방·화장실', help: '방·베란다·화장실·주방 수입니다.' },
+  { id: 'rooms', label: '방·화장실', help: '방·화장실·베란다·주방 수입니다.' },
   { id: 'building', label: '건물상태', help: '신축·구축·인테리어·거주 선택입니다.' },
   { id: 'moveIn', label: '이사 날짜', help: '입주·이사 시기입니다.' },
   { id: 'notes', label: '특이사항', help: '추가로 남길 메모입니다.' },
