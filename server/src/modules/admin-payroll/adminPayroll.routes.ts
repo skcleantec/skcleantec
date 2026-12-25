@@ -573,6 +573,7 @@ async function loadTeamLeaderPayrollSubject(
       teamLeaderGeneralSettlementValue: true,
       teamLeaderAdditionalReceiptCompanyShareBps: true,
       teamLeaderExtraWorkShareBps: true,
+          marketerExtraWorkBonusBps: true,
       hireDate: true,
       resignationDate: true,
     },
@@ -772,6 +773,7 @@ router.get('/sheet', async (req, res) => {
           teamLeaderGeneralSettlementValue: true,
           teamLeaderAdditionalReceiptCompanyShareBps: true,
           teamLeaderExtraWorkShareBps: true,
+          marketerExtraWorkBonusBps: true,
         },
         orderBy: [{ role: 'asc' }, { name: 'asc' }],
       })
@@ -987,6 +989,40 @@ router.get('/sheet', async (req, res) => {
     if (salary == null) notes.push('월 급여 미설정');
 
     const marketerAccrual = payrollAccrualPeriodForPaymentDate(payDateYmd, payDayStaff);
+
+    // 마케터 추가 시공 수당 — 설정을 켠 마케터만. 그 마케터가 발급한 발주서의 추가 시공 합계 × 비율.
+    // 이월·정산 계산을 건드리지 않도록 합계에는 넣지 않고 메모 한 줄로 알려 준다.
+    const bonusBps = u.role === 'MARKETER' ? (u.marketerExtraWorkBonusBps ?? null) : null;
+    if (bonusBps != null && bonusBps > 0 && marketerAccrual?.startYmd && marketerAccrual?.endYmd) {
+      const bonusRows = await prisma.inquiry.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          status: { not: 'CANCELLED' },
+          preferredDate: {
+            gte: new Date(`${marketerAccrual.startYmd}T00:00:00+09:00`),
+            lte: new Date(`${marketerAccrual.endYmd}T23:59:59.999+09:00`),
+          },
+          extraWorks: { not: Prisma.DbNull },
+          orderForm: { createdById: u.id },
+        },
+        select: { extraWorks: true },
+      });
+      let extraSum = 0;
+      for (const row of bonusRows) {
+        if (!Array.isArray(row.extraWorks)) continue;
+        for (const line of row.extraWorks) {
+          const won = line && typeof line === 'object' ? (line as { amountWon?: unknown }).amountWon : null;
+          if (typeof won === 'number' && Number.isFinite(won) && won > 0) extraSum += won;
+        }
+      }
+      if (extraSum > 0) {
+        const bonus = Math.floor((extraSum * bonusBps) / 10000);
+        notes.push(
+          `추가 시공 수당 예상 ${bonus.toLocaleString('ko-KR')}원 (추가 시공 ${extraSum.toLocaleString('ko-KR')}원 × ${bonusBps / 100}%) · 위 금액에 포함되지 않음`,
+        );
+      }
+    }
 
     const ascFull = marketerAscSlicesByUserId.get(u.id) ?? [];
     const ascBefore = ascFull.filter((s) => compareMonthKey(s.monthKey, monthKey) < 0);

@@ -2297,7 +2297,7 @@ export function AdminTeamLeadersPage() {
                       </div>
                     ) : null}
                     <p className="mt-1.5 text-fluid-2xs text-gray-500">
-                      지금은 설정만 저장합니다. 급여 계산에는 아직 반영되지 않습니다.
+                      이 마케터가 발급한 발주서의 추가 시공 합계 × 비율을 급여 화면 메모에 「추가 시공 수당 예상」으로 보여 줍니다. 급여 합계에는 자동으로 더해지지 않습니다.
                     </p>
                   </div>
                 ) : null}

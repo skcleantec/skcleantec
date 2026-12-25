@@ -910,6 +910,7 @@ export function AdminOrderFormPage() {
                       editor={{
                         authToken: token,
                         inline: true,
+                        floatingIssueBar: true,
                         create: {
                           templateId: issueTemplateId || undefined,
                           pendingInquiryId: pendingLinkId || undefined,

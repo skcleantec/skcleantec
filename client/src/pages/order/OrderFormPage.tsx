@@ -271,6 +271,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   /** 발급(create) 모드 추가 시공 줄 — 비어 있으면 지금까지와 똑같이 발급된다 */
   const [issueExtraRows, setIssueExtraRows] = useState<IssueExtraWorkRow[]>([]);
   const [issueExtraKind, setIssueExtraKind] = useState<OrderFormCleaningKind>('MOVE_IN');
+  /** 발급 단추가 지금 화면에 보이는지 — 안 보일 때만 떠 있는 요약·발급 단추를 보여 준다 */
+  const issueButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [issueButtonVisible, setIssueButtonVisible] = useState(true);
+  /** 모바일 아래 메뉴가 있으면 그 위에 띄운다 */
+  const [floatingIssueBottomRem, setFloatingIssueBottomRem] = useState(0.75);
   /** 추가 시공 「눌러서 넣기」 이름 — 발급 화면에서만 불러온다 */
   const [extraWorkNames, setExtraWorkNames] = useState<ExtraWorkNameSuggestion[]>([]);
   /** 예약금 없음 — 잔금 = 총액(현장 일시 수령) */
@@ -1133,6 +1138,18 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
       if (seedNoDeposit) setNoDeposit(true);
     }
   }, [isCreate, createCrmSeed, order, professionalOptions]);
+
+  const floatingIssueBarOn = isCreate && Boolean(editor?.floatingIssueBar);
+  useEffect(() => {
+    if (!floatingIssueBarOn) return;
+    const el = issueButtonRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([entry]) => setIssueButtonVisible(Boolean(entry?.isIntersecting)));
+    io.observe(el);
+    const nav = document.querySelector('.team-mobile-bottom-nav');
+    setFloatingIssueBottomRem(nav && getComputedStyle(nav).display !== 'none' ? 4.75 : 0.75);
+    return () => io.disconnect();
+  }, [floatingIssueBarOn, loading]);
 
   const issueAuthToken = isCreate ? editor?.authToken : undefined;
   useEffect(() => {
@@ -3998,6 +4015,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             ) : null}
             {isCreate ? (
               <button
+                ref={issueButtonRef}
                 type="button"
                 onClick={handleCreateAndPrefill}
                 disabled={prefillSaving}
@@ -4033,6 +4051,27 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             </div>
           </div>
         </form>
+
+        {isCreate && editor?.floatingIssueBar && issueSummary && !issueButtonVisible ? (
+          <div
+            className="fixed inset-x-3 z-30 rounded-xl border border-gray-200 bg-white px-3.5 py-3 shadow-[0_8px_28px_rgba(15,23,42,0.18)] lg:inset-x-auto lg:right-6 lg:w-80"
+            style={{ bottom: `calc(env(safe-area-inset-bottom, 0px) + ${floatingIssueBottomRem}rem)` }}
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="text-fluid-xs font-medium text-gray-600">총금액</span>
+              <span className="text-base font-extrabold tabular-nums text-gray-900">{issueSummary.total.toLocaleString('ko-KR')}원</span>
+            </div>
+            <p className="mt-0.5 break-keep text-fluid-2xs tabular-nums text-gray-600">{issueSummary.detail}</p>
+            <button
+              type="button"
+              onClick={handleCreateAndPrefill}
+              disabled={prefillSaving}
+              className="mt-2 w-full min-h-11 rounded-lg bg-gray-800 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 disabled:opacity-60"
+            >
+              {prefillSaving ? '발급 중...' : '발급 및 링크 생성'}
+            </button>
+          </div>
+        ) : null}
 
         {pageDialogs}
 
