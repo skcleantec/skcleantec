@@ -6,6 +6,8 @@ import { OrderFormExtraWorkConsentModal } from '../OrderFormExtraWorkConsentModa
 import { OrderFormPlatformFooter } from '../OrderFormPlatformFooter';
 import { useLoginScrollSurface } from '../../../hooks/useMobileInputVisibility';
 import { validateCustomerStep } from './validateCustomerStep';
+import { normalizeOrderFormYmd } from '@shared/orderFormMoveInTiming';
+import { OrderFormFarDateWarning, isOrderFormFarDate } from '../OrderFormFarDateWarning';
 import { WIZARD_CTA_CLS, WIZARD_SECONDARY_CLS } from './wizardUi';
 import type { CustomerStepBodyProps, CustomerWizardShared } from './customerStepTypes';
 import type { OrderFormCustomerStep } from './orderFormCustomerSteps';
@@ -143,6 +145,9 @@ export function OrderFormCustomerWizard({
     bottomReservePx: browse ? 96 : 168,
   });
   const [stepError, setStepError] = useState<string | null>(null);
+  /** 희망일이 3개월 이상 먼 날짜 — 「다음」을 누를 때 한 번 더 확인받는다 */
+  const [farDateAsk, setFarDateAsk] = useState<string | null>(null);
+  const farDateConfirmedRef = useRef<string | null>(null);
   const [extraWorkOpen, setExtraWorkOpen] = useState(false);
   const extraWorkCopy = extraWorkNoticeCopy(
     resolveCustomerPages(shared.order?.template?.customerPages ?? null).find((page) => page.id === 'review'),
@@ -202,6 +207,16 @@ export function OrderFormCustomerWizard({
     }
     if (currentStep.id === 'time' && timeSlotAckOpen) {
       return;
+    }
+    if (currentStep.id === 'date') {
+      const picked = normalizeOrderFormYmd(shared.form.preferredDate);
+      // 상담사가 정해 둔 날짜(고객이 못 바꾸는 날짜)는 묻지 않는다
+      const fixedByCounselor =
+        shared.lockKey('preferredDate') || Boolean(normalizeOrderFormYmd(shared.order?.preferredDate));
+      if (picked && !fixedByCounselor && isOrderFormFarDate(picked) && farDateConfirmedRef.current !== picked) {
+        setFarDateAsk(picked);
+        return;
+      }
     }
     setStepError(null);
     goNext();
@@ -436,6 +451,16 @@ export function OrderFormCustomerWizard({
       </footer>
 
       {dialogs}
+      <OrderFormFarDateWarning
+        dateYmd={currentStep.id === 'date' ? farDateAsk : null}
+        onRepick={() => setFarDateAsk(null)}
+        onConfirm={() => {
+          farDateConfirmedRef.current = farDateAsk;
+          setFarDateAsk(null);
+          setStepError(null);
+          goNext();
+        }}
+      />
       <OrderFormExtraWorkConsentModal
         open={extraWorkOpen && currentStep.kind === 'review'}
         copy={extraWorkCopy}

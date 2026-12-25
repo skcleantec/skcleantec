@@ -2526,7 +2526,8 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
       timeSlotOptions,
       timeSlotLabels,
       requestAreaBasisSelection,
-      handleCustomerPreferredDateChange,
+      // 단계형 화면은 년·월·일을 따로 고르므로, 먼 날짜 확인은 「다음」을 누를 때 한 번만 한다
+      handleCustomerPreferredDateChange: applyCustomerPreferredDate,
       handleCustomerPreferredTimeChange,
       submitting,
       guideTermsAt: guideTermsConsent?.at ?? null,
