@@ -1,3 +1,5 @@
+import { cleaningKindOption } from '@shared/orderFormCleaningKind';
+import { orderFormAmountTableRows } from '../components/orderform/OrderFormExtraWorks';
 import type { ScheduleItem } from '../api/schedule';
 import { formatDateCompactWithWeekday, formatPreferredDateInputYmd } from './dateFormat';
 import { formatInquiryAreaKoShortFromEditStrings, inquiryAreaEditFormStringsFromItem } from './inquiryAreaDisplay';
@@ -138,7 +140,20 @@ export function buildInquiryCopySections(
   const totalAmount = parseWonText(editForm.amountTotal) ?? fallbackAmounts.total;
   const depositAmount = parseWonText(editForm.amountDeposit) ?? fallbackAmounts.deposit;
   const balanceAmount = parseWonText(editForm.amountBalance) ?? fallbackAmounts.balance;
-  addRow('총액', formatWonText(totalAmount));
+  addRow('총금액', formatWonText(totalAmount));
+  // 발급 때 넣은 추가 시공 — 청소 종류 금액과 추가 ①②… 를 총금액 아래에 나눠 보여 준다
+  const extraWorks = item.orderForm?.extraWorks ?? [];
+  if (extraWorks.length > 0) {
+    const baseLabel = cleaningKindOption(item.orderForm?.prefillAnswers?.cleaningKind)?.label ?? '기본 청소';
+    for (const row of orderFormAmountTableRows({
+      baseLabel,
+      baseAmountWon: item.orderForm?.baseAmount ?? null,
+      extraWorks,
+      totalAmountWon: totalAmount,
+    })) {
+      addRow(row.label, row.value);
+    }
+  }
   addRow('예약금', formatWonText(depositAmount));
   addRow('잔금', formatWonText(balanceAmount));
   const hasExternalAssignment = (item.assignments ?? []).some((a) => !!a.teamLeader?.externalCompany);

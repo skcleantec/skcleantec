@@ -1,3 +1,5 @@
+import { cleaningKindOption } from '@shared/orderFormCleaningKind';
+import { orderFormAmountTableRows } from '../../components/orderform/OrderFormExtraWorks';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -847,6 +849,17 @@ export function buildTeamInquiryShareClipText(
   endSection();
 
   addRow('총액', fmtWon(item.serviceTotalAmount));
+  // 예약 때 함께 받은 추가 시공 — 팀장이 현장에서 무엇을 더 해야 하는지 알 수 있게 이름·금액을 나눠 보여 준다
+  if (item.orderForm?.extraWorks?.length) {
+    for (const row of orderFormAmountTableRows({
+      baseLabel: cleaningKindOption(item.orderForm.prefillAnswers?.cleaningKind)?.label ?? '기본 청소',
+      baseAmountWon: item.orderForm.baseAmount ?? null,
+      extraWorks: item.orderForm.extraWorks,
+      totalAmountWon: item.serviceTotalAmount ?? item.orderForm.totalAmount ?? null,
+    })) {
+      addRow(row.label.startsWith('추가 ') ? `예약 ${row.label}` : row.label, row.value);
+    }
+  }
   addRow('예약금', fmtWon(item.serviceDepositAmount));
   addRow('잔금', fmtWon(item.serviceBalanceAmount));
   const hasExtAssign = item.assignments.some((a) => a.teamLeader.role === 'EXTERNAL_PARTNER');

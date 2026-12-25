@@ -1,10 +1,11 @@
 import { isExpiringSafePhone } from '../../utils/safePhoneExpiry';
-import type { PendingInquiryPrefill } from '../../api/orderform';
+import type { ExtraWorkNameSuggestion, PendingInquiryPrefill } from '../../api/orderform';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getToken } from '../../stores/auth';
 import {
   createOrderForm,
+  getExtraWorkNameSuggestions,
   getFormConfig,
   getOrderFormByToken,
   getOrderFormIssueForm,
@@ -270,6 +271,8 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   /** 발급(create) 모드 추가 시공 줄 — 비어 있으면 지금까지와 똑같이 발급된다 */
   const [issueExtraRows, setIssueExtraRows] = useState<IssueExtraWorkRow[]>([]);
   const [issueExtraKind, setIssueExtraKind] = useState<OrderFormCleaningKind>('MOVE_IN');
+  /** 추가 시공 「눌러서 넣기」 이름 — 발급 화면에서만 불러온다 */
+  const [extraWorkNames, setExtraWorkNames] = useState<ExtraWorkNameSuggestion[]>([]);
   /** 예약금 없음 — 잔금 = 총액(현장 일시 수령) */
   const [noDeposit, setNoDeposit] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -1108,8 +1111,12 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     // 견적가: CRM 견적 > 연결한 접수에 저장된 CRM 견적 총액
     const pendingQuoteRaw = (order as { pendingInquiry?: PendingInquiryPrefill | null }).pendingInquiry?.crmQuoteTotalWon;
     const pendingQuoteWon = pendingQuoteRaw != null && pendingQuoteRaw > 0 ? String(pendingQuoteRaw) : '';
-    if (createCrmSeed.totalAmount?.trim() || createCrmSeed.depositAmount?.trim() || pendingQuoteWon) {
-      const seedTotal = createCrmSeed.totalAmount?.trim() || pendingQuoteWon;
+    // CRM 견적이 입주청소 금액 + 추가 시공 줄로 나뉘어 오면 줄을 그대로 채우고, 금액 칸에는 입주청소 금액만 넣는다
+    const seedExtraRows = (createCrmSeed.extraWorks ?? []).filter((row) => row.name.trim() && row.amount.trim());
+    const seedSplit = seedExtraRows.length > 0 && !!createCrmSeed.baseAmount?.trim();
+    if (seedSplit) setIssueExtraRows((prev) => (prev.length > 0 ? prev : seedExtraRows));
+    if (createCrmSeed.totalAmount?.trim() || createCrmSeed.depositAmount?.trim() || pendingQuoteWon || seedSplit) {
+      const seedTotal = (seedSplit ? createCrmSeed.baseAmount!.trim() : createCrmSeed.totalAmount?.trim()) || pendingQuoteWon;
       const seedDeposit = createCrmSeed.depositAmount?.trim() || '';
       const seedNoDeposit = seedDeposit === '0';
       setIssueAmounts((a) => {
@@ -1126,6 +1133,18 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
       if (seedNoDeposit) setNoDeposit(true);
     }
   }, [isCreate, createCrmSeed, order, professionalOptions]);
+
+  const issueAuthToken = isCreate ? editor?.authToken : undefined;
+  useEffect(() => {
+    if (!issueAuthToken) return;
+    let alive = true;
+    void getExtraWorkNameSuggestions(issueAuthToken).then((items) => {
+      if (alive) setExtraWorkNames(items);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [issueAuthToken]);
 
   useEffect(
     () =>
@@ -1675,7 +1694,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     const hasExtraWorks = extraLines.length > 0;
     const baseWon = parseIssueAmountWon(issueAmounts.totalAmount);
     if (hasExtraWorks) {
-      const baseErr = validateIssueAmountWon(baseWon, '기본 청소 금액');
+      const baseErr = validateIssueAmountWon(baseWon, `${cleaningKindOption(issueExtraKind)?.label ?? '기본 청소'} 금액`);
       if (baseErr) {
         showSubmitError(baseErr);
         return;
@@ -2631,7 +2650,9 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-bold text-red-600">
-                  {issueExtraRows.length > 0 ? '기본 청소 금액 (원) *' : '총 금액 (원) *'}
+                  {issueExtraWorkLines(issueExtraRows).length > 0
+                    ? `${cleaningKindOption(issueExtraKind)?.label ?? '기본 청소'} 금액 (원) *`
+                    : '총 금액 (원) *'}
                   {isEditor ? <OrderFormIssueFillWhoBadge flags={ISSUE_AMOUNT_MARKETER_REQUIRED} /> : null}
                 </label>
                 <input
@@ -2700,6 +2721,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                   baseAmountWon={parseIssueAmountWon(issueAmounts.totalAmount)}
                   depositWon={noDeposit ? 0 : resolveIssueDepositWon(issueAmounts.depositAmount)}
                   inputCls={inputCls}
+                  suggestions={extraWorkNames}
                 />
               </div>
               <div>
@@ -2760,10 +2782,10 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                   inputMode="numeric"
                   className={inputCls}
                   placeholder={
-                    issueExtraRows.length > 0 ? '총 견적에서 자동 계산' : noDeposit ? '총액과 동일' : '비어 있으면 자동 계산'
+                    issueExtraWorkLines(issueExtraRows).length > 0 ? '총금액에서 자동 계산' : noDeposit ? '총액과 동일' : '비어 있으면 자동 계산'
                   }
-                  value={issueExtraRows.length > 0 ? '' : issueAmounts.balanceAmount}
-                  disabled={noDeposit || issueExtraRows.length > 0}
+                  value={issueExtraWorkLines(issueExtraRows).length > 0 ? '' : issueAmounts.balanceAmount}
+                  disabled={noDeposit || issueExtraWorkLines(issueExtraRows).length > 0}
                   onChange={(e) => setIssueAmounts((a) => ({ ...a, balanceAmount: e.target.value }))}
                 />
               </div>
@@ -2772,7 +2794,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 <input
                   type="text"
                   className={inputCls}
-                  placeholder={issueExtraRows.length > 0 ? '금액 없이 남길 말만 적어요' : '견적 포함 추가, 현장 선택 추가 등'}
+                  placeholder={issueExtraWorkLines(issueExtraRows).length > 0 ? '금액 없이 남길 말만 적어요' : '견적 포함 추가, 현장 선택 추가 등'}
                   value={issueAmounts.optionNote}
                   onChange={(e) => setIssueAmounts((a) => ({ ...a, optionNote: e.target.value }))}
                 />
@@ -3467,7 +3489,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           {stdFieldOn('roomCount') && (
           <div id="order-field-roomCount">
             <p className={`${labelCls} mb-2 flex flex-wrap items-center gap-1.5`}>
-              8. 방·베란다·화장실·주방 *{whoBadge('roomCount')}
+              8. 방·화장실·베란다·주방 *{whoBadge('roomCount')}
             </p>
             <p className="text-xs text-gray-500 mb-2 leading-relaxed">
               {ORDER_FORM_SPACE_COUNT_HINT} 0이거나 비워 둔 칸은 고객이 발주서에서 고칩니다. 1 이상만 넣으면 그 칸은
@@ -3487,18 +3509,6 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               />
             </div>
             <div>
-              <label className={labelCls}>베란다 *</label>
-              <input
-                type="number"
-                min={0}
-                className={clsWithLock('balconyCount', inputCls)}
-                value={form.balconyCount}
-                onChange={(e) => setForm((f) => ({ ...f, balconyCount: e.target.value }))}
-                placeholder="0"
-                disabled={lockKey('balconyCount')}
-              />
-            </div>
-            <div>
               <label className={labelCls}>화장실 *</label>
               <input
                 type="number"
@@ -3508,6 +3518,18 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 onChange={(e) => setForm((f) => ({ ...f, bathroomCount: e.target.value }))}
                 placeholder="0"
                 disabled={lockKey('bathroomCount')}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>베란다 *</label>
+              <input
+                type="number"
+                min={0}
+                className={clsWithLock('balconyCount', inputCls)}
+                value={form.balconyCount}
+                onChange={(e) => setForm((f) => ({ ...f, balconyCount: e.target.value }))}
+                placeholder="0"
+                disabled={lockKey('balconyCount')}
               />
             </div>
             <div>

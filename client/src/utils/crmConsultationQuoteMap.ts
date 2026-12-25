@@ -105,3 +105,28 @@ export function crmQuoteProfessionalOptionIdsFromLines(
   }
   return out;
 }
+
+/**
+ * CRM 견적 → 발주서 발급 금액 칸.
+ * 기본 견적은 「입주청소 금액」, 금액이 있는 항목은 추가 시공 줄(이름·금액)로 나눈다.
+ * 나눈 합이 견적 합계와 다르거나 줄이 너무 많으면 null — 그때는 합계만 총 금액으로 넘긴다.
+ */
+export function crmQuoteIssueSplit(
+  payload: TelecrmConsultationQuotePayload,
+  maxLines: number,
+  nameMax: number,
+): { baseAmountWon: number; extraWorks: Array<{ name: string; amountWon: number }> } | null {
+  const base = payload.baseEstimateWon;
+  const total = payload.grandTotalWon;
+  if (base == null || !(base > 0) || total == null) return null;
+  const extraWorks = payload.lines
+    .filter((line) => line.amountWon != null && line.amountWon > 0)
+    .map((line) => ({
+      name: [line.label, line.sublabel].map((t) => (t ?? '').trim()).filter(Boolean).join(' ').slice(0, nameMax),
+      amountWon: line.amountWon as number,
+    }))
+    .filter((line) => line.name.length > 0);
+  if (extraWorks.length === 0 || extraWorks.length > maxLines) return null;
+  if (base + extraWorks.reduce((sum, line) => sum + line.amountWon, 0) !== total) return null;
+  return { baseAmountWon: base, extraWorks };
+}

@@ -1209,3 +1209,13 @@ export async function getAdminOrderFormPhotos(
   }
   return res.json();
 }
+
+/** 추가 시공 「눌러서 넣기」 이름 — 전에 적은 이름(마지막에 적은 금액)과 전문 시공 옵션 이름 */
+export type ExtraWorkNameSuggestion = { name: string; lastAmountWon: number | null; kind: 'used' | 'option' };
+
+export async function getExtraWorkNameSuggestions(token: string): Promise<ExtraWorkNameSuggestion[]> {
+  const res = await fetch(`${API}/orderforms/extra-work-names`, { headers: headers(token) });
+  if (!res.ok) return [];
+  const data = (await res.json().catch(() => null)) as { items?: ExtraWorkNameSuggestion[] } | null;
+  return Array.isArray(data?.items) ? data.items : [];
+}

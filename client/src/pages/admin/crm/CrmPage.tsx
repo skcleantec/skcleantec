@@ -1,3 +1,4 @@
+import { ORDER_FORM_EXTRA_WORK_MAX_LINES, ORDER_FORM_EXTRA_WORK_NAME_MAX } from '@shared/orderFormExtraWorks';
 import { getInquiry } from '../../../api/inquiries';
 import { toast } from '../../../components/ui/Toast';
 import { setChatConsultDone } from '../../../api/chatConsultDone';
@@ -156,6 +157,7 @@ import {
   crmQuoteLinesFromPayload,
   crmQuotePayloadFromState,
   crmQuoteProfessionalOptionIdsFromLines,
+  crmQuoteIssueSplit,
   type CrmPricingQuoteLine,
 } from '../../../utils/crmConsultationQuoteMap';
 import { buildCrmCoachQuote } from '../../../components/crm/scripts/crmCoachQuote';
@@ -3455,6 +3457,7 @@ export function CrmPage() {
   const issueSeed = useMemo((): CrmOrderIssueSeed => {
     const form = formSnapshotRef.current;
     const profIds = crmQuoteProfessionalOptionIdsFromLines(quoteLines);
+    const issueSplit = crmQuoteIssueSplit(quotePayload, ORDER_FORM_EXTRA_WORK_MAX_LINES, ORDER_FORM_EXTRA_WORK_NAME_MAX);
     // 이 고객의 다른 부재·보류 건 — 방금 저장한 건(이름이 그대로일 때만)과 「기존」에서 찾은 진행 중인 건
     const issueName = (form?.customerName?.trim() || customerName.trim()).replace(/\s+/g, '');
     const extraFollowupIds = [
@@ -3483,7 +3486,15 @@ export function CrmPage() {
             ? String(estimateWon)
             : undefined,
       depositAmount: depositAmount > 0 ? String(depositAmount) : undefined,
-      ...(profIds.length > 0 ? { professionalOptionIds: profIds } : {}),
+      // 견적을 입주청소 금액 + 추가 시공 줄로 나눌 수 있으면 그대로 넘긴다 (전문 시공 옵션 줄도 추가 시공 줄이 된다)
+      ...(issueSplit
+        ? {
+            baseAmount: String(issueSplit.baseAmountWon),
+            extraWorks: issueSplit.extraWorks.map((line) => ({ name: line.name, amount: String(line.amountWon) })),
+          }
+        : profIds.length > 0
+          ? { professionalOptionIds: profIds }
+          : {}),
       ...(quotePayload.copyText.trim() ? { crmQuoteBreakdown: quotePayload.copyText } : {}),
       ...(followupImport?.snapshot.followupId ? { followupId: followupImport.snapshot.followupId } : {}),
       ...(extraFollowupIds.length > 0 ? { followupIds: extraFollowupIds } : {}),
@@ -3507,7 +3518,7 @@ export function CrmPage() {
     estimateWon,
     quoteGrandTotal,
     quoteLines,
-    quotePayload.copyText,
+    quotePayload,
     isIssueOpen,
   ]);
 

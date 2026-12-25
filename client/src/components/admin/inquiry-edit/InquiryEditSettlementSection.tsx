@@ -18,6 +18,14 @@ import {
   inqEditPartnerExternalRow,
 } from './inquiryEditFormClasses';
 import type { InquiryEditFormFields } from './inquiryEditTypes';
+import { cleaningKindOption } from '@shared/orderFormCleaningKind';
+import { OrderFormAmountTable } from '../../orderform/OrderFormExtraWorks';
+
+/** 금액 칸 글자 → 원. 비었거나 숫자가 아니면 null */
+function wonOf(text: string): number | null {
+  const n = Number.parseInt(text.replace(/,/g, '').trim(), 10);
+  return Number.isFinite(n) ? n : null;
+}
 
 type TenantSharePartnership = {
   id: string;
@@ -142,6 +150,19 @@ export function InquiryEditSettlementSection({
             />
           </div>
         </div>
+        {item?.orderForm?.extraWorks?.length ? (
+          <div className="rounded-lg border border-violet-200 bg-violet-50/50 px-3 py-2.5">
+            <p className="mb-1.5 text-fluid-2xs font-bold text-violet-800">금액 구분 — 발급 때 넣은 추가 시공 포함</p>
+            <OrderFormAmountTable
+              baseLabel={cleaningKindOption(item.orderForm.prefillAnswers?.cleaningKind)?.label ?? '기본 청소'}
+              baseAmountWon={item.orderForm.baseAmount ?? null}
+              extraWorks={item.orderForm.extraWorks}
+              totalAmountWon={wonOf(editForm.amountTotal) ?? item.serviceTotalAmount ?? item.orderForm.totalAmount}
+              depositAmountWon={wonOf(editForm.amountDeposit) ?? item.serviceDepositAmount ?? item.orderForm.depositAmount}
+              balanceAmountWon={wonOf(editForm.amountBalance) ?? item.serviceBalanceAmount ?? item.orderForm.balanceAmount}
+            />
+          </div>
+        ) : null}
         {hasExternalCo ? (
         <div className={inqEditPartnerExternalRow}>
           <div>

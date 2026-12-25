@@ -45,6 +45,10 @@ export type CrmOrderIssueSeed = {
   balconyCount?: string;
   totalAmount?: string;
   depositAmount?: string;
+  /** CRM 견적의 기본 견적 — 추가 시공 줄(extraWorks)과 함께 올 때 「입주청소 금액」 칸에 들어간다 */
+  baseAmount?: string;
+  /** CRM 견적 항목 — 발급 화면 추가 시공 줄로 그대로 채운다 (이름·금액) */
+  extraWorks?: Array<{ name: string; amount: string }>;
   /** CRM 견적 — source=order 전문시공 (수동 단가 포함) */
   professionalOptionIds?: Array<{ id: string; quantity?: number; unitAmount?: number | null }>;
   /** CRM 견적 항목별 내역 — 발주서 커스텀 필드 `crmQuoteBreakdown` prefill */

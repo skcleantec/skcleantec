@@ -7,7 +7,7 @@
 
 export const ORDER_FORM_EXTRA_WORK_SUGGESTED_NAMES = ['인테리어 청소', '특수청소'] as const;
 
-export const ORDER_FORM_EXTRA_WORK_MAX_LINES = 5;
+export const ORDER_FORM_EXTRA_WORK_MAX_LINES = 10;
 export const ORDER_FORM_EXTRA_WORK_NAME_MAX = 30;
 
 export type OrderFormExtraWorkLine = {

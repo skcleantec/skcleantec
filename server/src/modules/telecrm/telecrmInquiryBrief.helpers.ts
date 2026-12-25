@@ -6,6 +6,7 @@ type OrderFormSlice = {
   balanceAmount: number;
   customerSpecialNotes: string | null;
   optionNote: string | null;
+  extraWorks?: unknown;
   customerAnswers: unknown;
   template: { id: string; title: string; icon: string | null; fields: TemplateField[] } | null;
 } | null;
@@ -15,6 +16,18 @@ function renderAnswerValue(v: unknown): string {
   if (Array.isArray(v)) return v.map((x) => String(x)).join(', ');
   if (typeof v === 'boolean') return v ? '예' : '아니오';
   return String(v);
+}
+
+/** 발급 때 넣은 추가 시공 줄 — 모양이 맞는 것만 */
+function extraWorkLinesOf(raw: unknown): { name: string; amountWon: number }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row) => {
+    if (!row || typeof row !== 'object') return [];
+    const rec = row as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    const amountWon = typeof rec.amountWon === 'number' && Number.isFinite(rec.amountWon) ? rec.amountWon : null;
+    return name && amountWon != null ? [{ name, amountWon }] : [];
+  });
 }
 
 export function formatTelecrmOrderFormBrief(orderForm: OrderFormSlice) {
@@ -39,6 +52,7 @@ export function formatTelecrmOrderFormBrief(orderForm: OrderFormSlice) {
     balanceAmount: orderForm.balanceAmount,
     customerSpecialNotes: orderForm.customerSpecialNotes?.trim() || null,
     optionNote: orderForm.optionNote?.trim() || null,
+    extraWorks: extraWorkLinesOf(orderForm.extraWorks),
     customAnswers,
   };
 }
@@ -78,6 +92,7 @@ export const telecrmInquiryBriefSelect = {
       balanceAmount: true,
       customerSpecialNotes: true,
       optionNote: true,
+      extraWorks: true,
       customerAnswers: true,
       template: {
         select: {

@@ -131,7 +131,7 @@ export function isCustomerAddressLocked(
 }
 
 /**
- * 방·베란다·화장실·주방 — 1 이상만 선입력 잠금.
+ * 방·화장실·베란다·주방 — 1 이상만 선입력 잠금.
  * 0·빈 칸은 고객이 고칠 수 있어야 한다.
  */
 export function isOrderFormSpaceCountLocked(

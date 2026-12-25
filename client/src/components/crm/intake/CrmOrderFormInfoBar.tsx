@@ -102,7 +102,13 @@ export function CrmOrderFormInfoBar({ inquiry }: { inquiry: TelecrmInquiryBriefD
   const ymd = formatPreferredDateInputYmd(inquiry.preferredDate);
   const summary = [
     ymd ? `${formatDateCompactWithWeekday(ymd)}${inquiry.preferredTime ? ` ${inquiry.preferredTime}` : ''}` : '',
-    of.totalAmount > 0 ? `총 ${of.totalAmount.toLocaleString('ko-KR')}원` : '',
+    of.totalAmount > 0
+      ? `총 ${of.totalAmount.toLocaleString('ko-KR')}원${
+          of.extraWorks?.length
+            ? ` (추가 ${of.extraWorks.length}건 ${of.extraWorks.reduce((sum, line) => sum + line.amountWon, 0).toLocaleString('ko-KR')}원)`
+            : ''
+        }`
+      : '',
     of.depositAmount > 0 ? `예약금 ${of.depositAmount.toLocaleString('ko-KR')}원` : '',
   ]
     .filter(Boolean)
