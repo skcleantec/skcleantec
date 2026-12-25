@@ -157,8 +157,7 @@ import {
   extraWorksBreakdownText,
   issueExtraWorkLines,
   issueExtraWorkRowsError,
-  type IssueExtraWorkRow,
-} from '../../components/orderform/OrderFormExtraWorks';
+  type IssueExtraWorkRow, OrderFormAmountTable } from '../../components/orderform/OrderFormExtraWorks';
 import { OrderFormCustomerWizard } from '../../components/orderform/customer-wizard/OrderFormCustomerWizard';
 import type { CustomerWizardShared } from '../../components/orderform/customer-wizard/customerStepTypes';
 import {
@@ -188,7 +187,6 @@ import {
 import {
   DEFAULT_ORDER_FORM_FILL_RULES,
   ISSUE_ALIMTALK_PHONE_HINT,
-  ISSUE_AMOUNT_MARKETER_REQUIRED,
   canCustomerWrite,
   canMarketerWrite,
   fillRuleOf,
@@ -1139,6 +1137,8 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     }
   }, [isCreate, createCrmSeed, order, professionalOptions]);
 
+  /** 발급 화면 「고객이 적어도 되는 것」 접기 */
+  const [issueOptCollapsed, setIssueOptCollapsed] = useState(false);
   const floatingIssueBarOn = isCreate && Boolean(editor?.floatingIssueBar);
   useEffect(() => {
     if (!floatingIssueBarOn) return;
@@ -1696,6 +1696,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
 
   /** 발급(생성)+작성 동시: 금액·식별정보로 발주서 생성 후, 입력 항목을 선입력(잠금) 저장. */
   const handleCreateAndPrefill = async () => {
+    setIssueOptCollapsed(false);
     if (!editor?.create || !editor.authToken) return;
     const name = form.customerName.trim();
     if (!name) {
@@ -1977,16 +1978,36 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   // 마케터 발급(작성) 시 마케터가 반드시 채워야 하는 항목은 굵은 빨강으로 강조
   const reqLabelCls = isCreate ? 'block text-sm font-bold text-red-600 mb-1' : labelCls;
   const whoBadge = (key: OrderFormFillRuleKey) =>
-    isEditor ? <OrderFormIssueFillWhoBadge flags={fillRuleOf(staffFillRules, key)} /> : null;
+    isEditor && !isCreate ? <OrderFormIssueFillWhoBadge flags={fillRuleOf(staffFillRules, key)} /> : null;
   /**
    * 발급 화면에서만 — 마케터가 꼭 적어야 하는 칸을 위로, 고객이 적어도 되는 칸을 아래로 보낸다.
    * 칸 자체(이름·검사·저장)는 그대로 두고 보이는 순서만 바꾼다. 고객 화면·수정 화면은 원래 순서다.
    */
   const issueFieldIsTop = (keys: OrderFormFillRuleKey[], alwaysAtIssue?: boolean) =>
     Boolean(alwaysAtIssue) || keys.some((key) => marketerMustFillAtIssue(fillRuleOf(staffFillRules, key)));
-  const issueOrder = (base: number, keys: OrderFormFillRuleKey[], alwaysAtIssue?: boolean) =>
-    isCreate ? { order: (issueFieldIsTop(keys, alwaysAtIssue) ? 100 : 500) + base } : undefined;
-  const issueTopCount = isCreate ? 1 : 0;
+  /** PC 넓은 발급 화면(관리자 발급) — 칸을 네 줄 격자에 짧게 놓고, 금액 표와 발급 단추는 오른쪽에 붙인다 */
+  const wideIssue = isCreate && Boolean(editor?.wideIssueLayout);
+  const issueNameRowCount =
+    1 + (issueFieldIsTop(['customerPhone']) ? 1 : 0) + (issueFieldIsTop(['address']) ? 1 : 0);
+  /** 넓은 화면에서 칸 하나가 차지하는 폭(네 칸 중 몇 칸) */
+  const issueSpanOf = (base: number, top: boolean): number => {
+    if (base === 2) return issueNameRowCount === 2 ? 2 : 1;
+    if (base === 4) return top && issueNameRowCount === 3 ? 1 : 2;
+    if (base === 3 || base === 6) return 2;
+    if (base === 7) return issueNameRowCount === 1 ? 1 : 2;
+    if (base === 8 || base === 9 || base === 10 || base === 11) return 2;
+    return 4;
+  };
+  const issueOrder = (base: number, keys: OrderFormFillRuleKey[], alwaysAtIssue?: boolean): React.CSSProperties | undefined => {
+    if (!isCreate) return undefined;
+    const top = issueFieldIsTop(keys, alwaysAtIssue);
+    // 넓은 화면에서는 성함·날짜·시간대를 한 줄에 두려고 건축물·면적을 그 뒤로 보낸다
+    const seq = wideIssue && base === 5 ? 75 : base * 10;
+    const style: React.CSSProperties = { order: (top ? 1000 : 5000) + seq };
+    if (wideIssue) style.gridColumn = `span ${issueSpanOf(base, top)} / span ${issueSpanOf(base, top)}`;
+    if (!top && issueOptCollapsed) style.display = 'none';
+    return style;
+  };
   /** 발급 단추 위에 늘 보이는 한 줄 요약 — 화면을 내려도 금액을 확인하고 발급할 수 있게 */
   const issueSummary = (() => {
     if (!isCreate) return null;
@@ -2004,7 +2025,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     ]
       .filter(Boolean)
       .join(' · ');
-    return { total, detail };
+    return { total, detail, base, extraLines, deposit, kindLabel };
   })();
   /** 순서를 바꾼 발급 화면에서는 「1. 2. 3.」 번호를 떼고 보여 준다 */
   const fieldNo = (n: number) => (isCreate ? '' : `${n}. `);
@@ -2657,15 +2678,19 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
       <div
         className={
           isInline
-            ? 'relative w-full'
+            ? wideIssue
+              ? 'relative w-full lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-4'
+              : 'relative w-full'
             : 'login-scroll-content max-w-lg mx-auto px-4 py-6 relative'
         }
       >
+       <div className={wideIssue ? 'min-w-0' : 'contents'}>
         {!isInline && (
           <div className="absolute top-4 right-4 z-10">
             <CloseButton />
           </div>
         )}
+        <div className={wideIssue ? 'lg:rounded-xl lg:border lg:border-gray-200 lg:bg-white lg:px-4 lg:pb-4 lg:pt-3.5' : undefined}>
         {leavePageHint ? (
           <div
             className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-fluid-xs leading-snug text-amber-900"
@@ -2674,7 +2699,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             {leavePageHint}
           </div>
         ) : null}
-        <h1 className="text-lg font-semibold text-gray-900 mb-1 whitespace-pre-line pr-16">
+        <h1 className={`text-lg font-semibold text-gray-900 mb-1 whitespace-pre-line pr-16${wideIssue ? ' lg:hidden' : ''}`}>
           {orderFormHeadingTitle}
         </h1>
         {publicBranding?.publicSubtitle ? (
@@ -2683,7 +2708,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
         {order?.template?.description && !order.template.isDefault ? (
           <p className="mb-1 text-xs text-gray-500 whitespace-pre-line">{order.template.description}</p>
         ) : null}
-        {isEditor ? (
+        {isEditor && !isCreate ? (
           <div className="mb-4 space-y-2">
             <OrderFormIssueFillWhoLegend />
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-fluid-2xs leading-snug text-slate-800">
@@ -2691,21 +2716,26 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             </div>
           </div>
         ) : null}
+        {isCreate ? (
+          <p className="mb-2.5 mt-1 flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900">
+            <span className="rounded-md bg-gray-900 px-1.5 py-0.5 text-fluid-2xs font-bold leading-none text-white">1</span>
+            꼭 적어야 하는 것
+            <span className="text-fluid-2xs font-medium text-gray-500">마케터가 적는 칸만 모았습니다</span>
+          </p>
+        ) : null}
         {isCreate && (
-          <div className="mb-5 rounded-lg border border-gray-200 bg-gray-50/70 p-3 sm:p-4">
-            <p className="mb-3 text-sm font-semibold text-gray-900">발급 금액</p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-bold text-red-600">
+          <div className="mb-4 rounded-xl border border-violet-200 bg-violet-50/60 p-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <div className="sm:col-span-2 sm:grid sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:items-center sm:gap-2">
+                <label className="mb-1 block text-xs font-bold text-gray-900 sm:mb-0">
                   {issueExtraWorkLines(issueExtraRows).length > 0
                     ? `${cleaningKindOption(issueExtraKind)?.label ?? '기본 청소'} 금액 (원) *`
                     : '총 금액 (원) *'}
-                  {isEditor ? <OrderFormIssueFillWhoBadge flags={ISSUE_AMOUNT_MARKETER_REQUIRED} /> : null}
                 </label>
                 <input
                   type="text"
                   inputMode="numeric"
-                  className={inputCls}
+                  className={`${inputCls} bg-white text-right font-semibold tabular-nums`}
                   placeholder="240000"
                   value={issueAmounts.totalAmount}
                   onChange={(e) => {
@@ -2725,7 +2755,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                   예: 24만원 → <span className="font-medium">24</span> 입력 후 「단위만원」 →{' '}
                   <span className="font-medium tabular-nums">240000</span>
                 </p>
-                <div className="mt-2 flex flex-wrap gap-2">
+                <div className="mt-2 flex flex-wrap gap-1.5 sm:mt-0">
                   {[
                     { label: '+천원', v: 1000 },
                     { label: '+만원', v: 10000 },
@@ -2740,7 +2770,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                           totalAmount: addIssueTotalWon(a.totalAmount, b.v),
                         }))
                       }
-                      className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-800 shadow-sm hover:bg-gray-50"
+                      className="rounded-full border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-800 hover:bg-gray-50"
                     >
                       {b.label}
                     </button>
@@ -2753,7 +2783,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                         totalAmount: applyManwonUnitZeros(a.totalAmount),
                       }))
                     }
-                    className="rounded-md border border-sky-600 bg-sky-50 px-3 py-1.5 text-sm font-semibold text-sky-900 shadow-sm hover:bg-sky-100"
+                    className="rounded-full border border-sky-600 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-900 hover:bg-sky-100"
                   >
                     단위만원
                   </button>
@@ -2769,14 +2799,14 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                   depositWon={noDeposit ? 0 : resolveIssueDepositWon(issueAmounts.depositAmount)}
                   inputCls={inputCls}
                   suggestions={extraWorkNames}
+                  tableClassName={wideIssue ? 'lg:hidden' : undefined}
                 />
               </div>
               <div>
                 <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <label className="inline-flex flex-wrap items-center gap-1.5 text-xs font-medium text-gray-700">
                     예약금 (원)
-                    {isEditor ? <OrderFormIssueFillWhoBadge flags={ISSUE_AMOUNT_MARKETER_REQUIRED} /> : null}
-                  </label>
+                    </label>
                   <label className="inline-flex items-center gap-1.5 text-fluid-2xs text-gray-600">
                     <input
                       type="checkbox"
@@ -2807,7 +2837,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 <input
                   type="text"
                   inputMode="numeric"
-                  className={inputCls}
+                  className={`${inputCls} bg-white text-right font-semibold tabular-nums`}
                   placeholder="20000"
                   value={issueAmounts.depositAmount}
                   disabled={noDeposit}
@@ -2822,7 +2852,6 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               <div>
                 <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs font-medium text-gray-700">
                   잔금 (원)
-                  {isEditor ? <OrderFormIssueFillWhoBadge flags={ISSUE_AMOUNT_MARKETER_REQUIRED} /> : null}
                 </label>
                 <input
                   type="text"
@@ -2921,19 +2950,37 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           noValidate
           onSubmit={handleSubmit}
           onFocusCapture={isInline ? undefined : onFieldFocus}
-          className={isCreate ? 'flex flex-col gap-4 pb-20' : isEditor ? 'space-y-4 pb-20' : 'space-y-4'}
+          className={
+            isCreate
+              ? wideIssue
+                ? 'flex flex-col gap-4 pb-20 lg:grid lg:grid-cols-4 lg:items-start lg:gap-x-3 lg:gap-y-4 lg:pb-0 lg:[&>*]:col-span-4'
+                : 'flex flex-col gap-4 pb-20'
+              : isEditor
+                ? 'space-y-4 pb-20'
+                : 'space-y-4'
+          }
         >
-          {isCreate && issueTopCount > 0 ? (
-            <p style={{ order: 100 }} className="-mb-1 flex flex-wrap items-baseline gap-x-2 text-sm font-bold text-gray-900">
-              꼭 적어야 하는 것
-              <span className="text-fluid-2xs font-normal text-gray-500">발급하려면 마케터가 채워야 하는 칸입니다</span>
-            </p>
-          ) : null}
           {isCreate ? (
-            <p style={{ order: 500 }} className="-mb-1 mt-2 flex flex-wrap items-baseline gap-x-2 border-t border-gray-200 pt-4 text-sm font-bold text-gray-900">
-              고객이 적어도 되는 것
-              <span className="text-fluid-2xs font-normal text-gray-500">비워 두면 고객이 발주서에서 적습니다</span>
-            </p>
+            <div
+              style={{ order: 5000 }}
+              className={`-mb-1 mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-gray-200 pt-4${
+                wideIssue ? ' lg:-mx-4 lg:mt-1 lg:border-t-[12px] lg:border-slate-100 lg:px-4 lg:pt-3.5' : ''
+              }`}
+            >
+              <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900">
+                <span className="rounded-md bg-gray-200 px-1.5 py-0.5 text-fluid-2xs font-bold leading-none text-gray-700">2</span>
+                고객이 적어도 되는 것
+                <span className="text-fluid-2xs font-medium text-gray-500">비워 두면 고객이 발주서에서 적습니다</span>
+              </p>
+              <button
+                type="button"
+                aria-expanded={!issueOptCollapsed}
+                onClick={() => setIssueOptCollapsed((v) => !v)}
+                className="min-h-8 rounded-full border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
+              >
+                {issueOptCollapsed ? '펼치기' : '접기'}
+              </button>
+            </div>
           ) : null}
           {!isEditor && order?.extraWorks?.length ? (
             <div id="order-field-cleaningKind" className="space-y-2">
@@ -3997,11 +4044,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           <div
-            style={isCreate ? { order: 999 } : undefined}
+            style={isCreate ? { order: 99999 } : undefined}
             className={
               isInline
                 ? isCreate
-                  ? 'sticky bottom-0 z-10 mt-4 border-t border-gray-200 bg-white pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+                  ? `sticky bottom-0 z-10 mt-4 border-t border-gray-200 bg-white pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]${wideIssue ? ' lg:hidden' : ''}`
                   : 'mt-4'
                 : 'fixed left-0 right-0 z-20 border-t border-gray-200 bg-white shadow-[0_-4px_16px_rgba(15,23,42,0.06)] bottom-[var(--login-keyboard-inset,0px)]'
             }
@@ -4051,10 +4098,12 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             </div>
           </div>
         </form>
+        </div>
+        {wideIssue && editor?.issueFooterSlot ? <div className="mt-3 hidden lg:block">{editor.issueFooterSlot}</div> : null}
 
         {isCreate && editor?.floatingIssueBar && issueSummary && !issueButtonVisible ? (
           <div
-            className="fixed inset-x-3 z-30 rounded-xl border border-gray-200 bg-white px-3.5 py-3 shadow-[0_8px_28px_rgba(15,23,42,0.18)] lg:inset-x-auto lg:right-6 lg:w-80"
+            className={`fixed inset-x-3 z-30 rounded-xl border border-gray-200 bg-white px-3.5 py-3 shadow-[0_8px_28px_rgba(15,23,42,0.18)] lg:inset-x-auto lg:right-6 lg:w-80${wideIssue ? ' lg:hidden' : ''}`}
             style={{ bottom: `calc(env(safe-area-inset-bottom, 0px) + ${floatingIssueBottomRem}rem)` }}
           >
             <div className="flex items-baseline justify-between gap-3">
@@ -4100,6 +4149,38 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             {!isCreate ? <OrderFormPlatformFooter /> : null}
           </div>
         ) : null}
+       </div>
+       {wideIssue ? (
+         <aside className="hidden lg:block lg:self-stretch">
+           <div className="sticky top-4 space-y-2.5">
+             <div className="rounded-xl border border-gray-200 bg-white p-4">
+               <p className="mb-2.5 text-sm font-bold text-gray-900">금액</p>
+               {issueSummary ? (
+                 <OrderFormAmountTable
+                   tone="light"
+                   baseLabel={issueSummary.kindLabel}
+                   baseAmountWon={issueSummary.base}
+                   extraWorks={issueSummary.extraLines}
+                   totalAmountWon={issueSummary.total}
+                   depositAmountWon={issueSummary.deposit}
+                   balanceAmountWon={Math.max(0, issueSummary.total - issueSummary.deposit)}
+                 />
+               ) : (
+                 <p className="text-fluid-xs leading-relaxed text-gray-500">금액을 적으면 여기에 총금액·예약금·잔금이 나옵니다.</p>
+               )}
+             </div>
+             <button
+               type="button"
+               onClick={handleCreateAndPrefill}
+               disabled={prefillSaving}
+               className="min-h-12 w-full rounded-xl bg-gray-900 text-fluid-sm font-bold text-white hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 disabled:opacity-60"
+             >
+               {prefillSaving ? '발급 중...' : '발급 및 링크 생성'}
+             </button>
+             <p className="text-fluid-2xs leading-relaxed text-gray-500">금액 표와 발급 단추는 화면을 내려도 오른쪽에 그대로 따라옵니다.</p>
+           </div>
+         </aside>
+       ) : null}
       </div>
     </div>
   );

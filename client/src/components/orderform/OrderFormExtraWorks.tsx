@@ -299,7 +299,10 @@ export function OrderFormIssueExtraWorksBox({
   depositWon,
   inputCls,
   suggestions = [],
+  tableClassName,
 }: {
+  /** 금액 표에 붙일 모양 — 넓은 발급 화면은 오른쪽에 표가 따로 있어 여기 표를 감춘다 */
+  tableClassName?: string;
   rows: IssueExtraWorkRow[];
   onRowsChange: (next: IssueExtraWorkRow[]) => void;
   cleaningKind: OrderFormCleaningKind;
@@ -343,6 +346,7 @@ export function OrderFormIssueExtraWorksBox({
       {rows.length > 0 ? (
         <OrderFormAmountTable
           tone="dark"
+          className={tableClassName}
           baseLabel={kindLabel}
           baseAmountWon={baseAmountWon}
           extraWorks={lines}

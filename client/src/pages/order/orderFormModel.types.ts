@@ -142,6 +142,10 @@ export interface OrderFormEditorContext {
   inline?: boolean;
   /** 발급 화면 — 발급 단추가 화면 밖에 있을 때 금액 요약과 발급 단추를 화면 아래(PC는 오른쪽 아래)에 띄운다 */
   floatingIssueBar?: boolean;
+  /** 관리자 발급(PC) — 칸을 격자로 짧게 놓고 금액 표·발급 단추를 오른쪽에 붙인다. 좁은 화면에서는 한 줄 배치 그대로 */
+  wideIssueLayout?: boolean;
+  /** 넓은 발급 화면 왼쪽 맨 아래에 붙이는 「그 밖의 설정」 */
+  issueFooterSlot?: import('react').ReactNode;
 }
 
 export const PROPERTY_TYPE_OPTIONS = [

@@ -697,93 +697,31 @@ export function AdminOrderFormPage() {
     return <Navigate to="/admin/inquiries/order-customer-preview" replace />;
   }
 
-  return (
-    <div className="min-w-0 w-full max-w-full">
-
-      {error && (
-        <div className="mb-4 p-3 bg-red-50 text-red-700 text-sm rounded">{error}</div>
-      )}
-
-
-      {tab === 'followup' && token && (
-        <AdminOrderFormFollowupPanel
-          token={token}
-          linkedInquiryId={linkedFollowupInquiryId}
-          onClearLinkedInquiry={linkedFollowupInquiryId ? clearFollowupInquiryLink : undefined}
-        />
-      )}
-
-      {tab === 'issue' && (
-        <div className="min-w-0 w-full max-w-full overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          <div className="border-b border-slate-100 bg-slate-50 px-4 py-4 sm:px-6 sm:py-5">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <PageTitleWithFavorite label="발주서 발급">
-                <h2 className="text-fluid-xl font-extrabold text-slate-900">발주서 발급</h2>
-              </PageTitleWithFavorite>
-              <OrderIssueHelpTrigger className="shrink-0" onClick={() => setOrderIssueHelpOpen(true)} />
-              <span className="ml-auto inline-flex shrink-0 items-center gap-1">
-                <Button size="sm" variant="secondary" onClick={() => setIssueSettingsOpen(true)}>
-                  설정
-                </Button>
-                <HelpTooltip className="shrink-0" text={ISSUE_FILL_RULES_PAGE_HELP} />
-              </span>
-            </div>
-          </div>
-          <div className="border-b border-slate-100 px-4 py-3 sm:px-6">
-            <TenantCoinUsageBannerSection />
-          </div>
-          <div className="p-4 sm:p-6 lg:p-8">
-            {scheduleFabUnlinkedHint ? (
-              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-fluid-sm text-amber-950">
-                <p className="font-medium">스케줄 화면에서 접수 상세를 연 상태에서 발주서 버튼을 눌러 주세요.</p>
-                <p className="mt-1 text-fluid-xs text-amber-900/95">
-                  상세 없이 발급하면 접수와 연결되지 않아 서비스접수 목록에는 미제출로 나오지 않고, 발주서 목록에만 보입니다.
-                  아래 「대기 접수 연결」에서 해당 접수를 고르거나, 접수 상세를 연 뒤 다시 시도해 주세요.
-                </p>
-                <button
-                  type="button"
-                  className="mt-2 text-fluid-xs font-medium text-amber-900 underline hover:no-underline"
-                  onClick={() => setScheduleFabUnlinkedHint(false)}
-                >
-                  닫기
-                </button>
-              </div>
-            ) : null}
-            <div className="mx-auto w-full max-w-md lg:mx-0 lg:max-w-none">
-              <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2 md:gap-x-8 lg:grid-cols-12 lg:gap-x-8 lg:gap-y-5">
-                {issueTemplatesLoaded ? (
-                  <div className="order-3 md:col-span-2 lg:col-span-4">
-                    <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
-                      발주서 양식
-                    </label>
-                    {orderTemplates.length > 0 ? (
-                      <>
-                        <select
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
-                          value={issueTemplateId}
-                          onChange={(e) => setIssueTemplateId(e.target.value)}
-                        >
-                          {orderTemplates.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.icon ? `${t.icon} ` : ''}
-                              {t.title}
-                              {t.isDefault ? ' (기본)' : ''}
-                            </option>
-                          ))}
-                        </select>
-                        <p className="mt-1 text-fluid-2xs text-slate-500">
-                          「발주서 양식」 메뉴에서 직접 만들 수 있습니다.
-                        </p>
-                      </>
-                    ) : (
-                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-fluid-xs text-amber-950">
-                        {issueTemplatesError ??
-                          '사용함인 발주서 양식이 없습니다. 「발주서 양식」에서 사용할 양식을 켠 뒤 다시 시도해 주세요.'}
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-                <div className={`${issueMoreOpen ? '' : 'hidden '}order-5 md:col-span-2 lg:col-span-12`}>
+  const issueMoreSlot = (
+    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-xs font-bold text-gray-900">그 밖의 설정</span>
+        {[
+          `대기 접수 연결 · ${pendingLinkId ? '연결됨' : '없음'}`,
+          `협업 마케터 · ${issueCollaborationMarketerId ? '지정' : '없음'}`,
+          `내부 표시${issueInternalCustomerTone !== DEFAULT_INTERNAL_CUSTOMER_TONE ? ' · 선택함' : ''}`,
+          `추가 시공비 안내 · ${issueExtraWorkNotice ? '켜짐' : '꺼짐'}`,
+        ].map((label) => (
+          <button
+            key={label}
+            type="button"
+            aria-expanded={issueMoreOpen}
+            onClick={() => setIssueMoreOpen((v) => !v)}
+            className="min-h-8 rounded-full border border-gray-300 bg-white px-3 text-xs text-gray-800 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
+          >
+            {label}
+          </button>
+        ))}
+        <span className="text-fluid-2xs text-gray-500">{issueMoreOpen ? '다시 누르면 접힙니다' : '누르면 펼쳐집니다'}</span>
+      </div>
+      {issueMoreOpen ? (
+        <div className="mt-3 grid grid-cols-1 gap-4 border-t border-gray-100 pt-3 md:grid-cols-2">
+          <div>
                   <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                     대기 접수 연결 (선택)
                   </label>
@@ -808,7 +746,122 @@ export function AdminOrderFormPage() {
                       </option>
                     ))}
                   </select>
-                </div>
+          </div>
+          <div>
+                  <CollaborationMarketerSelect
+                    value={issueCollaborationMarketerId}
+                    onChange={setIssueCollaborationMarketerId}
+                    marketerOptions={collaborationMarketerOptions}
+                    excludeMarketerId={issuePrimaryMarketerId}
+                    meUser={
+                      issueUserId && issueUserName
+                        ? { id: issueUserId, name: issueUserName, role: issueUserRole ?? undefined }
+                        : null
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
+                  />
+          </div>
+          <div className="md:col-span-2">
+                  <InternalCustomerToneRadio
+                    value={issueInternalCustomerTone}
+                    onChange={setIssueInternalCustomerTone}
+                    name="issueInternalCustomerTone"
+                  />
+                  <OrderFormExtraWorkNoticeCheckbox
+                    checked={issueExtraWorkNotice}
+                    onChange={setIssueExtraWorkNotice}
+                  />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+  return (
+    <div className="min-w-0 w-full max-w-full">
+
+      {error && (
+        <div className="mb-4 p-3 bg-red-50 text-red-700 text-sm rounded">{error}</div>
+      )}
+
+
+      {tab === 'followup' && token && (
+        <AdminOrderFormFollowupPanel
+          token={token}
+          linkedInquiryId={linkedFollowupInquiryId}
+          onClearLinkedInquiry={linkedFollowupInquiryId ? clearFollowupInquiryLink : undefined}
+        />
+      )}
+
+      {tab === 'issue' && (
+        <div className="min-w-0 w-full max-w-full overflow-clip rounded-lg border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 bg-slate-50 px-4 py-4 sm:px-6 sm:py-5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <PageTitleWithFavorite label="발주서 발급">
+                <h2 className="text-fluid-xl font-extrabold text-slate-900">발주서 발급</h2>
+              </PageTitleWithFavorite>
+              <OrderIssueHelpTrigger className="shrink-0" onClick={() => setOrderIssueHelpOpen(true)} />
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1">
+                <Button size="sm" variant="secondary" onClick={() => setIssueSettingsOpen(true)}>
+                  설정
+                </Button>
+                <HelpTooltip className="shrink-0" text={ISSUE_FILL_RULES_PAGE_HELP} />
+              </span>
+            </div>
+          </div>
+          <div className="border-b border-slate-100 px-4 py-3 sm:px-6">
+            <TenantCoinUsageBannerSection />
+          </div>
+          <div className="p-4 sm:p-6 lg:bg-slate-100 lg:p-5">
+            {scheduleFabUnlinkedHint ? (
+              <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-fluid-sm text-amber-950">
+                <p className="font-medium">스케줄 화면에서 접수 상세를 연 상태에서 발주서 버튼을 눌러 주세요.</p>
+                <p className="mt-1 text-fluid-xs text-amber-900/95">
+                  상세 없이 발급하면 접수와 연결되지 않아 서비스접수 목록에는 미제출로 나오지 않고, 발주서 목록에만 보입니다.
+                  아래 「대기 접수 연결」에서 해당 접수를 고르거나, 접수 상세를 연 뒤 다시 시도해 주세요.
+                </p>
+                <button
+                  type="button"
+                  className="mt-2 text-fluid-xs font-medium text-amber-900 underline hover:no-underline"
+                  onClick={() => setScheduleFabUnlinkedHint(false)}
+                >
+                  닫기
+                </button>
+              </div>
+            ) : null}
+            <div className="mx-auto w-full max-w-md lg:mx-0 lg:max-w-none">
+              <div className="grid grid-cols-1 gap-5 sm:gap-6 md:grid-cols-2 md:gap-x-8 lg:grid-cols-12 lg:gap-x-3 lg:gap-y-3 lg:rounded-xl lg:border lg:border-gray-200 lg:bg-white lg:px-4 lg:py-3.5">
+                {issueTemplatesLoaded ? (
+                  <div className="order-3 md:col-span-2 lg:col-span-4">
+                    <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
+                      발주서 양식
+                    </label>
+                    {orderTemplates.length > 0 ? (
+                      <>
+                        <select
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
+                          value={issueTemplateId}
+                          onChange={(e) => setIssueTemplateId(e.target.value)}
+                        >
+                          {orderTemplates.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.icon ? `${t.icon} ` : ''}
+                              {t.title}
+                              {t.isDefault ? ' (기본)' : ''}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-fluid-2xs text-slate-500 lg:hidden">
+                          「발주서 양식」 메뉴에서 직접 만들 수 있습니다.
+                        </p>
+                      </>
+                    ) : (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-fluid-xs text-amber-950">
+                        {issueTemplatesError ??
+                          '사용함인 발주서 양식이 없습니다. 「발주서 양식」에서 사용할 양식을 켠 뒤 다시 시도해 주세요.'}
+                      </p>
+                    )}
+                  </div>
+                ) : null}
                 {issueBrands.items.length > 0 ? (
                   <div className="order-1 md:col-span-2 lg:col-span-4">
                     <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
@@ -827,7 +880,7 @@ export function AdminOrderFormPage() {
                         </option>
                       ))}
                     </select>
-                    <p className="mt-1 text-fluid-2xs text-slate-500">
+                    <p className={`mt-1 text-fluid-2xs text-slate-500${issueBrandLocked ? '' : ' lg:hidden'}`}>
                       {issueBrandLocked
                         ? '대기 접수에 연결된 영업 브랜드로 발급됩니다.'
                         : issueBrands.isAdmin
@@ -839,20 +892,6 @@ export function AdminOrderFormPage() {
                     ) : null}
                   </div>
                 ) : null}
-                <div className={`${issueMoreOpen ? '' : 'hidden '}order-5 md:col-span-2 lg:col-span-12`}>
-                  <CollaborationMarketerSelect
-                    value={issueCollaborationMarketerId}
-                    onChange={setIssueCollaborationMarketerId}
-                    marketerOptions={collaborationMarketerOptions}
-                    excludeMarketerId={issuePrimaryMarketerId}
-                    meUser={
-                      issueUserId && issueUserName
-                        ? { id: issueUserId, name: issueUserName, role: issueUserRole ?? undefined }
-                        : null
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
-                  />
-                </div>
                 <div className="order-2 md:col-span-2 lg:col-span-4">
                   <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                     유입 경로 *
@@ -864,44 +903,13 @@ export function AdminOrderFormPage() {
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-fluid-sm text-slate-900 shadow-sm focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-200/80 sm:py-2"
                   />
                 </div>
-                <div className={`${issueMoreOpen ? '' : 'hidden '}order-5 md:col-span-2 lg:col-span-12`}>
-                  <InternalCustomerToneRadio
-                    value={issueInternalCustomerTone}
-                    onChange={setIssueInternalCustomerTone}
-                    name="issueInternalCustomerTone"
-                  />
-                  <OrderFormExtraWorkNoticeCheckbox
-                    checked={issueExtraWorkNotice}
-                    onChange={setIssueExtraWorkNotice}
-                  />
-                </div>
-                <div className="order-4 md:col-span-2 lg:col-span-12">
-                  <button
-                    type="button"
-                    aria-expanded={issueMoreOpen}
-                    onClick={() => setIssueMoreOpen((v) => !v)}
-                    className="flex min-h-[2.75rem] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-300"
-                  >
-                    <span className="text-fluid-xs font-semibold text-slate-900">그 밖의 설정</span>
-                    <span className="min-w-0 flex-1 break-keep text-fluid-2xs text-slate-500">
-                      {[
-                        pendingLinkId ? '대기 접수 연결됨' : '',
-                        issueCollaborationMarketerId ? '협업 마케터 지정' : '',
-                        issueInternalCustomerTone !== DEFAULT_INTERNAL_CUSTOMER_TONE ? '내부 표시 선택' : '',
-                        issueExtraWorkNotice ? '추가 시공비 안내 켬' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ') || '대기 접수 연결 · 협업 마케터 · 내부 표시 · 추가 시공비 안내'}
-                    </span>
-                    <span className="shrink-0 text-fluid-xs font-medium text-slate-700">{issueMoreOpen ? '접기' : '펼치기'}</span>
-                  </button>
-                </div>
               </div>
               {token ? (
-                <div className="mt-5 border-t border-slate-100 pt-5">
+                <div className="mt-5 border-t border-slate-100 pt-5 lg:mt-3 lg:border-t-0 lg:pt-0">
                   <p className="mb-3 text-fluid-2xs leading-relaxed text-slate-500">
-                    선택한 양식이 그대로 아래에 표시됩니다. 칸 옆 「마케터 필수」「고객 필수」「둘 다 가능」을 보면 지금 적어야 하는지 알 수 있습니다. 알림톡을 보내려면 고객 전화번호(대표 연락처)를 적어 주세요.
+                    「꼭 적어야 하는 것」만 채우면 발급됩니다. 알림톡을 보내려면 고객 전화번호(대표 연락처)를 적어 주세요.
                   </p>
+                  <div className="mb-4 lg:hidden">{issueMoreSlot}</div>
                   {!issueTemplatesLoaded ? (
                     <p className="py-6 text-center text-fluid-sm text-slate-500">발주서 양식 불러오는 중…</p>
                   ) : (
@@ -911,6 +919,8 @@ export function AdminOrderFormPage() {
                         authToken: token,
                         inline: true,
                         floatingIssueBar: true,
+                        wideIssueLayout: true,
+                        issueFooterSlot: issueMoreSlot,
                         create: {
                           templateId: issueTemplateId || undefined,
                           pendingInquiryId: pendingLinkId || undefined,
