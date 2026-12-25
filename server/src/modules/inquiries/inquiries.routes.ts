@@ -4,7 +4,9 @@ import inquiryListDisplayRoutes from './inquiryListDisplay.routes.js';
 import type { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { compareUserPasswordHash } from '../../lib/userPassword.js';
-import type { Prisma, InquiryStatus, UserRole } from '@prisma/client';
+import { Prisma } from '@prisma/client';
+import type { InquiryStatus, UserRole } from '@prisma/client';
+import { normalizeOrderFormExtraWorks, sumOrderFormExtraWorks, type OrderFormExtraWorkLine } from '../../lib/orderFormExtraWorks.js';
 import { prisma } from '../../lib/prisma.js';
 import { rematchInquiryDeposits } from '../bank-deposit/bankDepositTeam.service.js';
 import { ShortTtlCache } from '../../lib/shortTtlCache.js';
@@ -1569,6 +1571,37 @@ router.patch('/:id', async (req, res) => {
   };
   const afterSnap = projectAfterPatch(inquiry, data);
   const lines = buildAmountDateChangeLines(beforeSnap, afterSnap);
+
+  // 접수 수정 「추가 시공 고치기」 — 줄을 바꾸면 총금액은 기본 청소 금액 + 추가 시공 합계와 같아야 한다
+  let extraWorksPlan: { lines: OrderFormExtraWorkLine[]; baseAmount: number | null } | null = null;
+  if (body.extraWorks !== undefined) {
+    const normalized = normalizeOrderFormExtraWorks(body.extraWorks);
+    if (!normalized.ok) {
+      res.status(400).json({ error: normalized.error });
+      return;
+    }
+    if (normalized.lines.length > 0) {
+      const baseRaw = Number(String(body.baseAmount ?? '').replace(/,/g, ''));
+      const total = afterSnap.serviceTotalAmount;
+      if (!Number.isInteger(baseRaw) || baseRaw < 0) {
+        res.status(400).json({ error: '추가 시공이 있으면 기본 청소 금액을 적어 주세요.' });
+        return;
+      }
+      if (total == null || total !== baseRaw + sumOrderFormExtraWorks(normalized.lines)) {
+        res.status(400).json({ error: '총금액이 기본 청소 금액과 추가 시공 합계를 더한 값과 다릅니다. 금액을 다시 확인해 주세요.' });
+        return;
+      }
+      extraWorksPlan = { lines: normalized.lines, baseAmount: baseRaw };
+    } else {
+      extraWorksPlan = { lines: [], baseAmount: null };
+    }
+    const describe = (rows: OrderFormExtraWorkLine[]) =>
+      rows.length > 0 ? rows.map((row) => `${row.name} ${row.amountWon.toLocaleString('ko-KR')}원`).join(', ') : '없음';
+    const beforeExtra = normalizeOrderFormExtraWorks(inquiry.extraWorks);
+    const beforeText = describe(beforeExtra.ok ? beforeExtra.lines : []);
+    const afterText = describe(extraWorksPlan.lines);
+    if (beforeText !== afterText) lines.push(`추가 시공: ${beforeText} → ${afterText}`);
+  }
   const fmtBetween = (v: string | null | undefined) =>
     v == null || v === '' ? '미확정' : String(v);
   let mergedBetween =
@@ -1854,6 +1887,26 @@ router.patch('/:id', async (req, res) => {
     let createdChangeLogAlertKind: ReturnType<typeof scheduleAlertKindForLines> = null;
     await prisma.$transaction(async (tx) => {
       const updateData: Prisma.InquiryUpdateInput = { ...data };
+      if (extraWorksPlan) {
+        const extraJson =
+          extraWorksPlan.lines.length > 0 ? (extraWorksPlan.lines as unknown as Prisma.InputJsonValue) : Prisma.DbNull;
+        updateData.extraWorks = extraJson;
+        updateData.baseAmount = extraWorksPlan.baseAmount;
+        // 발주서에도 같은 구분을 남겨 고객 확인서·팀장 화면·정보 보기가 한 값을 본다
+        if (inquiry.orderForm?.id) {
+          const total = afterSnap.serviceTotalAmount ?? inquiry.orderForm.totalAmount;
+          const deposit = afterSnap.serviceDepositAmount ?? inquiry.orderForm.depositAmount;
+          await tx.orderForm.updateMany({
+            where: { id: inquiry.orderForm.id, tenantId },
+            data: {
+              extraWorks: extraJson,
+              baseAmount: extraWorksPlan.baseAmount,
+              totalAmount: total,
+              balanceAmount: afterSnap.serviceBalanceAmount ?? Math.max(0, total - deposit),
+            },
+          });
+        }
+      }
       const statusAfterPatch =
         updateData.status !== undefined ? (updateData.status as InquiryStatus) : inquiry.status;
       if (statusAfterPatch === 'DEPOSIT_PENDING' && inquiry.inquiryNumber == null) {

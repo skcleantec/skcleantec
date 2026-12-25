@@ -1970,6 +1970,25 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   const issueOrder = (base: number, keys: OrderFormFillRuleKey[], alwaysAtIssue?: boolean) =>
     isCreate ? { order: (issueFieldIsTop(keys, alwaysAtIssue) ? 100 : 500) + base } : undefined;
   const issueTopCount = isCreate ? 1 : 0;
+  /** 발급 단추 위에 늘 보이는 한 줄 요약 — 화면을 내려도 금액을 확인하고 발급할 수 있게 */
+  const issueSummary = (() => {
+    if (!isCreate) return null;
+    const base = parseIssueAmountWon(issueAmounts.totalAmount);
+    const extraLines = issueExtraWorkLines(issueExtraRows);
+    const extraSum = extraLines.reduce((sum, line) => sum + line.amountWon, 0);
+    const total = base + extraSum;
+    if (total <= 0) return null;
+    const deposit = noDeposit ? 0 : resolveIssueDepositWon(issueAmounts.depositAmount);
+    const kindLabel = cleaningKindOption(issueExtraKind)?.label ?? '기본 청소';
+    const won = (n: number) => n.toLocaleString('ko-KR');
+    const detail = [
+      extraLines.length > 0 ? `${kindLabel} ${won(base)} + 추가 ${extraLines.length}건 ${won(extraSum)}` : '',
+      `예약금 ${won(deposit)} · 잔금 ${won(Math.max(0, total - deposit))}`,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return { total, detail };
+  })();
   /** 순서를 바꾼 발급 화면에서는 「1. 2. 3.」 번호를 떼고 보여 준다 */
   const fieldNo = (n: number) => (isCreate ? '' : `${n}. `);
   const radioGroupCls = 'flex flex-wrap gap-x-4 gap-y-2 text-sm text-gray-800';
@@ -3964,11 +3983,19 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             style={isCreate ? { order: 999 } : undefined}
             className={
               isInline
-                ? 'mt-4'
+                ? isCreate
+                  ? 'sticky bottom-0 z-10 mt-4 border-t border-gray-200 bg-white pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+                  : 'mt-4'
                 : 'fixed left-0 right-0 z-20 border-t border-gray-200 bg-white shadow-[0_-4px_16px_rgba(15,23,42,0.06)] bottom-[var(--login-keyboard-inset,0px)]'
             }
           >
             <div className={isInline ? '' : 'mx-auto max-w-lg px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'}>
+            {isCreate && issueSummary ? (
+              <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-fluid-xs tabular-nums text-gray-600">
+                <span className="min-w-0 break-keep">{issueSummary.detail}</span>
+                <span className="shrink-0 text-sm font-bold text-gray-900">총 {issueSummary.total.toLocaleString('ko-KR')}원</span>
+              </div>
+            ) : null}
             {isCreate ? (
               <button
                 type="button"

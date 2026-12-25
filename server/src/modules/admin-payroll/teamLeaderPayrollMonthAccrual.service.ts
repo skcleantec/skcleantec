@@ -31,7 +31,7 @@ export type TeamLeaderPayrollMonthAccrualCore = {
   settlementDueTotal: number | null;
 };
 
-type InquiryAmt = {
+export type InquiryAmt = {
   svc: number;
   /** 발급 때 넣은 추가 시공 합계 — svc 안에 들어 있는 몫 */
   extra: number;
@@ -88,7 +88,8 @@ function settlementDueTotalFromParts(general: number | null, additional: number)
   return general + additional;
 }
 
-function computeSettlementDueForLeader(
+/** 테스트에서도 쓰려고 내보낸다 */
+export function computeSettlementDueForLeader(
   prof: LeaderProfile,
   inquiries: Map<string, InquiryAmt>,
 ): TeamLeaderPayrollMonthAccrualCore {

@@ -43,6 +43,10 @@ export type InquiryEditFormFields = {
   moveInDateUndecided: boolean;
   kitchenCount: string;
   amountTotal: string;
+  /** 「추가 시공 고치기」를 연 동안의 줄 — 없으면(undefined·null) 고치지 않는다 */
+  extraWorkRows?: { name: string; amount: string }[] | null;
+  /** 「추가 시공 고치기」 — 기본 청소 금액 */
+  extraBaseAmount?: string;
   amountDeposit: string;
   amountBalance: string;
   externalTransferFee: string;
