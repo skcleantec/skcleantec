@@ -77,9 +77,7 @@ export function OrderFormGuideAgreeModal(props: {
 
   useEffect(() => {
     if (!open) {
-      setScrolledToEnd(false);
-      setPartnerChecked(false);
-      setAccuracyChecked(false);
+      // 창을 닫았다 다시 열어도 이미 한 체크·끝까지 읽음은 그대로 둔다(고객이 처음부터 다시 체크하지 않게).
       setPendingSign(null);
       return;
     }
@@ -101,9 +99,12 @@ export function OrderFormGuideAgreeModal(props: {
       .finally(() => setLoading(false));
   }, [open, brandSlug, templateId]);
 
+  /** 안내 내용이 실제로 바뀔 때만 체크를 비운다(다시 열어 같은 내용을 받아 와도 유지) */
+  const sectionsKey = sections.map((sec) => `${sec.title}::${sec.items.join('\n')}`).join('|');
   useEffect(() => {
     setSectionChecked(sections.map(() => false));
-  }, [sections]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sectionsKey]);
 
   const allSectionsChecked =
     sections.length > 0 &&

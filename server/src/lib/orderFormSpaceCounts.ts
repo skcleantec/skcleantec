@@ -36,7 +36,7 @@ export function parseOrderFormSpaceCount(raw: unknown): number | null {
   return n;
 }
 
-/** 입력 내용 — 방·화장실·발코니·주방을 한 줄로 */
+/** 입력 내용 — 방·화장실·베란다·주방을 한 줄로 */
 export function formatOrderFormSpaceCountsLine(counts: {
   roomCount?: number | string | null;
   balconyCount?: number | string | null;
@@ -45,7 +45,7 @@ export function formatOrderFormSpaceCountsLine(counts: {
 }): string {
   const n = (value: number | string | null | undefined) =>
     value == null || value === '' ? '—' : String(value);
-  return `방 ${n(counts.roomCount)} · 화장실 ${n(counts.bathroomCount)} · 발코니 ${n(counts.balconyCount)} · 주방 ${n(counts.kitchenCount)}`;
+  return `방 ${n(counts.roomCount)} · 화장실 ${n(counts.bathroomCount)} · 베란다 ${n(counts.balconyCount)} · 주방 ${n(counts.kitchenCount)}`;
 }
 
 export function validateOrderFormSpaceCountFields(
