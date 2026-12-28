@@ -45,6 +45,9 @@ export function fillMobileQuoteText(template: string, ctx: MobileQuoteFillCtx): 
       .replace(/\{페이백금액을뺀 견적가\}/g, won(event));
   }
   t = t.replace(/\{평수\}/g, ctx.pyeong?.trim() ?? '');
+  // 앱 견적은 추가 시공 줄이 없다 — 그 코드가 든 줄은 빈 줄 없이 빼고, 기본 금액은 견적가와 같다
+  t = t.replace(/^[^\n]*\{(?:추가시공내역|추가시공합계)\}[^\n]*(?:\n|$)/gm, '');
+  if (quote != null) t = t.replace(/\{기본금액\}/g, won(quote));
   return t;
 }
 

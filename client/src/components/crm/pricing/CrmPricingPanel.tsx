@@ -252,7 +252,6 @@ export function CrmPricingPanel({
   const [customName, setCustomName] = useState('');
   const [customAmount, setCustomAmount] = useState('');
   const [extraWorkNames, setExtraWorkNames] = useState<ExtraWorkNameSuggestion[]>([]);
-  const [showAllExtraNames, setShowAllExtraNames] = useState(false);
   useEffect(() => {
     if (!token) return;
     let alive = true;
@@ -754,30 +753,25 @@ export function CrmPricingPanel({
             </button>
           </form>
           {extraWorkNames.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-fluid-2xs text-slate-500">눌러서 넣기</span>
-              {(showAllExtraNames ? extraWorkNames : extraWorkNames.slice(0, 6)).map((item) => (
-                <button
-                  key={`${item.kind}:${item.name}`}
-                  type="button"
-                  onClick={() =>
-                    addCustomQuoteLine(item.name, item.lastAmountWon != null && item.lastAmountWon > 0 ? String(item.lastAmountWon) : '')
-                  }
-                  className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-fluid-2xs text-slate-700 hover:bg-slate-50"
-                >
+            <select
+              aria-label="전에 적은 이름에서 고르기"
+              value=""
+              onChange={(e) => {
+                const item = extraWorkNames.find((it) => `${it.kind}:${it.name}` === e.target.value);
+                if (item) {
+                  addCustomQuoteLine(item.name, item.lastAmountWon != null && item.lastAmountWon > 0 ? String(item.lastAmountWon) : '');
+                }
+              }}
+              className="h-7 w-full rounded border border-slate-300 bg-white px-1.5 text-fluid-2xs text-slate-700"
+            >
+              <option value="">전에 적은 이름에서 고르기</option>
+              {extraWorkNames.map((item) => (
+                <option key={`${item.kind}:${item.name}`} value={`${item.kind}:${item.name}`}>
                   {item.name}
-                </button>
+                  {item.lastAmountWon != null && item.lastAmountWon > 0 ? ` · ${item.lastAmountWon.toLocaleString('ko-KR')}원` : ''}
+                </option>
               ))}
-              {extraWorkNames.length > 6 ? (
-                <button
-                  type="button"
-                  onClick={() => setShowAllExtraNames((v) => !v)}
-                  className="rounded-full border border-violet-200 bg-white px-2 py-0.5 text-fluid-2xs font-medium text-violet-700 hover:bg-violet-50"
-                >
-                  {showAllExtraNames ? '접기' : '더 보기'}
-                </button>
-              ) : null}
-            </div>
+            </select>
           ) : null}
         </div>
 

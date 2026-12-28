@@ -3046,6 +3046,8 @@ export function CrmPage() {
       safePhone,
     });
     setSoomgoQuoteSending(true);
+    // 서식의 {기본금액}·{추가시공내역}·{추가시공합계} — 견적을 기본 금액과 추가 시공 줄로 나눈다(못 나누면 합계만)
+    const quoteSplit = crmQuoteIssueSplit(quotePayload, ORDER_FORM_EXTRA_WORK_MAX_LINES, ORDER_FORM_EXTRA_WORK_NAME_MAX);
     try {
       // 미소 고객 — 같은 「견적보내기」 서식(브랜드별)을 미소 창의 그 고객 방으로 보낸다
       if (misoWebMode) {
@@ -3065,6 +3067,8 @@ export function CrmPage() {
           quoteTotalWon: quoteGrandTotal,
           paybackWon: preset.paybackWon,
           pyeong,
+          baseWon: quoteSplit?.baseAmountWon ?? null,
+          extraWorks: quoteSplit?.extraWorks ?? null,
         });
         const misoSteps: MisoSendStep[] = [];
         for (const st of filled) {
@@ -3089,6 +3093,8 @@ export function CrmPage() {
         customerName: name,
         nickname,
         quoteTotalWon: quoteGrandTotal,
+        baseWon: quoteSplit?.baseAmountWon ?? null,
+        extraWorks: quoteSplit?.extraWorks ?? null,
         pyeong,
         bridgeStatus: soomgoStatus,
         expectedChatId: lastIntakeChatIdRef.current,

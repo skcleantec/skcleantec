@@ -364,7 +364,7 @@ export function OrderIssueInlinePanel({
 
       <div className="space-y-3">
         {/* 꼭 고르는 것 — 영업 브랜드 · 유입 경로 · 발주서 양식을 한 줄에 */}
-        <div className={compact ? 'space-y-3' : 'grid grid-cols-1 gap-3 md:grid-cols-3 md:items-start'}>
+        <div className={compact ? 'grid grid-cols-1 gap-2 sm:grid-cols-3 sm:items-start' : 'grid grid-cols-1 gap-3 md:grid-cols-3 md:items-start'}>
           {issueBrands.items.length > 0 ? (
             <label className="block space-y-1">
               <span className="text-fluid-xs font-medium text-gray-700">영업 브랜드 *</span>
@@ -381,7 +381,7 @@ export function OrderIssueInlinePanel({
                   </option>
                 ))}
               </select>
-              <span className="block text-fluid-2xs text-gray-500">
+              <span className={compact && !issueBrandLocked ? 'hidden' : 'block text-fluid-2xs text-gray-500'}>
                 {issueBrandLocked
                   ? '대기 접수에 연결된 영업 브랜드로 발급됩니다.'
                   : issueBrands.isAdmin

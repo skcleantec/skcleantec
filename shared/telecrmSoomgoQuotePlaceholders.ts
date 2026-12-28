@@ -8,7 +8,36 @@ export type SoomgoQuotePlaceholderCtx = {
   quoteTotalWon?: number | null;
   paybackWon?: number | null;
   pyeong?: string;
+  /** 추가 시공을 뺀 기본 청소 금액 — 없으면 견적 합계를 쓴다 */
+  baseWon?: number | null;
+  /** 견적에 넣은 추가 시공 줄 — 없으면 {추가시공내역}·{추가시공합계}가 든 줄은 통째로 빠진다 */
+  extraWorks?: Array<{ name: string; amountWon: number }> | null;
 };
+
+const EXTRA_WORK_MARKS = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+
+/** {추가시공내역}·{추가시공합계}·{기본금액} — 추가 시공이 없으면 그 코드가 든 줄을 빈 줄 없이 뺀다 */
+export function applySoomgoQuoteExtraWorkPlaceholders(text: string, ctx: SoomgoQuotePlaceholderCtx): string {
+  let result = String(text ?? '')
+    .replace(/\{\s*추가\s*시공\s*내역\s*\}/g, '{추가시공내역}')
+    .replace(/\{\s*추가\s*시공\s*합계\s*\}/g, '{추가시공합계}')
+    .replace(/\{\s*기본\s*금액\s*\}/g, '{기본금액}');
+  const extras = (ctx.extraWorks ?? []).filter((line) => line.name.trim() && Number.isFinite(line.amountWon) && line.amountWon > 0);
+  if (extras.length === 0) {
+    result = result.replace(/^[^\n]*\{(?:추가시공내역|추가시공합계)\}[^\n]*(?:\n|$)/gm, '');
+  } else {
+    const list = extras
+      .map((line, i) => `${EXTRA_WORK_MARKS[i] ?? `${i + 1}.`} ${line.name.trim()} ${formatSoomgoQuoteWon(Math.floor(line.amountWon))}`)
+      .join('\n');
+    const sum = extras.reduce((acc, line) => acc + Math.floor(line.amountWon), 0);
+    result = result.replace(/\{추가시공내역\}/g, list).replace(/\{추가시공합계\}/g, formatSoomgoQuoteWon(sum));
+  }
+  const base = ctx.baseWon ?? ctx.quoteTotalWon;
+  if (base != null && Number.isFinite(base)) {
+    result = result.replace(/\{기본금액\}/g, formatSoomgoQuoteWon(Math.floor(base)));
+  }
+  return result;
+}
 
 export function formatSoomgoQuoteWon(n: number): string {
   return `${Number(n).toLocaleString('ko-KR')}원`;
@@ -24,7 +53,7 @@ export function computeSoomgoEventPriceWon(
 }
 
 export function applySoomgoQuotePlaceholders(text: string, ctx: SoomgoQuotePlaceholderCtx): string {
-  let result = applyTelecrmSoomgoFollowupPlaceholders(text, ctx);
+  let result = applyTelecrmSoomgoFollowupPlaceholders(applySoomgoQuoteExtraWorkPlaceholders(text, ctx), ctx);
   const quote = ctx.quoteTotalWon;
   const payback = Math.max(0, Math.floor(Number(ctx.paybackWon) || 0));
   const eventPrice = computeSoomgoEventPriceWon(quote, payback);
@@ -69,4 +98,7 @@ export const SOOMGO_QUOTE_PLACEHOLDER_HINTS = [
   '{페이백금액을 뺀 견적가}',
   '{평수}',
   '{예상가}',
+  '{기본금액}',
+  '{추가시공내역}',
+  '{추가시공합계}',
 ] as const;

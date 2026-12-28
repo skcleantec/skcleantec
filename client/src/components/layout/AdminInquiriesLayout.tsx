@@ -108,7 +108,7 @@ export function AdminInquiriesLayout() {
           )}
         </div>
 
-        <div className="min-w-0 flex-1 max-w-full lg:overflow-x-hidden">
+        <div className="min-w-0 flex-1 max-w-full lg:overflow-x-clip">
           {ready && staffMe && !pathAllowed ? (
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-6 text-center text-sm text-amber-900">
               이 화면에 대한 권한이 없습니다.

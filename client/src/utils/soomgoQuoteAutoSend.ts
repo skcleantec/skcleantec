@@ -24,6 +24,9 @@ export async function sendSoomgoQuoteAutoMessage(
     customerName: string;
     nickname: string;
     quoteTotalWon: number | null;
+    /** 추가 시공을 뺀 기본 청소 금액과 추가 시공 줄 — 서식의 {기본금액}·{추가시공내역}·{추가시공합계} */
+    baseWon?: number | null;
+    extraWorks?: Array<{ name: string; amountWon: number }> | null;
     pyeong: string;
     /** CRM 이 폴링한 숨고 연동 상태(있으면 다시 묻지 않음) */
     bridgeStatus?: SoomgoBridgeStatus | null;
@@ -49,6 +52,8 @@ export async function sendSoomgoQuoteAutoMessage(
       quoteTotalWon: params.quoteTotalWon,
       paybackWon: preset.paybackWon,
       pyeong: params.pyeong,
+      baseWon: params.baseWon,
+      extraWorks: params.extraWorks,
     });
     if (!steps.length) return { sent: false, reason: 'empty' };
 
