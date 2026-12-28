@@ -376,6 +376,9 @@ export function ReviewStep({
           onEdit={jump('address')}
         />
         <ReviewRow label="전화" value={form.customerPhone} onEdit={jump('phones')} />
+        {form.customerPhoneSecondary?.trim() ? (
+          <ReviewRow label="보조 연락처" value={form.customerPhoneSecondary} onEdit={jump('phones')} />
+        ) : null}
         {form.customerEmailUnused ? (
           <ReviewRow label="이메일" value="이메일 미사용" onEdit={jump('email')} />
         ) : form.customerEmail ? (

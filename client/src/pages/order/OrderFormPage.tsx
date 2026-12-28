@@ -1,3 +1,4 @@
+import { timeSlotAckBodyWithSlotLabels } from '../../constants/orderFormTimeSlotAckDefaults';
 import { isExpiringSafePhone } from '../../utils/safePhoneExpiry';
 import type { ExtraWorkNameSuggestion, PendingInquiryPrefill } from '../../api/orderform';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -2564,9 +2565,12 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 </div>
                 <div id="time-slot-ack-desc" className="px-5 py-4 text-fluid-sm leading-relaxed text-gray-700 sm:px-6">
                   <OrderFormModalFormattedText
-                    text={orderFormConfigLine(
-                      order?.formConfig?.timeSlotAckBody,
-                      ORDER_FORM_CONFIG_DEFAULTS.timeSlotAckBody,
+                    text={timeSlotAckBodyWithSlotLabels(
+                      orderFormConfigLine(
+                        order?.formConfig?.timeSlotAckBody,
+                        ORDER_FORM_CONFIG_DEFAULTS.timeSlotAckBody,
+                      ),
+                      timeSlotOptions.map((o) => o.label),
                     )}
                   />
                   <div className="mt-4 rounded-lg border border-amber-200/80 bg-amber-50/90 px-3 py-2.5 text-fluid-xs text-amber-950">

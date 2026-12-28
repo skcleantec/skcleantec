@@ -9,3 +9,14 @@ export const ORDER_FORM_TIME_SLOT_ACK_BODY_DEFAULT = `선택하신 시간대는 
 
 export const ORDER_FORM_TIME_SLOT_ACK_CONSENT_HINT_DEFAULT =
   '위 안내를 모두 확인하셨으며, 선택하신 시간대로 접수를 진행하시려면 아래 「동의하고 선택하기」를 눌러 주십시오.';
+
+/** 기본 안내 문구 안의 「시작 시각」 문장 — 업체가 시간대 단추 이름을 바꾸면 안내와 단추가 어긋나서, 단추 이름으로 바꿔 보여 준다 */
+const DEFAULT_SLOT_TIMES_SENTENCE =
+  '시작 시각 안내는 다음과 같습니다. 오전은 8시~9시 시작, 오후는 12시~14시 시작, 사이청소는 10시~13시(오후 1시) 시작을 원칙으로 합니다.';
+
+export function timeSlotAckBodyWithSlotLabels(body: string, slotLabels: string[]): string {
+  if (!body.includes(DEFAULT_SLOT_TIMES_SENTENCE)) return body;
+  const labels = slotLabels.map((l) => l.trim()).filter((l) => l && l !== '조율');
+  if (!labels.length) return body;
+  return body.replace(DEFAULT_SLOT_TIMES_SENTENCE, `시작 시각 안내는 다음과 같습니다. ${labels.join(' · ')}.`);
+}
