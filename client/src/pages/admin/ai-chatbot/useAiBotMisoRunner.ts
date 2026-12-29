@@ -33,7 +33,7 @@ const flat = (v: string) => v.replace(/\s+/g, '');
 function turnsOf(tr: MisoWebTranscript): AiBotTurn[] {
   return tr.messages
     .filter((m) => m.from === 'c' || m.from === 'p')
-    .map((m) => ({ from: m.from as 'c' | 'p', text: m.text, ...(m.images?.length ? { images: m.images } : {}) }));
+    .map((m) => ({ from: m.from as 'c' | 'p', text: m.text, ...(m.images?.length ? { images: m.images } : {}), ...(m.at > 0 ? { ts: m.at } : {}) }));
 }
 /** 미소 주문 상세 정보 → 관제에 보이고 봇이 참고하는 글(숨고 요청서 자리) */
 export function misoOrderText(o: MisoWebOrder | null | undefined): string {

@@ -6,7 +6,7 @@ import { AI_CHATBOT_TONE_LABEL, aiChatbotExtraAmountText, splitAiChatbotFormBody
  * 키 값은 어디에도 찍지 않는다.
  */
 
-export type BotTurn = { from: 'c' | 'p' | 's'; text: string; /** 화면 표시용 사진 주소 — AI 에게는 보내지 않는다 */ images?: string[] };
+export type BotTurn = { from: 'c' | 'p' | 's'; text: string; /** 화면 표시용 사진 주소 — AI 에게는 보내지 않는다 */ images?: string[]; /** 보낸 시각(밀리초) — 관제 표시용, AI 에게는 보내지 않는다 */ ts?: number };
 export type BotKnowledge = { kind: string; title: string; body: string };
 /** 관리자가 초안을 보고 「좋아요」 또는 고쳐 준 답 — 봇이 따라 배우는 본보기 */
 export type BotExample = { customer: string; answer: string; avoid?: string | null; note?: string | null; /** 상담사가 실제로 보낸 답에서 자동으로 배운 것(관리자가 확인한 것은 아님) */ auto?: boolean };

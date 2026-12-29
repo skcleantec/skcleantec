@@ -797,12 +797,14 @@ function displayTurns(raw: unknown, max = 60): BotTurn[] {
   if (!Array.isArray(raw)) return [];
   const out: BotTurn[] = [];
   for (const x of raw.slice(-max)) {
-    const o = (x ?? {}) as { from?: unknown; text?: unknown; images?: unknown };
+    const o = (x ?? {}) as { from?: unknown; text?: unknown; images?: unknown; ts?: unknown };
     const from = o.from === 'c' || o.from === 'p' ? o.from : null;
     const text = typeof o.text === 'string' ? o.text.slice(0, 3000) : '';
     if (!from || !text.trim()) continue;
     const images = turnImages(o.images);
-    out.push(images.length ? { from, text, images } : { from, text });
+    // 보낸 시각 — 숨고 창·미소에서 읽은 것(2000년 이후, 앞으로 하루 안쪽만 믿는다)
+    const ts = typeof o.ts === 'number' && Number.isFinite(o.ts) && o.ts > 946_684_800_000 && o.ts < Date.now() + 86_400_000 ? Math.round(o.ts) : undefined;
+    out.push({ from, text, ...(images.length ? { images } : {}), ...(ts != null ? { ts } : {}) });
   }
   return out;
 }

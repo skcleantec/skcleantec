@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { pickRequestGapRoom } from './requestGap';
+import { attachTurnTimes } from './turnTimes';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
 import { botEvery, botSleep } from './botTimers';
 import { holdBotSeat, releaseBotSeat, otherPcNote, readBotRunner } from './botSeat';
@@ -476,7 +477,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
           await soomgoExtRequest('backToList', null, 30000);
           if (tr.ok) {
             const data = tr as unknown as { messages: (AiBotTurn & { from: string })[] };
-            const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+            const messages = attachTurnTimes(data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
             if (messages.length) await syncAiBotRoom(t, { operatingCompanyId: brandId, chatId: gapId, customerName: null, messages, refreshOnly: true }).catch(() => null);
           }
           againRef.current = true;
@@ -494,7 +495,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
           if (tr.ok) {
             const data = tr as unknown as { messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
             const requestInfo = requestInfoText(data.request);
-            const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+            const messages = attachTurnTimes(data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
             if (messages.length) await syncAiBotRoom(t, { operatingCompanyId: brandId, chatId: reqId, customerName: null, messages, ...(requestInfo ? { requestInfo } : {}), refreshOnly: true }).catch(() => null);
             if (requestInfo) activeIdsRef.current.requestGap = (activeIdsRef.current.requestGap ?? []).filter((id) => id !== reqId);
             againRef.current = true;
@@ -524,7 +525,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
         const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
         const requestInfo = withRequest ? requestInfoText(data.request) : '';
         if (withRequest) saveRequestTries({ ...reqTries, [row.chatId]: requestInfo ? 2 : (reqTries[row.chatId] ?? 0) + 1 });
-        const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+        const messages = attachTurnTimes(data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
         // 봇은 근무 시간에만 초안을 쓴다 — 시간 밖에도 대화는 올려 둔다(관제에 보이게)
         const r = await syncAiBotRoom(t, {
           operatingCompanyId: brandId,
@@ -570,7 +571,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
               }
               if (tr.ok) {
                 const data = tr as unknown as { customerName: string | null; hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
-                const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+                const messages = attachTurnTimes(data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
                 await syncAiBotRoom(t, {
                   operatingCompanyId: brandId,
                   chatId: target,
@@ -613,7 +614,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
           }
           if (tr.ok) {
             const data = tr as unknown as { hiredOther?: boolean; messages: (AiBotTurn & { from: string })[] };
-            const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+            const messages = attachTurnTimes(data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
             if (messages.length) {
               await syncAiBotRoom(t, { operatingCompanyId: brandId, chatId: due.chatId, customerName: null, hiredOther: Boolean(data.hiredOther), messages });
               statsRef.current.verified++;

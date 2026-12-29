@@ -166,7 +166,7 @@ export async function voteAiCompareItem(token: string, id: string, pick: 'first'
 }
 
 // ───────────── 연습 대화 · 초안함 ─────────────
-export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string; images?: string[] };
+export type AiBotTurn = { from: 'c' | 'p' | 's'; text: string; images?: string[]; /** 보낸 시각(밀리초) — 숨고 창·미소에서 읽은 것 */ ts?: number };
 /** 답과 함께 나가는 정해진 서식 */
 export type AiBotFormOut = { name: string; messages: string[] };
 /** 봇이 대화에서 모은 발주서 내용 — 사람이 확인한 뒤 발급한다 */
