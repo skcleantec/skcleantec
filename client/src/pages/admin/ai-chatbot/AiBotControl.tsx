@@ -978,6 +978,7 @@ export function RoomModal({
                 customerLabel={room.customerLabel}
                 requestInfo={room.requestInfo}
                 meta={room.meta}
+                facts={room.quoteFacts ?? null}
                 busy={busy}
                 onSend={(steps, done, label) => (room.channel === 'miso' ? sendMisoSteps(steps, done, 'quote', label) : sendSteps(steps, done, 'quote', label))}
               />

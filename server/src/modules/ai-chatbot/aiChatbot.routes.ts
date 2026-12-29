@@ -12,7 +12,7 @@ import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
-import { crmQuoteForRoom } from './aiChatbotCrmQuote.js';
+import { crmQuoteForRoom, roomFactsFromText } from './aiChatbotCrmQuote.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, autoExamplesBlock,
@@ -2367,7 +2367,9 @@ router.get('/rooms/:id', async (req, res) => {
   });
   const crm = (await matchRoomsToCrm(tenantId, [r]).catch(() => new Map())).get(r.id);
   res.json({
-    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
+    room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null,
+      // 봇이 견적에 쓰는 집 정보(요청서·고객 말에서 읽은 것) — 관제 AI 견적 칸이 봇과 같은 조건으로 계산하게
+      quoteFacts: roomFactsFromText(r.channel, r.requestInfo, messages.filter((m) => m.from === 'c').map((m) => m.text)), step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
     drafts,
   });
 });
