@@ -25,6 +25,7 @@ export function AiBotRoomQuote({
   customerLabel,
   requestInfo,
   meta,
+  facts,
   busy,
   onSend,
   channelLabel = '숨고',
@@ -35,23 +36,37 @@ export function AiBotRoomQuote({
   customerLabel: string;
   requestInfo: string | null;
   meta: string | null;
+  /** 봇이 견적에 쓰는 집 정보(방·화장실·건물) — 있으면 AI 견적을 봇과 같은 조건으로 계산한다 */
+  facts?: { pyeong: number | null; propertyType: string | null; isOneRoom: boolean; roomCount: number | null; bathroomCount: number | null; balconyCount: number | null; loft: boolean | null; region: string | null } | null;
   busy: boolean;
   onSend: (steps: SoomgoMessageStep[], done: string, label?: string) => Promise<void>;
 }) {
-  const [pyeong, setPyeong] = useState(() => pyeongFromRequest(requestInfo) || pyeongFromRequest(meta));
+  const [pyeong, setPyeong] = useState(() => (facts?.pyeong != null ? String(facts.pyeong) : '') || pyeongFromRequest(requestInfo) || pyeongFromRequest(meta));
   const [amount, setAmount] = useState('');
   const [preview, setPreview] = useState<SoomgoMessageStep[] | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
 
   useEffect(() => {
-    const p = pyeongFromRequest(requestInfo) || pyeongFromRequest(meta);
+    const p = (facts?.pyeong != null ? String(facts.pyeong) : '') || pyeongFromRequest(requestInfo) || pyeongFromRequest(meta);
     if (p) setPyeong((cur) => cur || p);
-  }, [requestInfo, meta]);
+  }, [requestInfo, meta, facts?.pyeong]);
 
   // CRM 「AI 견적」 칸과 같은 조건 — 평수·요청서(메모)·지역·브랜드
   const context: CrmQuoteLearningContext = useMemo(
-    () => ({ pyeong, memoText: requestInfo ?? '', address: meta ?? '', operatingCompanyId: brandId ?? undefined }),
-    [pyeong, requestInfo, meta, brandId],
+    () => ({
+      pyeong,
+      memoText: requestInfo ?? '',
+      address: facts?.region ?? meta ?? '',
+      operatingCompanyId: brandId ?? undefined,
+      // 봇과 같은 조건 — 방·화장실·베란다·건물·원룸·복층
+      ...(facts?.roomCount != null ? { roomCount: String(facts.roomCount) } : {}),
+      ...(facts?.bathroomCount != null ? { bathroomCount: String(facts.bathroomCount) } : {}),
+      ...(facts?.balconyCount != null ? { balconyCount: String(facts.balconyCount) } : {}),
+      ...(facts?.propertyType ? { propertyType: facts.propertyType } : {}),
+      ...(facts?.isOneRoom ? { isOneRoom: true } : {}),
+      ...(facts?.loft != null ? { oneRoomLoft: facts.loft } : {}),
+    }),
+    [pyeong, requestInfo, meta, brandId, facts],
   );
 
   const total = Number(amount.replace(/[^\d]/g, ''));
