@@ -1,5 +1,5 @@
 import { MisoLoginBar } from './AiBotMisoLogin';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
@@ -38,6 +38,8 @@ import { RemoveRoomButton, RoomEventLog, removeRoomFromList } from './AiBotEvent
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { uploadTelecrmSoomgoPresetImage } from '../../../api/telecrmSoomgoMessagePresets';
 import { requestInfoText, type AiBotHealth, type AiBotRequestInfo, type AiBotRunner } from './useAiBotRunner';
+import { attachTurnTimes } from './turnTimes';
+import { turnTimeLabel, turnDayLabel, sameTurnDay } from './turnTimes';
 
 
 const STATE: Record<AiBotRoomState, { label: string; dot: string; chip: string }> = {
@@ -624,7 +626,7 @@ export function RoomModal({
       if (!got.ok) throw new Error(got.error || '숨고에서 읽지 못했어요.');
       const data = got as unknown as { hiredOther?: boolean; messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
       const info = requestInfoText(data.request);
-      const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+      const messages = attachTurnTimes(data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
       // 대화(사진 포함)는 요청서가 없어도 새로 읽은 것으로 바꾼다 — 초안·시간은 그대로
       if (!info) {
         if (!messages.length) throw new Error('이 방에서는 대화와 요청서를 찾지 못했어요. 「숨고 채팅방 열기」로 직접 확인해 주세요.');
@@ -818,12 +820,21 @@ export function RoomModal({
               </p>
             ) : null}
             <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
-              {room.messages.map((m, i) => (
-                <div key={i} className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
-                  {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m, room.channel)}</span> : null}
-                  <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} />
-                </div>
-              ))}
+              {room.messages.map((m, i) => {
+                const when = m.ts ?? (m.at ? new Date(m.at).getTime() : undefined);
+                const prevWhen = i > 0 ? (room.messages[i - 1].ts ?? (room.messages[i - 1].at ? new Date(room.messages[i - 1].at as string).getTime() : undefined)) : undefined;
+                const dayLine = when != null && !sameTurnDay(when, prevWhen) ? turnDayLabel(when) : null;
+                return (
+                  <Fragment key={i}>
+                    {dayLine ? <span className="self-center rounded-full bg-slate-200/70 px-3 py-0.5 text-fluid-2xs text-slate-600">{dayLine}</span> : null}
+                    <div className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
+                      {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m, room.channel)}</span> : null}
+                      <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} />
+                      {when != null ? <span className="text-[10px] text-slate-400">{turnTimeLabel(when)}</span> : null}
+                    </div>
+                  </Fragment>
+                );
+              })}
               {notes.map((d) => (
                 <p key={d.id} className="self-center rounded-full bg-emerald-100 px-3 py-1 text-fluid-2xs text-emerald-900">
                   {d.note}
