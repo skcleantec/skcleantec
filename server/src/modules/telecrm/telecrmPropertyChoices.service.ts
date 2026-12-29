@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { parsePropertyTypeOptionsJson } from '../../lib/orderFormPropertyTypeOptions.js';
 import {
   defaultCustomerPages,
   looksLikeMachineChoiceCode,
@@ -91,8 +92,25 @@ export async function loadTelecrmPropertyChoiceResolver(tenantId: string): Promi
     templates[0] ??
     null;
 
+  // 발급 화면 톱니바퀴로 저장한 업체 공통 건축물 유형이 있으면 그것이 기준
+  let tenantProperty: TelecrmPropertyChoiceOption[] | null = null;
+  try {
+    const cfg = await prisma.orderFormConfig.findUnique({
+      where: { tenantId },
+      select: { propertyTypeOptionsJson: true },
+    });
+    tenantProperty = parsePropertyTypeOptionsJson(cfg?.propertyTypeOptionsJson);
+  } catch (e) {
+    console.error('[telecrm-property-choices] config load failed', e instanceof Error ? e.message : e);
+  }
+
   const build = (kind: ChoiceKind) => {
-    const main = primary ? choicesForTemplate(primary, kind) : defaultChoices(kind);
+    const main =
+      kind === 'property' && tenantProperty
+        ? tenantProperty
+        : primary
+          ? choicesForTemplate(primary, kind)
+          : defaultChoices(kind);
     const lookup = dedupe([
       ...main,
       ...templates.filter((t) => t !== primary).flatMap((t) => choicesForTemplate(t, kind)),

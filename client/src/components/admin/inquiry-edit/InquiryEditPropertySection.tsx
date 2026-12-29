@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { AdminScheduleDetailSection } from './AdminScheduleDetailSection';
-import { AREA_BASIS_EDIT, PROPERTY_TYPE_EDIT } from './inquiryEditConstants';
+import { AREA_BASIS_EDIT } from './inquiryEditConstants';
+import { useTenantPropertyTypeOptions } from '../../../hooks/useTenantPropertyTypeOptions';
 import {
   inqEditInput,
   inqEditInputCompact,
@@ -34,6 +35,7 @@ export function InquiryEditPropertySection({
   showArea = true,
   showRooms = true,
 }: Props) {
+  const propertyTypeChoices = useTenantPropertyTypeOptions(editForm.propertyType);
   if (!showOneRoom && !showPropertyType && !showArea && !showRooms) return null;
   return (
     <AdminScheduleDetailSection title="유형 · 면적 · 방·주방" sectionAnchor="property">
@@ -106,9 +108,9 @@ export function InquiryEditPropertySection({
               className={inqEditInput}
             >
               <option value="">선택</option>
-              {PROPERTY_TYPE_EDIT.map((v) => (
-                <option key={v} value={v}>
-                  {v}
+              {propertyTypeChoices.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>

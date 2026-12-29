@@ -108,6 +108,8 @@ export type OrderFormLoadedOrder = {
     timeSlotQuestionTitle?: string | null;
     timeSlotLabels?: Record<'오전' | '오후' | '사이청소' | '조율', string>;
     timeSlotLabelsJson?: Record<string, string> | null;
+    /** 업체 공통 건축물 유형(톱니바퀴로 저장) */
+    propertyTypeOptions?: { value: string; label: string }[] | null;
   };
   template?: OrderFormPublicTemplate | null;
   prefillAnswers?: Record<string, unknown> | null;

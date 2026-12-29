@@ -1,6 +1,13 @@
 import { timeSlotAckBodyWithSlotLabels } from '../../constants/orderFormTimeSlotAckDefaults';
+import { mergeTenantPropertyTypeOptions } from '@shared/orderFormPropertyTypeOptions';
+import { setTenantPropertyTypeOptionsCache } from '../../hooks/useTenantPropertyTypeOptions';
+import {
+  ChoiceSettingsGearButton,
+  PropertyTypeSettingsModal,
+  TimeSlotSettingsModal,
+} from '../../components/orderform/OrderFormChoiceSettingsModals';
 import { isExpiringSafePhone } from '../../utils/safePhoneExpiry';
-import type { ExtraWorkNameSuggestion, PendingInquiryPrefill } from '../../api/orderform';
+import type { ExtraWorkNameSuggestion, OrderFormChoiceSettings, PendingInquiryPrefill } from '../../api/orderform';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getToken } from '../../stores/auth';
@@ -9,6 +16,7 @@ import {
   getExtraWorkNameSuggestions,
   getFormConfig,
   getOrderFormByToken,
+  getOrderFormChoiceSettings,
   getOrderFormIssueForm,
   getOrderFormPrefillForm,
   getPublicProfessionalOptions,
@@ -223,6 +231,22 @@ function OrderFormScheduleHighlightLabel({ children, plain }: { children: React.
   );
 }
 
+/** 좁은 발급 화면 칸 카드 — ① 꼭 적어야 하는 것 */
+const ISSUE_CARD_TOP_STYLE: React.CSSProperties = {
+  background: '#ffffff',
+  border: '1px solid #c4b5fd',
+  borderRadius: 12,
+  padding: '12px 14px',
+  boxShadow: '0 1px 2px rgba(76, 29, 149, 0.06)',
+};
+/** 좁은 발급 화면 칸 카드 — ② 고객이 적어도 되는 것 */
+const ISSUE_CARD_OPT_STYLE: React.CSSProperties = {
+  background: '#f8fafc',
+  border: '1px solid #e2e8f0',
+  borderRadius: 12,
+  padding: '12px 14px',
+};
+
 export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = {}) {
   const navigate = useNavigate();
   const { token: routeToken } = useParams<{ token: string }>();
@@ -406,11 +430,14 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     const saved = order?.template?.customerPagesCustomized
       ? order.template.customerPages?.find((page) => page.id === 'property')?.choices ?? []
       : [];
-    if (saved.length) return saved.map((choice) => ({ value: choice.value, label: choice.label }));
     const custom = sysOptions('propertyType');
-    return custom.length
-      ? custom.map((v) => ({ value: v, label: v }))
-      : PROPERTY_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+    const fromTemplate = saved.length
+      ? saved.map((choice) => ({ value: choice.value, label: choice.label }))
+      : custom.length
+        ? custom.map((v) => ({ value: v, label: v }))
+        : PROPERTY_TYPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+    // 발급 화면 톱니바퀴로 저장한 업체 공통 목록이 있으면 그것이 기준(양식마다 따로 두지 않음)
+    return mergeTenantPropertyTypeOptions(order?.formConfig?.propertyTypeOptions, fromTemplate, (o) => o);
   }, [sysOptions, order]);
   const buildingTypeOptions = useMemo(() => {
     const saved = order?.template?.customerPagesCustomized
@@ -819,6 +846,49 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   const createTemplateId = editor?.create?.templateId;
   const createPendingInquiryId = editor?.create?.pendingInquiryId;
   const createCrmSeed = editor?.create?.crmSeed;
+  /** 칸 제목 옆 톱니바퀴(시간대·건축물 유형) — 발주서 설정 권한이 있을 때만 */
+  const [choiceSettings, setChoiceSettings] = useState<OrderFormChoiceSettings | null>(null);
+  const [choiceModal, setChoiceModal] = useState<'time' | 'property' | null>(null);
+  useEffect(() => {
+    if (!isEditor || !editorAuthToken) return;
+    let cancelled = false;
+    getOrderFormChoiceSettings(editorAuthToken)
+      .then((s) => {
+        if (!cancelled) setChoiceSettings(s);
+      })
+      .catch(() => {
+        /* 톱니바퀴만 안 보이고 발급은 그대로 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isEditor, editorAuthToken]);
+  const canEditChoices = Boolean(isEditor && choiceSettings?.canEdit);
+  /** 저장 뒤 — 적던 내용은 두고 양식 선택지·설정만 새로 받는다 */
+  const refreshChoicesAfterSave = useCallback(
+    async (next: OrderFormChoiceSettings) => {
+      setChoiceSettings(next);
+      setChoiceModal(null);
+      setTenantPropertyTypeOptionsCache(next.propertyTypes);
+      if (!editorAuthToken) return;
+      try {
+        if (isCreate) {
+          const r = await getOrderFormIssueForm(editorAuthToken, {
+            templateId: createTemplateId,
+            pendingInquiryId: createPendingInquiryId,
+            telecrm: Boolean(createCrmSeed),
+          });
+          setOrder((o) => (o ? ({ ...o, template: r.template, formConfig: r.formConfig } as typeof o) : o));
+        } else if (editorOrderFormId) {
+          const r = await getOrderFormPrefillForm(editorAuthToken, editorOrderFormId);
+          setOrder((o) => (o ? ({ ...o, template: r.template, formConfig: r.formConfig } as typeof o) : o));
+        }
+      } catch {
+        /* 화면은 새로고침하면 맞춰진다 */
+      }
+    },
+    [editorAuthToken, isCreate, createTemplateId, createPendingInquiryId, createCrmSeed, editorOrderFormId],
+  );
 
   useEffect(() => {
     if (isEditor) return;
@@ -1710,6 +1780,10 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
       showSubmitError('고객명을 입력해주세요.', 'order-field-customerName');
       return;
     }
+    if (stdFieldOn('customerPhone') && form.customerPhone.replace(/\D/g, '').length < 9) {
+      showSubmitError('고객 전화번호(대표 연락처)를 꼭 적어 주세요. 마케터가 직접 적어야 발급됩니다.', 'order-field-customerPhone');
+      return;
+    }
     const extraRowsErr = issueExtraWorkRowsError(issueExtraRows);
     if (extraRowsErr) {
       showSubmitError(extraRowsErr);
@@ -1980,8 +2054,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     );
   }
 
-  const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded text-sm';
-  const labelCls = 'block text-sm font-medium text-gray-700 mb-1';
+  const inputCls = `w-full px-3 py-2 border border-gray-300 rounded text-sm${isCreate ? ' bg-white' : ''}`;
+  // 발급 화면은 칸 제목을 진하고 크게 — 설명 글(작은 회색)과 한눈에 구분되게
+  const labelCls = isCreate
+    ? 'block text-[15px] font-bold leading-snug text-slate-900 mb-1.5'
+    : 'block text-sm font-medium text-gray-700 mb-1';
   // 마케터 발급(작성) 시 마케터가 반드시 채워야 하는 항목은 굵은 빨강으로 강조
   const reqLabelCls = isCreate ? 'block text-sm font-semibold text-gray-800 mb-1' : labelCls;
   const whoBadge = (key: OrderFormFillRuleKey) =>
@@ -2012,6 +2089,10 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
     const seq = wideIssue && base === 5 ? 75 : base * 10;
     const style: React.CSSProperties = { order: (top ? 1000 : 5000) + seq };
     if (wideIssue) style.gridColumn = `span ${issueSpanOf(base, top)} / span ${issueSpanOf(base, top)}`;
+    else {
+      // 좁은 발급 화면(텔레CRM 창·휴대폰) — 칸마다 카드로 나누고, ①은 보라 테두리 ②는 회색 바탕으로 묶음이 보이게
+      Object.assign(style, top ? ISSUE_CARD_TOP_STYLE : ISSUE_CARD_OPT_STYLE);
+    }
     if (!top && issueOptCollapsed) style.display = 'none';
     return style;
   };
@@ -2083,6 +2164,22 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
 
   const pageDialogs = (
     <>
+        {choiceModal === 'time' && choiceSettings && editorAuthToken ? (
+          <TimeSlotSettingsModal
+            token={editorAuthToken}
+            initial={choiceSettings.timeSlots}
+            onClose={() => setChoiceModal(null)}
+            onSaved={(next) => void refreshChoicesAfterSave(next)}
+          />
+        ) : null}
+        {choiceModal === 'property' && choiceSettings && editorAuthToken ? (
+          <PropertyTypeSettingsModal
+            token={editorAuthToken}
+            initial={choiceSettings.propertyTypes}
+            onClose={() => setChoiceModal(null)}
+            onSaved={(next) => void refreshChoicesAfterSave(next)}
+          />
+        ) : null}
 
         {!isEditor ? (
           <OrderFormGuideAgreeModal
@@ -2727,10 +2824,10 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           </div>
         ) : null}
         {isCreate ? (
-          <p className="mb-2.5 mt-1 flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900">
-            <span className="rounded-md bg-gray-900 px-1.5 py-0.5 text-fluid-2xs font-bold leading-none text-white">1</span>
+          <p className="mb-2.5 mt-1 flex flex-wrap items-center gap-2 text-base font-bold text-violet-950">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-xs font-bold leading-none text-white">1</span>
             꼭 적어야 하는 것
-            <span className="text-fluid-2xs font-medium text-gray-500">마케터가 적는 칸만 모았습니다</span>
+            <span className="text-fluid-2xs font-medium text-violet-700">마케터가 채워야 발급돼요</span>
           </p>
         ) : null}
         {isCreate && (
@@ -2983,8 +3080,8 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 wideIssue ? ' lg:-mx-4 lg:mt-1 lg:border-t-[12px] lg:border-slate-100 lg:px-4 lg:pt-3.5' : ''
               }`}
             >
-              <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-900">
-                <span className="rounded-md bg-gray-200 px-1.5 py-0.5 text-fluid-2xs font-bold leading-none text-gray-700">2</span>
+              <p className="flex flex-wrap items-center gap-2 text-base font-bold text-slate-900">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-500 text-xs font-bold leading-none text-white">2</span>
                 고객이 적어도 되는 것
                 <span className="text-fluid-2xs font-medium text-gray-500">비워 두면 고객이 발주서에서 적습니다</span>
               </p>
@@ -3121,6 +3218,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           )}
 
           {showContactSection && (
+          <>
           <div style={issueOrder(4, ['customerPhone'])}>
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
               {fieldNo(3)}전화번호 *{whoBadge('customerPhone')}
@@ -3146,6 +3244,11 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               disabled={lockKey('customerPhone')}
             />
             </div>
+            ) : null}
+          </div>
+          <div style={issueOrder(4, ['customerPhone2', 'customerEmail'])}>
+            {isCreate ? (
+              <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>보조 연락처 · 이메일</label>
             ) : null}
             <div id="order-field-customerPhone2">
             <label className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-gray-600">
@@ -3177,6 +3280,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             </div>
             ) : null}
           </div>
+          </>
           )}
 
           {showPropertyAreaSection && (
@@ -3185,6 +3289,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             <div id="order-field-propertyType">
             <label className={`${labelCls} flex flex-wrap items-center gap-1.5`}>
               {fieldNo(4)}건축물 유형 및 면적 *{whoBadge('propertyType')}
+              {canEditChoices ? <ChoiceSettingsGearButton label="건축물 유형" onClick={() => setChoiceModal('property')} /> : null}
             </label>
             <p className="text-xs font-medium text-gray-700 mb-2">건축물 유형 (하나 선택) *</p>
             <div className={radioGroupCls} role="radiogroup" aria-label="건축물 유형">
@@ -3510,6 +3615,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               {fieldNo(6)}시간대 선택{isCreate ? ' *' : ''}
             </OrderFormScheduleHighlightLabel>
             {whoBadge('preferredTime')}
+            {canEditChoices ? <ChoiceSettingsGearButton label="시간대" onClick={() => setChoiceModal('time')} /> : null}
             </div>
             {timeLockedByAdmin ? (
               <div className="px-3 py-2 bg-gray-100 rounded text-gray-700 text-sm">

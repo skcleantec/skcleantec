@@ -59,7 +59,7 @@ const MARKETER_REQUIRED: OrderFormFillRuleFlags = { customer: false, marketer: t
 export const DEFAULT_ORDER_FORM_FILL_RULES: OrderFormFillRules = {
   customerName: { ...BOTH_REQUIRED },
   address: { ...BOTH_REQUIRED },
-  customerPhone: { ...BOTH_REQUIRED },
+  customerPhone: { ...MARKETER_REQUIRED },
   customerPhone2: { ...BOTH_REQUIRED },
   customerEmail: { ...BOTH_REQUIRED },
   propertyType: { ...BOTH_REQUIRED },
@@ -92,7 +92,7 @@ export const ORDER_FORM_FILL_RULE_FIELDS: readonly OrderFormFillRuleFieldMeta[] 
     key: 'customerPhone',
     section: 'contact',
     label: '대표 연락처',
-    help: '고객과 연락하는 대표 번호입니다. 알림톡을 보내려면 이 번호를 적어야 합니다.',
+    help: '고객과 연락하는 대표 번호입니다. 마케터가 발급할 때 꼭 직접 적어야 하며 바꿀 수 없습니다(고정).',
   },
   {
     key: 'customerPhone2',
@@ -227,12 +227,28 @@ export function normalizeFillFlags(raw: unknown): OrderFormFillRuleFlags {
   };
 }
 
+/**
+ * 설정으로 바꿀 수 없는 칸 — 고객 전화번호는 마케터가 발급 때 꼭 직접 적는다(2026-12-29 표마왕).
+ * 저장된 설정에 다른 값이 있어도 이 값으로 덮는다.
+ */
+export const LOCKED_ORDER_FORM_FILL_RULES: Partial<Record<OrderFormFillRuleKey, OrderFormFillRuleFlags>> = {
+  customerPhone: { ...MARKETER_REQUIRED },
+};
+
+export function isLockedOrderFormFillRule(key: OrderFormFillRuleKey): boolean {
+  return LOCKED_ORDER_FORM_FILL_RULES[key] != null;
+}
+
 export function mergeOrderFormFillRules(raw: unknown): OrderFormFillRules {
   const out = { ...DEFAULT_ORDER_FORM_FILL_RULES };
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
-  const rec = raw as Record<string, unknown>;
-  for (const meta of ORDER_FORM_FILL_RULE_FIELDS) {
-    if (rec[meta.key] != null) out[meta.key] = normalizeFillFlags(rec[meta.key]);
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    const rec = raw as Record<string, unknown>;
+    for (const meta of ORDER_FORM_FILL_RULE_FIELDS) {
+      if (rec[meta.key] != null) out[meta.key] = normalizeFillFlags(rec[meta.key]);
+    }
+  }
+  for (const [key, flags] of Object.entries(LOCKED_ORDER_FORM_FILL_RULES)) {
+    if (flags) out[key as OrderFormFillRuleKey] = { ...flags };
   }
   return out;
 }
@@ -316,7 +332,9 @@ export function toPublicFillRules(rules: OrderFormFillRules): Record<
   const out = {} as Record<OrderFormFillRuleKey, { customer: boolean; required: boolean }>;
   for (const meta of ORDER_FORM_FILL_RULE_FIELDS) {
     const f = fillRuleOf(rules, meta.key);
-    out[meta.key] = { customer: canCustomerWrite(f), required: f.required };
+    // 전화번호는 마케터가 적어 발급하지만, 예전에 번호 없이 발급된 발주서는 고객이 이어서 적을 수 있게 둔다
+    const customer = meta.key === 'customerPhone' ? true : canCustomerWrite(f);
+    out[meta.key] = { customer, required: f.required };
   }
   return out;
 }

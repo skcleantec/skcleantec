@@ -5,6 +5,7 @@ import {
   DEFAULT_ORDER_FORM_FILL_RULES,
   ISSUE_FILL_RULES_PAGE_HELP,
   ORDER_FORM_FILL_RULE_FIELDS,
+  isLockedOrderFormFillRule,
   mergeOrderFormFillRules,
   sanitizeOrderFormFillRulesForSave,
   type OrderFormFillRuleFlags,
@@ -118,6 +119,9 @@ export function IssueFillRulesSettingsPanel({ token, canSave, hideTitle }: Props
                           {row.label}
                         </span>
                         <HelpTooltip className="shrink-0" text={row.help} />
+                        {isLockedOrderFormFillRule(row.key) ? (
+                          <span className="shrink-0 rounded bg-violet-50 px-1 text-fluid-2xs text-violet-700">고정</span>
+                        ) : null}
                       </span>
                     </td>
                     {(['customer', 'marketer', 'required'] as const).map((field) => (
@@ -126,7 +130,7 @@ export function IssueFillRulesSettingsPanel({ token, canSave, hideTitle }: Props
                           type="checkbox"
                           className={CHECK}
                           checked={rules[row.key][field]}
-                          disabled={!canSave}
+                          disabled={!canSave || isLockedOrderFormFillRule(row.key)}
                           onChange={(e) => setFlag(row.key, field, e.target.checked)}
                           aria-label={`${row.label} ${field === 'customer' ? '고객' : field === 'marketer' ? '마케터' : '필수'}`}
                         />
@@ -143,6 +147,9 @@ export function IssueFillRulesSettingsPanel({ token, canSave, hideTitle }: Props
                 <div className="mb-1.5 flex items-center gap-1">
                   <p className="min-w-0 truncate text-fluid-xs font-medium text-slate-900">{row.label}</p>
                   <HelpTooltip className="shrink-0" text={row.help} />
+                  {isLockedOrderFormFillRule(row.key) ? (
+                    <span className="shrink-0 rounded bg-violet-50 px-1 text-fluid-2xs text-violet-700">고정</span>
+                  ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-fluid-2xs text-slate-700">
                   {(['customer', 'marketer', 'required'] as const).map((field) => (
@@ -151,7 +158,7 @@ export function IssueFillRulesSettingsPanel({ token, canSave, hideTitle }: Props
                         type="checkbox"
                         className={CHECK}
                         checked={rules[row.key][field]}
-                        disabled={!canSave}
+                        disabled={!canSave || isLockedOrderFormFillRule(row.key)}
                         onChange={(e) => setFlag(row.key, field, e.target.checked)}
                       />
                       {field === 'customer' ? '고객' : field === 'marketer' ? '마케터' : '필수'}

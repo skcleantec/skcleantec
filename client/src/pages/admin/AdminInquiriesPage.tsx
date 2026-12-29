@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect, Fragment, type ReactNode } from 'react';
+import { useTenantPropertyTypeOptions } from '../../hooks/useTenantPropertyTypeOptions';
 import { useStaffAppScrollPreserve } from '../../hooks/useStaffAppScrollPreserve';
 import { useModalScrollKeyboardAvoidance } from '../../hooks/useMobileInputVisibility';
 import { beginListRefresh, shouldShowListBlockingLoading } from '../../utils/listRefreshDisplay';
@@ -212,7 +213,6 @@ import {
   orderFormBrandFromOperatingCompany,
 } from '../../utils/orderFormCustomerCopy';
 
-const PROPERTY_TYPE_EDIT = ['아파트', '오피스텔', '빌라(연립)', '상가', '기타'] as const;
 const AREA_BASIS_EDIT = ['공급', '전용'] as const;
 
 function formatRoomInfo(
@@ -1086,6 +1086,7 @@ export function AdminInquiriesPage() {
     createdById: '',
     internalCustomerTone: DEFAULT_INTERNAL_CUSTOMER_TONE as InternalCustomerTone,
   });
+  const editPropertyTypeChoices = useTenantPropertyTypeOptions(editForm.propertyType);
   const [claimItem, setClaimItem] = useState<InquiryItem | null>(null);
   const [claimMemo, setClaimMemo] = useState('');
   const [claimPhotoFiles, setClaimPhotoFiles] = useState<File[]>([]);
@@ -5249,8 +5250,8 @@ export function AdminInquiriesPage() {
                   className="w-full px-3 py-2 border border-slate-300 rounded text-fluid-sm"
                 >
                   <option value="">선택</option>
-                  {PROPERTY_TYPE_EDIT.map((v) => (
-                    <option key={v} value={v}>{v}</option>
+                  {editPropertyTypeChoices.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
                   ))}
                 </select>
               </div>
