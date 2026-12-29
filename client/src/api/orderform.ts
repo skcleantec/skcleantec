@@ -228,6 +228,8 @@ export interface OrderFormConfigPublic {
   timeSlotLabelsJson?: Record<string, string> | null;
   /** 고객 API — resolve된 4키 라벨 */
   timeSlotLabels?: Record<'오전' | '오후' | '사이청소' | '조율', string>;
+  /** 업체 공통 건축물 유형(톱니바퀴로 저장) — 없으면 양식·기본값 */
+  propertyTypeOptions?: { value: string; label: string }[] | null;
   /** 고객 링크 메시지 문구(링크 URL 제외) */
   customerLinkTotalLine?: string | null;
   customerLinkBalanceLine?: string | null;
@@ -762,6 +764,54 @@ export async function getOrderFormTimeSlotLabels(
   const res = await fetch(`${API}/orderforms/time-slot-labels`, { headers: headers(authToken) });
   if (!res.ok) throw new Error('시간대 표시 문구를 불러올 수 없습니다.');
   return res.json();
+}
+
+export type OrderTimeSlotCode = '오전' | '오후' | '사이청소' | '조율';
+export type OrderFormChoiceSettings = {
+  /** details: 구체적 시각 목록(null = 기본 시각) */
+  timeSlots: { value: OrderTimeSlotCode; label: string; enabled: boolean; details: string[] | null }[];
+  propertyTypes: { value: string; label: string }[];
+  propertyTypesSaved: boolean;
+  /** 발주서 설정 권한 — 톱니바퀴를 보여 줄지 */
+  canEdit: boolean;
+};
+
+async function choiceSettingsResult(res: Response, fallback: string): Promise<OrderFormChoiceSettings> {
+  const data = (await res.json().catch(() => ({}))) as OrderFormChoiceSettings & { error?: string };
+  if (!res.ok) throw new Error(data.error || fallback);
+  return data;
+}
+
+/** 발급 화면 톱니바퀴 — 시간대·건축물 유형 현재 설정(접수 수정·CRM도 읽음) */
+export async function getOrderFormChoiceSettings(authToken: string): Promise<OrderFormChoiceSettings> {
+  const res = await fetch(`${API}/orderforms/choice-settings`, { headers: headers(authToken) });
+  return choiceSettingsResult(res, '시간대·건축물 유형 설정을 불러올 수 없습니다.');
+}
+
+/** 시간대 켜기·끄기·버튼 글자 저장 — 모든 발주서 양식과 팀장 앱·스케줄 글자가 함께 바뀐다 */
+export async function saveOrderFormTimeSlotSettings(
+  authToken: string,
+  slots: OrderFormChoiceSettings['timeSlots'],
+): Promise<OrderFormChoiceSettings> {
+  const res = await fetch(`${API}/orderforms/choice-settings/time-slots`, {
+    method: 'PUT',
+    headers: { ...headers(authToken), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ slots }),
+  });
+  return choiceSettingsResult(res, '시간대를 저장하지 못했습니다.');
+}
+
+/** 건축물 유형 목록 저장 — 모든 발주서·접수 수정·CRM이 이 목록을 쓴다 */
+export async function saveOrderFormPropertyTypeSettings(
+  authToken: string,
+  options: { value: string; label: string }[],
+): Promise<OrderFormChoiceSettings> {
+  const res = await fetch(`${API}/orderforms/choice-settings/property-types`, {
+    method: 'PUT',
+    headers: { ...headers(authToken), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ options }),
+  });
+  return choiceSettingsResult(res, '건축물 유형을 저장하지 못했습니다.');
 }
 
 /** 관리자: 폼 메시지 설정 조회 */

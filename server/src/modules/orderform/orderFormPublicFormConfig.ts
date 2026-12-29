@@ -12,6 +12,7 @@ import {
   loadGuidePlaceholderContextForBrand,
 } from '../../lib/operatingCompanyCancellationPolicy.js';
 import { getOrCreateOrderFormConfig } from '../tenants/tenantConfigSeed.service.js';
+import { parsePropertyTypeOptionsJson, type PropertyTypeOption } from '../../lib/orderFormPropertyTypeOptions.js';
 import { getOrCreateOrderFormBrandCustomerLinkConfig } from './orderFormBrandCustomerLink.service.js';
 
 type Db = PrismaClient;
@@ -49,6 +50,8 @@ export type PublicFormConfig = {
   timeSlotQuestionTitle: string;
   /** 고객 발주서 시간대 선택지 표시 라벨(저장값 4개 고정) */
   timeSlotLabels: OrderTimeSlotLabels;
+  /** 업체 공통 건축물 유형 목록 — null이면 양식·기본값 */
+  propertyTypeOptions?: PropertyTypeOption[] | null;
   /** 브랜드 위약 정책 — 치환코드 확장(발주 ACK 등) */
   guidePolicy?: import('../../lib/operatingCompanyCancellationPolicyCore.js').OperatingCompanyCancellationPolicy;
 };
@@ -70,6 +73,7 @@ type FormConfigRow = {
   serviceDateAckBody?: string | null;
   serviceDateAckConsentHint?: string | null;
   timeSlotLabelsJson?: unknown;
+  propertyTypeOptionsJson?: unknown;
 };
 
 const DEFAULT_FORM_CONFIG = {
@@ -104,6 +108,7 @@ export function resolvedPublicFormConfig(row: FormConfigRow): PublicFormConfig {
     serviceDateAckConsentHint: line(row.serviceDateAckConsentHint, d.serviceDateAckConsentHint),
     timeSlotQuestionTitle: resolveOrderTimeSlotQuestionTitle(row.timeSlotLabelsJson),
     timeSlotLabels: resolveOrderTimeSlotLabels(parseOrderTimeSlotLabelsJson(row.timeSlotLabelsJson)),
+    propertyTypeOptions: parsePropertyTypeOptionsJson(row.propertyTypeOptionsJson),
   };
 }
 
@@ -136,6 +141,7 @@ export function brandOverlayOnTenantFormConfig(
     serviceDateAckBody: tenantCfg.serviceDateAckBody,
     serviceDateAckConsentHint: tenantCfg.serviceDateAckConsentHint,
     timeSlotLabelsJson: tenantCfg.timeSlotLabelsJson,
+    propertyTypeOptionsJson: tenantCfg.propertyTypeOptionsJson,
   };
 }
 

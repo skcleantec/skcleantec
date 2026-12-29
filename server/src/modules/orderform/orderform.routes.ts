@@ -19,7 +19,7 @@ import { closeFollowupsForIssuedOrder, scheduleFollowupBookingSync } from '../or
 import { normalizeCustomerLinkBlockOrder } from '../../lib/orderFormCustomerLinkBlocks.js';
 import { computeEstimateTotalFromPyeong } from '../../lib/estimateTotal.js';
 import { authMiddleware, adminOrMarketerOrTeamLeader } from '../auth/auth.middleware.js';
-import { requireStaffPermission } from '../auth/marketerPermission.middleware.js';
+import { requireStaffPermission, staffHasAnyPermission } from '../auth/marketerPermission.middleware.js';
 import type { AuthPayload } from '../auth/auth.middleware.js';
 import { isCloudinaryConfigured } from '../../lib/cloudinary.js';
 import {
@@ -94,6 +94,11 @@ import {
 } from '../ops-analytics/kstHourListFilter.js';
 import { orderFormIdsMatchingKstHour } from '../ops-analytics/kstHourFilterQueries.js';
 import { requireTenantIdFromAuth } from '../tenants/tenantScope.helpers.js';
+import {
+  getOrderFormChoiceSettings,
+  saveOrderFormPropertyTypes,
+  saveOrderFormTimeSlots,
+} from './orderFormChoiceSettings.service.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { ALIMTALK_MODULE_ID } from '../../lib/alimtalkPolicy.js';
 import { triggerAlimtalkOrderDone, triggerAlimtalkOrderLink } from '../alimtalk/alimtalkSend.service.js';
@@ -1941,6 +1946,22 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     }
   }
 
+  // 고객 전화번호(대표 연락처)는 마케터가 발급 때 꼭 직접 적는다 — 전화번호 칸이 없는 양식은 제외
+  if (marketerMustFillAtIssue(fillRuleOf(issueFillRules, 'customerPhone'))) {
+    const phoneDigits = (customerPhoneOpt ?? '').replace(/\D/g, '');
+    if (phoneDigits.length < 9) {
+      const phoneTemplateView = await getPublicTemplateForForm(
+        prisma,
+        authTenantId,
+        resolvedTemplate ? resolvedTemplate.id : null,
+      );
+      if (templateHasSystemField(phoneTemplateView, 'customerPhone')) {
+        res.status(400).json({ error: '고객 전화번호(대표 연락처)를 꼭 적어 주세요. 마케터가 직접 적어야 발급됩니다.' });
+        return;
+      }
+    }
+  }
+
   const tenantPlan = await getTenantPlan(authTenantId);
   try {
     if (pid) {
@@ -2943,6 +2964,57 @@ const DEFAULT_FORM_CONFIG = {
   updatedAt: new Date().toISOString(),
 };
 
+/** 발급 화면 톱니바퀴 — 시간대·건축물 유형 현재 설정(접수 수정·CRM도 읽음). canEdit: 발주서 설정 권한 */
+router.get('/choice-settings', authMiddleware, async (req, res) => {
+  try {
+    const user = (req as unknown as { user: AuthPayload }).user;
+    const tenantId = await requireTenantIdFromAuth(res, user);
+    if (!tenantId) return;
+    const [settings, canEdit] = await Promise.all([
+      getOrderFormChoiceSettings(tenantId),
+      staffHasAnyPermission(user, ['orderform.formConfig']),
+    ]);
+    res.json({ ...settings, canEdit });
+  } catch (err) {
+    console.error('choice-settings get error:', err);
+    res.status(500).json({ error: '시간대·건축물 유형 설정을 불러올 수 없습니다.' });
+  }
+});
+
+router.put('/choice-settings/time-slots', authMiddleware, requireStaffPermission('orderform.formConfig'), async (req, res) => {
+  try {
+    const user = (req as unknown as { user: AuthPayload }).user;
+    const tenantId = await requireTenantIdFromAuth(res, user);
+    if (!tenantId) return;
+    const r = await saveOrderFormTimeSlots(tenantId, (req.body as { slots?: unknown })?.slots);
+    if (!r.ok) {
+      res.status(400).json({ error: r.error });
+      return;
+    }
+    res.json({ ...r.settings, canEdit: true });
+  } catch (err) {
+    console.error('choice-settings time-slots error:', err);
+    res.status(500).json({ error: '시간대를 저장하지 못했습니다.' });
+  }
+});
+
+router.put('/choice-settings/property-types', authMiddleware, requireStaffPermission('orderform.formConfig'), async (req, res) => {
+  try {
+    const user = (req as unknown as { user: AuthPayload }).user;
+    const tenantId = await requireTenantIdFromAuth(res, user);
+    if (!tenantId) return;
+    const r = await saveOrderFormPropertyTypes(tenantId, (req.body as { options?: unknown })?.options);
+    if (!r.ok) {
+      res.status(400).json({ error: r.error });
+      return;
+    }
+    res.json({ ...r.settings, canEdit: true });
+  } catch (err) {
+    console.error('choice-settings property-types error:', err);
+    res.status(500).json({ error: '건축물 유형을 저장하지 못했습니다.' });
+  }
+});
+
 /** 테넌트 로그인(관리·팀·마케터) — 시간대 표시 라벨 조회 */
 router.get('/time-slot-labels', authMiddleware, async (req, res) => {
   try {
@@ -3631,16 +3703,7 @@ router.post('/submit/:token', async (req, res) => {
     return;
   }
 
-  if (
-    tplOn('preferredTimeDetail') &&
-    !adminDetailLocked &&
-    useTimeStr === '사이청소' &&
-    !useDetailStr &&
-    submitDetailChoices?.length !== 0
-  ) {
-    res.status(400).json({ error: '사이청소 선택 시 구체적 시각을 선택해 주세요.' });
-    return;
-  }
+  // 구체적 시각은 고르지 않아도 된다(2026-12-29) — 교통·날씨 등으로 도착 시각이 달라질 수 있어 약속하지 않는다
 
   const preferredDate = preferredDateYmdToKstNoon(useDateStr);
 

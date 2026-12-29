@@ -170,6 +170,7 @@ export async function loadPublicOrderFormByToken(
         'serviceDateAckBody', service_date_ack_body,
         'serviceDateAckConsentHint', service_date_ack_consent_hint,
         'timeSlotLabelsJson', time_slot_labels_json,
+        'propertyTypeOptionsJson', property_type_options_json,
         'issueFillRules', issue_fill_rules
       ) FROM order_form_config WHERE tenant_id = (SELECT tenant_id FROM f)),
       'brandLink', (SELECT json_build_object(
@@ -356,6 +357,7 @@ export async function loadPublicOrderFormByToken(
         serviceDateAckBody: null,
         serviceDateAckConsentHint: null,
         timeSlotLabelsJson: null,
+        propertyTypeOptionsJson: null,
       };
   const preferredDateYmd = normalizeGuidePreferredDateYmd(form.preferredDate);
   const policySource = oc ?? brandingOc;
