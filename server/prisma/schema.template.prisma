@@ -5102,6 +5102,10 @@ model UserCustomCalendar {
   /// 연결된 서비스 권역 — 지역 캘린더 탭에서 해당 권역 팀장만 배정
   serviceZoneId String?     @map("service_zone_id")
   serviceZone   ServiceZone? @relation(fields: [serviceZoneId], references: [id], onDelete: SetNull)
+  /// 담당 팀장 id 배열(JSON) — 있으면 이 캘린더의 하루 자리 = 휴무 아닌 담당 팀장 수 × 오전·오후, 다 차면 「마감」(이 캘린더 화면에만). 권역 연결보다 우선
+  leaderIds Json?    @map("leader_ids")
+  /// 담당 그룹(서비스 권역) id 배열(JSON) — 그 그룹 팀장이 자동으로 담당 팀장에 들어간다(그룹 인원이 바뀌면 따라감)
+  leaderZoneIds Json? @map("leader_zone_ids")
   /// 탭 색상 키 — `CUSTOM_CALENDAR_COLOR_KEYS`(클라·서버 constants)에 정의된 짧은 영문 식별자
   colorKey  String   @default("teal") @map("color_key") @db.VarChar(16)
   sortOrder Int      @default(0) @map("sort_order")

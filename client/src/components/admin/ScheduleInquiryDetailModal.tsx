@@ -564,6 +564,9 @@ export type ScheduleInquiryDetailModalProps =
       serviceZones?: ServiceZoneItem[];
       teamLeaderAssignmentSurface?: TeamLeaderAssignmentSurface;
       activeServiceZoneId?: string | null;
+      /** 담당 팀장을 고른 캘린더에서 열었을 때 — 담당 밖 팀장 배정 시 경고만(막지 않음) */
+      calendarLeaderIds?: readonly string[];
+      calendarName?: string | null;
       /** xl 스케줄 2단 우측 패널 — 기본 modal */
       presentation?: 'modal' | 'panel';
     }
@@ -670,6 +673,8 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
     'inquiry-list';
   const activeServiceZoneId =
     (props as { activeServiceZoneId?: string | null }).activeServiceZoneId ?? null;
+  const calendarLeaderIds = (props as { calendarLeaderIds?: readonly string[] }).calendarLeaderIds ?? null;
+  const calendarNameForLeaders = (props as { calendarName?: string | null }).calendarName ?? null;
   const presentation = (props as { presentation?: 'modal' | 'panel' }).presentation ?? 'modal';
   const isPanel = presentation === 'panel';
   useBodyScrollLock(!isPanel);
@@ -1414,6 +1419,44 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
       }),
     [activeServiceZoneId, manualAssignmentZoneId, pinnedServiceZoneId],
   );
+  /** 담당 팀장 캘린더에서 담당 밖 팀장을 고른 경우 — 이름 목록(경고용) */
+  const outsideCalendarLeaderNames = useMemo(() => {
+    if (!calendarLeaderIds || calendarLeaderIds.length === 0) return [] as string[];
+    const allowed = new Set(calendarLeaderIds);
+    const names: string[] = [];
+    for (const id of editForm.teamLeaderIds) {
+      const v = (id ?? '').trim();
+      if (!v || allowed.has(v)) continue;
+      const hit = assignableTeamLeaders.find((t) => t.id === v);
+      if (hit && hit.role !== 'TEAM_LEADER' && hit.role !== 'ADMIN') continue;
+      names.push(hit?.name ?? '선택한');
+    }
+    return names;
+  }, [calendarLeaderIds, editForm.teamLeaderIds, assignableTeamLeaders]);
+
+  /** 그룹(권역)이 맞지 않는 팀장을 고른 경우 — 막지 않고 경고만 */
+  const outsideZoneLeaderWarning = useMemo(() => {
+    if (calendarLeaderIds && calendarLeaderIds.length > 0) return null;
+    const targetZones = effectiveAssignmentZoneId
+      ? serviceZones.filter((z) => z.id === effectiveAssignmentZoneId).map((z) => ({ id: z.id, name: z.name }))
+      : matchingServiceZones;
+    if (targetZones.length === 0) return null;
+    const targetIds = new Set(targetZones.map((z) => z.id));
+    const names: string[] = [];
+    for (const id of editForm.teamLeaderIds) {
+      const v = (id ?? '').trim();
+      if (!v) continue;
+      const hit = assignableTeamLeaders.find((t) => t.id === v);
+      if (!hit || (hit.role !== 'TEAM_LEADER' && hit.role !== 'ADMIN')) continue;
+      // 그룹이 없는 팀장은 서버가 null 로 내려 준다 → 그룹 밖으로 본다
+      const zones = hit.serviceZones ?? [];
+      if (zones.some((z) => targetIds.has(z.id))) continue;
+      names.push(hit.name);
+    }
+    if (names.length === 0) return null;
+    return { names, zoneNames: targetZones.map((z) => z.name).join(', ') };
+  }, [calendarLeaderIds, effectiveAssignmentZoneId, serviceZones, matchingServiceZones, editForm.teamLeaderIds, assignableTeamLeaders]);
+
   const teamLeaderZoneBlock = useMemo(
     () =>
       serviceZones.length > 0
@@ -3156,6 +3199,26 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
           </AdminScheduleDetailSection>
         ) : null}
 
+        {outsideZoneLeaderWarning ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-fluid-xs leading-relaxed text-amber-900"
+          >
+            <span className="font-semibold">{outsideZoneLeaderWarning.names.join(', ')}</span> 팀장은 「
+            {outsideZoneLeaderWarning.zoneNames}」 그룹 팀장이 아니에요. 다른 지역 일도 맡을 수 있어서 저장하면 그대로
+            배정돼요.
+          </p>
+        ) : null}
+        {outsideCalendarLeaderNames.length > 0 ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-fluid-xs leading-relaxed text-amber-900"
+          >
+            <span className="font-semibold">{outsideCalendarLeaderNames.join(', ')}</span> 팀장은
+            {calendarNameForLeaders ? ` 「${calendarNameForLeaders}」` : ' 이'} 캘린더 담당 팀장이 아니에요. 저장하면 그대로
+            배정되지만, 이 캘린더의 자리·마감 계산에는 담당 팀장만 들어가요.
+          </p>
+        ) : null}
         <InquiryEditStatusSection
           isCreate={isCreate}
           item={item}
