@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { timeSlotAckBodyWithSlotLabels } from '../../constants/orderFormTimeSlotAckDefaults';
 import { mergeTenantPropertyTypeOptions } from '@shared/orderFormPropertyTypeOptions';
 import { setTenantPropertyTypeOptionsCache } from '../../hooks/useTenantPropertyTypeOptions';
@@ -1212,6 +1213,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   }, [isCreate, createCrmSeed, order, professionalOptions]);
 
   /** 발급 화면 「고객이 적어도 되는 것」 접기 */
+  const [noPhoneConfirmOpen, setNoPhoneConfirmOpen] = useState(false);
   const [issueOptCollapsed, setIssueOptCollapsed] = useState(
     () => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches,
   );
@@ -1773,7 +1775,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   };
 
   /** 발급(생성)+작성 동시: 금액·식별정보로 발주서 생성 후, 입력 항목을 선입력(잠금) 저장. */
-  const handleCreateAndPrefill = async () => {
+  const handleCreateAndPrefill = async (opts?: { skipPhoneCheck?: boolean }) => {
     setIssueOptCollapsed(false);
     if (!editor?.create || !editor.authToken) return;
     const name = form.customerName.trim();
@@ -1781,8 +1783,13 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
       showSubmitError('고객명을 입력해주세요.', 'order-field-customerName');
       return;
     }
-    if (stdFieldOn('customerPhone') && form.customerPhone.replace(/\D/g, '').length < 9) {
-      showSubmitError('고객 전화번호(대표 연락처)를 꼭 적어 주세요. 마케터가 직접 적어야 발급됩니다.', 'order-field-customerPhone');
+    // 전화번호가 없어도 발급은 된다 — 숨고 메시지로 링크를 보내는 경우가 있어서 확인 창만 띄운다 (2026-12-29 표마왕)
+    if (
+      opts?.skipPhoneCheck !== true &&
+      stdFieldOn('customerPhone') &&
+      form.customerPhone.replace(/\D/g, '').length < 9
+    ) {
+      setNoPhoneConfirmOpen(true);
       return;
     }
     const extraRowsErr = issueExtraWorkRowsError(issueExtraRows);
@@ -2774,6 +2781,57 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
   }
 
 
+  const noPhoneConfirmModal = noPhoneConfirmOpen
+    ? createPortal(
+        <div
+          className="fixed inset-0 z-[900] flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="no-phone-confirm-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setNoPhoneConfirmOpen(false);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <h2 id="no-phone-confirm-title" className="text-base font-semibold text-gray-900">
+              고객 전화번호가 없어요
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-600">
+              그래도 발급할까요? 숨고 메시지 등으로 링크를 직접 보내야 하고, 문자·알림톡은 가지 않아요.
+              고객이 발주서를 쓸 때 전화번호를 적게 돼요.
+            </p>
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setNoPhoneConfirmOpen(false);
+                  window.setTimeout(() => {
+                    const el = document.querySelector<HTMLInputElement>('#order-field-customerPhone input');
+                    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    el?.focus();
+                  }, 0);
+                }}
+                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50"
+              >
+                전화번호 적기
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNoPhoneConfirmOpen(false);
+                  void handleCreateAndPrefill({ skipPhoneCheck: true });
+                }}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800"
+              >
+                번호 없이 발급
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )
+    : null;
+
   return (
     <div
       ref={isInline ? undefined : scrollRef}
@@ -2783,6 +2841,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
           : 'login-surface h-dvh min-h-0 overflow-y-auto overscroll-y-contain bg-gray-50 pb-20'
       }
     >
+      {noPhoneConfirmModal}
       <div
         className={
           isInline
@@ -4205,7 +4264,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               <button
                 ref={issueButtonRef}
                 type="button"
-                onClick={handleCreateAndPrefill}
+                onClick={() => void handleCreateAndPrefill()}
                 disabled={prefillSaving}
                 className="w-full min-h-12 rounded-lg bg-gray-800 py-3 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
               >
@@ -4254,7 +4313,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
             <p className="mt-0.5 break-keep text-fluid-2xs tabular-nums text-gray-600">{issueSummary.detail}</p>
             <button
               type="button"
-              onClick={handleCreateAndPrefill}
+              onClick={() => void handleCreateAndPrefill()}
               disabled={prefillSaving}
               className="mt-2 w-full min-h-11 rounded-lg bg-gray-800 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 disabled:opacity-60"
             >
@@ -4312,7 +4371,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
              </div>
              <button
                type="button"
-               onClick={handleCreateAndPrefill}
+               onClick={() => void handleCreateAndPrefill()}
                disabled={prefillSaving}
                className="min-h-12 w-full rounded-xl bg-gray-900 text-fluid-sm font-bold text-white hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 disabled:opacity-60"
              >

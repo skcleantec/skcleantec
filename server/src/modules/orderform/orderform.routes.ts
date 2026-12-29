@@ -1946,21 +1946,7 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     }
   }
 
-  // 고객 전화번호(대표 연락처)는 마케터가 발급 때 꼭 직접 적는다 — 전화번호 칸이 없는 양식은 제외
-  if (marketerMustFillAtIssue(fillRuleOf(issueFillRules, 'customerPhone'))) {
-    const phoneDigits = (customerPhoneOpt ?? '').replace(/\D/g, '');
-    if (phoneDigits.length < 9) {
-      const phoneTemplateView = await getPublicTemplateForForm(
-        prisma,
-        authTenantId,
-        resolvedTemplate ? resolvedTemplate.id : null,
-      );
-      if (templateHasSystemField(phoneTemplateView, 'customerPhone')) {
-        res.status(400).json({ error: '고객 전화번호(대표 연락처)를 꼭 적어 주세요. 마케터가 직접 적어야 발급됩니다.' });
-        return;
-      }
-    }
-  }
+  // 고객 전화번호가 없어도 발급한다 — 숨고 메시지로 링크를 보내는 경우가 있어 화면에서 확인 창만 띄움 (2026-12-29 표마왕)
 
   const tenantPlan = await getTenantPlan(authTenantId);
   try {
