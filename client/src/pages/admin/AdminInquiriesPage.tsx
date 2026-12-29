@@ -27,6 +27,7 @@ import {
   updateInquiry,
   deleteInquiry,
   type MarketerOverviewResponse,
+  type MarketerStatsKind,
 } from '../../api/inquiries';
 import type { InquiryIntakeFormProfile } from '@shared/inquiryFormProfile';
 import { getScheduleStats, type ScheduleStatsByDate } from '../../api/dayoffs';
@@ -1211,6 +1212,11 @@ export function AdminInquiriesPage() {
     if (msd && /^\d{4}-\d{2}-\d{2}$/.test(msd)) return msd;
     return '';
   });
+  /** 마케터 집계 구분(전체·취소·실제) — 집계 표 숫자를 눌렀을 때만 쓰임. 비면 예약완료만 */
+  const [marketerStatsKind, setMarketerStatsKind] = useState<MarketerStatsKind | ''>(() => {
+    const k = searchParams.get('marketerStatsKind');
+    return k === 'all' || k === 'cancel' || k === 'actual' ? k : '';
+  });
   const [collaborationFilterId, setCollaborationFilterId] = useState(
     () => searchParams.get('collaborationMarketerId') ?? '',
   );
@@ -1448,6 +1454,7 @@ export function AdminInquiriesPage() {
         searchParams.get('status') ?? '',
         searchParams.get('createdById') ?? '',
         searchParams.get('marketerStatsDay') ?? '',
+        searchParams.get('marketerStatsKind') ?? '',
         searchParams.get('marketerStatsFrom') ?? '',
         searchParams.get('marketerStatsTo') ?? '',
         searchParams.get('collaborationMarketerId') ?? '',
@@ -1503,6 +1510,9 @@ export function AdminInquiriesPage() {
     } else if (!isFirst) {
       setMarketerStatsDay('');
     }
+    const statsKind = searchParams.get('marketerStatsKind');
+    if (statsKind === 'all' || statsKind === 'cancel' || statsKind === 'actual') setMarketerStatsKind(statsKind);
+    else if (!isFirst) setMarketerStatsKind('');
     const statsFrom = searchParams.get('marketerStatsFrom') ?? '';
     const statsTo = searchParams.get('marketerStatsTo') ?? '';
     if (isInquiryYmd(statsFrom) && isInquiryYmd(statsTo)) {
@@ -1677,6 +1687,26 @@ export function AdminInquiriesPage() {
     else next.delete('source');
     setSearchParams(next, { replace: true });
   }, [sourceFilterId, setSearchParams]);
+  /** 집계 표 합계 줄 — 전체·취소·실제·어제·오늘·협업(기간) */
+  const overviewTotals = useMemo(() => {
+    const t = { total: 0, cancel: 0, actual: 0, yesterday: 0, today: 0, collab: 0 };
+    for (const m of marketerOverview?.marketers ?? []) {
+      t.total += m.periodTotalCount ?? m.monthCount;
+      t.cancel += m.periodCancelCount ?? 0;
+      t.actual += m.periodActualCount ?? m.monthCount;
+      t.yesterday += m.yesterdayActualCount ?? 0;
+      t.today += m.todayActualCount ?? m.todayCount;
+      t.collab += m.monthCollaborationCount;
+    }
+    return t;
+  }, [marketerOverview]);
+  const overviewYesterdayYmd = useMemo(() => {
+    if (marketerOverview?.yesterdayYmd) return marketerOverview.yesterdayYmd;
+    const d = new Date(`${marketerOverview?.todayYmd ?? kstTodayYmd()}T12:00:00+09:00`);
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  }, [marketerOverview]);
+
   const loadMarketerOverview = useCallback(
     async (opts?: { silent?: boolean }) => {
       const silent = opts?.silent === true;
@@ -1752,6 +1782,7 @@ export function AdminInquiriesPage() {
       statusEvent?: string;
       createdById?: string;
       marketerStatsDay?: string;
+      marketerStatsKind?: MarketerStatsKind | '';
       marketerStatsFrom?: string;
       marketerStatsTo?: string;
       collaborationMarketerId?: string;
@@ -1798,9 +1829,11 @@ export function AdminInquiriesPage() {
       params.createdById = marketerFilterId.trim();
       if (marketerStatsDay.trim()) {
         params.marketerStatsDay = marketerStatsDay.trim();
+        if (marketerStatsKind) params.marketerStatsKind = marketerStatsKind;
       } else if (isInquiryYmd(marketerStatsFrom) && isInquiryYmd(marketerStatsTo)) {
         params.marketerStatsFrom = marketerStatsFrom;
         params.marketerStatsTo = marketerStatsTo;
+        if (marketerStatsKind) params.marketerStatsKind = marketerStatsKind;
       }
     }
     if ((me?.role === 'ADMIN' || me?.role === 'MARKETER') && collaborationFilterId.trim()) {
@@ -1958,9 +1991,11 @@ export function AdminInquiriesPage() {
   );
 
   const applyMarketerStatsListFilter = useCallback(
-    (marketerId: string, dayYmd: string) => {
+    (marketerId: string, dayYmd: string, kind: MarketerStatsKind | '' = '') => {
+      const statusForKind = kind === 'cancel' ? 'CANCELLED' : kind ? '' : 'RECEIVED';
       flushSync(() => {
         setMarketerFilterId(marketerId);
+        setMarketerStatsKind(kind);
         setMarketerStatsDay(dayYmd);
         setMarketerStatsFrom('');
         setMarketerStatsTo('');
@@ -1974,7 +2009,7 @@ export function AdminInquiriesPage() {
         setDayFrom(dayYmd);
         setDayTo(dayYmd);
         setDayRangeClamped(false);
-        setStatusFilter('RECEIVED');
+        setStatusFilter(statusForKind);
         setSearchInput('');
         setInquiryListBump((n) => n + 1);
       });
@@ -1983,7 +2018,10 @@ export function AdminInquiriesPage() {
         next.set('day', dayYmd);
         next.set('dayFrom', dayYmd);
         next.set('dayTo', dayYmd);
-        next.set('status', 'RECEIVED');
+        if (statusForKind) next.set('status', statusForKind);
+        else next.delete('status');
+        if (kind) next.set('marketerStatsKind', kind);
+        else next.delete('marketerStatsKind');
         next.set('createdById', marketerId);
         next.set('marketerStatsDay', dayYmd);
         next.delete('marketerStatsFrom');
@@ -2038,10 +2076,12 @@ export function AdminInquiriesPage() {
   );
 
   const applyMarketerStatsRangeFilter = useCallback(
-    (marketerId: string, fromYmd: string, toYmd: string) => {
+    (marketerId: string, fromYmd: string, toYmd: string, kind: MarketerStatsKind | '' = '') => {
       const span = normalizeInquiryDayRange(fromYmd, toYmd, kstTodayYmd());
+      const statusForKind = kind === 'cancel' ? 'CANCELLED' : kind ? '' : 'RECEIVED';
       flushSync(() => {
         setMarketerFilterId(marketerId);
+        setMarketerStatsKind(kind);
         setMarketerStatsDay('');
         setMarketerStatsFrom(span.from);
         setMarketerStatsTo(span.to);
@@ -2055,7 +2095,7 @@ export function AdminInquiriesPage() {
         setDayFrom(span.from);
         setDayTo(span.to);
         setDayRangeClamped(span.clamped);
-        setStatusFilter('RECEIVED');
+        setStatusFilter(statusForKind);
         setSearchInput('');
         setInquiryListBump((n) => n + 1);
       });
@@ -2064,7 +2104,10 @@ export function AdminInquiriesPage() {
         next.set('dayFrom', span.from);
         next.set('dayTo', span.to);
         next.set('day', span.from);
-        next.set('status', 'RECEIVED');
+        if (statusForKind) next.set('status', statusForKind);
+        else next.delete('status');
+        if (kind) next.set('marketerStatsKind', kind);
+        else next.delete('marketerStatsKind');
         next.set('createdById', marketerId);
         next.set('marketerStatsFrom', span.from);
         next.set('marketerStatsTo', span.to);
@@ -2271,6 +2314,7 @@ export function AdminInquiriesPage() {
         dayTo,
         marketerFilterId,
         marketerStatsDay,
+        marketerStatsKind,
         marketerStatsFrom,
         marketerStatsTo,
         collaborationFilterId,
@@ -2296,6 +2340,7 @@ export function AdminInquiriesPage() {
       dayTo,
       marketerFilterId,
       marketerStatsDay,
+      marketerStatsKind,
       marketerStatsFrom,
       marketerStatsTo,
       collaborationFilterId,
@@ -3057,7 +3102,14 @@ export function AdminInquiriesPage() {
   if (marketerStatsDay) {
     inquiryActiveFilterChips.push({
       key: 'marketerStats',
-      label: '확정 집계',
+      label:
+        marketerStatsKind === 'cancel'
+          ? '집계: 취소'
+          : marketerStatsKind === 'actual'
+            ? '집계: 실제'
+            : marketerStatsKind === 'all'
+              ? '집계: 전체'
+              : '확정 집계',
       onRemove: () => {
         setMarketerStatsDay('');
         patchInquiryListSearchParams((next) => next.delete('marketerStatsDay'));
@@ -3396,21 +3448,22 @@ export function AdminInquiriesPage() {
           </FilterBar>
           <details className="overflow-hidden rounded-xl border border-slate-200 bg-white [&_summary::-webkit-details-marker]:hidden">
             <summary className="flex min-h-9 cursor-pointer select-none items-center gap-1 px-3 py-1.5 text-fluid-2xs hover:bg-slate-50">
-              <span className="shrink-0 whitespace-nowrap font-medium text-slate-800">마케터별 확정 예약</span>
+              <span className="shrink-0 whitespace-nowrap font-medium text-slate-800">마케터별 접수 집계</span>
               {marketerOverview && (
                 <span className="min-w-0 truncate text-slate-500">
                   · {marketerOverview.periodKind === 'range'
                     ? formatInquiryDaySpan(marketerOverview.periodFrom, marketerOverview.periodTo)
                     : formatMonthKeyLabel(marketerOverview.monthKey)}{' '}
                   · 오늘 {marketerOverview.todayYmd}
-                  · 확정 {marketerOverview.todayTotals.received}건
-                  · 부재 {marketerOverview.todayTotals.absent}건
-                  · 보류 {marketerOverview.todayTotals.hold}건
-                  · 요청 {marketerOverview.todayTotals.requested}건
+                  · 전체 {overviewTotals.total} ·{' '}
+                  <span className="font-semibold text-red-600">취소 {overviewTotals.cancel}</span> · 실제{' '}
+                  {overviewTotals.actual}
+                  · 부재 {marketerOverview.todayTotals.absent} · 보류 {marketerOverview.todayTotals.hold} · 요청{' '}
+                  {marketerOverview.todayTotals.requested}
                 </span>
               )}
               <HelpTooltip
-                text="기간 칸은 고른 달 또는 시작일~종료일의 예약완료·접수일 건수입니다. 당일·전체는 이번 달입니다. 확정·부재·보류·요청은 오늘입니다. 기간 숫자를 누르면 그 기간 목록이 열리고, 행을 누르면 오늘 담당 목록이 열립니다. 목록을 예약일로 봐도 이 숫자는 접수일 기준입니다."
+                text="전체·취소·실제는 고른 달(또는 기간)에 접수한 건 기준입니다. 전체는 취소 포함, 실제는 전체에서 취소를 뺀 숫자입니다. 어제·오늘은 그날 접수한 건의 실제 숫자이고, 그날 취소가 있으면 옆에 빨갛게 보입니다. 부재·보류·요청은 오늘입니다. 숫자를 누르면 아래 목록이 그 조건으로 걸러지고, 행을 누르면 오늘 목록이 열립니다. 목록을 예약일로 봐도 이 숫자는 접수일 기준입니다."
                 className="shrink-0"
               />
               <span className="ml-auto shrink-0 text-slate-500" aria-hidden>
@@ -3433,24 +3486,40 @@ export function AdminInquiriesPage() {
               </div>
             ) : marketerOverview ? (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[480px] border-collapse text-fluid-2xs">
+                <table className="w-full min-w-[720px] border-separate border-spacing-0 border-y-2 border-slate-900 text-fluid-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-600">
-                      <th className="py-1 pr-2 text-center font-medium">이름</th>
-                      <th className="whitespace-nowrap px-1.5 py-1 text-center font-medium">
-                        {overviewPeriodHeading(marketerOverview.periodKind, marketerOverview.monthKey)}
+                    <tr className="bg-slate-50 text-slate-700">
+                      <th className="border-b border-slate-900 px-2 py-1.5 text-left font-semibold">이름</th>
+                      <th className="whitespace-nowrap border-b border-l border-slate-900 border-l-slate-200 px-1.5 py-1.5 text-center font-semibold">
+                        전체
+                        <span className="block text-[11px] font-medium text-slate-600">{overviewPeriodHeading(marketerOverview.periodKind, marketerOverview.monthKey)}</span>
                       </th>
-                      <th className="whitespace-nowrap px-1.5 py-1 text-center font-medium">확정</th>
+                      <th className="whitespace-nowrap border-b border-slate-900 bg-red-50 px-1.5 py-1.5 text-center font-semibold text-red-600">
+                        취소
+                        <span className="block text-[11px] font-medium text-red-700">{overviewPeriodHeading(marketerOverview.periodKind, marketerOverview.monthKey)}</span>
+                      </th>
+                      <th className="whitespace-nowrap border-b border-r border-slate-900 border-r-slate-300 bg-blue-50 px-1.5 py-1.5 text-center font-semibold text-slate-900">
+                        실제
+                        <span className="block text-[11px] font-medium text-slate-600">전체 − 취소</span>
+                      </th>
+                      <th className="whitespace-nowrap border-b border-slate-900 px-1.5 py-1.5 text-center font-semibold">
+                        어제
+                        <span className="block text-[11px] font-medium text-slate-600">{overviewYesterdayYmd.slice(5).replace('-', '.')}</span>
+                      </th>
+                      <th className="whitespace-nowrap border-b border-r border-slate-900 border-r-slate-300 px-1.5 py-1.5 text-center font-semibold">
+                        오늘
+                        <span className="block text-[11px] font-medium text-slate-600">{marketerOverview.todayYmd.slice(5).replace('-', '.')}</span>
+                      </th>
                       <th
-                        className="whitespace-nowrap px-1.5 py-1 text-center font-medium"
+                        className="whitespace-nowrap border-b border-slate-900 px-1.5 py-1.5 text-center font-medium text-slate-600"
                         title="협업 — 기간 · 오늘"
                       >
                         협업
                       </th>
-                      <th className="whitespace-nowrap px-1.5 py-1 text-center font-medium">부재</th>
-                      <th className="whitespace-nowrap px-1.5 py-1 text-center font-medium">보류</th>
-                      <th className="whitespace-nowrap px-1.5 py-1 text-center font-medium">요청</th>
-                      <th className="w-14 whitespace-nowrap py-1 pl-1.5 text-center font-medium">일별</th>
+                      <th className="whitespace-nowrap border-b border-slate-900 px-1.5 py-1.5 text-center font-medium text-slate-600">부재</th>
+                      <th className="whitespace-nowrap border-b border-slate-900 px-1.5 py-1.5 text-center font-medium text-slate-600">보류</th>
+                      <th className="whitespace-nowrap border-b border-slate-900 px-1.5 py-1.5 text-center font-medium text-slate-600">요청</th>
+                      <th className="w-14 whitespace-nowrap border-b border-slate-900 px-1.5 py-1.5 text-center font-medium text-slate-600">일별</th>
                     </tr>
                   </thead>
                   <tbody className="text-slate-800">
@@ -3463,7 +3532,8 @@ export function AdminInquiriesPage() {
                           if (me?.role === 'ADMIN' || me?.role === 'MARKETER') {
                             applyMarketerStatsListFilter(
                               m.marketerId,
-                              marketerOverview?.todayYmd ?? kstTodayYmd()
+                              marketerOverview?.todayYmd ?? kstTodayYmd(),
+                              'actual',
                             );
                           }
                         }}
@@ -3473,11 +3543,12 @@ export function AdminInquiriesPage() {
                             e.preventDefault();
                             applyMarketerStatsListFilter(
                               m.marketerId,
-                              marketerOverview?.todayYmd ?? kstTodayYmd()
+                              marketerOverview?.todayYmd ?? kstTodayYmd(),
+                              'actual',
                             );
                           }
                         }}
-                        className={`border-b border-slate-100 last:border-0 ${
+                        className={`${
                           me?.role === 'ADMIN' || me?.role === 'MARKETER'
                             ? 'cursor-pointer hover:bg-slate-100 focus-visible:outline focus-visible:ring-2 focus-visible:ring-slate-400'
                             : ''
@@ -3491,38 +3562,95 @@ export function AdminInquiriesPage() {
                         }`}
                         title={
                           me?.role === 'ADMIN' || me?.role === 'MARKETER'
-                            ? '행 클릭: 오늘 확정(담당) 목록 · 기간 숫자: 그 기간 목록 · 협업 앞 숫자: 그 기간 협업'
+                            ? '행 클릭: 오늘 접수 목록 · 숫자: 그 조건의 목록 · 협업 앞 숫자: 그 기간 협업'
                             : undefined
                         }
                       >
-                        <td className="py-1 pr-2">
+                        <td className="border-b border-slate-100 px-2 py-1.5 font-medium">
                           {formatStaffAttributionLabel({
                             name: m.name,
                             loginId: m.loginId,
                             role: m.role,
                           })}
                         </td>
-                        <td className="px-1.5 py-1 text-right tabular-nums">
+                        <td className="border-b border-l border-slate-100 border-l-slate-200 px-1.5 py-1.5 text-center tabular-nums">
                           <button
                             type="button"
                             disabled={me?.role !== 'ADMIN' && me?.role !== 'MARKETER'}
-                            title="이 기간의 예약완료 목록"
+                            title="이 기간에 접수한 전체 목록(취소 포함)"
                             onClick={(e) => {
                               e.stopPropagation();
-                              applyMarketerStatsRangeFilter(
-                                m.marketerId,
-                                marketerOverview.periodFrom,
-                                marketerOverview.periodTo,
-                              );
+                              applyMarketerStatsRangeFilter(m.marketerId, marketerOverview.periodFrom, marketerOverview.periodTo, 'all');
                             }}
-                            className="tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:no-underline"
+                            className="tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:no-underline"
                           >
-                            {m.monthCount}건
+                            {m.periodTotalCount ?? m.monthCount}
                           </button>
                         </td>
-                        <td className="px-1.5 py-1 text-right tabular-nums">{m.todayCount}건</td>
+                        <td className="border-b border-slate-100 bg-red-50 px-1.5 py-1.5 text-center tabular-nums">
+                          <button
+                            type="button"
+                            disabled={me?.role !== 'ADMIN' && me?.role !== 'MARKETER'}
+                            title="이 기간 접수 중 취소된 목록"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              applyMarketerStatsRangeFilter(m.marketerId, marketerOverview.periodFrom, marketerOverview.periodTo, 'cancel');
+                            }}
+                            className={`tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:no-underline${(m.periodCancelCount ?? 0) > 0 ? ' font-bold text-red-600' : ' text-slate-500'}`}
+                          >
+                            {m.periodCancelCount ?? 0}
+                          </button>
+                        </td>
+                        <td className="border-b border-r border-slate-100 border-r-slate-300 bg-blue-50 px-1.5 py-1.5 text-center font-bold tabular-nums">
+                          <button
+                            type="button"
+                            disabled={me?.role !== 'ADMIN' && me?.role !== 'MARKETER'}
+                            title="이 기간 접수 중 취소를 뺀 목록"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              applyMarketerStatsRangeFilter(m.marketerId, marketerOverview.periodFrom, marketerOverview.periodTo, 'actual');
+                            }}
+                            className="tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:no-underline"
+                          >
+                            {m.periodActualCount ?? m.monthCount}
+                          </button>
+                        </td>
+                        <td className="border-b border-slate-100 px-1.5 py-1.5 text-center tabular-nums">
+                          <button
+                            type="button"
+                            disabled={me?.role !== 'ADMIN' && me?.role !== 'MARKETER'}
+                            title="어제 접수한 목록"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              applyMarketerStatsListFilter(m.marketerId, overviewYesterdayYmd, 'actual');
+                            }}
+                            className="tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:no-underline"
+                          >
+                            {m.yesterdayActualCount ?? 0}
+                          </button>
+                          {(m.yesterdayCancelCount ?? 0) > 0 ? (
+                            <span className="ml-1 text-[11px] font-bold text-red-600">취소 {m.yesterdayCancelCount}</span>
+                          ) : null}
+                        </td>
+                        <td className="border-b border-r border-slate-100 border-r-slate-300 px-1.5 py-1.5 text-center tabular-nums">
+                          <button
+                            type="button"
+                            disabled={me?.role !== 'ADMIN' && me?.role !== 'MARKETER'}
+                            title="오늘 접수한 목록"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              applyMarketerStatsListFilter(m.marketerId, marketerOverview.todayYmd, 'actual');
+                            }}
+                            className="tabular-nums hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:no-underline"
+                          >
+                            {m.todayActualCount ?? m.todayCount}
+                          </button>
+                          {(m.todayCancelCount ?? 0) > 0 ? (
+                            <span className="ml-1 text-[11px] font-bold text-red-600">취소 {m.todayCancelCount}</span>
+                          ) : null}
+                        </td>
                         <td
-                          className={`px-1.5 py-1 text-right tabular-nums ${
+                          className={`border-b border-slate-100 px-1.5 py-1.5 text-center tabular-nums text-slate-600 ${
                             me?.role === 'ADMIN' || me?.role === 'MARKETER'
                               ? 'cursor-pointer hover:bg-violet-100/80'
                               : ''
@@ -3572,10 +3700,10 @@ export function AdminInquiriesPage() {
                           {' · '}
                           {m.todayCollaborationCount}
                         </td>
-                        <td className="px-1.5 py-1 text-right tabular-nums">{m.todayAbsentCount}건</td>
-                        <td className="px-1.5 py-1 text-right tabular-nums">{m.todayHoldCount}건</td>
-                        <td className="px-1.5 py-1 text-right tabular-nums">{m.todayRequestedCount}건</td>
-                        <td className="py-1 pl-1.5 text-center">
+                        <td className="border-b border-slate-100 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{m.todayAbsentCount}</td>
+                        <td className="border-b border-slate-100 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{m.todayHoldCount}</td>
+                        <td className="border-b border-slate-100 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{m.todayRequestedCount}</td>
+                        <td className="border-b border-slate-100 px-1.5 py-1.5 text-center">
                           <InquiryMarketerDailyButton
                             onClick={(e) => {
                               e.stopPropagation();
@@ -3590,6 +3718,21 @@ export function AdminInquiriesPage() {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-slate-50 font-bold text-slate-900">
+                      <td className="border-t border-slate-900 px-2 py-1.5">합계</td>
+                      <td className="border-l border-t border-slate-900 border-l-slate-200 px-1.5 py-1.5 text-center tabular-nums">{overviewTotals.total}</td>
+                      <td className="border-t border-slate-900 bg-red-100 px-1.5 py-1.5 text-center tabular-nums text-red-600">{overviewTotals.cancel}</td>
+                      <td className="border-r border-t border-slate-900 border-r-slate-300 bg-blue-100 px-1.5 py-1.5 text-center tabular-nums">{overviewTotals.actual}</td>
+                      <td className="border-t border-slate-900 px-1.5 py-1.5 text-center tabular-nums">{overviewTotals.yesterday}</td>
+                      <td className="border-r border-t border-slate-900 border-r-slate-300 px-1.5 py-1.5 text-center tabular-nums">{overviewTotals.today}</td>
+                      <td className="border-t border-slate-900 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{overviewTotals.collab}</td>
+                      <td className="border-t border-slate-900 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{marketerOverview.todayTotals.absent}</td>
+                      <td className="border-t border-slate-900 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{marketerOverview.todayTotals.hold}</td>
+                      <td className="border-t border-slate-900 px-1.5 py-1.5 text-center tabular-nums text-slate-600">{marketerOverview.todayTotals.requested}</td>
+                      <td className="border-t border-slate-900 px-1.5 py-1.5" />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             ) : (
