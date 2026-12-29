@@ -2324,6 +2324,8 @@ router.get('/rooms', async (req, res) => {
       meta: r.meta,
       // 「[사진 N장]」 글만 있고 사진 주소가 없는 말이 있음 — 수집 쪽이 한가할 때 방을 다시 읽어 사진을 채운다
       photoGap: msgs.some((m) => /\[사진 \d+장\]|\(사진 \d+장\)/.test(m.text) && !(m.images && m.images.length)),
+      // 요청서(평수·지역 등)를 아직 못 읽은 숨고 방 — 수집 쪽이 한가할 때 요청서를 다시 열어 읽는다
+      requestGap: r.channel === 'soomgo' && !(r.requestInfo && r.requestInfo.trim()),
       step: crm?.step != null ? Math.max(r.step, crm.step) : r.step,
       crm,
       state: roomState(r, Boolean(draft), lastBy),

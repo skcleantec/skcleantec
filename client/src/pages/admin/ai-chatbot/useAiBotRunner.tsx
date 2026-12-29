@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getToken } from '../../../stores/auth';
+import { pickRequestGapRoom } from './requestGap';
 import { fetchTelecrmSoomgoCredentials } from '../../../api/telecrmSoomgo';
 import { botEvery, botSleep } from './botTimers';
 import { holdBotSeat, releaseBotSeat, otherPcNote, readBotRunner } from './botSeat';
@@ -38,6 +39,25 @@ function saveRequestTries(map: Record<string, number>) {
     const keys = Object.keys(map);
     const keep = keys.length > 400 ? Object.fromEntries(keys.slice(-300).map((k) => [k, map[k]])) : map;
     localStorage.setItem(REQ_KEY, JSON.stringify(keep));
+  } catch {
+    /* 저장 못 해도 동작에는 지장 없다 */
+  }
+}
+/** 요청서 다시 읽기 — 방마다 몇 번, 마지막 시도가 언제였는지 */
+const REQ_RETRY_KEY = 'cb_aibot_req_retry';
+function requestRetries(): Record<string, { n: number; at: number }> {
+  try {
+    const v = JSON.parse(localStorage.getItem(REQ_RETRY_KEY) || '{}') as Record<string, { n: number; at: number }>;
+    return v && typeof v === 'object' ? v : {};
+  } catch {
+    return {};
+  }
+}
+function saveRequestRetries(map: Record<string, { n: number; at: number }>) {
+  try {
+    const keys = Object.keys(map);
+    const keep = keys.length > 400 ? Object.fromEntries(keys.slice(-300).map((k) => [k, map[k]])) : map;
+    localStorage.setItem(REQ_RETRY_KEY, JSON.stringify(keep));
   } catch {
     /* 저장 못 해도 동작에는 지장 없다 */
   }
@@ -122,7 +142,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
   /** 실시간 신호: 이미 처리한 메시지 / 고객 말로 센 메시지 / 진행 중인 방 번호(우리가 보낸 말은 이 방들만 다시 읽는다) */
   const liveDoneRef = useRef<Set<string>>(new Set());
   const liveCountedRef = useRef<Set<string>>(new Set());
-  const activeIdsRef = useRef<{ at: number; ids: Set<string>; photoGap?: string[] }>({ at: 0, ids: new Set() });
+  const activeIdsRef = useRef<{ at: number; ids: Set<string>; photoGap?: string[]; requestGap?: string[] }>({ at: 0, ids: new Set() });
   /** 사진 채우려고 다시 읽은 방 — 이번에 켠 동안 한 방에 한 번만 */
   const photoFixedRef = useRef<Set<string>>(new Set());
   const liveRef = useRef({ customer: 0, pending: -1 });
@@ -356,7 +376,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
       if (Array.isArray(st.chatEvents) && st.chatEvents.length) {
         if (Date.now() - activeIdsRef.current.at > 60_000) {
           const act = await fetchAiBotRooms(t).catch(() => null);
-          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId) };
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId), requestGap: act.items.filter((r) => r.channel === 'soomgo' && r.requestGap).map((r) => r.chatId) };
         }
         const quick = st.chatEvents.filter(
           (e) =>
@@ -406,7 +426,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
       if (Array.isArray(st.chatEvents)) {
         if (Date.now() - activeIdsRef.current.at > 60_000) {
           const act = await fetchAiBotRooms(t).catch(() => null);
-          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId) };
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId), requestGap: act.items.filter((r) => r.channel === 'soomgo' && r.requestGap).map((r) => r.chatId) };
         }
         const events = st.chatEvents.filter((e) => e && e.id && e.chatId && (e.capturedAt ?? e.at ?? 0) >= startedRef.current - 60_000);
         for (const e of events) {
@@ -446,7 +466,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
       if (!row?.chatId && st.page !== 'chat_room') {
         if (Date.now() - activeIdsRef.current.at > 60_000) {
           const act = await fetchAiBotRooms(t).catch(() => null);
-          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId) };
+          if (act) activeIdsRef.current = { at: Date.now(), ids: new Set(act.items.filter((r) => r.channel === 'soomgo').map((r) => r.chatId)), photoGap: act.items.filter((r) => r.channel === 'soomgo' && r.photoGap).map((r) => r.chatId), requestGap: act.items.filter((r) => r.channel === 'soomgo' && r.requestGap).map((r) => r.chatId) };
         }
         const gapId = (activeIdsRef.current.photoGap ?? []).find((id) => !photoFixedRef.current.has(id));
         if (gapId) {
@@ -461,6 +481,28 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
           }
           againRef.current = true;
           return setRunLog('사진이 안 들어온 방을 다시 읽었어요.');
+        }
+        // 4) 요청서를 못 읽은 방 — 한가할 때 요청서를 다시 열어 읽는다(방마다 3시간 간격, 최대 5번). 끝내 없으면 요청서가 없는 방으로 본다.
+        const retries = requestRetries();
+        const reqId = pickRequestGapRoom(activeIdsRef.current.requestGap ?? [], retries);
+        if (reqId) {
+          const prev = retries[reqId];
+          saveRequestRetries({ ...retries, [reqId]: { n: (prev?.n ?? 0) + 1, at: Date.now() } });
+          setRunLog('요청서를 못 읽은 방을 다시 읽는 중…');
+          const tr = await soomgoExtRequest('learnReadTranscript', { chatId: reqId, withRequest: true }, 90000);
+          await soomgoExtRequest('backToList', null, 30000);
+          if (tr.ok) {
+            const data = tr as unknown as { messages: (AiBotTurn & { from: string })[]; request?: AiBotRequestInfo | null };
+            const requestInfo = requestInfoText(data.request);
+            const messages = (data.messages ?? []).filter((m) => m.from === 'c' || m.from === 'p' || m.from === 's') as AiBotTurn[];
+            if (messages.length) await syncAiBotRoom(t, { operatingCompanyId: brandId, chatId: reqId, customerName: null, messages, ...(requestInfo ? { requestInfo } : {}), refreshOnly: true }).catch(() => null);
+            if (requestInfo) activeIdsRef.current.requestGap = (activeIdsRef.current.requestGap ?? []).filter((id) => id !== reqId);
+            againRef.current = true;
+            return setRunLog(requestInfo ? '요청서를 읽어 채웠어요.' : '요청서가 아직 안 읽혀요 — 나중에 다시 봐요.');
+          }
+          if (!tr.ok && tr.code === 'ROOM_LEFT') await markAiBotRoomLeft(t, reqId).catch(() => null);
+          againRef.current = true;
+          return setRunLog('요청서를 못 읽은 방을 다시 읽지 못했어요.');
         }
       }
       if (row?.chatId) {
