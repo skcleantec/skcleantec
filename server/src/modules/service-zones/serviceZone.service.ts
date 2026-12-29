@@ -144,7 +144,34 @@ export async function updateServiceZone(
     where: { id },
     data,
   });
+  if (data.regions) {
+    await syncLinkedCalendarRegions(db, tenantId, id, data.regions);
+  }
   return serializeZone(updated);
+}
+
+/**
+ * 그룹(권역) 지역을 바꾸면 그 그룹에 연결된 맞춤 캘린더의 지역도 같이 바꾼다 (2026-12-29).
+ * 캘린더 regions 안의 설정 표시(@e: 타업체, @p: 파트너, @x:1, @r:…)는 그대로 둔다.
+ */
+async function syncLinkedCalendarRegions(
+  db: PrismaClient,
+  tenantId: string,
+  zoneId: string,
+  regions: string[],
+): Promise<void> {
+  const cals = await db.userCustomCalendar.findMany({
+    where: { tenantId, serviceZoneId: zoneId },
+    select: { id: true, regions: true },
+  });
+  for (const cal of cals) {
+    const raw = Array.isArray(cal.regions) ? (cal.regions as unknown[]) : [];
+    const flags = raw.filter((v): v is string => typeof v === 'string' && v.startsWith('@'));
+    await db.userCustomCalendar.update({
+      where: { id: cal.id },
+      data: { regions: [...regions, ...flags] },
+    });
+  }
 }
 
 export async function deleteServiceZoneWithPassword(

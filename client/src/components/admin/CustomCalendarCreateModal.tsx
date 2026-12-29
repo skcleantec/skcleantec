@@ -176,6 +176,13 @@ export function CustomCalendarCreateModal({
   );
 
   const regionsLockedByZone = Boolean(linkedZone);
+  /** 그룹 설정 팝업에서 연결된 그룹의 지역을 바꾸면 이 창의 지역도 따라감(저장 때 옛 지역으로 덮지 않게) */
+  const linkedZoneRegionsKey = linkedZone ? linkedZone.regions.join('|') : '';
+  useEffect(() => {
+    if (!open || !linkedZone || linkedZone.regions.length === 0) return;
+    setSelectedRegions(Array.from(linkedZone.regions));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, linkedZoneRegionsKey]);
 
   /** 담당 그룹으로 자동 들어오는 팀장 */
   const groupLeaderIds = useMemo(() => {

@@ -56,6 +56,7 @@ export function ScheduleCustomCalendarPinSection({
     async (cal: UserCustomCalendarItem, currentlyManual: boolean) => {
       if (busyCalendarId) return;
       setBusyCalendarId(cal.id);
+      let working = calendars;
       try {
         if (currentlyManual) {
           const updated = await unpinInquiryFromCustomCalendar(token, cal.id, item.id);
@@ -64,7 +65,7 @@ export function ScheduleCustomCalendarPinSection({
         }
 
         const targetZoneId = cal.serviceZoneId?.trim();
-        let working = calendars;
+        working = calendars;
 
         if (targetZoneId) {
           for (const other of working) {
@@ -79,6 +80,8 @@ export function ScheduleCustomCalendarPinSection({
         const updated = await pinInquiryToCustomCalendar(token, cal.id, item.id);
         replaceCalendars(working.map((c) => (c.id === updated.id ? updated : c)));
       } catch (e) {
+        // 다른 권역 캘린더를 먼저 뺀 뒤 실패했으면 그 변화는 화면에 반영해 둔다
+        if (working !== calendars) replaceCalendars(working);
         alert(e instanceof Error ? e.message : '캘린더 포함 설정에 실패했습니다.');
       } finally {
         setBusyCalendarId(null);
@@ -92,9 +95,10 @@ export function ScheduleCustomCalendarPinSection({
   return (
     <div className="space-y-2">
       <p className="text-xs text-gray-600 leading-relaxed">
-        지역·타업체 자동 필터에 걸리지 않은 접수를 내 추가 캘린더에 수동으로 넣을 수 있습니다.
-        <strong className="font-medium text-gray-800"> 권역이 연결된 캘린더</strong>는 한 번에 하나만 지정할
-        수 있으며, 지정하면 해당 권역 팀장을 배정할 수 있습니다(근접·수동 배정).
+        지역·타업체 조건에 맞지 않는 접수도 체크하면 그 캘린더에 직접 넣을 수 있어요(파트너·타업체로 넘긴 건도 보여요).
+        <strong className="font-medium text-gray-800"> 그룹(권역)이 연결된 캘린더</strong>는 한 번에 하나만 지정할
+        수 있고, 지정한 그룹 기준으로 팀장 경고를 보여 줘요. 그룹 밖 팀장도 배정할 수 있어요.
+        내가 만든 캘린더라 다른 사람 화면에는 들어가지 않아요.
       </p>
       <ul className="space-y-1.5">
         {rows.map(({ cal, auto, manual, included, zoneLinked }) => {
@@ -104,7 +108,8 @@ export function ScheduleCustomCalendarPinSection({
             !manual &&
             manualZonePinCalendarId != null &&
             manualZonePinCalendarId !== cal.id;
-          const disabled = auto || busyCalendarId != null || zonePinTakenByOther;
+          // 자동으로 들어가 있어도 직접 넣은 기록(수동)이 있으면 뺄 수 있게 — 주소가 바뀐 뒤 남는 걸 막음
+          const disabled = (auto && !manual) || busyCalendarId != null || zonePinTakenByOther;
           return (
             <li key={cal.id}>
               <label
@@ -115,10 +120,11 @@ export function ScheduleCustomCalendarPinSection({
                 <input
                   type="checkbox"
                   className="mt-0.5 h-4 w-4 shrink-0 rounded border-gray-300"
-                  checked={included}
+                  checked={auto ? true : included}
                   disabled={disabled}
+                  title={auto && manual ? '눌러서 직접 넣은 기록만 뺍니다(주소가 맞아 자동으로는 계속 보여요)' : undefined}
                   onChange={() => {
-                    if (auto || zonePinTakenByOther) return;
+                    if ((auto && !manual) || zonePinTakenByOther) return;
                     void toggleManual(cal, manual);
                   }}
                 />
@@ -135,7 +141,8 @@ export function ScheduleCustomCalendarPinSection({
                       <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-medium text-blue-800">
                         자동
                       </span>
-                    ) : manual ? (
+                    ) : null}
+                    {manual ? (
                       <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
                         수동
                       </span>
@@ -153,7 +160,12 @@ export function ScheduleCustomCalendarPinSection({
                   ) : null}
                   {manual && zoneLinked ? (
                     <span className="mt-0.5 block text-[12px] font-medium text-violet-800">
-                      이 권역 기준으로 팀장을 배정합니다.
+                      이 그룹 기준으로 팀장 경고를 보여 줍니다.
+                    </span>
+                  ) : null}
+                  {auto && manual ? (
+                    <span className="mt-0.5 block text-[12px] text-gray-500">
+                      주소가 맞아 자동으로도 들어가 있어요. 체크를 풀면 직접 넣은 기록만 빠져요.
                     </span>
                   ) : null}
                 </span>

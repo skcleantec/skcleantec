@@ -1592,7 +1592,13 @@ export function AdminSchedulePage() {
         if (cal.isolateFromGlobal) continue;
         if (!matchesCustomCalendarFilter(it, cal)) continue;
         // 순수 지역 배지 — 파트너·타업체·정보공유 인계 건 제외 (지역 탭과 동일)
-        if (isPureRegionCalendar(cal) && !inquiryBelongsOnRegionalCalendar(it)) continue;
+        if (
+          isPureRegionCalendar(cal) &&
+          !inquiryBelongsOnRegionalCalendar(it) &&
+          !(cal.pinnedInquiryIds ?? []).includes(it.id)
+        ) {
+          continue;
+        }
         if (
           cal.hideAssignedInRegionBadge &&
           isPureRegionCalendar(cal) &&
@@ -4169,6 +4175,8 @@ export function AdminSchedulePage() {
                   ]);
                   if (zones) setServiceZones(zones);
                   if (leaders) setTeamLeadersWithZones(leaders);
+                  // 그룹 지역을 바꾸면 연결된 캘린더 지역도 서버에서 같이 바뀜 → 목록 다시 받기
+                  void fetchCustomCalendars();
                 },
               }
             : undefined
