@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ModalCloseButton } from './ModalCloseButton';
 import { HelpTooltip } from '../ui/HelpTooltip';
+import { DropdownPickList } from '../ui/DropdownPickList';
 import { KoreanRegionPicker } from './KoreanRegionPicker';
 import {
   CUSTOM_CALENDAR_COLOR_KEYS,
@@ -355,29 +356,19 @@ export function CustomCalendarCreateModal({
                       className="shrink-0"
                     />
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeServiceZones.map((z) => {
-                      const on = leaderZoneIds.includes(z.id);
-                      const n = teamLeaders.filter((t) => (t.zoneIds ?? []).includes(z.id)).length;
-                      return (
-                        <button
-                          key={z.id}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() =>
-                            setLeaderZoneIds((prev) => (prev.includes(z.id) ? prev.filter((x) => x !== z.id) : [...prev, z.id]))
-                          }
-                          className={`min-h-8 rounded-full border px-3 text-fluid-xs ${
-                            on
-                              ? 'border-violet-600 bg-violet-600 font-semibold text-white'
-                              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                          }`}
-                        >
-                          {z.name} {n}명
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <DropdownPickList
+                    id="custom-cal-leader-zones"
+                    label="담당 그룹"
+                    placeholder="그룹 골라서 추가"
+                    tone="violet"
+                    options={activeServiceZones.map((z) => ({
+                      id: z.id,
+                      label: z.name,
+                      hint: `${teamLeaders.filter((t) => (t.zoneIds ?? []).includes(z.id)).length}명`,
+                    }))}
+                    value={leaderZoneIds}
+                    onChange={setLeaderZoneIds}
+                  />
                 </div>
               ) : null}
               <div className="flex items-center gap-1.5">
@@ -396,51 +387,21 @@ export function CustomCalendarCreateModal({
                   </button>
                 ) : null}
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {teamLeaders.map((t) => {
-                  const byGroup = groupLeaderIds.has(t.id);
-                  const on = byGroup || leaderIds.includes(t.id);
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      aria-pressed={on}
-                      disabled={byGroup}
-                      title={byGroup ? '담당 그룹으로 들어온 팀장이에요. 빼려면 그룹 선택을 끄세요.' : undefined}
-                      onClick={() =>
-                        setLeaderIds((prev) => (prev.includes(t.id) ? prev.filter((x) => x !== t.id) : [...prev, t.id]))
-                      }
-                      className={`min-h-8 rounded-full border px-3 text-fluid-xs ${
-                        byGroup
-                          ? 'border-violet-300 bg-violet-100 font-semibold text-violet-900'
-                          : on
-                            ? 'border-sky-600 bg-sky-600 font-semibold text-white'
-                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                      }`}
-                    >
-                      {t.name}
-                      {byGroup ? ' · 그룹' : ''}
-                    </button>
-                  );
-                })}
-                {leaderIds
-                  .filter((id) => !teamLeaders.some((t) => t.id === id))
-                  .map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setLeaderIds((prev) => prev.filter((x) => x !== id))}
-                      className="min-h-8 rounded-full border border-gray-300 bg-gray-100 px-3 text-fluid-xs text-gray-500 line-through"
-                      title="지금 재직 팀장 목록에 없어요. 누르면 뺍니다."
-                    >
-                      (퇴사·중지)
-                    </button>
-                  ))}
-              </div>
+              <DropdownPickList
+                id="custom-cal-leaders"
+                label="담당 팀장"
+                placeholder="팀장 골라서 추가"
+                options={teamLeaders.map((t) => ({ id: t.id, label: t.name }))}
+                value={leaderIds.filter((id) => !groupLeaderIds.has(id))}
+                onChange={setLeaderIds}
+                locked={teamLeaders
+                  .filter((t) => groupLeaderIds.has(t.id))
+                  .map((t) => ({ id: t.id, label: t.name, note: '그룹' }))}
+              />
               <p className="text-fluid-xs text-sky-900">
                 {effectiveLeaderCount > 0
                   ? `${effectiveLeaderCount}명 → 하루 최대 오전 ${effectiveLeaderCount} · 오후 ${effectiveLeaderCount} = ${effectiveLeaderCount * 2}자리 (휴무인 날은 줄어요)`
-                  : '고르지 않으면 지금처럼 동작해요(권역 연결 시 권역 팀장 기준).'}
+                  : '고르지 않으면 지금처럼 동작해요.'}
               </p>
             </div>
           ) : null}

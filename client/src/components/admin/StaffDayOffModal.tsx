@@ -166,29 +166,22 @@ export function StaffDayOffModal({ open, onClose, token, initialYear, initialMon
             ) : people.length === 0 ? (
               <p className="text-sm text-gray-500 py-2">이 달에 근무하는 {ROLE_LABEL[role]}이 없어요.</p>
             ) : (
-              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${ROLE_LABEL[role]} 선택`}>
+              <select
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                aria-label={`${ROLE_LABEL[role]} 선택`}
+                className="h-10 w-full rounded-lg border border-[#dde3ea] bg-white px-3 text-sm text-[#141b26]"
+              >
                 {people.map((p) => {
-                  const on = p.id === userId;
                   const n = offsByUser[p.id]?.length ?? 0;
                   return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => setUserId(p.id)}
-                      className={`h-9 rounded-lg px-3 text-sm border transition-colors ${
-                        on
-                          ? 'border-[#111a2b] bg-[#111a2b] text-white font-semibold'
-                          : 'border-[#dde3ea] bg-white text-[#141b26] hover:bg-[#eef2f7]'
-                      }`}
-                    >
+                    <option key={p.id} value={p.id}>
                       {p.name}
-                      {n > 0 ? <span className={`ml-1 tabular-nums ${on ? 'text-white/80' : 'text-gray-500'}`}>{n}</span> : null}
-                    </button>
+                      {n > 0 ? ` · 이번 달 휴무 ${n}일` : ''}
+                    </option>
                   );
                 })}
-              </div>
+              </select>
             )}
           </div>
 
