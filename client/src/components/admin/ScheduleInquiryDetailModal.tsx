@@ -1434,6 +1434,28 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
     return names;
   }, [calendarLeaderIds, editForm.teamLeaderIds, assignableTeamLeaders]);
 
+  /** 그룹(권역)이 맞지 않는 팀장을 고른 경우 — 막지 않고 경고만 */
+  const outsideZoneLeaderWarning = useMemo(() => {
+    if (calendarLeaderIds && calendarLeaderIds.length > 0) return null;
+    const targetZones = effectiveAssignmentZoneId
+      ? serviceZones.filter((z) => z.id === effectiveAssignmentZoneId).map((z) => ({ id: z.id, name: z.name }))
+      : matchingServiceZones;
+    if (targetZones.length === 0) return null;
+    const targetIds = new Set(targetZones.map((z) => z.id));
+    const names: string[] = [];
+    for (const id of editForm.teamLeaderIds) {
+      const v = (id ?? '').trim();
+      if (!v) continue;
+      const hit = assignableTeamLeaders.find((t) => t.id === v);
+      if (!hit || (hit.role !== 'TEAM_LEADER' && hit.role !== 'ADMIN')) continue;
+      if (!Array.isArray(hit.serviceZones)) continue;
+      if (hit.serviceZones.some((z) => targetIds.has(z.id))) continue;
+      names.push(hit.name);
+    }
+    if (names.length === 0) return null;
+    return { names, zoneNames: targetZones.map((z) => z.name).join(', ') };
+  }, [calendarLeaderIds, effectiveAssignmentZoneId, serviceZones, matchingServiceZones, editForm.teamLeaderIds, assignableTeamLeaders]);
+
   const teamLeaderZoneBlock = useMemo(
     () =>
       serviceZones.length > 0
@@ -3176,6 +3198,16 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
           </AdminScheduleDetailSection>
         ) : null}
 
+        {outsideZoneLeaderWarning ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-fluid-xs leading-relaxed text-amber-900"
+          >
+            <span className="font-semibold">{outsideZoneLeaderWarning.names.join(', ')}</span> 팀장은 「
+            {outsideZoneLeaderWarning.zoneNames}」 그룹 팀장이 아니에요. 다른 지역 일도 맡을 수 있어서 저장하면 그대로
+            배정돼요.
+          </p>
+        ) : null}
         {outsideCalendarLeaderNames.length > 0 ? (
           <p
             role="alert"

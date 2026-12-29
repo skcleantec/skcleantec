@@ -205,6 +205,7 @@ router.get('/assignable-schedule', requireStaffPermission('inquiry.edit.assignme
   );
   leaderOut = leaderOut.filter((u) => allowedLeaderIds.has(u.id));
 
+  // 그룹(권역) 팀장도 다른 지역 일을 할 수 있다(2026-12-29 표마왕) — 거르지 않고 그 그룹 팀장을 앞에 둔다
   if (serviceZoneId) {
     const inZone = await filterTeamLeaderIdsInServiceZone(
       prisma,
@@ -212,7 +213,7 @@ router.get('/assignable-schedule', requireStaffPermission('inquiry.edit.assignme
       serviceZoneId,
       leaderOut.map((u) => u.id),
     );
-    leaderOut = leaderOut.filter((u) => inZone.has(u.id));
+    leaderOut = [...leaderOut.filter((u) => inZone.has(u.id)), ...leaderOut.filter((u) => !inZone.has(u.id))];
   }
 
   const selectableCompanyIds = new Set(selectableCompanies.map((c) => c.id));
@@ -228,9 +229,14 @@ router.get('/assignable-schedule', requireStaffPermission('inquiry.edit.assignme
     ...partnerOut.map((u) => u.id),
   ]);
 
+  const zonesByLeader = await listServiceZonesByUserIds(
+    prisma,
+    tenantId,
+    leaderOut.map((u) => u.id),
+  );
   res.json({
     items: [
-      ...leaderOut.map((u) => mapAssignableUserRow(u, ocByUser.get(u.id))),
+      ...leaderOut.map((u) => mapAssignableUserRow(u, ocByUser.get(u.id), zonesByLeader.get(u.id))),
       ...partnerOut.map((u) => mapAssignableUserRow(u, ocByUser.get(u.id))),
     ],
     policy: {
@@ -363,8 +369,9 @@ router.get('/', staffMarketerRoleOnly, async (req, res) => {
         )
       : null;
 
+  // 팀장 그룹(권역)은 스케줄 캘린더 담당 그룹 계산에도 쓰여 관리 목록이 아니어도 함께 내려 준다
   const szByUser =
-    management && role === 'TEAM_LEADER'
+    role === 'TEAM_LEADER'
       ? await listServiceZonesByUserIds(
           prisma,
           tenantId,

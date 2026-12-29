@@ -23,6 +23,8 @@ export type CustomCalendarCreateValues = {
   serviceZoneId: string | null;
   /** 담당 팀장 — 고르면 이 캘린더 하루 자리 = 휴무 아닌 담당 팀장 수 × 오전·오후 */
   leaderIds: string[];
+  /** 담당 그룹(권역) — 그룹 팀장이 자동으로 들어감(인원 바뀌면 따라감) */
+  leaderZoneIds: string[];
 };
 
 type Mode = 'create' | 'edit';
@@ -44,7 +46,7 @@ export type CustomCalendarCreateModalProps = {
   partnerTenants?: ReadonlyArray<{ id: string; name: string }>;
   serviceZones?: ReadonlyArray<ServiceZoneItem>;
   /** 담당 팀장 고르기용 — 재직 팀장 */
-  teamLeaders?: ReadonlyArray<{ id: string; name: string }>;
+  teamLeaders?: ReadonlyArray<{ id: string; name: string; zoneIds?: readonly string[] }>;
   onClose: () => void;
   onSubmit: (values: CustomCalendarCreateValues) => Promise<void>;
   /**
@@ -78,6 +80,7 @@ export function CustomCalendarCreateModal({
   const [colorKey, setColorKey] = useState<CustomCalendarColorKey>('teal');
   const [serviceZoneId, setServiceZoneId] = useState<string>('');
   const [leaderIds, setLeaderIds] = useState<string[]>([]);
+  const [leaderZoneIds, setLeaderZoneIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const regionSectionRef = useRef<HTMLDivElement>(null);
@@ -114,6 +117,7 @@ export function CustomCalendarCreateModal({
     );
     setServiceZoneId(initial?.serviceZoneId ?? '');
     setLeaderIds(initial?.leaderIds ? Array.from(initial.leaderIds) : []);
+    setLeaderZoneIds(initial?.leaderZoneIds ? Array.from(initial.leaderZoneIds) : []);
     setSaving(false);
     setError(null);
     if (effectiveCreateFocus === 'company') {
@@ -162,6 +166,16 @@ export function CustomCalendarCreateModal({
   );
 
   const regionsLockedByZone = Boolean(linkedZone);
+
+  /** 담당 그룹으로 자동 들어오는 팀장 */
+  const groupLeaderIds = useMemo(() => {
+    const zs = new Set(leaderZoneIds);
+    return new Set(teamLeaders.filter((t) => (t.zoneIds ?? []).some((z) => zs.has(z))).map((t) => t.id));
+  }, [teamLeaders, leaderZoneIds]);
+  const effectiveLeaderCount = useMemo(
+    () => new Set([...leaderIds, ...groupLeaderIds]).size,
+    [leaderIds, groupLeaderIds],
+  );
 
   const handleServiceZoneChange = (nextId: string) => {
     setServiceZoneId(nextId);
@@ -230,6 +244,7 @@ export function CustomCalendarCreateModal({
             ? null
             : serviceZoneId.trim() || null,
         leaderIds: effectiveCreateFocus === 'company' || effectiveCreateFocus === 'partner' ? [] : leaderIds,
+        leaderZoneIds: effectiveCreateFocus === 'company' || effectiveCreateFocus === 'partner' ? [] : leaderZoneIds,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : '저장에 실패했습니다.');
@@ -331,6 +346,40 @@ export function CustomCalendarCreateModal({
 
           {showRegionSections && (teamLeaders.length > 0 || leaderIds.length > 0) ? (
             <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3 sm:p-4 space-y-2">
+              {activeServiceZones.length > 0 ? (
+                <div className="space-y-1.5 border-b border-sky-100 pb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-fluid-sm font-medium text-gray-800">담당 그룹</span>
+                    <HelpTooltip
+                      text="그룹을 고르면 그 그룹 팀장이 모두 담당 팀장으로 들어갑니다. 관리자 전용 팀장 수정에서 그룹 인원이 바뀌면 이 캘린더도 자동으로 따라가요."
+                      className="shrink-0"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeServiceZones.map((z) => {
+                      const on = leaderZoneIds.includes(z.id);
+                      const n = teamLeaders.filter((t) => (t.zoneIds ?? []).includes(z.id)).length;
+                      return (
+                        <button
+                          key={z.id}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() =>
+                            setLeaderZoneIds((prev) => (prev.includes(z.id) ? prev.filter((x) => x !== z.id) : [...prev, z.id]))
+                          }
+                          className={`min-h-8 rounded-full border px-3 text-fluid-xs ${
+                            on
+                              ? 'border-violet-600 bg-violet-600 font-semibold text-white'
+                              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                          }`}
+                        >
+                          {z.name} {n}명
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
               <div className="flex items-center gap-1.5">
                 <span className="text-fluid-sm font-medium text-gray-800">담당 팀장</span>
                 <HelpTooltip
@@ -349,22 +398,28 @@ export function CustomCalendarCreateModal({
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {teamLeaders.map((t) => {
-                  const on = leaderIds.includes(t.id);
+                  const byGroup = groupLeaderIds.has(t.id);
+                  const on = byGroup || leaderIds.includes(t.id);
                   return (
                     <button
                       key={t.id}
                       type="button"
                       aria-pressed={on}
+                      disabled={byGroup}
+                      title={byGroup ? '담당 그룹으로 들어온 팀장이에요. 빼려면 그룹 선택을 끄세요.' : undefined}
                       onClick={() =>
                         setLeaderIds((prev) => (prev.includes(t.id) ? prev.filter((x) => x !== t.id) : [...prev, t.id]))
                       }
                       className={`min-h-8 rounded-full border px-3 text-fluid-xs ${
-                        on
-                          ? 'border-sky-600 bg-sky-600 font-semibold text-white'
-                          : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                        byGroup
+                          ? 'border-violet-300 bg-violet-100 font-semibold text-violet-900'
+                          : on
+                            ? 'border-sky-600 bg-sky-600 font-semibold text-white'
+                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                       }`}
                     >
                       {t.name}
+                      {byGroup ? ' · 그룹' : ''}
                     </button>
                   );
                 })}
@@ -383,8 +438,8 @@ export function CustomCalendarCreateModal({
                   ))}
               </div>
               <p className="text-fluid-xs text-sky-900">
-                {leaderIds.length > 0
-                  ? `${leaderIds.length}명 선택 → 하루 최대 오전 ${leaderIds.length} · 오후 ${leaderIds.length} = ${leaderIds.length * 2}자리 (휴무인 날은 줄어요)`
+                {effectiveLeaderCount > 0
+                  ? `${effectiveLeaderCount}명 → 하루 최대 오전 ${effectiveLeaderCount} · 오후 ${effectiveLeaderCount} = ${effectiveLeaderCount * 2}자리 (휴무인 날은 줄어요)`
                   : '고르지 않으면 지금처럼 동작해요(권역 연결 시 권역 팀장 기준).'}
               </p>
             </div>

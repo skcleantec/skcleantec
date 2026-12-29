@@ -96,9 +96,9 @@ export class ServiceZoneAssignmentError extends Error {
 }
 
 /**
- * 팀장 배정 시 권역 규칙 검증.
- * - 권역 매칭 접수: assignmentServiceZoneId 필수, 해당 권역 팀장만
- * - 미매칭 접수: assignmentServiceZoneId 없어도 됨
+ * 팀장 배정 시 권역(그룹) 확인.
+ * 2026-12-29 표마왕: 그룹 팀장도 다른 지역 일을 할 수 있어야 한다 — 권역이 맞지 않아도 막지 않는다
+ * (화면에서 경고만). 보낸 배정 권역 id 가 이 업체의 살아 있는 권역인지만 확인한다.
  */
 export async function assertInquiryTeamLeaderAssignmentZones(params: {
   db: PrismaClient;
@@ -110,45 +110,13 @@ export async function assertInquiryTeamLeaderAssignmentZones(params: {
   internalTeamLeaderIds: string[];
   assignmentServiceZoneId?: string | null;
 }): Promise<void> {
-  const { db, tenantId, inquiryAddress, inquiryId, teamLeaderIds, internalTeamLeaderIds } = params;
-  if (teamLeaderIds.length === 0) return;
-
-  const ctx = await resolveTeamLeaderAssignmentZoneContext(db, tenantId, inquiryAddress, inquiryId);
-  if (ctx.requiredZoneIds.length === 0) {
-    if (params.assignmentServiceZoneId?.trim()) {
-      await assertTeamLeadersBelongToServiceZone(
-        db,
-        tenantId,
-        params.assignmentServiceZoneId.trim(),
-        internalTeamLeaderIds,
-      );
-    }
-    return;
-  }
-
   const zoneId = params.assignmentServiceZoneId?.trim() ?? '';
-  if (!zoneId) {
-    const names = ctx.matchingZones.map((z) => z.name).join(', ');
-    throw new ServiceZoneAssignmentError(
-      names
-        ? `이 접수는 ${names} 권역입니다. 해당 지역 캘린더에서 팀장을 배정해 주세요.`
-        : '이 접수는 서비스 권역이 지정되어 있습니다. 해당 지역 캘린더에서 팀장을 배정해 주세요.',
-    );
-  }
-
-  if (!ctx.requiredZoneIds.includes(zoneId)) {
-    throw new ServiceZoneAssignmentError('선택한 권역이 이 접수 주소·캘린더 고정과 맞지 않습니다.');
-  }
-
-  const zoneRow = await db.serviceZone.findFirst({
-    where: { id: zoneId, tenantId, isActive: true },
-    select: { name: true },
+  if (!zoneId || params.teamLeaderIds.length === 0) return;
+  const zoneRow = await params.db.serviceZone.findFirst({
+    where: { id: zoneId, tenantId: params.tenantId, isActive: true },
+    select: { id: true },
   });
   if (!zoneRow) {
     throw new ServiceZoneAssignmentError('유효하지 않은 서비스 권역입니다.');
-  }
-
-  if (internalTeamLeaderIds.length > 0) {
-    await assertTeamLeadersBelongToServiceZone(db, tenantId, zoneId, internalTeamLeaderIds);
   }
 }

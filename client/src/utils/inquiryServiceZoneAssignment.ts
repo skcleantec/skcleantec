@@ -52,43 +52,16 @@ export function isNearbyAssignmentViaPin(params: {
   return !params.matchingZones.some((z) => z.id === pin);
 }
 
-export function teamLeaderAssignmentBlocked(params: {
+/**
+ * 2026-12-29 표마왕: 그룹(권역) 팀장도 다른 지역 일을 할 수 있다 — 배정을 막지 않는다.
+ * (권역이 맞지 않는 팀장을 고르면 상세 화면에서 노란 경고만 보여 준다)
+ */
+export function teamLeaderAssignmentBlocked(_params: {
   surface: TeamLeaderAssignmentSurface;
   matchingZones: Array<{ id: string; name: string }>;
   pinnedServiceZoneId: string | null;
   effectiveAssignmentZoneId: string;
 }): { blocked: boolean; message?: string } {
-  const pinned = params.pinnedServiceZoneId?.trim() ?? '';
-  const effective = params.effectiveAssignmentZoneId?.trim() ?? '';
-
-  if (params.surface === 'global-schedule') {
-    if (pinned) return { blocked: false };
-    if (params.matchingZones.length > 0) {
-      const names = params.matchingZones.map((z) => z.name).join(', ');
-      return {
-        blocked: true,
-        message: names
-          ? `${names} 권역 접수입니다. 근접 권역 팀장 배정이 필요하면 상세에서 「내 추가 캘린더」에 권역 캘린더를 지정한 뒤 팀장을 배정해 주세요.`
-          : '이 접수는 서비스 권역이 지정되어 있습니다. 해당 지역 캘린더 탭에서 팀장을 배정해 주세요.',
-      };
-    }
-    return { blocked: false };
-  }
-
-  if (params.surface === 'inquiry-list') {
-    if (effective) return { blocked: false };
-    if (params.matchingZones.length > 0) {
-      const names = params.matchingZones.map((z) => z.name).join(', ');
-      return {
-        blocked: true,
-        message: names
-          ? `${names} 권역 접수입니다. 아래 「배정 권역」을 선택하거나, 「내 추가 캘린더」에서 권역 캘린더를 지정해 주세요.`
-          : '배정 권역을 선택하거나 권역 캘린더를 지정한 뒤 팀장을 지정해 주세요.',
-      };
-    }
-    return { blocked: false };
-  }
-
   return { blocked: false };
 }
 

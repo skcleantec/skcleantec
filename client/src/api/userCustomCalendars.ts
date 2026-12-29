@@ -22,6 +22,8 @@ export interface UserCustomCalendarItem {
   pinnedInquiryIds: string[];
   /** 담당 팀장 id — 있으면 이 캘린더 자리 = 휴무 아닌 담당 팀장 수 × 오전·오후(권역보다 우선) */
   leaderIds: string[];
+  /** 담당 그룹(권역) id — 그 그룹 팀장이 자동으로 담당 팀장에 들어감 */
+  leaderZoneIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -115,6 +117,7 @@ function normalize(raw: unknown): UserCustomCalendarItem {
     regions?: unknown;
     pinnedInquiryIds?: unknown;
     leaderIds?: unknown;
+    leaderZoneIds?: unknown;
   };
   const rawRegions = Array.isArray(r.regions)
     ? r.regions.filter((x): x is string => typeof x === 'string')
@@ -138,6 +141,9 @@ function normalize(raw: unknown): UserCustomCalendarItem {
     pinnedInquiryIds: Array.from(new Set(pinnedInquiryIds)),
     leaderIds: Array.isArray(r.leaderIds)
       ? Array.from(new Set(r.leaderIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
+      : [],
+    leaderZoneIds: Array.isArray(r.leaderZoneIds)
+      ? Array.from(new Set(r.leaderZoneIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
       : [],
     createdAt: String(r.createdAt ?? ''),
     updatedAt: String(r.updatedAt ?? ''),
@@ -177,6 +183,7 @@ export async function createUserCustomCalendar(
     colorKey?: string;
     serviceZoneId?: string | null;
     leaderIds?: string[];
+    leaderZoneIds?: string[];
   }
 ): Promise<UserCustomCalendarItem> {
   const res = await fetch(`${API}/user-custom-calendars`, {
@@ -188,6 +195,7 @@ export async function createUserCustomCalendar(
       colorKey: input.colorKey,
       ...(input.serviceZoneId !== undefined ? { serviceZoneId: input.serviceZoneId } : {}),
       ...(input.leaderIds !== undefined ? { leaderIds: input.leaderIds } : {}),
+      ...(input.leaderZoneIds !== undefined ? { leaderZoneIds: input.leaderZoneIds } : {}),
     }),
   });
   if (!res.ok) throw new Error(await readError(res, '캘린더를 만들지 못했습니다.'));
@@ -209,6 +217,7 @@ export async function updateUserCustomCalendar(
     sortOrder: number;
     serviceZoneId: string | null;
     leaderIds: string[];
+    leaderZoneIds: string[];
   }>
 ): Promise<UserCustomCalendarItem> {
   const payload: Record<string, unknown> = {};
@@ -217,6 +226,7 @@ export async function updateUserCustomCalendar(
   if (input.sortOrder !== undefined) payload.sortOrder = input.sortOrder;
   if (input.serviceZoneId !== undefined) payload.serviceZoneId = input.serviceZoneId;
   if (input.leaderIds !== undefined) payload.leaderIds = input.leaderIds;
+  if (input.leaderZoneIds !== undefined) payload.leaderZoneIds = input.leaderZoneIds;
   if (
     input.regions !== undefined ||
     input.externalCompanyIds !== undefined ||

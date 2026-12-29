@@ -309,6 +309,47 @@ export function AdminTeamLeadersPage() {
     primaryOperatingCompanyId: '',
   });
   const [serviceZones, setServiceZones] = useState<ServiceZoneItem[]>([]);
+  /** 팀장 목록 그룹(권역) 필터 — URL `lgroup`(그룹 id · none) 유지, 이름 검색은 화면 안에서만 */
+  const leaderGroupFilter = searchParams.get('lgroup') ?? '';
+  const setLeaderGroupFilter = useCallback(
+    (v: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (v) next.set('lgroup', v);
+          else next.delete('lgroup');
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const [leaderSearch, setLeaderSearch] = useState('');
+  const filteredTeamLeaders = useMemo(() => {
+    const q = leaderSearch.trim().toLowerCase().replace(/\s+/g, '');
+    const qDigits = leaderSearch.replace(/\D/g, '');
+    return teamLeaders.filter((t) => {
+      const zones = t.serviceZones ?? [];
+      if (leaderGroupFilter === 'none' && zones.length > 0) return false;
+      if (leaderGroupFilter && leaderGroupFilter !== 'none' && !zones.some((z) => z.id === leaderGroupFilter)) return false;
+      if (!q) return true;
+      const name = (t.name ?? '').toLowerCase().replace(/\s+/g, '');
+      const email = (t.email ?? '').toLowerCase();
+      const phone = (t.phone ?? '').replace(/\D/g, '');
+      return name.includes(q) || email.includes(q) || (qDigits.length >= 3 && phone.includes(qDigits));
+    });
+  }, [teamLeaders, leaderGroupFilter, leaderSearch]);
+  const leaderGroupCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    let none = 0;
+    for (const t of teamLeaders) {
+      const zones = t.serviceZones ?? [];
+      if (zones.length === 0) none += 1;
+      for (const z of zones) m.set(z.id, (m.get(z.id) ?? 0) + 1);
+    }
+    return { byZone: m, none };
+  }, [teamLeaders]);
   const [szForm, setSzForm] = useState<UserServiceZoneFormValue>({ serviceZoneIds: [] });
   const [editSzForm, setEditSzForm] = useState<UserServiceZoneFormValue>({ serviceZoneIds: [] });
   const [tenantSlug, setTenantSlug] = useState('');
@@ -985,8 +1026,55 @@ export function AdminTeamLeadersPage() {
             </div>
           ) : (
             <>
+              {/* 그룹(권역) 필터 — 팀장 등록·수정의 「권역」으로 묶인 팀장만 보기 */}
+              <div className="flex flex-col gap-2 border-b border-gray-100 px-3 py-3 sm:px-4">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-fluid-xs font-semibold text-gray-700">그룹</span>
+                  {[
+                    { id: '', label: `전체 ${teamLeaders.length}` },
+                    ...serviceZones
+                      .filter((z) => z.isActive)
+                      .map((z) => ({ id: z.id, label: `${z.name} ${leaderGroupCounts.byZone.get(z.id) ?? 0}` })),
+                    { id: 'none', label: `그룹 없음 ${leaderGroupCounts.none}` },
+                  ].map((chip) => {
+                    const on = leaderGroupFilter === chip.id;
+                    return (
+                      <button
+                        key={chip.id || 'all'}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setLeaderGroupFilter(chip.id)}
+                        className={`min-h-8 rounded-full border px-3 text-fluid-xs ${
+                          on
+                            ? 'border-slate-900 bg-slate-900 font-semibold text-white'
+                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                  <Link
+                    to="/admin/service-zones"
+                    className="ml-1 text-fluid-xs text-sky-700 hover:underline"
+                  >
+                    그룹 만들기·고치기
+                  </Link>
+                </div>
+                <input
+                  type="search"
+                  value={leaderSearch}
+                  onChange={(e) => setLeaderSearch(e.target.value)}
+                  placeholder="이름·아이디·전화번호 검색"
+                  aria-label="팀장 검색"
+                  className="w-full max-w-sm rounded-lg border border-gray-300 px-3 py-1.5 text-fluid-sm"
+                />
+                {filteredTeamLeaders.length === 0 ? (
+                  <p className="text-fluid-xs text-gray-500">조건에 맞는 팀장이 없어요.</p>
+                ) : null}
+              </div>
               <div className="flex flex-col gap-3 p-3 text-left lg:hidden">
-                {teamLeaders.map((item) => {
+                {filteredTeamLeaders.map((item) => {
                   const on = item.allowSelfDayOffEdit !== false;
                   return (
                     <div key={item.id} className={userMobileCardShell}>
@@ -1104,7 +1192,7 @@ export function AdminTeamLeadersPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {teamLeaders.map((item) => (
+                      {filteredTeamLeaders.map((item) => (
                         <tr key={item.id} className="border-b border-gray-100">
                           <td className="px-4 py-3 text-center text-gray-800 whitespace-nowrap">{item.email}</td>
                           <td className="px-4 py-3 text-center text-gray-800 whitespace-nowrap">{item.name}</td>

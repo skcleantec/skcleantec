@@ -1244,7 +1244,12 @@ export function AdminSchedulePage() {
     return runWhenIdle(() => {
       getUsers(token, 'TEAM_LEADER', { scope: 'management', employmentStatus: 'active' })
         .then(setTeamLeadersWithZones)
-        .catch(() => setTeamLeadersWithZones([]));
+        .catch(() =>
+          // 사용자 관리 권한이 없으면 오늘 재직 팀장 목록(그룹 포함)으로
+          getUsers(token, 'TEAM_LEADER')
+            .then(setTeamLeadersWithZones)
+            .catch(() => setTeamLeadersWithZones([])),
+        );
 
       if (hasExternalCo) {
         getUsers(token, 'EXTERNAL_PARTNER', { scope: 'management' })
@@ -1363,10 +1368,17 @@ export function AdminSchedulePage() {
   }, [serviceZones, activeServiceZoneId]);
 
   /** 캘린더에 직접 고른 담당 팀장(있으면 권역보다 우선) */
-  const activeCalendarLeaderIds = useMemo(
-    () => new Set(activeRegionCalendar?.leaderIds ?? []),
-    [activeRegionCalendar],
-  );
+  const activeCalendarLeaderIds = useMemo(() => {
+    const ids = new Set(activeRegionCalendar?.leaderIds ?? []);
+    // 담당 그룹 — 그룹 팀장을 자동으로 넣는다(팀장 수정에서 그룹 인원이 바뀌면 따라감)
+    const zoneIds = new Set(activeRegionCalendar?.leaderZoneIds ?? []);
+    if (zoneIds.size > 0) {
+      for (const t of teamLeadersWithZones) {
+        if (t.serviceZones?.some((z) => zoneIds.has(z.id))) ids.add(t.id);
+      }
+    }
+    return ids;
+  }, [activeRegionCalendar, teamLeadersWithZones]);
 
   /** 자리·마감 계산 기준 팀장 — 담당 팀장 지정 > 권역 팀장 */
   const zoneLeaderIds = useMemo(() => {
@@ -1381,7 +1393,8 @@ export function AdminSchedulePage() {
 
   /** 캘린더 수정 — 담당 팀장 고르기 목록 */
   const calendarLeaderOptions = useMemo(
-    () => teamLeadersWithZones.map((t) => ({ id: t.id, name: t.name })),
+    () =>
+      teamLeadersWithZones.map((t) => ({ id: t.id, name: t.name, zoneIds: (t.serviceZones ?? []).map((z) => z.id) })),
     [teamLeadersWithZones],
   );
 
@@ -1662,6 +1675,7 @@ export function AdminSchedulePage() {
     colorKey: string;
     serviceZoneId: string | null;
     leaderIds: string[];
+    leaderZoneIds: string[];
   }) {
     if (!token) return;
     if (customCalendarEditing) {
@@ -4132,6 +4146,7 @@ export function AdminSchedulePage() {
                 colorKey: customCalendarEditing.colorKey as never,
                 serviceZoneId: customCalendarEditing.serviceZoneId,
                 leaderIds: customCalendarEditing.leaderIds,
+                leaderZoneIds: customCalendarEditing.leaderZoneIds,
               }
             : null
         }
