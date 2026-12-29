@@ -96,6 +96,10 @@ export function propertyTypeOptionsWithCurrent(
 ): PropertyTypeOption[] {
   const list = [...options];
   const cur = String(current ?? '').trim();
-  if (cur && !list.some((o) => o.value === cur || o.label === cur)) list.push({ value: cur, label: cur });
+  if (cur && !list.some((o) => o.value === cur)) {
+    // 같은 이름이 목록에 있어도 저장값이 다르면(예전 방식으로 저장된 접수) 구분해서 보여 준다
+    const dupName = list.some((o) => o.label === cur);
+    list.push({ value: cur, label: dupName ? `${cur} (저장된 값)` : cur });
+  }
   return list;
 }
