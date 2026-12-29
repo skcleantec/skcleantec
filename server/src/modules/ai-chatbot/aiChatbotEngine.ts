@@ -1,4 +1,4 @@
-import { AI_CHATBOT_TONE_LABEL, aiChatbotExtraAmountText, splitAiChatbotFormBody, type AiChatbotBrandSettings } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_TONE_LABEL, aiChatbotExtraAmountText, splitAiChatbotFormBody, type AiChatbotBrandSettings, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 
 /**
  * AI 상담봇 엔진 — 대화와 학습 자료로 「다음에 할 말」을 쓴다.
@@ -589,4 +589,74 @@ export function parseBotReply(
   }
   const text = splitExtrasCheck(formatForChat(kept.join('\n').replace(/\n{3,}/g, '\n\n')));
   return { text, handoffReason: h.handoffReason, forms, depositQuery, order, end };
+}
+
+/** 고객 말에서 추가 요금 줄을 찾을 때 같은 뜻으로 보는 말 */
+const EXTRA_SYNONYMS: Record<string, string[]> = {
+  대기: ['대기료', '기다리', '늦어지', '늦게', '입실'],
+  곰팡이: ['곰팡', '곰팽이'],
+  니코틴: ['담배', '흡연'],
+  가전: ['에어컨', '냉장고', '세탁기', '오븐', '전자레인지', '식기세척기', '공기청정기', '후드', '가전'],
+  분진: ['먼지', '인테리어', '리모델링', '공사', '보양'],
+  스티커: ['스티커', '테이프', '시트지', '뽁뽁이', '문풍지'],
+  탈취: ['냄새', '탈취', '악취'],
+  해충방역: ['벌레', '바퀴', '해충', '방역', '소독'],
+  반려동물: ['고양이', '강아지', '개털', '털', '반려'],
+  폐기물: ['짐', '쓰레기', '폐기', '버려'],
+  사이청소: ['사이', '오전오후', '12시', '점심'],
+  외창: ['외창', '바깥창', '창문밖'],
+  복층: ['복층', '다락'],
+  테라스: ['테라스', '마당'],
+  붙박이장: ['붙박이', '시스템장', '옷장'],
+  소파: ['소파', '쇼파'],
+  매트리스: ['매트리스', '침대'],
+  블라인드: ['블라인드', '커튼'],
+  산성작업: ['물때', '기름때', '찌든'],
+  새집증후군: ['새집', '피톤치드', '베이크아웃'],
+  컬비: ['컬비', '살균'],
+  발수코팅: ['발수', '코팅'],
+  바닥: ['바닥', '폴리싱', '돌돌이'],
+};
+
+function extraWords(x: AiChatbotExtra): string[] {
+  const src = `${x.when} ${x.group ?? ''}`;
+  const words = new Set<string>();
+  for (const w of src.split(/[^가-힣A-Za-z0-9]+/)) {
+    const t = w.trim();
+    if (t.length >= 2 && !/^(기준|이상|이하|전체|부분|한곳|곳|개|대|장|평|구역|추가|작업|기타|제거|세척|청소|집|방|세트|때)$/.test(t)) words.add(t);
+  }
+  for (const [key, syns] of Object.entries(EXTRA_SYNONYMS)) if (src.includes(key)) for (const s of syns) words.add(s);
+  return [...words];
+}
+
+/**
+ * 고객이 지금 한 말과 맞는 추가 요금 줄 — 표에 있는 항목을 물었는데 「기준이 없다」고 답하지 않게,
+ * 그 줄만 따로 뽑아 지침 바로 앞에 보여 준다. 금액·비용을 묻는 말이 아니어도 항목 이름이 나오면 뽑는다.
+ */
+export function pickExtrasForMessage(brand: AiChatbotBrandSettings, customerText: string, max = 6): AiChatbotExtra[] {
+  const text = String(customerText ?? '').replace(/\s+/g, '');
+  if (text.length < 2) return [];
+  const scored: { x: AiChatbotExtra; score: number }[] = [];
+  for (const x of brand.pricing.extras) {
+    if (!x.on) continue;
+    let score = 0;
+    for (const w of extraWords(x)) if (text.includes(w.replace(/\s+/g, ''))) score += w.length >= 3 ? 2 : 1;
+    if (score > 0) scored.push({ x, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, max).map((s) => s.x);
+}
+
+/** 고객 말과 맞는 추가 요금 줄을 지침 글로 — 없으면 빈 글 */
+export function extrasBlockForMessage(brand: AiChatbotBrandSettings, customerText: string): string {
+  if (!brand.quoteAllowed) return '';
+  const hits = pickExtrasForMessage(brand, customerText);
+  if (!hits.length) return '';
+  const tag: Record<string, string> = { fixed: '정해진 금액', unit: '수량마다', range: '범위', site: '현장 확인' };
+  return [
+    '## 고객이 지금 물은 것과 맞는 추가 요금 줄 (관리자가 정한 표에서 뽑음)',
+    ...hits.map((x) => `- [${tag[x.mode ?? 'fixed']}] ${x.when}: ${aiChatbotExtraAmountText(x)}${x.note ? ` — ${x.note}` : ''}`),
+    '- 고객이 이 항목의 금액이나 조건을 물으면 위 줄 그대로 답한다. 표에 있는 항목을 「정해진 기준이 없다」「확인 후 안내」라고 하지 않는다. 고객 질문의 단위(시간당·장당 등)와 표의 단위가 다르면 표의 단위로 바꿔 말해 준다(예: 「1시간 이상 대기 시 ○○원」).',
+    '- 위 줄이 고객 질문과 딱 맞지 않으면(다른 항목을 물은 것이면) 무시하고 전체 표를 본다.',
+  ].join('\n');
 }

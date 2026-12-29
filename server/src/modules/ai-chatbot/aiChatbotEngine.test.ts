@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSystemPrompt, parseChatLog, pickTestScene, toChatMessages } from './aiChatbotEngine.js';
+import { buildSystemPrompt, extrasBlockForMessage, parseChatLog, pickExtrasForMessage, pickTestScene, toChatMessages } from './aiChatbotEngine.js';
 import { DEFAULT_AI_CHATBOT_BRAND } from '../../lib/aiChatbot.js';
 
 const LOG = `[채널] 숨고
@@ -94,4 +94,29 @@ test('추가 요금 사전 확인은 견적 뒤 두 번째 메시지로 나눈�
   // 이미 나눴거나 확인 문구로 시작하면 그대로
   assert.equal(parseBotReply('당일에 별도 추가 요금이 생기지 않도록 미리 확인드리는 거예요.\n1. 곰팡이', DEFAULT_AI_CHATBOT_BRAND).text.includes('---'), false);
   assert.equal(parseBotReply('견적\n---\n당일에 별도 추가 요금이 생기지 않도록', DEFAULT_AI_CHATBOT_BRAND).text.split('---').length, 2);
+});
+
+test('고객이 대기료를 물으면 「입실 대기」 추가 요금 줄을 뽑는다 — 표에 있는데 기준 없다고 하지 않게', () => {
+  const brand = {
+    ...DEFAULT_AI_CHATBOT_BRAND,
+    quoteAllowed: true,
+    pricing: {
+      ...DEFAULT_AI_CHATBOT_BRAND.pricing,
+      extras: [
+        { id: 'a', on: true, when: '입실 대기 (1시간 이상)', amount: 50000, group: '그 밖' },
+        { id: 'b', on: true, when: '화장실 곰팡이 (한 곳 전체)', amount: 100000, max: 150000, mode: 'range' as const, group: '곰팡이·실리콘' },
+        { id: 'c', on: true, when: '에어컨 벽걸이·시스템 (외관·날개·필터)', amount: 20000, mode: 'unit' as const, unit: '대', group: '가전' },
+        { id: 'd', on: false, when: '꺼진 항목 대기', amount: 1, group: '그 밖' },
+      ],
+    },
+  };
+  const hit = pickExtrasForMessage(brand, '혹시 청소가 늦어지게 될 경우 대기료는 시간당 얼마일까요?');
+  assert.deepEqual(hit.map((x) => x.id), ['a']);
+  const block = extrasBlockForMessage(brand, '대기료는 시간당 얼마일까요?');
+  assert.match(block, /입실 대기 \(1시간 이상\): \+50,000원/);
+  assert.match(block, /기준이 없다/);
+  assert.deepEqual(pickExtrasForMessage(brand, '에어컨 2대 있는데 추가금 있나요').map((x) => x.id), ['c']);
+  assert.deepEqual(pickExtrasForMessage(brand, '화장실에 곰팡이가 좀 있어요').map((x) => x.id), ['b']);
+  assert.equal(pickExtrasForMessage(brand, '내일 12시 가능할까요').length, 0);
+  assert.equal(extrasBlockForMessage({ ...brand, quoteAllowed: false }, '대기료 얼마예요'), '');
 });

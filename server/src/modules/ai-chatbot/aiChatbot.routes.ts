@@ -16,7 +16,7 @@ import { crmQuoteForRoom } from './aiChatbotCrmQuote.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, autoExamplesBlock,
-  pickKnowledgeBlock, buildSystemPrompt, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+  pickKnowledgeBlock, buildSystemPrompt, extrasBlockForMessage, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
@@ -1285,7 +1285,9 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   const quoteNote = brand.quoteAllowed
     ? (await crmQuoteForRoom({ tenantId, brandId, channel, requestInfo: roomInfo?.requestInfo ?? null, customerTexts: [...context.filter((t) => t.from === 'c').map((t) => t.text), customerMessage] })).note
     : '';
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [requestNote, quoteNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
+  // 고객이 표에 있는 추가 요금 항목(대기료·곰팡이·가전 등)을 물으면 그 줄을 따로 뽑아 준다 — 표에 있는데 「기준이 없다」고 답하지 않게
+  const extrasNote = extrasBlockForMessage(brand, customerMessage);
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [requestNote, quoteNote, extrasNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
   let { text, handoffReason } = out;
