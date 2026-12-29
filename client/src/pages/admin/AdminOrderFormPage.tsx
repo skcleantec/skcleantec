@@ -698,29 +698,27 @@ export function AdminOrderFormPage() {
   }
 
   const issueMoreSlot = (
-    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 text-xs font-bold text-gray-900">그 밖의 설정</span>
-        {[
-          `대기 접수 연결 · ${pendingLinkId ? '연결됨' : '없음'}`,
-          `협업 마케터 · ${issueCollaborationMarketerId ? '지정' : '없음'}`,
-          `내부 표시${issueInternalCustomerTone !== DEFAULT_INTERNAL_CUSTOMER_TONE ? ' · 선택함' : ''}`,
-          `추가 시공비 안내 · ${issueExtraWorkNotice ? '켜짐' : '꺼짐'}`,
-        ].map((label) => (
-          <button
-            key={label}
-            type="button"
-            aria-expanded={issueMoreOpen}
-            onClick={() => setIssueMoreOpen((v) => !v)}
-            className="min-h-8 rounded-full border border-gray-300 bg-white px-3 text-xs text-gray-800 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-300"
-          >
-            {label}
-          </button>
-        ))}
-        <span className="text-fluid-2xs text-gray-500">{issueMoreOpen ? '다시 누르면 접힙니다' : '누르면 펼쳐집니다'}</span>
-      </div>
+    <div className="rounded-lg border border-gray-200 bg-white">
+      {/* CRM 발주서와 같은 모양 — 한 줄로 접어 두고 「꼭 적어야 하는 것」 위에 둔다 */}
+      <button
+        type="button"
+        aria-expanded={issueMoreOpen}
+        onClick={() => setIssueMoreOpen((v) => !v)}
+        className="flex min-h-[2.75rem] w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-3 py-2 text-left hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+      >
+        <span className="text-fluid-xs font-semibold text-gray-900">그 밖의 설정</span>
+        <span className="min-w-0 flex-1 break-keep text-fluid-2xs text-gray-500">
+          {[
+            pendingLinkId ? '대기 접수 연결됨' : '대기 접수 연결',
+            issueCollaborationMarketerId ? '협업 마케터 지정' : '협업 마케터',
+            issueInternalCustomerTone !== DEFAULT_INTERNAL_CUSTOMER_TONE ? '내부 표시 선택' : '내부 표시',
+            issueExtraWorkNotice ? '추가 시공비 안내 켬' : '추가 시공비 안내',
+          ].join(' · ')}
+        </span>
+        <span className="shrink-0 text-fluid-xs font-medium text-gray-700">{issueMoreOpen ? '접기' : '펼치기'}</span>
+      </button>
       {issueMoreOpen ? (
-        <div className="mt-3 grid grid-cols-1 gap-4 border-t border-gray-100 pt-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 border-t border-gray-100 px-3 py-3 md:grid-cols-2">
           <div>
                   <label className="mb-1.5 block text-fluid-xs font-semibold text-slate-700">
                     대기 접수 연결 (선택)
@@ -909,7 +907,7 @@ export function AdminOrderFormPage() {
                   <p className="mb-3 text-fluid-2xs leading-relaxed text-slate-500">
                     「꼭 적어야 하는 것」만 채우면 발급됩니다. 알림톡을 보내려면 고객 전화번호(대표 연락처)를 적어 주세요.
                   </p>
-                  <div className="mb-4 lg:hidden">{issueMoreSlot}</div>
+                  <div className="mb-4">{issueMoreSlot}</div>
                   {!issueTemplatesLoaded ? (
                     <p className="py-6 text-center text-fluid-sm text-slate-500">발주서 양식 불러오는 중…</p>
                   ) : (
@@ -920,7 +918,6 @@ export function AdminOrderFormPage() {
                         inline: true,
                         floatingIssueBar: true,
                         wideIssueLayout: true,
-                        issueFooterSlot: issueMoreSlot,
                         create: {
                           templateId: issueTemplateId || undefined,
                           pendingInquiryId: pendingLinkId || undefined,
