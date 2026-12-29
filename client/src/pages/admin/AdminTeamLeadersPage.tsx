@@ -1028,36 +1028,27 @@ export function AdminTeamLeadersPage() {
             <>
               {/* 그룹(권역) 필터 — 팀장 등록·수정의 「권역」으로 묶인 팀장만 보기 */}
               <div className="flex flex-col gap-2 border-b border-gray-100 px-3 py-3 sm:px-4">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-fluid-xs font-semibold text-gray-700">그룹</span>
-                  {[
-                    { id: '', label: `전체 ${teamLeaders.length}` },
-                    ...serviceZones
-                      .filter((z) => z.isActive)
-                      .map((z) => ({ id: z.id, label: `${z.name} ${leaderGroupCounts.byZone.get(z.id) ?? 0}` })),
-                    { id: 'none', label: `그룹 없음 ${leaderGroupCounts.none}` },
-                  ].map((chip) => {
-                    const on = leaderGroupFilter === chip.id;
-                    return (
-                      <button
-                        key={chip.id || 'all'}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => setLeaderGroupFilter(chip.id)}
-                        className={`min-h-8 rounded-full border px-3 text-fluid-xs ${
-                          on
-                            ? 'border-slate-900 bg-slate-900 font-semibold text-white'
-                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    );
-                  })}
-                  <Link
-                    to="/admin/service-zones"
-                    className="ml-1 text-fluid-xs text-sky-700 hover:underline"
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor="leader-group-filter" className="text-fluid-xs font-semibold text-gray-700">
+                    그룹
+                  </label>
+                  <select
+                    id="leader-group-filter"
+                    value={leaderGroupFilter}
+                    onChange={(e) => setLeaderGroupFilter(e.target.value)}
+                    className="min-w-[12rem] rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-fluid-sm"
                   >
+                    <option value="">전체 ({teamLeaders.length})</option>
+                    {serviceZones
+                      .filter((z) => z.isActive)
+                      .map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.name} ({leaderGroupCounts.byZone.get(z.id) ?? 0})
+                        </option>
+                      ))}
+                    <option value="none">그룹 없음 ({leaderGroupCounts.none})</option>
+                  </select>
+                  <Link to="/admin/service-zones" className="text-fluid-xs text-sky-700 hover:underline">
                     그룹 만들기·고치기
                   </Link>
                 </div>

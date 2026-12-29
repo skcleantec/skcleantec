@@ -86,6 +86,60 @@ router.patch(
   }),
 );
 
+/** 그룹(권역) 팀장 명단 통째로 바꾸기 — 다른 그룹 소속은 그대로 둔다 */
+router.put(
+  '/:id/members',
+  requireStaffPermission('admin.serviceZones'),
+  asyncHandler(async (req, res) => {
+    const tenantId = await requireTenantIdFromAuth(res, (req as unknown as { user: AuthPayload }).user);
+    if (!tenantId) return;
+    const zone = await prisma.serviceZone.findFirst({
+      where: { id: req.params.id, tenantId },
+      select: { id: true },
+    });
+    if (!zone) {
+      res.status(404).json({ error: '그룹을 찾을 수 없습니다.' });
+      return;
+    }
+    const raw = (req.body ?? {}).userIds;
+    if (!Array.isArray(raw)) {
+      res.status(400).json({ error: '팀장 목록이 올바르지 않습니다.' });
+      return;
+    }
+    const userIds = Array.from(
+      new Set(raw.filter((v): v is string => typeof v === 'string').map((v) => v.trim()).filter(Boolean)),
+    ).slice(0, 500);
+    if (userIds.length > 0) {
+      const found = await prisma.user.findMany({
+        where: { tenantId, id: { in: userIds }, role: { in: ['TEAM_LEADER', 'ADMIN'] } },
+        select: { id: true },
+      });
+      if (found.length !== userIds.length) {
+        res.status(400).json({ error: '이 업체 팀장이 아닌 사람이 있습니다.' });
+        return;
+      }
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.userServiceZone.deleteMany({
+        where: { tenantId, serviceZoneId: zone.id, userId: { notIn: userIds } },
+      });
+      const existing = await tx.userServiceZone.findMany({
+        where: { tenantId, serviceZoneId: zone.id },
+        select: { userId: true },
+      });
+      const have = new Set(existing.map((e) => e.userId));
+      const add = userIds.filter((u) => !have.has(u));
+      if (add.length > 0) {
+        await tx.userServiceZone.createMany({
+          data: add.map((userId) => ({ tenantId, userId, serviceZoneId: zone.id })),
+          skipDuplicates: true,
+        });
+      }
+    });
+    res.json({ ok: true, count: userIds.length });
+  }),
+);
+
 router.delete(
   '/:id',
   requireStaffPermission('admin.serviceZones'),

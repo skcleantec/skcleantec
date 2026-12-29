@@ -1,6 +1,6 @@
 import type { UserCustomCalendarItem } from '../api/userCustomCalendars';
 import type { ScheduleItem } from '../api/schedule';
-import { matchesCustomCalendarFilter } from './customCalendarMatch';
+import { isInquiryManuallyPinnedToCalendar, matchesCustomCalendarFilter } from './customCalendarMatch';
 import { allKoreanSidoRegionValues, isAllKoreanRegionsSelected } from '../constants/koreanCities';
 import { inquiryBelongsOnRegionalCalendar } from './scheduleSlotOccupancy';
 
@@ -67,7 +67,14 @@ export function filterItemsByCustomCalendars(
     return items.filter((it) => {
       if (regionCal && !matchesCustomCalendarFilter(it, regionCal)) return false;
       // 지역별 = 자사 처리 대상만 (파트너·타업체 인계·정보공유 인계 제외)
-      if (regionCal && !inquiryBelongsOnRegionalCalendar(it)) return false;
+      // 단, 직접 넣은(수동 포함) 접수는 그대로 보여 준다 — 체크해 놓고 안 보이면 안 됨 (2026-12-29)
+      if (
+        regionCal &&
+        !inquiryBelongsOnRegionalCalendar(it) &&
+        !isInquiryManuallyPinnedToCalendar(it.id, regionCal)
+      ) {
+        return false;
+      }
       if (companyCal && !matchesCustomCalendarFilter(it, companyCal)) return false;
       if (partnerCal && !matchesCustomCalendarFilter(it, partnerCal)) return false;
       return true;
