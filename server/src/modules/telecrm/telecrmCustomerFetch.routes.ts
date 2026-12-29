@@ -8,7 +8,11 @@ import { requireTelecrmUserAccess } from './requireTelecrmAccess.js';
 import {
   applyCustomerFetchScan,
   assertCustomerFetchBrand,
+  claimCustomerFetchItem,
   clearCustomerFetch,
+  isCustomerFetchTouchKind,
+  releaseCustomerFetchItem,
+  touchCustomerFetchByChat,
   deleteCustomerFetchItems,
   getCustomerFetchState,
   parseCustomerFetchRows,
@@ -37,13 +41,72 @@ async function brandOf(req: import('express').Request, res: import('express').Re
   }
 }
 
+function viewerOf(req: import('express').Request): string {
+  return (req as unknown as { user: AuthPayload }).user.userId;
+}
+
+async function actorOf(
+  req: import('express').Request,
+  res: import('express').Response,
+  tenantId: string,
+): Promise<{ id: string; name: string | null } | null> {
+  const actor = await prisma.user.findFirst({ where: { id: viewerOf(req), tenantId }, select: { id: true, name: true } });
+  if (!actor) {
+    res.status(403).json({ error: '로그인한 직원을 찾지 못했어요.' });
+    return null;
+  }
+  return actor;
+}
+
+router.post('/items/:id/claim', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const actor = await actorOf(req, res, tenantId);
+  if (!actor) return;
+  try {
+    const force = (req.body as { force?: unknown } | undefined)?.force === true;
+    res.json(await claimCustomerFetchItem(tenantId, req.params.id, actor, force));
+  } catch (error) {
+    fail(res, error);
+  }
+});
+
+router.post('/items/:id/release', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    res.json(await releaseCustomerFetchItem(tenantId, req.params.id, { id: viewerOf(req) }));
+  } catch (error) {
+    fail(res, error);
+  }
+});
+
+router.post('/touch', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const body = (req.body ?? {}) as { operatingCompanyId?: unknown; chatId?: unknown; kind?: unknown };
+  const brand = await brandOf(req, res, body.operatingCompanyId);
+  if (brand === undefined) return;
+  if (!isCustomerFetchTouchKind(body.kind) || typeof body.chatId !== 'string') {
+    res.status(400).json({ error: '어떤 고객에게 무엇을 했는지 확인해 주세요.' });
+    return;
+  }
+  const actor = await actorOf(req, res, tenantId);
+  if (!actor) return;
+  try {
+    res.json(await touchCustomerFetchByChat(tenantId, brand, body.chatId, body.kind, actor));
+  } catch (error) {
+    fail(res, error);
+  }
+});
+
 router.get('/', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
   const brand = await brandOf(req, res, req.query.operatingCompanyId);
   if (brand === undefined) return;
   try {
-    res.json(await getCustomerFetchState(tenantId, brand));
+    res.json(await getCustomerFetchState(tenantId, brand, viewerOf(req)));
   } catch (error) {
     fail(res, error);
   }
@@ -56,7 +119,7 @@ router.put('/config', async (req, res) => {
   const brand = await brandOf(req, res, body.operatingCompanyId);
   if (brand === undefined) return;
   try {
-    res.json(await saveCustomerFetchConfig(tenantId, brand, body.config));
+    res.json(await saveCustomerFetchConfig(tenantId, brand, body.config, viewerOf(req)));
   } catch (error) {
     fail(res, error);
   }
@@ -79,7 +142,7 @@ router.post('/scan', async (req, res) => {
     return;
   }
   try {
-    res.json(await applyCustomerFetchScan(tenantId, brand, scanned, rows));
+    res.json(await applyCustomerFetchScan(tenantId, brand, scanned, rows, viewerOf(req)));
   } catch (error) {
     fail(res, error);
   }
@@ -117,7 +180,7 @@ router.post('/items/delete', async (req, res) => {
     return;
   }
   try {
-    res.json(await deleteCustomerFetchItems(tenantId, brand, body.ids.filter((id): id is string => typeof id === 'string')));
+    res.json(await deleteCustomerFetchItems(tenantId, brand, body.ids.filter((id): id is string => typeof id === 'string'), viewerOf(req)));
   } catch (error) {
     fail(res, error);
   }
@@ -134,7 +197,7 @@ router.post('/clear', async (req, res) => {
     return;
   }
   try {
-    res.json(await clearCustomerFetch(tenantId, brand, body.scope));
+    res.json(await clearCustomerFetch(tenantId, brand, body.scope, viewerOf(req)));
   } catch (error) {
     fail(res, error);
   }

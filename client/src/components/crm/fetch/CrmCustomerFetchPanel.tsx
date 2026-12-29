@@ -4,18 +4,23 @@ import { getToken } from '../../../stores/auth';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
 import {
   DEFAULT_CUSTOMER_FETCH_CONFIG,
+  claimCustomerFetchItem,
   clearCustomerFetch,
   deleteCustomerFetchItems,
   getCustomerFetch,
   matchCustomerFetchRow,
+  releaseCustomerFetchItem,
   saveCustomerFetchConfig,
   setCustomerFetchItemStatus,
   submitCustomerFetchScan,
+  touchCustomerFetch,
   type CustomerFetchConfig,
   type CustomerFetchItem,
   type CustomerFetchState,
+  type CustomerFetchTouchKind,
   type SoomgoListRow,
 } from '../../../api/crmCustomerFetch';
+import { CRM_WORK_ACTION_EVENT, type CrmWorkActionDetail } from '../../../hooks/useCrmWorkTracker';
 
 /** CRM 화면이 배지 숫자를 보여 주고 창을 여닫을 수 있게 — 목록은 여기서 한 번만 들고 있는다 */
 export function useCrmCustomerFetch(operatingCompanyId: string | null, enabled: boolean) {
@@ -38,8 +43,77 @@ export function useCrmCustomerFetch(operatingCompanyId: string | null, enabled: 
     void reload();
   }, [reload]);
 
-  const todoCount = useMemo(() => (state?.items ?? []).filter((it) => it.status === 'todo').length, [state]);
+  // 창을 닫아 둬도 왼쪽 메뉴 숫자가 남의 접촉을 따라가게 — 1분마다, 그리고 CRM 창으로 돌아올 때
+  useEffect(() => {
+    if (!enabled) return;
+    const tick = () => {
+      if (document.visibilityState === 'visible') void reload();
+    };
+    const timer = window.setInterval(tick, 60000);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [enabled, reload]);
+
+  const todoCount = useMemo(() => (state?.items ?? []).filter((it) => it.state === 'todo').length, [state]);
   return { state, setState, error, setError, reload, todoCount };
+}
+
+/**
+ * 목록을 거치지 않고 숨고 고객을 열었거나 전화·문자·메시지·견적을 보내면 목록의 그 줄을 내 이름으로 잡는다.
+ * 남이 잡아 둔 고객을 열었으면 onHeld 로 알린다.
+ */
+export function useCrmCustomerFetchTouch(opts: {
+  store: CrmCustomerFetchStore;
+  operatingCompanyId: string | null;
+  enabled: boolean;
+  /** 지금 접수란의 숨고 채팅 열쇠(sg:번호) — 바뀌면 그 고객을 연 것으로 본다. 미소 고객이면 빈 값 */
+  chatKey: string;
+  getChatId: () => string | null;
+  onHeld: (name: string, at: string | null) => void;
+}) {
+  const { store, operatingCompanyId, enabled, chatKey, getChatId, onHeld } = opts;
+  const reload = store.reload;
+  const heldRef = useRef(onHeld);
+  heldRef.current = onHeld;
+  const chatIdRef = useRef(getChatId);
+  chatIdRef.current = getChatId;
+  const active = enabled && chatKey.startsWith('sg:');
+
+  const touch = useCallback(
+    async (kind: CustomerFetchTouchKind) => {
+      const token = getToken();
+      const chatId = chatIdRef.current()?.trim();
+      if (!token || !chatId) return;
+      try {
+        const res = await touchCustomerFetch(token, operatingCompanyId, chatId, kind);
+        if (!res.matched) return;
+        if (res.heldByName) heldRef.current(res.heldByName, res.heldAt);
+        void reload();
+      } catch {
+        /* 목록 표시는 도움 기능이라 실패해도 상담을 막지 않는다 */
+      }
+    },
+    [operatingCompanyId, reload],
+  );
+
+  useEffect(() => {
+    if (active) void touch('open');
+  }, [active, chatKey, touch]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onAction = (event: Event) => {
+      const kind = (event as CustomEvent<CrmWorkActionDetail>).detail?.kind;
+      if (kind === 'call' || kind === 'sms' || kind === 'soomgo' || kind === 'quote') void touch(kind);
+    };
+    window.addEventListener(CRM_WORK_ACTION_EVENT, onAction);
+    return () => window.removeEventListener(CRM_WORK_ACTION_EVENT, onAction);
+  }, [active, touch]);
 }
 
 export type CrmCustomerFetchStore = ReturnType<typeof useCrmCustomerFetch>;
@@ -55,7 +129,7 @@ export function CrmIconCustomerFetch({ className }: { className?: string }) {
 }
 
 const smallBtn = 'shrink-0 rounded-md border px-2 py-0.5 text-[11px] leading-[18px] touch-manipulation disabled:opacity-40';
-const rowBtn = 'shrink-0 rounded border bg-white px-1.5 text-[10px] leading-[18px] disabled:opacity-40';
+const rowBtn = 'shrink-0 rounded border bg-white px-2 text-[11px] leading-[26px] disabled:opacity-40 sm:px-1.5 sm:text-[10px] sm:leading-[18px]';
 
 function escapeRe(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -85,7 +159,17 @@ function hhmm(iso: string | null): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-type Tab = 'todo' | 'done' | 'all';
+type Tab = 'todo' | 'working' | 'done' | 'all';
+
+/** 누가 잡았는지는 아주 짧게 — 세 글자 한글 이름은 성을 뺀다 */
+export function shortStaffName(name: string | null | undefined): string {
+  const text = (name ?? '').trim();
+  if (!text) return '직원';
+  return /^[가-힣]{3}$/.test(text) ? text.slice(1) : text.slice(0, 4);
+}
+
+const TOUCH_LABEL: Record<string, string> = { call: '전화', sms: '문자', soomgo: '메시지', quote: '견적' };
+const DONE_LABEL: Record<string, string> = { followup: '부재보류', inquiry: '접수' };
 
 export function CrmCustomerFetchPanel({
   open,
@@ -115,16 +199,59 @@ export function CrmCustomerFetchPanel({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const scanRun = useRef(0);
+  /** 남이 잡아 둔 고객을 눌렀을 때 가운데 창 */
+  const [held, setHeld] = useState<{ item: CustomerFetchItem; name: string | null; at: string | null } | null>(null);
+  /** 보고 있던 줄이 남의 접촉으로 빠졌을 때 잠깐 알리는 줄 */
+  const [gone, setGone] = useState<Array<{ id: string; text: string }>>([]);
+  const prevStates = useRef<Map<string, CustomerFetchItem['state']>>(new Map());
+  const selfAction = useRef(false);
+  const busyRef = useRef(false);
+  busyRef.current = busy || scanning;
 
   useEffect(() => {
     if (open) void reload();
   }, [open, reload]);
 
+  // 열어 둔 동안 10초마다 새로 읽는다 — 남이 잡거나 끝낸 고객이 바로 빠지게
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => {
+      if (!busyRef.current && document.visibilityState === 'visible') void reload();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [open, reload]);
+
   const config = state?.config ?? DEFAULT_CUSTOMER_FETCH_CONFIG;
   const items = state?.items ?? [];
-  const todo = items.filter((it) => it.status === 'todo');
-  const done = items.filter((it) => it.status === 'done');
-  const shown = tab === 'todo' ? todo : tab === 'done' ? done : items;
+
+  // 남은 줄이 내 손을 거치지 않고 빠졌으면 「방금 빠짐」으로 8초 동안 알린다
+  useEffect(() => {
+    const prev = prevStates.current;
+    const next = new Map(items.map((it) => [it.id, it.state] as const));
+    const mine = selfAction.current;
+    selfAction.current = false;
+    prevStates.current = next;
+    if (mine || prev.size === 0 || !open) return;
+    const left = items
+      .filter((it) => prev.get(it.id) === 'todo' && it.state !== 'todo' && !it.claimedByMe)
+      .map((it) => {
+        const who = it.state === 'done' ? `${shortStaffName(it.doneByName)} ${hhmm(it.doneAt)}` : `${shortStaffName(it.claimedByName)} ${hhmm(it.claimedAt)}`;
+        return { id: it.id, text: `${it.customerName || '(이름 없음)'} · ${who}` };
+      });
+    if (left.length === 0) return;
+    setGone((list) => [...list.filter((g) => !left.some((l) => l.id === g.id)), ...left].slice(-3));
+    const ids = left.map((l) => l.id);
+    const timer = window.setTimeout(() => setGone((list) => list.filter((g) => !ids.includes(g.id))), 8000);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  const todo = items.filter((it) => it.state === 'todo');
+  const working = items.filter((it) => it.state === 'working');
+  const mineWorking = working.filter((it) => it.claimedByMe);
+  const done = items.filter((it) => it.state === 'done');
+  // 「남은」에는 내가 잡은 고객을 맨 위에 같이 보여 준다(남이 잡은 고객은 「작업 중」에서만)
+  const shown = tab === 'todo' ? [...mineWorking, ...todo] : tab === 'working' ? working : tab === 'done' ? done : items;
   const newCount = todo.filter((it) => it.isNew).length;
   const hasCondition = config.include.length > 0 || config.photo || config.unread;
 
@@ -135,6 +262,7 @@ export function CrmCustomerFetchPanel({
       setBusy(true);
       try {
         const next = await fn(token);
+        selfAction.current = true;
         setState(next);
         setError(null);
         return next;
@@ -213,9 +341,32 @@ export function CrmCustomerFetchPanel({
     setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
   };
 
-  const openChat = (it: CustomerFetchItem) => {
-    setActiveChatId(it.chatId);
-    onOpenChat(it.chatId);
+  /** 「열기」 — 먼저 내 이름으로 잡고, 잡혔을 때만 숨고 방을 연다. 남이 잡아 둔 고객이면 가운데 창으로 묻는다 */
+  const openChat = async (it: CustomerFetchItem, force = false) => {
+    const token = getToken();
+    if (!token) return;
+    if (!force && it.state === 'working' && !it.claimedByMe) {
+      setHeld({ item: it, name: it.claimedByName, at: it.claimedAt });
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await claimCustomerFetchItem(token, it.id, force);
+      selfAction.current = true;
+      setState(res.state);
+      setError(null);
+      if (!res.claimed) {
+        setHeld({ item: it, name: res.holderName, at: res.holderAt });
+        return;
+      }
+      setHeld(null);
+      setActiveChatId(it.chatId);
+      onOpenChat(it.chatId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '고객을 열지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (typeof document === 'undefined') return null;
@@ -298,6 +449,7 @@ export function CrmCustomerFetchPanel({
           {(
             [
               ['todo', `남은 ${todo.length}`],
+              ['working', `작업 중 ${working.length}`],
               ['done', `완료 ${done.length}`],
               ['all', `전체 ${items.length}`],
             ] as [Tab, string][]
@@ -306,7 +458,9 @@ export function CrmCustomerFetchPanel({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`rounded-md px-2 py-0.5 text-[11px] ${tab === id ? 'bg-slate-900 font-semibold text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+              className={`rounded-md px-2 py-0.5 text-[11px] ${
+                tab === id ? 'bg-slate-900 font-semibold text-white' : id === 'working' && working.length > 0 ? 'font-semibold text-amber-800 hover:bg-amber-50' : 'text-slate-600 hover:bg-slate-100'
+              }`}
             >
               {label}
             </button>
@@ -326,51 +480,79 @@ export function CrmCustomerFetchPanel({
           {shown.length === 0 ? (
             <div className="px-4 py-8 text-center">
               <p className="text-fluid-xs font-semibold text-slate-700">
-                {items.length === 0 ? '아직 갖고온 고객이 없어요' : tab === 'todo' ? '남은 사람이 없어요' : '완료한 사람이 없어요'}
+                {items.length === 0 ? '아직 갖고온 고객이 없어요' : tab === 'todo' ? '남은 사람이 없어요' : tab === 'working' ? '지금 작업 중인 사람이 없어요' : '완료한 사람이 없어요'}
               </p>
               {items.length === 0 ? <p className="mt-1 text-[11px] text-slate-500">「설정」에서 찾을 말·이모지를 넣고 「지금 스캔」을 눌러 주세요.</p> : null}
             </div>
           ) : (
             shown.map((it) => {
-              const isDone = it.status === 'done';
-              const active = activeChatId === it.chatId && !isDone;
+              const isDone = it.state === 'done';
+              const isMine = it.state === 'working' && it.claimedByMe;
+              const isOthers = it.state === 'working' && !it.claimedByMe;
+              const active = isMine || (activeChatId === it.chatId && it.state === 'todo');
+              const touch = it.touchKind ? TOUCH_LABEL[it.touchKind] ?? '' : '';
               return (
                 <div
                   key={it.id}
-                  className={`flex h-[26px] items-center gap-1.5 px-3 ${active ? 'bg-indigo-50' : isDone ? 'bg-slate-50 text-slate-400' : 'hover:bg-slate-50'}`}
+                  className={`flex min-h-[36px] items-center gap-1.5 px-3 sm:h-[26px] sm:min-h-0 ${active ? 'bg-indigo-50' : isDone ? 'bg-slate-50 text-slate-400' : 'hover:bg-slate-50'}`}
                 >
                   <input type="checkbox" className="h-3 w-3 shrink-0 rounded" checked={selected.has(it.id)} onChange={() => toggle(it.id)} />
                   <span className={`w-5 shrink-0 text-center text-[10px] font-bold tabular-nums ${isDone ? 'text-emerald-600' : active ? 'text-indigo-600' : 'text-slate-400'}`}>
                     {isDone ? '✓' : it.seq}
                   </span>
-                  <span className={`w-[64px] shrink-0 truncate font-semibold ${isDone ? 'line-through' : 'text-slate-900'}`} title={it.customerName ?? ''}>
+                  <span className={`w-[64px] shrink-0 truncate font-semibold ${isDone ? 'font-medium' : 'text-slate-900'}`} title={it.customerName ?? ''}>
                     {it.customerName || '(이름 없음)'}
                   </span>
                   <span className={`min-w-0 flex-1 truncate ${isDone ? '' : 'text-slate-600'}`} title={[it.preview, it.region].filter(Boolean).join(' · ')}>
-                    {it.preview ? (isDone ? it.preview : highlight(it.preview, it.matched)) : <span className="text-slate-400">{it.matched.join(' · ')}</span>}
+                    {isDone ? (
+                      [`${shortStaffName(it.doneByName)} ${hhmm(it.doneAt)}`.trim(), it.doneKind ? DONE_LABEL[it.doneKind] : ''].filter(Boolean).join(' · ')
+                    ) : it.preview ? (
+                      highlight(it.preview, it.matched)
+                    ) : (
+                      <span className="text-slate-400">{it.matched.join(' · ')}</span>
+                    )}
                   </span>
-                  {active ? <span className="shrink-0 rounded bg-indigo-600 px-1 text-[9px] font-semibold text-white">여는 중</span> : null}
-                  {it.isNew && !isDone && !active ? <span className="shrink-0 rounded border border-emerald-200 bg-emerald-50 px-1 text-[9px] text-emerald-700">새로</span> : null}
-                  <span className="shrink-0 text-right text-[10px] text-slate-400">
-                    {isDone ? `${hhmm(it.doneAt)} ${it.doneByName ?? ''}`.trim() : it.timeText ?? ''}
-                  </span>
+                  {isMine ? (
+                    <span className="shrink-0 rounded bg-indigo-600 px-1 text-[10px] font-semibold leading-[16px] text-white">나 {hhmm(it.claimedAt)}</span>
+                  ) : null}
+                  {isOthers ? (
+                    <span className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-semibold leading-[16px] text-amber-800">
+                      {shortStaffName(it.claimedByName)} {hhmm(it.claimedAt)}
+                      {touch ? ` · ${touch}` : ''}
+                    </span>
+                  ) : null}
+                  {it.state === 'todo' && touch ? (
+                    <span className="shrink-0 rounded bg-slate-100 px-1 text-[10px] leading-[16px] text-slate-600" title="접촉했지만 저장하지 않아 다시 남은 목록으로 돌아왔어요">
+                      {shortStaffName(it.touchByName)} {hhmm(it.touchAt)} {touch}
+                    </span>
+                  ) : null}
+                  {it.isNew && it.state === 'todo' && !active ? <span className="shrink-0 rounded border border-emerald-200 bg-emerald-50 px-1 text-[9px] text-emerald-700">새로</span> : null}
+                  {it.state === 'todo' && !touch ? <span className="shrink-0 text-right text-[10px] text-slate-400">{it.timeText ?? ''}</span> : null}
                   {isDone ? (
                     <button type="button" disabled={busy} onClick={() => void run((t) => setCustomerFetchItemStatus(t, it.id, 'todo'))} className={`${rowBtn} border-slate-200 text-slate-500`}>
                       되돌리기
                     </button>
                   ) : (
                     <>
-                      <button type="button" onClick={() => openChat(it)} className={`${rowBtn} border-slate-200 text-slate-600 hover:bg-slate-50`} title="숨고 방을 열고 접수란에 불러와요">
-                        열기
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void run((t) => setCustomerFetchItemStatus(t, it.id, 'done'))}
-                        className={`${rowBtn} border-emerald-300 font-semibold text-emerald-700 hover:bg-emerald-50`}
-                      >
-                        완료
-                      </button>
+                      {isMine ? (
+                        <button type="button" disabled={busy} onClick={() => void run((t) => releaseCustomerFetchItem(t, it.id))} className={`${rowBtn} border-slate-200 text-slate-600 hover:bg-slate-50`} title="남은 목록으로 돌려놓아요">
+                          놓기
+                        </button>
+                      ) : (
+                        <button type="button" disabled={busy} onClick={() => void openChat(it)} className={`${rowBtn} border-slate-200 text-slate-600 hover:bg-slate-50`} title="숨고 방을 열고 접수란에 불러와요">
+                          열기
+                        </button>
+                      )}
+                      {isOthers ? null : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void run((t) => setCustomerFetchItemStatus(t, it.id, 'done'))}
+                          className={`${rowBtn} border-emerald-300 font-semibold text-emerald-700 hover:bg-emerald-50`}
+                        >
+                          완료
+                        </button>
+                      )}
                     </>
                   )}
                   <button type="button" disabled={busy} onClick={() => void removeIds([it.id])} className="shrink-0 px-0.5 text-[11px] text-slate-300 hover:text-rose-500" title="목록에서 빼기" aria-label="목록에서 빼기">
@@ -380,6 +562,13 @@ export function CrmCustomerFetchPanel({
               );
             })
           )}
+          {tab === 'todo'
+            ? gone.map((g) => (
+                <div key={`gone-${g.id}`} role="status" className="flex min-h-[26px] items-center bg-amber-50 px-3 text-[11px] text-amber-800">
+                  방금 빠짐 — {g.text}
+                </div>
+              ))
+            : null}
         </div>
 
         {/* 아래 단추 — 시스템 바에 가리지 않게 아래 여백 */}
@@ -399,6 +588,31 @@ export function CrmCustomerFetchPanel({
           </button>
         </div>
       </aside>
+
+      {held ? (
+        <div className="fixed inset-0 z-[180] flex items-center justify-center bg-slate-900/30 p-4" role="dialog" aria-modal="true" aria-label="다른 상담사가 열어 둔 고객">
+          <div className="w-full max-w-xs rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-2xl">
+            <p className="text-fluid-sm font-bold text-slate-900">{shortStaffName(held.name)} 님이 열어 둔 고객이에요</p>
+            <p className="mt-1.5 text-fluid-xs text-slate-600">
+              {held.item.customerName || '(이름 없음)'}
+              {held.at ? ` · ${hhmm(held.at)}에 열었어요` : ''}
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void openChat(held.item, true)}
+                className="min-h-11 flex-1 rounded-lg border border-slate-300 bg-white text-fluid-xs text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                그래도 열기
+              </button>
+              <button type="button" onClick={() => setHeld(null)} className="min-h-11 flex-1 rounded-lg bg-slate-900 text-fluid-xs font-semibold text-white">
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {settingsOpen ? (
         <SettingsModal

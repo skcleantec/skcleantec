@@ -26,6 +26,8 @@ export type CrmWorkSavedDetail = {
 };
 
 const ACTION_EVENT = 'crm-work-action';
+/** 다른 곳(고객 갖고오기)도 통화·문자·메시지·견적을 알 수 있게 */
+export const CRM_WORK_ACTION_EVENT = ACTION_EVENT;
 const SAVED_EVENT = 'crm-work-saved';
 
 export function emitCrmWorkAction(detail: CrmWorkActionDetail) {

@@ -5928,6 +5928,18 @@ model TelecrmCustomerFetchItem {
   doneAt             DateTime? @map("done_at")
   doneById           String?   @map("done_by_id")
   doneByName         String?   @map("done_by_name") @db.VarChar(120)
+  /// 완료된 까닭 — manual | followup | inquiry
+  doneKind           String?   @map("done_kind") @db.VarChar(16)
+  /// 지금 잡고 있는 상담사. claimedAt 에서 30분이 지나면 잡지 않은 것으로 본다
+  claimedById        String?   @map("claimed_by_id")
+  claimedByName      String?   @map("claimed_by_name") @db.VarChar(120)
+  claimedAt          DateTime? @map("claimed_at")
+  /// 마지막 접촉 — call | sms | soomgo | quote
+  touchKind          String?   @map("touch_kind") @db.VarChar(16)
+  touchAt            DateTime? @map("touch_at")
+  touchByName        String?   @map("touch_by_name") @db.VarChar(120)
+  /// 남은 목록에 (다시) 올라온 때 — 이 뒤에 생긴 부재·보류·접수만 접촉으로 친다
+  todoSince          DateTime  @default(now()) @map("todo_since")
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 

@@ -27,11 +27,28 @@ export type CustomerFetchItem = {
   timeText: string | null;
   matched: string[];
   status: 'todo' | 'done';
+  /** 화면 상태 — 누가 잡은 지 30분이 안 됐으면 working */
+  state: 'todo' | 'working' | 'done';
   seq: number;
   isNew: boolean;
   doneAt: string | null;
   doneByName: string | null;
+  /** 완료된 까닭 — manual(손으로) | followup(부재·보류 저장) | inquiry(접수) */
+  doneKind: string | null;
+  claimedByName: string | null;
+  claimedAt: string | null;
+  claimedByMe: boolean;
+  /** 마지막 접촉 — call | sms | soomgo | quote */
+  touchKind: string | null;
+  touchAt: string | null;
+  touchByName: string | null;
 };
+
+export type CustomerFetchClaimResult =
+  | { claimed: true; state: CustomerFetchState }
+  | { claimed: false; holderName: string | null; holderAt: string | null; state: CustomerFetchState };
+
+export type CustomerFetchTouchKind = 'open' | 'call' | 'sms' | 'soomgo' | 'quote';
 
 export type CustomerFetchState = {
   config: CustomerFetchConfig;
@@ -84,6 +101,21 @@ export function submitCustomerFetchScan(token: string, operatingCompanyId: strin
 }
 export function setCustomerFetchItemStatus(token: string, id: string, status: 'todo' | 'done') {
   return call<CustomerFetchState>(token, `/items/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+}
+/** 「열기」 — 내 이름으로 잡는다. 남이 잡아 둔 줄이면 claimed:false 와 잡은 사람이 온다 */
+export function claimCustomerFetchItem(token: string, id: string, force = false) {
+  return call<CustomerFetchClaimResult>(token, `/items/${encodeURIComponent(id)}/claim`, { method: 'POST', body: JSON.stringify({ force }) });
+}
+/** 「놓기」 — 내가 잡은 줄을 남은 목록으로 */
+export function releaseCustomerFetchItem(token: string, id: string) {
+  return call<CustomerFetchState>(token, `/items/${encodeURIComponent(id)}/release`, { method: 'POST', body: '{}' });
+}
+/** 목록 밖에서 그 고객을 열었거나 전화·문자·메시지·견적을 보냈을 때 */
+export function touchCustomerFetch(token: string, operatingCompanyId: string | null, chatId: string, kind: CustomerFetchTouchKind) {
+  return call<{ matched: boolean; heldByName: string | null; heldAt: string | null }>(token, '/touch', {
+    method: 'POST',
+    body: JSON.stringify({ operatingCompanyId, chatId, kind }),
+  });
 }
 export function deleteCustomerFetchItems(token: string, operatingCompanyId: string | null, ids: string[]) {
   return call<CustomerFetchState>(token, '/items/delete', { method: 'POST', body: JSON.stringify({ operatingCompanyId, ids }) });
