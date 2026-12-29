@@ -12,6 +12,7 @@ import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
+import { crmQuoteForRoom } from './aiChatbotCrmQuote.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, autoExamplesBlock,
@@ -1279,7 +1280,12 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   const requestNote = reqInfo
     ? `## 이 고객이 견적 요청서에 이미 적은 내용\n${reqInfo}\n- 위에 적힌 것은 고객이 이미 알려 준 것이다. 다시 묻지 않고 그대로 쓴다. 평수가 적혀 있으면 「요청서에 적어 주신 ○○평 기준으로」라고 하며 바로 금액을 안내한다.`
     : `## 이 고객의 견적 요청서\n- 요청서 내용을 읽지 못했다. 대화에 평수가 없으면 평수를 여쭌다.`;
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, requestNote + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
+  // 우리 기준 견적 — 텔레CRM AI 견적(실제 예약으로 배운 기준표·규칙)을 요청서·고객 말로 계산해 봇에게 준다.
+  // 봇이 설정 메모로 어림하지 않고 CRM 마케터가 보는 추천가와 같은 금액을 말하게. 평수를 못 읽으면 여쭙게 한다.
+  const quoteNote = brand.quoteAllowed
+    ? (await crmQuoteForRoom({ tenantId, brandId, channel, requestInfo: roomInfo?.requestInfo ?? null, customerTexts: [...context.filter((t) => t.from === 'c').map((t) => t.text), customerMessage] })).note
+    : '';
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [requestNote, quoteNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
   let { text, handoffReason } = out;
