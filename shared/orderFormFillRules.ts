@@ -89,7 +89,7 @@ export const ORDER_FORM_FILL_RULE_FIELDS: readonly OrderFormFillRuleFieldMeta[] 
     key: 'customerPhone',
     section: 'contact',
     label: '대표 연락처',
-    help: '고객과 연락하는 대표 번호입니다. 마케터가 발급할 때 꼭 직접 적어야 하며 바꿀 수 없습니다(고정).',
+    help: '고객과 연락하는 대표 번호입니다. 마케터가 발급할 때 적어 주세요. 비워 두면 확인 창이 뜨고 그래도 발급할 수 있어요(숨고 메시지로 링크를 보낼 때). 설정은 바꿀 수 없습니다(고정).',
   },
   {
     key: 'customerPhone2',
