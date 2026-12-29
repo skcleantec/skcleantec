@@ -160,7 +160,7 @@ export function TimeSlotSettingsModal(props: {
     <ModalShell
       titleId="timeslot-settings-title"
       title="시간대 설정"
-      hint="켜기·끄기와 버튼 글자를 바꿔요. 예전 접수·스케줄은 그대로예요."
+      hint="켜기·끄기, 버튼 글자, 구체적 시각을 바꿔요. 예전 접수·스케줄은 그대로예요."
       onClose={props.onClose}
       footer={
         <div className="flex items-center justify-end gap-2">
