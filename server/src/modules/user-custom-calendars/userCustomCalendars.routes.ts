@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { compareUserPasswordHash } from '../../lib/userPassword.js';
 import { prisma } from '../../lib/prisma.js';
@@ -24,6 +25,7 @@ function serializeCalendar(
     name: string;
     regions: unknown;
     serviceZoneId?: string | null;
+    leaderIds?: unknown;
     colorKey: string;
     sortOrder: number;
     createdAt: Date;
@@ -35,6 +37,9 @@ function serializeCalendar(
   return {
     ...rest,
     serviceZoneId: rest.serviceZoneId ?? null,
+    leaderIds: Array.isArray(rest.leaderIds)
+      ? (rest.leaderIds as unknown[]).filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : [],
     pinnedInquiryIds: (inquiryPins ?? []).map((p) => p.inquiryId),
   };
 }
@@ -169,6 +174,25 @@ async function resolveCalendarServiceZoneId(
   return zone ? zone.id : 'invalid';
 }
 
+/**
+ * 담당 팀장 — 같은 업체의 재직 팀장만. 없거나 빈 배열이면 null(지정 안 함).
+ * 'invalid' = 다른 업체·없는 사람이 섞임
+ */
+async function resolveCalendarLeaderIds(tenantId: string, raw: unknown): Promise<string[] | null | 'invalid'> {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw)) return 'invalid';
+  const ids = Array.from(
+    new Set(raw.map((x) => (typeof x === 'string' ? x.trim() : '')).filter(Boolean)),
+  ).slice(0, 50);
+  if (ids.length === 0) return null;
+  const found = await prisma.user.findMany({
+    where: { id: { in: ids }, tenantId, role: { in: ['TEAM_LEADER', 'ADMIN'] } },
+    select: { id: true },
+  });
+  if (found.length !== ids.length) return 'invalid';
+  return ids;
+}
+
 router.get(
   '/',
   asyncHandler(async (req, res) => {
@@ -193,6 +217,7 @@ router.post(
       regions?: unknown;
       colorKey?: unknown;
       serviceZoneId?: unknown;
+      leaderIds?: unknown;
     };
 
     const rawName = typeof body.name === 'string' ? body.name.trim() : '';
@@ -230,6 +255,12 @@ router.post(
       return;
     }
 
+    const leaderIds = await resolveCalendarLeaderIds(tenantId, body.leaderIds);
+    if (leaderIds === 'invalid') {
+      res.status(400).json({ error: '담당 팀장에 이 업체 팀장이 아닌 사람이 있습니다.' });
+      return;
+    }
+
     try {
       const tenantPlan = await getTenantPlan(tenantId);
       await assertCanCreateCustomCalendar(prisma, tenantId, tenantPlan);
@@ -257,6 +288,7 @@ router.post(
         colorKey,
         sortOrder,
         ...(serviceZoneId ? { serviceZoneId } : {}),
+        ...(leaderIds ? { leaderIds } : {}),
       },
       include: calendarListInclude,
     });
@@ -282,6 +314,7 @@ router.patch(
       colorKey?: unknown;
       sortOrder?: unknown;
       serviceZoneId?: unknown;
+      leaderIds?: unknown;
     };
 
     const data: {
@@ -290,6 +323,7 @@ router.patch(
       colorKey?: string;
       sortOrder?: number;
       serviceZoneId?: string | null;
+      leaderIds?: string[] | typeof Prisma.DbNull;
     } = {};
 
     if (body.name !== undefined) {
@@ -347,6 +381,15 @@ router.patch(
         return;
       }
       data.serviceZoneId = resolved;
+    }
+
+    if (body.leaderIds !== undefined) {
+      const resolved = await resolveCalendarLeaderIds(tenantId, body.leaderIds);
+      if (resolved === 'invalid') {
+        res.status(400).json({ error: '담당 팀장에 이 업체 팀장이 아닌 사람이 있습니다.' });
+        return;
+      }
+      data.leaderIds = resolved ?? Prisma.DbNull;
     }
 
     const updated = await prisma.userCustomCalendar.update({

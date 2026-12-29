@@ -1362,14 +1362,28 @@ export function AdminSchedulePage() {
     return serviceZones.find((z) => z.id === activeServiceZoneId)?.name ?? null;
   }, [serviceZones, activeServiceZoneId]);
 
+  /** 캘린더에 직접 고른 담당 팀장(있으면 권역보다 우선) */
+  const activeCalendarLeaderIds = useMemo(
+    () => new Set(activeRegionCalendar?.leaderIds ?? []),
+    [activeRegionCalendar],
+  );
+
+  /** 자리·마감 계산 기준 팀장 — 담당 팀장 지정 > 권역 팀장 */
   const zoneLeaderIds = useMemo(() => {
+    if (activeCalendarLeaderIds.size > 0) return activeCalendarLeaderIds;
     if (!activeServiceZoneId) return new Set<string>();
     return new Set(
       teamLeadersWithZones
         .filter((t) => t.serviceZones?.some((z) => z.id === activeServiceZoneId))
         .map((t) => t.id),
     );
-  }, [teamLeadersWithZones, activeServiceZoneId]);
+  }, [teamLeadersWithZones, activeServiceZoneId, activeCalendarLeaderIds]);
+
+  /** 캘린더 수정 — 담당 팀장 고르기 목록 */
+  const calendarLeaderOptions = useMemo(
+    () => teamLeadersWithZones.map((t) => ({ id: t.id, name: t.name })),
+    [teamLeadersWithZones],
+  );
 
   /** 레거시 customCalendarId → region/company param 이전 */
   useEffect(() => {
@@ -1492,7 +1506,8 @@ export function AdminSchedulePage() {
   const byDate = groupScheduleItemsByKstDate(filteredItems);
 
   const regionalSlotStatsByDate = useMemo(() => {
-    if (!activeServiceZoneId || !activeRegionCalendar || zoneLeaderIds.size === 0) return null;
+    if (!activeRegionCalendar || zoneLeaderIds.size === 0) return null;
+    if (!activeServiceZoneId && activeCalendarLeaderIds.size === 0) return null;
     const map = new Map<
       string,
       NonNullable<ReturnType<typeof computeRegionalDaySlotStats>>
@@ -1512,7 +1527,7 @@ export function AdminSchedulePage() {
       if (rs) map.set(key, rs);
     }
     return map;
-  }, [activeServiceZoneId, activeRegionCalendar, zoneLeaderIds, byDate, stats]);
+  }, [activeServiceZoneId, activeCalendarLeaderIds, activeRegionCalendar, zoneLeaderIds, byDate, stats]);
 
   /** 이번 달 전체(캘린더 필터 무관) — 팀장별 예약일당 슬롯별 배정 건수(회색 강조 UI) */
   const leaderMorningAssignmentCountsByDate = useMemo(
@@ -1646,6 +1661,7 @@ export function AdminSchedulePage() {
     hideAssignedInRegionBadge: boolean;
     colorKey: string;
     serviceZoneId: string | null;
+    leaderIds: string[];
   }) {
     if (!token) return;
     if (customCalendarEditing) {
@@ -2165,7 +2181,13 @@ export function AdminSchedulePage() {
                 const globalAfternoonRem = dayStats?.assignableAfternoonSlot ?? 0;
                 const morningRem = regionalStats?.assignableMorning ?? globalMorningRem;
                 const afternoonRem = regionalStats?.assignableAfternoonSlot ?? globalAfternoonRem;
-                const regionalToLabel = activeServiceZoneName ? `${activeServiceZoneName} 권역 · ` : '';
+                /** 담당 팀장을 고른 캘린더 — 자리·마감을 이 캘린더 기준으로만 본다 */
+                const calendarCapMode = activeCalendarLeaderIds.size > 0 && Boolean(regionalStats);
+                const regionalToLabel = calendarCapMode
+                  ? '담당 팀장 기준 · '
+                  : activeServiceZoneName
+                    ? `${activeServiceZoneName} 권역 · `
+                    : '';
                 const sideOrderCount = dayStats?.sideCleaningOrderCount ?? 0;
                 const sideUnconfirmed = dayStats?.sideCleaningUnconfirmedCount ?? 0;
                 const coordinationOrderCount = dayStats?.coordinationOrderCount ?? 0;
@@ -2193,9 +2215,20 @@ export function AdminSchedulePage() {
                   (morningRem < 0 || afternoonRem < 0);
                 const hasEmptySlotsOrDeficit =
                   hasEmptySlots || leaderSlotDeficit;
-                const isSlotFull =
-                  Boolean(dayStats && isFullDayClosure(dayStats)) ||
-                  (!leaderSlotDeficit && workingCount > 0 && morningRem === 0 && afternoonRem === 0);
+                const isSlotFull = calendarCapMode
+                  ? Boolean(dayStats && isFullDayClosure(dayStats)) ||
+                    (!leaderSlotDeficit && morningRem <= 0 && afternoonRem <= 0)
+                  : Boolean(dayStats && isFullDayClosure(dayStats)) ||
+                    (!leaderSlotDeficit && workingCount > 0 && morningRem === 0 && afternoonRem === 0);
+                /** 담당 팀장 캘린더 — 한쪽만 찼을 때 */
+                const halfFullLabel =
+                  calendarCapMode && !isSlotFull && !leaderSlotDeficit
+                    ? morningRem <= 0
+                      ? '오전 마감'
+                      : afternoonRem <= 0
+                        ? '오후 마감'
+                        : null
+                    : null;
                 const weekdayColor =
                   isHoliday || isSunday ? 'text-rose-600' : isSaturday ? 'text-slate-600' : 'text-slate-500';
                 const dateAndWeekdayRow = (
@@ -2449,10 +2482,21 @@ export function AdminSchedulePage() {
                       </div>
                     ) : null}
                     {isSlotFull && (
-                      <span className="mt-1 text-center text-[9px] font-semibold text-slate-500 tracking-tight leading-none">
+                      <span
+                        className={
+                          calendarCapMode
+                            ? 'mt-1 self-center rounded bg-rose-600 px-1.5 py-0.5 text-center text-[10px] font-bold text-white tracking-tight leading-none'
+                            : 'mt-1 text-center text-[9px] font-semibold text-slate-500 tracking-tight leading-none'
+                        }
+                      >
                         마감
                       </span>
                     )}
+                    {halfFullLabel ? (
+                      <span className="mt-1 self-center rounded bg-rose-50 px-1.5 py-0.5 text-center text-[10px] font-bold text-rose-700 ring-1 ring-rose-200 tracking-tight leading-none">
+                        {halfFullLabel}
+                      </span>
+                    ) : null}
                   </div>
                 );
               })}
@@ -3828,6 +3872,8 @@ export function AdminSchedulePage() {
             activeServiceZoneId ? 'regional-schedule' : 'global-schedule'
           }
           activeServiceZoneId={activeServiceZoneId}
+          calendarLeaderIds={activeCalendarLeaderIds.size > 0 ? Array.from(activeCalendarLeaderIds) : undefined}
+          calendarName={activeCalendarLeaderIds.size > 0 ? activeRegionCalendar?.name ?? null : null}
           onClose={() => setDetailItem(null)}
           onSaved={() => fetchMonthData(false)}
           onInquiryRefresh={async () => {
@@ -4085,6 +4131,7 @@ export function AdminSchedulePage() {
                 hideAssignedInRegionBadge: customCalendarEditing.hideAssignedInRegionBadge,
                 colorKey: customCalendarEditing.colorKey as never,
                 serviceZoneId: customCalendarEditing.serviceZoneId,
+                leaderIds: customCalendarEditing.leaderIds,
               }
             : null
         }
@@ -4093,6 +4140,7 @@ export function AdminSchedulePage() {
         externalCompanyNames={externalCompanyNameById}
         partnerTenants={partnerTenants}
         serviceZones={serviceZones}
+        teamLeaders={calendarLeaderOptions}
         onClose={() => {
           setCustomCalendarModalOpen(false);
           setCustomCalendarEditing(null);
