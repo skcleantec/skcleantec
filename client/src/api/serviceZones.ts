@@ -71,3 +71,14 @@ export async function deleteServiceZone(token: string, id: string, password: str
 }
 
 export type UserServiceZoneSummary = { id: string; name: string };
+
+/** 그룹(권역) 팀장 명단 통째로 바꾸기 — 다른 그룹 소속은 그대로 */
+export async function setServiceZoneMembers(token: string, id: string, userIds: string[]): Promise<void> {
+  const res = await fetch(`${API}/service-zones/${id}/members`, {
+    method: 'PUT',
+    headers: headers(token, true),
+    body: JSON.stringify({ userIds }),
+  });
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(data.error?.trim() || '그룹 팀장을 저장할 수 없습니다.');
+}

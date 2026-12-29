@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { ModalCloseButton } from './ModalCloseButton';
 import { HelpTooltip } from '../ui/HelpTooltip';
 import { DropdownPickList } from '../ui/DropdownPickList';
+import { ChoiceSettingsGearButton } from '../orderform/OrderFormChoiceSettingsModals';
+import { ServiceZoneGroupSettingsModal } from './ServiceZoneGroupSettingsModal';
 import { KoreanRegionPicker } from './KoreanRegionPicker';
 import {
   CUSTOM_CALENDAR_COLOR_KEYS,
@@ -55,6 +57,11 @@ export type CustomCalendarCreateModalProps = {
    * 띄우는 식으로 실제 삭제 플로우를 이어가면 된다.
    */
   onRequestDelete?: () => void;
+  /** 있으면 「담당 그룹」 옆 톱니바퀴로 그룹을 바로 고칠 수 있음 — 저장 뒤 부모가 그룹·팀장 목록을 다시 불러옴 */
+  groupSettings?: {
+    token: string;
+    onChanged: () => Promise<void> | void;
+  };
 };
 
 export function CustomCalendarCreateModal({
@@ -68,6 +75,7 @@ export function CustomCalendarCreateModal({
   partnerTenants = [],
   serviceZones = [],
   teamLeaders = [],
+  groupSettings,
   onClose,
   onSubmit,
   onRequestDelete,
@@ -156,6 +164,7 @@ export function CustomCalendarCreateModal({
     setSelectedPartnerTenantIds((prev) => (prev.includes(v) ? prev : [...prev, v]));
   };
 
+  const [groupSettingsOpen, setGroupSettingsOpen] = useState(false);
   const activeServiceZones = useMemo(
     () => serviceZones.filter((z) => z.isActive),
     [serviceZones],
@@ -347,14 +356,17 @@ export function CustomCalendarCreateModal({
 
           {showRegionSections && (teamLeaders.length > 0 || leaderIds.length > 0) ? (
             <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3 sm:p-4 space-y-2">
-              {activeServiceZones.length > 0 ? (
+              {activeServiceZones.length > 0 || groupSettings ? (
                 <div className="space-y-1.5 border-b border-sky-100 pb-2.5">
                   <div className="flex items-center gap-1.5">
                     <span className="text-fluid-sm font-medium text-gray-800">담당 그룹</span>
                     <HelpTooltip
-                      text="그룹을 고르면 그 그룹 팀장이 모두 담당 팀장으로 들어갑니다. 관리자 전용 팀장 수정에서 그룹 인원이 바뀌면 이 캘린더도 자동으로 따라가요."
+                      text="그룹을 고르면 그 그룹 팀장이 모두 담당 팀장으로 들어갑니다. 그룹 인원이 바뀌면 이 캘린더도 자동으로 따라가요. 톱니바퀴로 그룹을 바로 만들고 고칠 수 있어요."
                       className="shrink-0"
                     />
+                    {groupSettings ? (
+                      <ChoiceSettingsGearButton label="팀장 그룹" onClick={() => setGroupSettingsOpen(true)} />
+                    ) : null}
                   </div>
                   <DropdownPickList
                     id="custom-cal-leader-zones"
@@ -369,6 +381,20 @@ export function CustomCalendarCreateModal({
                     value={leaderZoneIds}
                     onChange={setLeaderZoneIds}
                   />
+                  {groupSettings ? (
+                    <ServiceZoneGroupSettingsModal
+                      open={groupSettingsOpen}
+                      token={groupSettings.token}
+                      zones={serviceZones}
+                      teamLeaders={teamLeaders}
+                      initialZoneId={leaderZoneIds[0] ?? null}
+                      onClose={() => setGroupSettingsOpen(false)}
+                      onChanged={async (info) => {
+                        if (info.deletedId) setLeaderZoneIds((p) => p.filter((x) => x !== info.deletedId));
+                        await groupSettings.onChanged();
+                      }}
+                    />
+                  ) : null}
                 </div>
               ) : null}
               <div className="flex items-center gap-1.5">

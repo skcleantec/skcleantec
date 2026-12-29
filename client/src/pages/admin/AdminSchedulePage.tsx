@@ -4156,6 +4156,23 @@ export function AdminSchedulePage() {
         partnerTenants={partnerTenants}
         serviceZones={serviceZones}
         teamLeaders={calendarLeaderOptions}
+        groupSettings={
+          token && (effectiveStaffAdmin || operationalAdmin)
+            ? {
+                token,
+                onChanged: async () => {
+                  const [zones, leaders] = await Promise.all([
+                    listServiceZones(token).catch(() => null),
+                    getUsers(token, 'TEAM_LEADER', { scope: 'management', employmentStatus: 'active' }).catch(() =>
+                      getUsers(token, 'TEAM_LEADER').catch(() => null),
+                    ),
+                  ]);
+                  if (zones) setServiceZones(zones);
+                  if (leaders) setTeamLeadersWithZones(leaders);
+                },
+              }
+            : undefined
+        }
         onClose={() => {
           setCustomCalendarModalOpen(false);
           setCustomCalendarEditing(null);
