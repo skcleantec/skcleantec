@@ -1448,8 +1448,9 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
       if (!v) continue;
       const hit = assignableTeamLeaders.find((t) => t.id === v);
       if (!hit || (hit.role !== 'TEAM_LEADER' && hit.role !== 'ADMIN')) continue;
-      if (!Array.isArray(hit.serviceZones)) continue;
-      if (hit.serviceZones.some((z) => targetIds.has(z.id))) continue;
+      // 그룹이 없는 팀장은 서버가 null 로 내려 준다 → 그룹 밖으로 본다
+      const zones = hit.serviceZones ?? [];
+      if (zones.some((z) => targetIds.has(z.id))) continue;
       names.push(hit.name);
     }
     if (names.length === 0) return null;
