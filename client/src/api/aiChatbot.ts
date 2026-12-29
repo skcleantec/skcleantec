@@ -248,6 +248,8 @@ export type AiBotRoomCard = {
   meta: string | null;
   /** 「[사진 N장]」 글만 있고 사진이 안 들어온 말이 있음 */
   photoGap?: boolean;
+  /** 요청서를 아직 못 읽은 숨고 방 */
+  requestGap?: boolean;
   step: number;
   state: AiBotRoomState;
   crm?: AiBotCrmMatch | null;
