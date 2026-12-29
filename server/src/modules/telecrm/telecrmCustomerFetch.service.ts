@@ -25,11 +25,43 @@ export type CustomerFetchItemDto = {
   timeText: string | null;
   matched: string[];
   status: 'todo' | 'done';
+  /** 화면에 보이는 상태 — 누가 잡은 지 30분이 안 됐으면 working */
+  state: 'todo' | 'working' | 'done';
   seq: number;
   isNew: boolean;
   doneAt: string | null;
   doneByName: string | null;
+  doneKind: string | null;
+  claimedByName: string | null;
+  claimedAt: string | null;
+  claimedByMe: boolean;
+  touchKind: string | null;
+  touchAt: string | null;
+  touchByName: string | null;
 };
+
+/** 잡은 뒤 이만큼 지나도록 저장이 없으면 다시 남은 목록으로 돌아간다 */
+export const CUSTOMER_FETCH_CLAIM_MS = 30 * 60 * 1000;
+const TOUCH_KINDS = ['call', 'sms', 'soomgo', 'quote'] as const;
+export type CustomerFetchTouchKind = (typeof TOUCH_KINDS)[number] | 'open';
+
+export function isCustomerFetchTouchKind(raw: unknown): raw is CustomerFetchTouchKind {
+  return raw === 'open' || (TOUCH_KINDS as readonly string[]).includes(String(raw));
+}
+
+/** 잡은 지 30분 안이면 그 사람이 작업 중. DB 를 치지 않는다 */
+export function customerFetchViewState(
+  row: { status: string; claimedAt: Date | null },
+  nowMs: number,
+): 'todo' | 'working' | 'done' {
+  if (row.status === 'done') return 'done';
+  if (row.claimedAt && nowMs - row.claimedAt.getTime() < CUSTOMER_FETCH_CLAIM_MS) return 'working';
+  return 'todo';
+}
+
+export type CustomerFetchClaimResult =
+  | { claimed: true; state: CustomerFetchState }
+  | { claimed: false; holderName: string | null; holderAt: string | null; state: CustomerFetchState };
 
 export type CustomerFetchState = {
   config: CustomerFetchConfig;
@@ -214,7 +246,15 @@ function toDto(row: {
   isNew: boolean;
   doneAt: Date | null;
   doneByName: string | null;
-}): CustomerFetchItemDto {
+  doneKind: string | null;
+  claimedById: string | null;
+  claimedByName: string | null;
+  claimedAt: Date | null;
+  touchKind: string | null;
+  touchAt: Date | null;
+  touchByName: string | null;
+}, viewerId: string | null, nowMs: number): CustomerFetchItemDto {
+  const state = customerFetchViewState(row, nowMs);
   return {
     id: row.id,
     chatId: row.chatId,
@@ -228,11 +268,90 @@ function toDto(row: {
     isNew: row.isNew,
     doneAt: row.doneAt ? row.doneAt.toISOString() : null,
     doneByName: row.doneByName,
+    doneKind: row.doneKind,
+    state,
+    claimedByName: state === 'working' ? row.claimedByName : null,
+    claimedAt: state === 'working' && row.claimedAt ? row.claimedAt.toISOString() : null,
+    claimedByMe: state === 'working' && Boolean(viewerId) && row.claimedById === viewerId,
+    touchKind: row.touchKind,
+    touchAt: row.touchAt ? row.touchAt.toISOString() : null,
+    touchByName: row.touchByName,
   };
 }
 
-async function readState(tenantId: string, operatingCompanyId: string | null, added?: number): Promise<CustomerFetchState> {
+/**
+ * 남은 줄 가운데, 올라온 뒤에 같은 채팅 번호로 부재·보류나 접수가 저장된 줄을 완료로 넘긴다.
+ * 저장 쪽 코드를 건드리지 않으려고 목록을 읽을 때 맞춘다. 실패해도 목록은 그대로 보여 준다.
+ */
+async function syncSavedContacts(tenantId: string, operatingCompanyId: string | null): Promise<void> {
   const where = brandWhere(tenantId, operatingCompanyId);
+  const todo = await prisma.telecrmCustomerFetchItem.findMany({
+    where: { ...where, status: 'todo' },
+    select: { id: true, chatId: true, todoSince: true },
+    take: ITEM_CAP,
+  });
+  if (todo.length === 0) return;
+  const byKey = new Map<string, Array<{ id: string; todoSince: Date }>>();
+  let oldest = todo[0].todoSince;
+  for (const item of todo) {
+    const key = mobileQuoteChatKey('soomgo', item.chatId);
+    if (!key) continue;
+    const list = byKey.get(key) ?? [];
+    list.push({ id: item.id, todoSince: item.todoSince });
+    byKey.set(key, list);
+    if (item.todoSince < oldest) oldest = item.todoSince;
+  }
+  if (byKey.size === 0) return;
+  const keys = [...byKey.keys()];
+  const [followups, inquiries] = await Promise.all([
+    prisma.orderFollowup.findMany({
+      where: { tenantId, chatKey: { in: keys }, updatedAt: { gt: oldest } },
+      select: { chatKey: true, updatedAt: true, createdBy: { select: { name: true } }, handledBy: { select: { name: true } } },
+      orderBy: { updatedAt: 'desc' },
+    }),
+    prisma.inquiry.findMany({
+      where: { tenantId, crmChatKey: { in: keys }, createdAt: { gt: oldest } },
+      select: { crmChatKey: true, createdAt: true, createdBy: { select: { name: true } } },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
+  const hits = new Map<string, { at: Date; name: string | null; kind: 'followup' | 'inquiry' }>();
+  // 접수가 부재·보류보다 앞선다(발주서까지 간 고객)
+  for (const row of inquiries) {
+    for (const item of byKey.get(row.crmChatKey ?? '') ?? []) {
+      if (row.createdAt > item.todoSince && !hits.has(item.id)) {
+        hits.set(item.id, { at: row.createdAt, name: row.createdBy?.name ?? null, kind: 'inquiry' });
+      }
+    }
+  }
+  for (const row of followups) {
+    for (const item of byKey.get(row.chatKey ?? '') ?? []) {
+      if (row.updatedAt > item.todoSince && !hits.has(item.id)) {
+        hits.set(item.id, { at: row.updatedAt, name: row.handledBy?.name ?? row.createdBy?.name ?? null, kind: 'followup' });
+      }
+    }
+  }
+  for (const [id, hit] of hits) {
+    await prisma.telecrmCustomerFetchItem.updateMany({
+      where: { id, status: 'todo' },
+      data: { status: 'done', doneAt: hit.at, doneById: null, doneByName: hit.name, doneKind: hit.kind, isNew: false, claimedById: null, claimedByName: null, claimedAt: null },
+    });
+  }
+}
+
+async function readState(
+  tenantId: string,
+  operatingCompanyId: string | null,
+  added?: number,
+  viewerId: string | null = null,
+): Promise<CustomerFetchState> {
+  const where = brandWhere(tenantId, operatingCompanyId);
+  try {
+    await syncSavedContacts(tenantId, operatingCompanyId);
+  } catch (error) {
+    console.warn('[customer-fetch] 저장된 접촉 맞추기를 건너뜀', error instanceof Error ? error.message : error);
+  }
+  const nowMs = Date.now();
   const [configRow, items] = await Promise.all([
     prisma.telecrmCustomerFetchConfig.findFirst({ where }),
     prisma.telecrmCustomerFetchItem.findMany({
@@ -244,7 +363,7 @@ async function readState(tenantId: string, operatingCompanyId: string | null, ad
   const config = configRow ? normalizeCustomerFetchConfig(configRow.config) : DEFAULT_CUSTOMER_FETCH_CONFIG;
   return {
     config,
-    items: items.map(toDto),
+    items: items.map((row) => toDto(row, viewerId, nowMs)),
     lastScanAt: configRow?.lastScanAt ? configRow.lastScanAt.toISOString() : null,
     lastScanCount: configRow?.lastScanCount ?? null,
     ...(added != null ? { added } : {}),
@@ -264,14 +383,125 @@ export async function assertCustomerFetchBrand(tenantId: string, raw: unknown): 
   return brand.id;
 }
 
-export async function getCustomerFetchState(tenantId: string, operatingCompanyId: string | null): Promise<CustomerFetchState> {
-  return readState(tenantId, operatingCompanyId);
+export async function getCustomerFetchState(
+  tenantId: string,
+  operatingCompanyId: string | null,
+  viewerId: string | null = null,
+): Promise<CustomerFetchState> {
+  return readState(tenantId, operatingCompanyId, undefined, viewerId);
+}
+
+function notFound(): Error {
+  const error = new Error('목록에서 그 고객을 찾지 못했어요.');
+  (error as Error & { status?: number }).status = 404;
+  return error;
+}
+
+/**
+ * 「열기」 — 누른 사람 이름으로 잡는다. 남이 30분 안에 잡아 둔 줄이면 잡지 않고 누가 잡았는지 돌려준다.
+ * 한 번의 조건부 갱신이라 거의 동시에 눌러도 먼저 누른 한 사람만 잡는다.
+ */
+export async function claimCustomerFetchItem(
+  tenantId: string,
+  id: string,
+  actor: { id: string; name: string | null },
+  force: boolean,
+): Promise<CustomerFetchClaimResult> {
+  const row = await prisma.telecrmCustomerFetchItem.findFirst({ where: { id, tenantId }, select: { id: true, operatingCompanyId: true } });
+  if (!row) throw notFound();
+  const now = new Date();
+  const stale = new Date(now.getTime() - CUSTOMER_FETCH_CLAIM_MS);
+  const data = { claimedById: actor.id, claimedByName: actor.name, claimedAt: now, isNew: false };
+  const result = await prisma.telecrmCustomerFetchItem.updateMany({
+    where: force
+      ? { id: row.id, status: 'todo' }
+      : { id: row.id, status: 'todo', OR: [{ claimedAt: null }, { claimedAt: { lt: stale } }, { claimedById: actor.id }] },
+    data,
+  });
+  const state = await readState(tenantId, row.operatingCompanyId, undefined, actor.id);
+  if (result.count > 0) return { claimed: true, state };
+  const held = await prisma.telecrmCustomerFetchItem.findFirst({
+    where: { id: row.id },
+    select: { status: true, claimedByName: true, claimedAt: true, doneByName: true, doneAt: true },
+  });
+  const done = held?.status === 'done';
+  return {
+    claimed: false,
+    holderName: (done ? held?.doneByName : held?.claimedByName) ?? null,
+    holderAt: ((done ? held?.doneAt : held?.claimedAt) ?? null)?.toISOString() ?? null,
+    state,
+  };
+}
+
+/** 「놓기」 — 내가 잡은 줄만 남은 목록으로 돌려놓는다 */
+export async function releaseCustomerFetchItem(
+  tenantId: string,
+  id: string,
+  actor: { id: string },
+): Promise<CustomerFetchState> {
+  const row = await prisma.telecrmCustomerFetchItem.findFirst({ where: { id, tenantId }, select: { id: true, operatingCompanyId: true } });
+  if (!row) throw notFound();
+  await prisma.telecrmCustomerFetchItem.updateMany({
+    where: { id: row.id, claimedById: actor.id },
+    data: { claimedById: null, claimedByName: null, claimedAt: null },
+  });
+  return readState(tenantId, row.operatingCompanyId, undefined, actor.id);
+}
+
+/**
+ * 목록을 거치지 않고 그 고객을 열었거나(open), 전화·문자·숨고 메시지·견적을 보냈을 때.
+ * 남은 줄이면 그 사람 이름으로 잡고, 접촉 종류를 남긴다. 남이 잡고 있는 줄은 open 으로는 빼앗지 않는다.
+ */
+export async function touchCustomerFetchByChat(
+  tenantId: string,
+  operatingCompanyId: string | null,
+  chatId: string,
+  kind: CustomerFetchTouchKind,
+  actor: { id: string; name: string | null },
+): Promise<{ matched: boolean; heldByName: string | null; heldAt: string | null }> {
+  const id = clip(chatId, 64);
+  if (!id) return { matched: false, heldByName: null, heldAt: null };
+  const row = await prisma.telecrmCustomerFetchItem.findFirst({
+    where: { ...brandWhere(tenantId, operatingCompanyId), chatId: id, status: 'todo' },
+    select: { id: true, claimedById: true, claimedByName: true, claimedAt: true },
+  });
+  if (!row) return { matched: false, heldByName: null, heldAt: null };
+  const now = new Date();
+  const heldByOther =
+    row.claimedById != null &&
+    row.claimedById !== actor.id &&
+    row.claimedAt != null &&
+    now.getTime() - row.claimedAt.getTime() < CUSTOMER_FETCH_CLAIM_MS;
+  if (kind === 'open') {
+    if (heldByOther) {
+      return { matched: true, heldByName: row.claimedByName, heldAt: row.claimedAt ? row.claimedAt.toISOString() : null };
+    }
+    await prisma.telecrmCustomerFetchItem.update({
+      where: { id: row.id },
+      data: { claimedById: actor.id, claimedByName: actor.name, claimedAt: now, isNew: false },
+    });
+    return { matched: true, heldByName: null, heldAt: null };
+  }
+  await prisma.telecrmCustomerFetchItem.update({
+    where: { id: row.id },
+    data: {
+      claimedById: actor.id,
+      claimedByName: actor.name,
+      claimedAt: now,
+      isNew: false,
+      touchKind: kind,
+      touchAt: now,
+      touchByName: actor.name,
+    },
+  });
+  return { matched: true, heldByName: null, heldAt: null };
 }
 
 export async function saveCustomerFetchConfig(
   tenantId: string,
   operatingCompanyId: string | null,
   raw: unknown,
+  viewerId: string | null = null,
 ): Promise<CustomerFetchState> {
   const config = normalizeCustomerFetchConfig(raw);
   const where = brandWhere(tenantId, operatingCompanyId);
@@ -290,7 +520,7 @@ export async function saveCustomerFetchConfig(
       },
     });
   }
-  return readState(tenantId, operatingCompanyId);
+  return readState(tenantId, operatingCompanyId, undefined, viewerId);
 }
 
 /**
@@ -376,6 +606,7 @@ export async function applyCustomerFetchScan(
   operatingCompanyId: string | null,
   scanned: number,
   rows: CustomerFetchScanRow[],
+  viewerId: string | null = null,
 ): Promise<CustomerFetchState> {
   const where = brandWhere(tenantId, operatingCompanyId);
   const configRow = await prisma.telecrmCustomerFetchConfig.findFirst({ where });
@@ -434,7 +665,14 @@ export async function applyCustomerFetchScan(
         doneByName: item.doneByName,
       };
       if (prev) {
-        await tx.telecrmCustomerFetchItem.update({ where: { id: prev.id }, data });
+        // 완료였다가 고객이 새 글을 써서 다시 올라온 줄 — 지난 접촉 표시는 지우고 지금부터 다시 센다
+        const revived = prev.status === 'done' && item.status === 'todo';
+        await tx.telecrmCustomerFetchItem.update({
+          where: { id: prev.id },
+          data: revived
+            ? { ...data, doneKind: null, claimedById: null, claimedByName: null, claimedAt: null, touchKind: null, touchAt: null, touchByName: null, todoSince: new Date() }
+            : data,
+        });
       } else {
         await tx.telecrmCustomerFetchItem.create({
           data: { tenantId, operatingCompanyId, chatId: item.chatId, ...data },
@@ -445,7 +683,7 @@ export async function applyCustomerFetchScan(
     if (configRow) await tx.telecrmCustomerFetchConfig.update({ where: { id: configRow.id }, data: scanData });
     else await tx.telecrmCustomerFetchConfig.create({ data: { tenantId, operatingCompanyId, ...scanData } });
   });
-  return readState(tenantId, operatingCompanyId, planned.added);
+  return readState(tenantId, operatingCompanyId, planned.added, viewerId);
 }
 
 export async function setCustomerFetchItemStatus(
@@ -464,16 +702,27 @@ export async function setCustomerFetchItemStatus(
     where: { id: row.id },
     data:
       status === 'done'
-        ? { status: 'done', doneAt: new Date(), doneById: actor.id, doneByName: actor.name, isNew: false }
-        : { status: 'todo', doneAt: null, doneById: null, doneByName: null },
+        ? {
+            status: 'done',
+            doneAt: new Date(),
+            doneById: actor.id,
+            doneByName: actor.name,
+            doneKind: 'manual',
+            isNew: false,
+            claimedById: null,
+            claimedByName: null,
+            claimedAt: null,
+          }
+        : { status: 'todo', doneAt: null, doneById: null, doneByName: null, doneKind: null, todoSince: new Date() },
   });
-  return readState(tenantId, row.operatingCompanyId);
+  return readState(tenantId, row.operatingCompanyId, undefined, actor.id);
 }
 
 export async function deleteCustomerFetchItems(
   tenantId: string,
   operatingCompanyId: string | null,
   ids: string[],
+  viewerId: string | null = null,
 ): Promise<CustomerFetchState> {
   const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))].slice(0, 1000);
   if (unique.length === 0) {
@@ -484,16 +733,17 @@ export async function deleteCustomerFetchItems(
   await prisma.telecrmCustomerFetchItem.deleteMany({
     where: { ...brandWhere(tenantId, operatingCompanyId), id: { in: unique } },
   });
-  return readState(tenantId, operatingCompanyId);
+  return readState(tenantId, operatingCompanyId, undefined, viewerId);
 }
 
 export async function clearCustomerFetch(
   tenantId: string,
   operatingCompanyId: string | null,
   scope: 'done' | 'all',
+  viewerId: string | null = null,
 ): Promise<CustomerFetchState> {
   await prisma.telecrmCustomerFetchItem.deleteMany({
     where: { ...brandWhere(tenantId, operatingCompanyId), ...(scope === 'done' ? { status: 'done' } : {}) },
   });
-  return readState(tenantId, operatingCompanyId);
+  return readState(tenantId, operatingCompanyId, undefined, viewerId);
 }

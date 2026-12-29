@@ -50,7 +50,13 @@ import { CrmSoomgoDrawer } from '../../../components/crm/soomgo/CrmSoomgoDrawer'
 import { CrmSoomgoStaleCleanupModal } from '../../../components/crm/soomgo/CrmSoomgoStaleCleanupModal';
 import { CrmIconHotFollowups } from '../../../components/ui/FollowupHotMarkUi';
 import { useCrmHeaderFit } from '../../../components/crm/layout/useCrmHeaderFit';
-import { CrmCustomerFetchPanel, CrmIconCustomerFetch, useCrmCustomerFetch } from '../../../components/crm/fetch/CrmCustomerFetchPanel';
+import {
+  CrmCustomerFetchPanel,
+  CrmIconCustomerFetch,
+  shortStaffName,
+  useCrmCustomerFetch,
+  useCrmCustomerFetchTouch,
+} from '../../../components/crm/fetch/CrmCustomerFetchPanel';
 import { CrmSoomgoAlertDrawer, CrmIconBell } from '../../../components/crm/soomgo/CrmSoomgoAlertDrawer';
 import { CrmMisoAlertDrawer } from '../../../components/crm/miso/CrmMisoAlertDrawer';
 import { formatSoomgoInboxCustomerName, isSoomgoCustomerWrittenAlert } from '../../../utils/crmSoomgoChatInbox';
@@ -2768,6 +2774,20 @@ export function CrmPage() {
   );
 
   /** 고객 갖고오기 목록에서 「열기」 — 방을 열고 접수란에 불러온다(알림함 정리는 건드리지 않음) */
+  // 목록을 거치지 않고 연 숨고 고객도 「고객 갖고오기」에서 내 이름으로 잡히게 — 전화·문자·메시지·견적도 그 줄에 남긴다
+  useCrmCustomerFetchTouch({
+    store: customerFetch,
+    operatingCompanyId: activeOperatingCompanyId ?? null,
+    enabled: !isMobileApp && soomgoPlatformEnabled,
+    chatKey: intakeChatKey,
+    getChatId: () => lastIntakeChatIdRef.current,
+    onHeld: (name, at) => {
+      const time = at ? new Date(at) : null;
+      const hhmm = time && !Number.isNaN(time.getTime()) ? ` (${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')})` : '';
+      showDispatchNotice(`${shortStaffName(name)} 님이 열어 둔 고객이에요${hhmm}. 고객 갖고오기 「작업 중」을 확인해 주세요.`);
+    },
+  });
+
   const handleOpenSoomgoChatFromFetch = useCallback(
     (chatId: string) => {
       void (async () => {

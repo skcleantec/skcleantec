@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { planCustomerFetchScan, type CustomerFetchPlanItem } from './telecrmCustomerFetch.service.js';
+import {
+  CUSTOMER_FETCH_CLAIM_MS,
+  customerFetchViewState,
+  planCustomerFetchScan,
+  type CustomerFetchPlanItem,
+} from './telecrmCustomerFetch.service.js';
 
 function item(patch: Partial<CustomerFetchPlanItem> & Pick<CustomerFetchPlanItem, 'chatId' | 'status' | 'seq'>): CustomerFetchPlanItem {
   return {
@@ -92,5 +97,21 @@ describe('고객 갖고오기 스캔', () => {
     assert.equal(revived?.doneAt, null);
     assert.equal(revived?.doneByName, null);
     assert.equal(revived?.preview, '새 말');
+  });
+});
+
+describe('고객 갖고오기 — 누가 잡았는지', () => {
+  const now = Date.parse('2026-12-29T03:00:00.000Z');
+  it('잡은 지 30분 안이면 작업 중이다', () => {
+    assert.equal(customerFetchViewState({ status: 'todo', claimedAt: new Date(now - 60_000) }, now), 'working');
+  });
+  it('30분이 지나면 다시 남은 목록이다', () => {
+    assert.equal(customerFetchViewState({ status: 'todo', claimedAt: new Date(now - CUSTOMER_FETCH_CLAIM_MS) }, now), 'todo');
+  });
+  it('아무도 안 잡았으면 남은 목록이다', () => {
+    assert.equal(customerFetchViewState({ status: 'todo', claimedAt: null }, now), 'todo');
+  });
+  it('완료는 잡은 기록이 있어도 완료다', () => {
+    assert.equal(customerFetchViewState({ status: 'done', claimedAt: new Date(now - 1000) }, now), 'done');
   });
 });
