@@ -942,6 +942,8 @@ export function AdminSchedulePage() {
   /** showLoading 요청이 silent 재조회에 밀려 loading=true 에 고착되는 것 방지 */
   const loadingFetchGenRef = useRef(0);
   const lastSilentRefreshAtRef = useRef(0);
+  /** 첫 읽기가 시작되기 전에는 조용한 새로고침을 하지 않는다 — 화면을 열 때 같은 달을 두 번 읽던 것 방지 */
+  const initialMonthLoadStartedRef = useRef(false);
   /** 모바일: 캘린더 가로 스와이프 — 왼쪽 다음 달, 오른쪽 전 달 (터치 종료 후 클릭 오동작 방지) */
   const calendarSwipeTouchRef = useRef<{ x: number; y: number; id: number } | null>(null);
   const calendarSwipeSuppressClickRef = useRef(false);
@@ -1144,6 +1146,9 @@ export function AdminSchedulePage() {
   );
 
   const silentRefreshSchedule = useCallback(() => {
+    // 안 보이는 탭은 다시 읽지 않는다 — 탭으로 돌아오면 그때 한 번 읽음(서버 부하 줄이기, 2026-12-29)
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (!initialMonthLoadStartedRef.current) return;
     const now = Date.now();
     if (now - lastSilentRefreshAtRef.current < 4000) return;
     lastSilentRefreshAtRef.current = now;
@@ -1173,6 +1178,8 @@ export function AdminSchedulePage() {
 
   useEffect(() => {
     queueMicrotask(() => {
+      initialMonthLoadStartedRef.current = true;
+      lastSilentRefreshAtRef.current = Date.now();
       void fetchMonthData(true);
     });
   }, [fetchMonthData]);
