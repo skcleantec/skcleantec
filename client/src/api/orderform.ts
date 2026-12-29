@@ -768,7 +768,8 @@ export async function getOrderFormTimeSlotLabels(
 
 export type OrderTimeSlotCode = '오전' | '오후' | '사이청소' | '조율';
 export type OrderFormChoiceSettings = {
-  timeSlots: { value: OrderTimeSlotCode; label: string; enabled: boolean }[];
+  /** details: 구체적 시각 목록(null = 기본 시각) */
+  timeSlots: { value: OrderTimeSlotCode; label: string; enabled: boolean; details: string[] | null }[];
   propertyTypes: { value: string; label: string }[];
   propertyTypesSaved: boolean;
   /** 발주서 설정 권한 — 톱니바퀴를 보여 줄지 */

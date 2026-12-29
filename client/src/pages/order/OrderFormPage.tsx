@@ -34,6 +34,7 @@ import {
   buildTimeSlotOptionsForForm,
   isAllowedPreferredTimeValue,
   isPreferredTimeDetailRequired,
+  PREFERRED_TIME_DETAIL_VARIANCE_NOTICE,
   labelForTimeSlot,
   preferredTimeOptionsFromTemplateFields,
 } from '../../constants/orderFormSchedule';
@@ -3705,12 +3706,14 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 </select>
                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
                   {preferredTimeDetailRangeHint(form.preferredTime)}
-                  {isPreferredTimeDetailRequired(form.preferredTime)
-                    ? ' 사이청소는 상담 내용과 동일한 시각을 반드시 선택해 주세요.'
-                    : ' 비워 두셔도 접수는 가능합니다.'}
                 </p>
               </>
             )}
+            {!detailLockedByAdmin ? (
+              <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs leading-relaxed text-amber-900">
+                {PREFERRED_TIME_DETAIL_VARIANCE_NOTICE}
+              </p>
+            ) : null}
           </div>
           )}
 

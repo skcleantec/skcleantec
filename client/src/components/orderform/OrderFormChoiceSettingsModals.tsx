@@ -7,6 +7,8 @@ import {
   saveOrderFormTimeSlotSettings,
   type OrderFormChoiceSettings,
 } from '../../api/orderform';
+import { getPreferredTimeDetailSelectOptions } from '../../constants/orderFormPreferredTimeDetail';
+import { PREFERRED_TIME_DETAIL_VARIANCE_NOTICE } from '../../constants/orderFormSchedule';
 
 /**
  * 발급 화면 칸 제목 옆 톱니바퀴 → 바로 고치는 팝업.
@@ -104,9 +106,33 @@ export function TimeSlotSettingsModal(props: {
   onClose: () => void;
   onSaved: (s: OrderFormChoiceSettings) => void;
 }) {
-  const [rows, setRows] = useState(() => props.initial.map((r) => ({ ...r })));
+  // 구체적 시각 — 양식에 정한 적 없으면 지금 고객에게 보이는 기본 시각으로 채워서 보여 준다
+  const [rows, setRows] = useState(() =>
+    props.initial.map((r) => ({
+      ...r,
+      details: r.details ?? getPreferredTimeDetailSelectOptions(r.value, null, null).map((o) => o.value),
+    })),
+  );
+  const [detailDraft, setDetailDraft] = useState<Record<string, string>>({});
+  const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+  const addDetail = (i: number) => {
+    const key = rows[i].value;
+    const text = (detailDraft[key] ?? '').trim();
+    if (!text) return;
+    if (rows[i].details.includes(text)) {
+      setErr('같은 시각이 이미 있어요.');
+      return;
+    }
+    if (rows[i].details.length >= 24) {
+      setErr('구체적 시각은 시간대마다 24개까지 넣을 수 있어요.');
+      return;
+    }
+    setErr('');
+    setRows((rs) => rs.map((x, j) => (j === i ? { ...x, details: [...x.details, text.slice(0, 80)] } : x)));
+    setDetailDraft((d) => ({ ...d, [key]: '' }));
+  };
   const save = async () => {
     setErr('');
     if (rows.some((r) => !r.label.trim())) {
@@ -154,7 +180,8 @@ export function TimeSlotSettingsModal(props: {
     >
       <ul className="divide-y divide-slate-100">
         {rows.map((r, i) => (
-          <li key={r.value} className="flex items-center gap-3 py-2.5">
+          <li key={r.value} className="py-2.5">
+          <div className="flex items-center gap-3">
             <Toggle
               checked={r.enabled}
               label={`${SLOT_NAME[r.value]} 켜기`}
@@ -171,11 +198,77 @@ export function TimeSlotSettingsModal(props: {
               onChange={(e) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
               className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-500 focus:outline-none disabled:bg-slate-50"
             />
+          </div>
+          {r.enabled ? (
+            <div className="mt-1.5 pl-12">
+              <button
+                type="button"
+                aria-expanded={openDetail === r.value}
+                onClick={() => setOpenDetail((v) => (v === r.value ? null : r.value))}
+                className="text-xs font-medium text-violet-700 hover:underline"
+              >
+                구체적 시각 {r.details.length}개 {openDetail === r.value ? '접기' : '고치기'}
+              </button>
+              {openDetail === r.value ? (
+                <div className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                  {r.details.length === 0 ? (
+                    <p className="text-xs text-slate-500">시각을 넣지 않으면 고객에게 시각을 묻지 않아요.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {r.details.map((d, k) => (
+                        <span
+                          key={`${d}-${k}`}
+                          className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white py-0.5 pl-2.5 pr-1 text-xs text-slate-800"
+                        >
+                          {d}
+                          <button
+                            type="button"
+                            aria-label={`${d} 지우기`}
+                            onClick={() =>
+                              setRows((rs) =>
+                                rs.map((x, j) => (j === i ? { ...x, details: x.details.filter((_, m) => m !== k) } : x)),
+                              )
+                            }
+                            className="inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={detailDraft[r.value] ?? ''}
+                      maxLength={80}
+                      placeholder="예: 오전 9:30"
+                      aria-label={`${SLOT_NAME[r.value]} 구체적 시각 추가`}
+                      onChange={(e) => setDetailDraft((d) => ({ ...d, [r.value]: e.target.value }))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addDetail(i);
+                        }
+                      }}
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900 focus:border-slate-500 focus:outline-none"
+                    />
+                    <Button variant="secondary" size="sm" onClick={() => addDetail(i)}>
+                      + 추가
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           </li>
         ))}
       </ul>
       <p className="mt-2 text-xs leading-snug text-slate-500">
-        끈 시간대는 발급·고객 발주서에서 고를 수 없어요. 구체적 시각 목록은 그대로 둡니다.
+        끈 시간대는 발급·고객 발주서에서 고를 수 없어요. 구체적 시각은 고객이 꼭 고르지 않아도 되며, 고객 화면에 아래 안내가 함께 보여요.
+      </p>
+      <p className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs leading-relaxed text-amber-900">
+        {PREFERRED_TIME_DETAIL_VARIANCE_NOTICE}
       </p>
     </ModalShell>
   );

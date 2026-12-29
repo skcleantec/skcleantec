@@ -26,7 +26,30 @@ import {
 import { resolveCustomerPages } from '../../lib/orderFormCustomerPages.js';
 import { getOrCreateOrderFormConfig } from '../tenants/tenantConfigSeed.service.js';
 
-export type TimeSlotSetting = { value: OrderTimeSlot; label: string; enabled: boolean };
+export type TimeSlotSetting = {
+  value: OrderTimeSlot;
+  label: string;
+  enabled: boolean;
+  /** 구체적 시각 목록. null = 양식에 적어 둔 적 없음(기본 시각을 씀) */
+  details: string[] | null;
+};
+
+const TIME_DETAIL_MAX = 24;
+const TIME_DETAIL_LABEL_MAX = 80;
+
+function sanitizeDetails(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const d of raw) {
+    const t = String(d ?? '').trim().slice(0, TIME_DETAIL_LABEL_MAX);
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+    if (out.length >= TIME_DETAIL_MAX) break;
+  }
+  return out;
+}
 
 export type OrderFormChoiceSettings = {
   timeSlots: TimeSlotSetting[];
@@ -68,16 +91,20 @@ export async function getOrderFormChoiceSettings(tenantId: string): Promise<Orde
 
   const timeField = primary?.fields.find((f) => f.systemField === 'preferredTime');
   const entries = parseTimeSlotOptionEntries(timeField?.options);
-  const byCode = new Map<string, string>();
+  const byCode = new Map<string, (typeof entries)[number]>();
   for (const e of entries) {
     const code = resolvePreferredTimeSlotForDetail(e.label, tenantLabels);
-    if (code && !byCode.has(code)) byCode.set(code, e.label);
+    if (code && !byCode.has(code)) byCode.set(code, e);
   }
-  const timeSlots: TimeSlotSetting[] = ORDER_TIME_SLOT_VALUES.map((value) => ({
-    value,
-    label: byCode.get(value) ?? resolved[value],
-    enabled: entries.length === 0 ? true : byCode.has(value),
-  }));
+  const timeSlots: TimeSlotSetting[] = ORDER_TIME_SLOT_VALUES.map((value) => {
+    const hit = byCode.get(value);
+    return {
+      value,
+      label: hit?.label ?? resolved[value],
+      enabled: entries.length === 0 ? true : Boolean(hit),
+      details: hit?.detailsConfigured ? hit.details : null,
+    };
+  });
 
   const saved = parsePropertyTypeOptionsJson(cfg.propertyTypeOptionsJson);
   let propertyTypes: PropertyTypeOption[] = saved ?? [];
@@ -102,14 +129,15 @@ export type SaveResult = { ok: true; settings: OrderFormChoiceSettings } | { ok:
 
 export async function saveOrderFormTimeSlots(tenantId: string, raw: unknown): Promise<SaveResult> {
   if (!Array.isArray(raw)) return { ok: false, error: '시간대 목록이 없어요.' };
-  const next = new Map<OrderTimeSlot, { label: string; enabled: boolean }>();
+  const next = new Map<OrderTimeSlot, { label: string; enabled: boolean; details: string[] | null }>();
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const row = item as { value?: unknown; label?: unknown; enabled?: unknown };
+    const row = item as { value?: unknown; label?: unknown; enabled?: unknown; details?: unknown };
     const value = String(row.value ?? '') as OrderTimeSlot;
     if (!(ORDER_TIME_SLOT_VALUES as readonly string[]).includes(value)) continue;
     const label = String(row.label ?? '').trim().normalize('NFC');
-    next.set(value, { label, enabled: row.enabled !== false });
+    // details 를 보내면 모든 양식의 구체적 시각을 이 목록으로 맞춘다. 안 보내면(null) 양식마다 있던 것을 둔다
+    next.set(value, { label, enabled: row.enabled !== false, details: sanitizeDetails(row.details) });
   }
   if (next.size !== ORDER_TIME_SLOT_VALUES.length) return { ok: false, error: '오전·오후·사이청소·조율 네 칸이 모두 있어야 해요.' };
   const rows = ORDER_TIME_SLOT_VALUES.map((value) => ({ value, ...next.get(value)! }));
@@ -155,14 +183,22 @@ export async function saveOrderFormTimeSlots(tenantId: string, raw: unknown): Pr
           if (code && !oldByCode.has(code)) oldByCode.set(code, e);
           else if (!code) others.push(e);
         }
+        const anyNewDetails = rows.some((r) => r.details != null);
+        const useObjects = objectForm || anyNewDetails;
         const options: unknown[] = [];
         for (const r of rows) {
           if (!r.enabled) continue;
           const old = oldByCode.get(r.value);
-          options.push(objectForm ? { label: r.label, details: old?.details ?? [] } : r.label);
+          if (!useObjects) {
+            options.push(r.label);
+            continue;
+          }
+          const details = r.details ?? (old?.detailsConfigured ? old.details : null);
+          // 구체적 시각을 정한 적 없는 칸은 문자열로 두어 기본 시각을 그대로 쓰게 한다
+          options.push(details == null ? r.label : { label: r.label, details });
         }
         // 네 가지에 맞지 않는 예전 하위 항목은 그대로 뒤에 둔다
-        for (const e of others) options.push(objectForm ? { label: e.label, details: e.details } : e.label);
+        for (const e of others) options.push(useObjects && e.detailsConfigured ? { label: e.label, details: e.details } : e.label);
         await tx.orderFormTemplateField.update({
           where: { id: f.id },
           data: { options: options as Prisma.InputJsonValue },

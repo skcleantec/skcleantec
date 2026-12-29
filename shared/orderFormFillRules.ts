@@ -63,7 +63,7 @@ export const DEFAULT_ORDER_FORM_FILL_RULES: OrderFormFillRules = {
   areaPyeong: { ...MARKETER_REQUIRED },
   preferredDate: { ...BOTH_REQUIRED },
   preferredTime: { ...BOTH_REQUIRED },
-  preferredTimeDetail: { ...BOTH_REQUIRED },
+  preferredTimeDetail: { ...BOTH_OPTIONAL },
   roomCount: { ...BOTH_REQUIRED },
   buildingType: { ...BOTH_REQUIRED },
   moveInDate: { ...BOTH_REQUIRED },
@@ -131,7 +131,7 @@ export const ORDER_FORM_FILL_RULE_FIELDS: readonly OrderFormFillRuleFieldMeta[] 
     key: 'preferredTimeDetail',
     section: 'timeDetail',
     label: '구체적 시각',
-    help: '사이청소처럼 시각이 필요할 때 쓰는 칸입니다.',
+    help: '희망 시각입니다. 교통·날씨 등으로 도착 시각이 바뀔 수 있어 꼭 고르지 않아도 됩니다(고정).',
   },
   {
     key: 'roomCount',
@@ -230,6 +230,8 @@ export function normalizeFillFlags(raw: unknown): OrderFormFillRuleFlags {
  */
 export const LOCKED_ORDER_FORM_FILL_RULES: Partial<Record<OrderFormFillRuleKey, OrderFormFillRuleFlags>> = {
   customerPhone: { ...MARKETER_REQUIRED },
+  // 구체적 시각은 누구나 적을 수 있지만 필수가 아니다 — 지킬 수 있는 약속이 아니라서(2026-12-29 표마왕)
+  preferredTimeDetail: { customer: true, marketer: true, required: false },
 };
 
 export function isLockedOrderFormFillRule(key: OrderFormFillRuleKey): boolean {

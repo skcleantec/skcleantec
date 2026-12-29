@@ -3703,16 +3703,7 @@ router.post('/submit/:token', async (req, res) => {
     return;
   }
 
-  if (
-    tplOn('preferredTimeDetail') &&
-    !adminDetailLocked &&
-    useTimeStr === '사이청소' &&
-    !useDetailStr &&
-    submitDetailChoices?.length !== 0
-  ) {
-    res.status(400).json({ error: '사이청소 선택 시 구체적 시각을 선택해 주세요.' });
-    return;
-  }
+  // 구체적 시각은 고르지 않아도 된다(2026-12-29) — 교통·날씨 등으로 도착 시각이 달라질 수 있어 약속하지 않는다
 
   const preferredDate = preferredDateYmdToKstNoon(useDateStr);
 

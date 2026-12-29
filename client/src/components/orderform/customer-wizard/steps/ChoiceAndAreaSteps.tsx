@@ -1,4 +1,5 @@
 import { isAllowedPreferredTimeValue } from '@shared/orderFormTimeSlotLabels';
+import { PREFERRED_TIME_DETAIL_VARIANCE_NOTICE } from '../../../../constants/orderFormSchedule';
 import { useEffect } from 'react';
 import { applyOneRoomToSpecialNotes } from '../../../../utils/orderFormOneRoom';
 import {
@@ -243,6 +244,9 @@ export function TimeDetailStep({ form, setForm, lockKey, step, goNext, order, ti
           </WizardChoiceChip>
         ))}
       </div>
+      <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-900">
+        {PREFERRED_TIME_DETAIL_VARIANCE_NOTICE}
+      </p>
     </WizardQuestion>
   );
 }
