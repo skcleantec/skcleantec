@@ -50,6 +50,7 @@ import {
   buildMarketerDailyOverview,
   whereInquiryAttributedToMarketer,
   whereMarketerStatsInquiriesInRange,
+  parseMarketerStatsKind,
   whereMarketerStatsInquiriesOnDay,
   whereCollaborationMarketerStatsInquiriesInRange,
   whereCollaborationMarketerStatsInquiriesOnDay,
@@ -380,6 +381,7 @@ router.get('/', async (req, res) => {
     marketerStatsDay,
     marketerStatsFrom,
     marketerStatsTo,
+    marketerStatsKind,
     collaborationMarketerId: collaborationMarketerIdQuery,
     collaborationStatsDay,
     collaborationStatsFrom,
@@ -456,7 +458,11 @@ router.get('/', async (req, res) => {
 
   const andClauses: Prisma.InquiryWhereInput[] = [{ tenantId, ...inquiryActiveOnlyWhere() }];
   if (useMarketerStatsDay) {
-    const statsWhere = whereMarketerStatsInquiriesOnDay(statsMarketerId, statsDayRaw);
+    const statsWhere = whereMarketerStatsInquiriesOnDay(
+      statsMarketerId,
+      statsDayRaw,
+      parseMarketerStatsKind(marketerStatsKind),
+    );
     if (statsWhere) {
       andClauses.push(statsWhere);
     }
@@ -469,7 +475,12 @@ router.get('/', async (req, res) => {
       andClauses.push(statsWhere);
     }
   } else if (useMarketerStatsRange && statsFromRaw && statsToRaw) {
-    const statsWhere = whereMarketerStatsInquiriesInRange(statsMarketerId, statsFromRaw, statsToRaw);
+    const statsWhere = whereMarketerStatsInquiriesInRange(
+      statsMarketerId,
+      statsFromRaw,
+      statsToRaw,
+      parseMarketerStatsKind(marketerStatsKind),
+    );
     if (statsWhere) andClauses.push(statsWhere);
   } else if (useCollaborationStatsRange && collabFromRaw && collabToRaw) {
     const statsWhere = whereCollaborationMarketerStatsInquiriesInRange(

@@ -26,6 +26,7 @@ export type MarketerOverviewResponse = {
   periodFrom: string;
   periodTo: string;
   todayYmd: string;
+  yesterdayYmd?: string;
   todayTotals: MarketerOverviewTodayTotals;
   marketers: Array<{
     marketerId: string;
@@ -39,8 +40,19 @@ export type MarketerOverviewResponse = {
     todayAbsentCount: number;
     todayHoldCount: number;
     todayRequestedCount: number;
+    /** 기간 전체(취소 포함)·취소·실제(전체 − 취소) — 접수일 기준 */
+    periodTotalCount?: number;
+    periodCancelCount?: number;
+    periodActualCount?: number;
+    yesterdayActualCount?: number;
+    yesterdayCancelCount?: number;
+    todayActualCount?: number;
+    todayCancelCount?: number;
   }>;
 };
+
+/** 마케터 집계 목록 구분 — 전체(취소 포함)·취소·실제 */
+export type MarketerStatsKind = 'all' | 'cancel' | 'actual';
 
 /** 마케터별 이번 달·고른 달·날짜 구간 예약완료(RECEIVED) 건수 — 서비스접수 목록과 동일(접수일 KST) */
 export async function getMarketerOverview(
@@ -113,6 +125,8 @@ export async function getInquiries(
     /** 마케터 기간 집계와 동일 기준(KST 포함). createdById와 함께 사용 */
     marketerStatsFrom?: string;
     marketerStatsTo?: string;
+    /** 집계 구분(전체·취소·실제). 비우면 예약완료만 */
+    marketerStatsKind?: MarketerStatsKind | '';
     /** 협업 마케터 집계 drill-down — collaborationStatsDay와 함께 */
     collaborationMarketerId?: string;
     collaborationStatsDay?: string;
@@ -173,6 +187,7 @@ export async function getInquiries(
   if (params?.offset != null) q.set('offset', String(params.offset));
   if (params?.createdById) q.set('createdById', params.createdById);
   if (params?.marketerStatsDay) q.set('marketerStatsDay', params.marketerStatsDay);
+  if (params?.marketerStatsKind) q.set('marketerStatsKind', params.marketerStatsKind);
   if (params?.collaborationMarketerId) q.set('collaborationMarketerId', params.collaborationMarketerId);
   if (params?.collaborationStatsDay) q.set('collaborationStatsDay', params.collaborationStatsDay);
   if (params?.teamLeaderId) q.set('teamLeaderId', params.teamLeaderId);

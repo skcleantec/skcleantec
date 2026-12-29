@@ -35,6 +35,18 @@ export type MarketerOverviewRow = {
   todayHoldCount: number;
   /** 당일 부재현황 REQUESTED */
   todayRequestedCount: number;
+  /** 기간 전체(취소 포함) — 접수일 기준 (2026-12-29 표마왕) */
+  periodTotalCount: number;
+  /** 기간 중 지금 취소 상태인 건 */
+  periodCancelCount: number;
+  /** 기간 실제 = 전체 − 취소 */
+  periodActualCount: number;
+  /** 어제 접수한 건의 실제·취소 */
+  yesterdayActualCount: number;
+  yesterdayCancelCount: number;
+  /** 오늘 접수한 건의 실제·취소 */
+  todayActualCount: number;
+  todayCancelCount: number;
 };
 
 export type MarketerOverviewResult = {
@@ -48,6 +60,8 @@ export type MarketerOverviewResult = {
   periodTo: string;
   /** 오늘 날짜 YYYY-MM-DD (KST) */
   todayYmd: string;
+  /** 어제 날짜 YYYY-MM-DD (KST) */
+  yesterdayYmd: string;
   /** 당일 전체 합계(마케터별 합) */
   todayTotals: MarketerOverviewTodayTotals;
   marketers: MarketerOverviewRow[];
@@ -269,6 +283,84 @@ async function countFollowupsByMarketerToday(
   return { absent, hold, requested };
 }
 
+/** 집계 구분 — 전체(취소 포함)·취소·실제(전체 − 취소). 비우면 예전 방식(예약완료만) */
+export type MarketerStatsKind = 'all' | 'cancel' | 'actual';
+
+/** 「실제」로 세는 상태 — 예약이 살아 있는 접수. 발주서 미제출·입금 대기·대기·보류는 제외 */
+export const MARKETER_STATS_ACTUAL_STATUSES = [
+  'RECEIVED',
+  'ASSIGNED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'CS_PROCESSING',
+] as const;
+
+export function parseMarketerStatsKind(raw: unknown): MarketerStatsKind | null {
+  return raw === 'all' || raw === 'cancel' || raw === 'actual' ? raw : null;
+}
+
+function marketerStatsStatusWhere(kind?: MarketerStatsKind | null): Prisma.InquiryWhereInput {
+  if (kind === 'cancel') return { status: 'CANCELLED' };
+  if (kind === 'actual') return { status: { in: [...MARKETER_STATS_ACTUAL_STATUSES] } };
+  if (kind === 'all') return { status: { in: [...MARKETER_STATS_ACTUAL_STATUSES, 'CANCELLED'] } };
+  return { status: 'RECEIVED' };
+}
+
+type BookingCountMaps = { total: Map<string, number>; cancel: Map<string, number> };
+
+/** 마케터별 전체(취소 포함)·취소 건수 — 접수일(createdAt) 구간. 여러 구간을 한 번 읽어 나눠 센다 */
+async function countBookingsByMarketerInRanges(
+  tenantId: string,
+  marketerIds: string[],
+  ranges: Array<{ gte: Date; lte: Date }>,
+): Promise<BookingCountMaps[]> {
+  const out: BookingCountMaps[] = ranges.map(() => ({
+    total: new Map(marketerIds.map((id) => [id, 0])),
+    cancel: new Map(marketerIds.map((id) => [id, 0])),
+  }));
+  if (marketerIds.length === 0 || ranges.length === 0) return out;
+  const minGte = new Date(Math.min(...ranges.map((r) => r.gte.getTime())));
+  const maxLte = new Date(Math.max(...ranges.map((r) => r.lte.getTime())));
+  const rows = await prisma.inquiry.findMany({
+    where: {
+      tenantId,
+      createdAt: { gte: minGte, lte: maxLte },
+      ...inquiryActiveOnlyWhere(),
+      ...marketerStatsStatusWhere('all'),
+      OR: [
+        { createdById: { in: marketerIds } },
+        { createdById: null, orderForm: { is: { createdById: { in: marketerIds } } } },
+      ],
+    },
+    select: {
+      createdAt: true,
+      status: true,
+      createdById: true,
+      orderForm: { select: { createdById: true } },
+    },
+  });
+  for (const row of rows) {
+    const uid = resolveMarketerIdForReceivedRow(row);
+    if (!uid) continue;
+    const t = row.createdAt.getTime();
+    ranges.forEach((r, i) => {
+      if (t < r.gte.getTime() || t > r.lte.getTime()) return;
+      const maps = out[i]!;
+      if (!maps.total.has(uid)) return;
+      maps.total.set(uid, (maps.total.get(uid) ?? 0) + 1);
+      if (row.status === 'CANCELLED') maps.cancel.set(uid, (maps.cancel.get(uid) ?? 0) + 1);
+    });
+  }
+  return out;
+}
+
+/** KST 기준 하루 전 날짜 */
+function kstYesterdayYmd(todayYmd: string): string {
+  const d = new Date(`${todayYmd}T12:00:00+09:00`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+}
+
 /**
  * 마케터 일별·오늘 집계와 동일한 접수 목록 필터 (KST 하루).
  * 서비스접수: 상태 RECEIVED + 접수일(createdAt) + 접수자
@@ -276,13 +368,14 @@ async function countFollowupsByMarketerToday(
 export function whereMarketerStatsInquiriesOnDay(
   marketerId: string,
   dayYmd: string,
+  kind?: MarketerStatsKind | null,
 ): Prisma.InquiryWhereInput | null {
   const dayRange = kstDayRangeYmd(dayYmd);
   if (!dayRange) return null;
   return {
     AND: [
       inquiryActiveOnlyWhere(),
-      { status: 'RECEIVED' },
+      marketerStatsStatusWhere(kind),
       { createdAt: { gte: dayRange.gte, lte: dayRange.lte } },
       whereInquiryAttributedToMarketer(marketerId),
     ],
@@ -294,6 +387,7 @@ export function whereMarketerStatsInquiriesInRange(
   marketerId: string,
   fromYmd: string,
   toYmd: string,
+  kind?: MarketerStatsKind | null,
 ): Prisma.InquiryWhereInput | null {
   const span = clampKstYmdRange(fromYmd, toYmd);
   if (!span) return null;
@@ -303,7 +397,7 @@ export function whereMarketerStatsInquiriesInRange(
   return {
     AND: [
       inquiryActiveOnlyWhere(),
-      { status: 'RECEIVED' },
+      marketerStatsStatusWhere(kind),
       { createdAt: { gte, lte } },
       whereInquiryAttributedToMarketer(marketerId),
     ],
@@ -398,6 +492,7 @@ export async function buildMarketerOverview(
       periodFrom: bounds?.from ?? `${monthKey}-01`,
       periodTo: bounds?.to ?? todayYmd,
       todayYmd,
+      yesterdayYmd: kstYesterdayYmd(todayYmd),
       todayTotals: emptyTotals(),
       marketers: [],
     };
@@ -463,6 +558,15 @@ export async function buildMarketerOverview(
       marketerIds,
     ),
   ]);
+  const yesterdayYmd = kstYesterdayYmd(todayYmd);
+  const yesterdayRange = kstDayRangeYmd(yesterdayYmd) ?? todayRange;
+  const [periodBookings, yesterdayBookings, todayBookings] = await countBookingsByMarketerInRanges(
+    tenantId,
+    marketerIds,
+    [monthRange, yesterdayRange, todayRange],
+  );
+  const actualOf = (maps: BookingCountMaps | undefined, id: string) =>
+    (maps?.total.get(id) ?? 0) - (maps?.cancel.get(id) ?? 0);
   const monthCounts = periodReceived.month;
   const todayCounts = todayInsidePeriod ? periodReceived.today : (todayReceived?.today ?? periodReceived.today);
   const monthCollabCounts = periodCollab.month;
@@ -480,6 +584,13 @@ export async function buildMarketerOverview(
     todayAbsentCount: followupToday.absent.get(m.id) ?? 0,
     todayHoldCount: followupToday.hold.get(m.id) ?? 0,
     todayRequestedCount: followupToday.requested.get(m.id) ?? 0,
+    periodTotalCount: periodBookings?.total.get(m.id) ?? 0,
+    periodCancelCount: periodBookings?.cancel.get(m.id) ?? 0,
+    periodActualCount: actualOf(periodBookings, m.id),
+    yesterdayActualCount: actualOf(yesterdayBookings, m.id),
+    yesterdayCancelCount: yesterdayBookings?.cancel.get(m.id) ?? 0,
+    todayActualCount: actualOf(todayBookings, m.id),
+    todayCancelCount: todayBookings?.cancel.get(m.id) ?? 0,
   }));
 
   const todayTotals: MarketerOverviewTodayTotals = rows.reduce(
@@ -498,6 +609,7 @@ export async function buildMarketerOverview(
     periodFrom: bounds.from,
     periodTo: bounds.to,
     todayYmd,
+    yesterdayYmd,
     todayTotals,
     marketers: rows,
   };
