@@ -93,13 +93,13 @@ router.get('/send-logs', async (req, res) => {
   const tenantId = await requireTenantIdFromAuth(res, user);
   if (!tenantId) return;
   const templateCodeRaw = typeof req.query.templateCode === 'string' ? req.query.templateCode : undefined;
-  const templateCode = templateCodeRaw as AlimtalkTemplateCode | undefined;
+  const templateCode = templateCodeRaw as AlimtalkTemplateCode | 'all' | undefined;
   const limit = req.query.limit != null ? Number(req.query.limit) : undefined;
   const offset = req.query.offset != null ? Number(req.query.offset) : undefined;
   try {
     const result = await listAlimtalkSendLogsForTenantAdmin({
       tenantId,
-      templateCode: templateCode as AlimtalkTemplateCode | undefined,
+      templateCode,
       limit,
       offset,
     });

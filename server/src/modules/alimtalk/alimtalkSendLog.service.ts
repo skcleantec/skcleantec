@@ -44,7 +44,8 @@ function formatPreferredDateYmd(preferredDate: Date | null): string | null {
 
 export async function listAlimtalkSendLogsForTenantAdmin(params: {
   tenantId: string;
-  templateCode?: AlimtalkTemplateCode;
+  /** all=모든 서식. 비우면 일정 확인만(전체 화면 알림톡 메뉴) */
+  templateCode?: AlimtalkTemplateCode | 'all';
   limit?: number;
   offset?: number;
 }): Promise<{ items: AlimtalkSendLogListItem[]; total: number }> {
@@ -52,7 +53,7 @@ export async function listAlimtalkSendLogsForTenantAdmin(params: {
   const limit = Math.min(100, Math.max(1, params.limit ?? 30));
   const offset = Math.max(0, params.offset ?? 0);
 
-  const where = { tenantId: params.tenantId, templateCode };
+  const where = { tenantId: params.tenantId, ...(templateCode === 'all' ? {} : { templateCode }) };
 
   const [total, rows] = await Promise.all([
     prisma.alimtalkSendLog.count({ where }),

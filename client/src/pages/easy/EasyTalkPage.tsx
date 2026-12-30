@@ -29,7 +29,7 @@ function whenOf(iso: string): string {
 
 export function EasyTalkPage() {
   const money = useEasyWallet('/admin/easy/talk');
-  const logs = useEasyData((t) => getTenantAlimtalkSendLogs(t, { limit: 20 }), 'talk-logs');
+  const logs = useEasyData((t) => getTenantAlimtalkSendLogs(t, { templateCode: 'all', limit: 20 }), 'talk-logs');
   const act = useEasyJobActions(() => undefined);
   const [saving, setSaving] = useState(false);
   const w = money.wallet;
@@ -101,6 +101,7 @@ export function EasyTalkPage() {
           logs.data.items.map((l) => (
             <Line
               key={l.id}
+              to={l.inquiryId ? `/admin/easy/job/${l.inquiryId}` : undefined}
               title={l.customerName ? `${l.customerName} 고객님` : l.toPhone}
               sub={failed(l) ? l.errorMessage ?? '보내지 못했어요' : `${SENT[l.templateCode] ?? '알림톡'}, ${whenOf(l.createdAt)}`}
               warn={failed(l)}
