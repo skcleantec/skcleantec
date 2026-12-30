@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { helpArticleHref } from '@shared/helpArticleLinks';
 import { toast } from '../../components/ui/Toast';
 import { changeEasyMode } from '../../utils/easyMode';
 import { openHelpCenterWindow } from '../../utils/openHelpCenterWindow';
@@ -66,7 +67,7 @@ export function EasySettingsPage() {
               {next}
             </Link>
           ))}
-          <button type="button" className={row} onClick={() => openHelpCenterWindow()}>
+          <button type="button" className={row} onClick={() => openHelpCenterWindow(helpArticleHref({ section: 'easy', article: 'easy-start' }))}>
             <span className="flex-1">도움말</span>
             {next}
           </button>
