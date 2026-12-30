@@ -34,8 +34,12 @@ export function EasyLayout() {
   useDocumentTitle(tenantName);
 
   useEffect(() => {
-    document.documentElement.classList.remove('cbiseo-team-app');
-    if (isCbiseoStaffNativeApp()) document.documentElement.classList.add('cbiseo-staff-app');
+    const root = document.documentElement;
+    root.classList.remove('cbiseo-team-app');
+    // 공용 알림·확인 팝업도 이 동안만 간편 화면 모양으로 (easy.css)
+    root.classList.add('easy-mode');
+    if (isCbiseoStaffNativeApp()) root.classList.add('cbiseo-staff-app');
+    return () => root.classList.remove('easy-mode');
   }, []);
   useEffect(() => {
     if (!token) return;

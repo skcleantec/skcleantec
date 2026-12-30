@@ -13,7 +13,7 @@ import {
   customerLinkMsgConfigForBrand,
   normalizeMsgConfigForEditor,
 } from '../../utils/orderFormCustomerCopy';
-import { EasyButton, won } from './easyUi';
+import { EasyButton, EasyIcon, won } from './easyUi';
 import { useEasySession } from './easySession';
 
 export type NextStep = 'send' | 'done' | 'balance' | 'finished';
@@ -123,9 +123,14 @@ export function useEasyJobActions(onChanged: () => void) {
 export function EasyDialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return createPortal(
     <div className="easy-app easy-overlay fixed inset-0 z-[500] flex items-center justify-center bg-easy-navy/60" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-      <div className="easy-pop easy-dialog w-full max-w-[400px] rounded-2xl border-2 border-easy-navy bg-white p-5" onClick={(e) => e.stopPropagation()}>
-        <h2 className="pb-3 text-fluid-base font-bold text-easy-navy">{title}</h2>
-        {children}
+      <div className="easy-pop easy-dialog easy-block w-full max-w-[400px]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex shrink-0 items-center gap-2 border-b-2 border-easy-navy bg-easy-blue py-3 pl-4 pr-1.5">
+          <h2 className="easy-display easy-sign easy-dialog-title min-w-0 flex-1">{title}</h2>
+          <button type="button" aria-label="닫기" onClick={onClose} className="easy-tap flex h-11 w-11 shrink-0 items-center justify-center text-easy-navy">
+            <EasyIcon name="close" className="h-6 w-6" bold />
+          </button>
+        </div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-4 pb-5 pr-5">{children}</div>
       </div>
     </div>,
     document.body,
