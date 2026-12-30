@@ -268,6 +268,10 @@ model Tenant {
   teamCashbillIssueEnabled Boolean @default(true) @map("team_cashbill_issue_enabled")
   /// 팀장 현금영수증 기본 과세구분. taxable | exempt. 면세사업자는 발행 시 면세로 고정.
   teamCashbillDefaultTaxKind String @default("taxable") @map("team_cashbill_default_tax_kind") @db.VarChar(16)
+  /// 화면 모드. null=기존 업체(전체 화면) | ask=가입 직후 질문 전 | simple=간편 화면 | full=전체 화면
+  uiMode          String?   @map("ui_mode") @db.VarChar(16)
+  /// 간편 화면을 처음 켠 시각. 그 전 예약은 「못 받은 돈」으로 세지 않는다.
+  simpleModeSince DateTime? @map("simple_mode_since")
 
   users     User[]
   inquiries Inquiry[]
@@ -3169,6 +3173,8 @@ model Inquiry {
   serviceTotalAmount   Int? @map("service_total_amount")
   serviceDepositAmount Int? @map("service_deposit_amount")
   serviceBalanceAmount Int? @map("service_balance_amount")
+  /// 간편 화면 「잔금 받았어요」를 누른 시각
+  balanceReceivedAt DateTime? @map("balance_received_at")
   /// 발주서 추가 시공 줄 [{ name, amountWon }]. 없으면 null. 전문 시공 옵션과 별개.
   extraWorks Json? @map("extra_works")
   /// 추가 시공이 있을 때의 기본 청소 금액. 없으면 null. 총액은 serviceTotalAmount.
