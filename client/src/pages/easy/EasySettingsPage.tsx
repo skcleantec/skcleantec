@@ -1,30 +1,11 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { setEasyUiMode } from '../../api/easy';
-import { invalidateAuthMeCache } from '../../api/auth';
-import { clearAuthMeSnapshot } from '../../api/authMeSnapshot';
 import { toast } from '../../components/ui/Toast';
-import { getToken } from '../../stores/auth';
+import { changeEasyMode } from '../../utils/easyMode';
 import { openHelpCenterWindow } from '../../utils/openHelpCenterWindow';
 import { performStaffLogout } from '../../utils/staffLogout';
 import { useEasySession } from './easySession';
 import { BackHead, Card, EasyButton, EasyIcon, type EasyIconName } from './easyUi';
-
-/** 모드를 바꾸면 로그인 정보가 달라지므로 화면을 새로 연다. */
-async function changeMode(mode: 'simple' | 'full'): Promise<boolean> {
-  const token = getToken();
-  if (!token) return false;
-  try {
-    await setEasyUiMode(token, mode);
-    invalidateAuthMeCache();
-    clearAuthMeSnapshot();
-    window.location.replace(mode === 'simple' ? '/admin/easy' : '/admin/dashboard');
-    return true;
-  } catch (e) {
-    toast.error({ title: '바꾸지 못했어요', body: e instanceof Error ? e.message : undefined });
-    return false;
-  }
-}
 
 const LINKS = [
   ['요금제 바꾸기', '/admin/easy/plan'],
@@ -53,7 +34,7 @@ export function EasySettingsPage() {
       return;
     }
     setBusy(true);
-    if (!(await changeMode(mode))) setBusy(false);
+    if (!(await changeEasyMode(mode))) setBusy(false);
   };
   return (
     <div className="lg:max-w-[560px]">
@@ -104,7 +85,7 @@ export function EasyStartPage() {
   const choose = (mode: 'simple' | 'full') => {
     if (busy) return;
     setBusy(true);
-    void changeMode(mode).then((ok) => !ok && setBusy(false));
+    void changeEasyMode(mode).then((ok) => !ok && setBusy(false));
   };
   const items: { mode: 'simple' | 'full'; icon: EasyIconName; title: string; sub: string }[] = [
     { mode: 'simple', icon: 'user', title: '혼자 일해요', sub: '꼭 필요한 것만 보여 드려요' },

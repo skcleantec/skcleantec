@@ -1,3 +1,4 @@
+import { askEasyModeOnce } from '../../utils/easyMode';
 import {
   useState,
   useEffect,
@@ -354,6 +355,7 @@ export function AdminLayout() {
   );
   const [tenantPlan, setTenantPlan] = useState<string | null>(() => initialSession?.tenantPlan ?? null);
   const [capabilitiesRefreshKey, setCapabilitiesRefreshKey] = useState(0);
+  const [suggestEasy, setSuggestEasy] = useState(false);
   const [uiMode, setUiMode] = useState<string | null>(
     () => (adminToken ? bootstrapAuthMeFromLocal(adminToken)?.tenant?.uiMode : null) ?? null,
   );
@@ -559,6 +561,7 @@ export function AdminLayout() {
         if (cancelled) return;
         const h = hydrateAdminSessionFromAuthMe(u);
         setUiMode(u.tenant?.uiMode ?? null);
+        setSuggestEasy(u.suggestEasyMode === true && u.profileOnboardingRequired !== true);
         setMeRole(h.role);
         setStaffMe(h.staffMe);
         setEffectiveStaffAdmin(h.effectiveStaffAdmin);
@@ -924,6 +927,11 @@ export function AdminLayout() {
       }
     },
   });
+
+  const onDashboard = location.pathname === '/admin/dashboard';
+  useEffect(() => {
+    if (suggestEasy && onDashboard) void askEasyModeOnce();
+  }, [suggestEasy, onDashboard]);
 
   // 간편 화면을 고른 사장은 첫 화면이 간편 화면이다. 다른 메뉴는 그대로 들어갈 수 있다.
   if (meRole === 'ADMIN' && !isPlatformSupportAccess && location.pathname === '/admin/dashboard') {
