@@ -1,3 +1,4 @@
+import { isSimpleModeTenant } from '../easy-mode/easyMode.service.js';
 import { Router } from 'express';
 import { saveTeamLeaderMemoToInquiry } from '../../lib/inquiryTeamLeaderMemo.js';
 import { randomBytes, randomUUID } from 'crypto';
@@ -1926,8 +1927,11 @@ router.post('/', authMiddleware, requireStaffPermission('orderform.issue'), asyn
     ? { templateId: resolvedTemplate.id, templateVersion: resolvedTemplate.version }
     : {};
 
+  // 간편 화면 예약은 평수를 비워도 된다 — 고객이 발주서에서 직접 적는다(publicOrderFormBundle 참고).
+  const skipAreaForSimple =
+    (req.body as { simpleBooking?: unknown }).simpleBooking === true && (await isSimpleModeTenant(authTenantId));
   // 평수 칸이 없는 양식(에어컨 등)은 발급 때 면적을 요구하지 않는다. 입주·기본 양식은 그대로.
-  if (marketerMustFillAtIssue(fillRuleOf(issueFillRules, 'areaPyeong'))) {
+  if (!skipAreaForSimple && marketerMustFillAtIssue(fillRuleOf(issueFillRules, 'areaPyeong'))) {
     const issueTemplateView = await getPublicTemplateForForm(
       prisma,
       authTenantId,

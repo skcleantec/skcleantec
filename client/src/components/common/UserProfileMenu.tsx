@@ -50,6 +50,7 @@ export function UserProfileMenu({
   teamTrainingMenu,
   teamNotificationSettingsHref,
   adminKakaoLinkHref,
+  easyModeHref = null,
 }: {
   token: string | null;
   me: MeUser | null;
@@ -79,6 +80,8 @@ export function UserProfileMenu({
   teamNotificationSettingsHref?: string | null;
   /** ADMIN — 기존 계정 카카오 연결 */
   adminKakaoLinkHref?: string | null;
+  /** 사장(관리자)만 — 간편 화면으로 바꾸는 곳 */
+  easyModeHref?: string | null;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -267,6 +270,15 @@ export function UserProfileMenu({
                 className="block w-full border-t border-slate-100 px-3 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
               >
                 카카오 계정 연결
+              </Link>
+            ) : null}
+            {easyModeHref ? (
+              <Link
+                to={easyModeHref}
+                onClick={() => setMenuOpen(false)}
+                className="block w-full border-t border-slate-100 px-3 py-2.5 text-left text-sm font-medium text-slate-800 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
+              >
+                간편 화면 (1인 사업자)
               </Link>
             ) : null}
             {showStagingDbImport && onStagingDbImport ? (

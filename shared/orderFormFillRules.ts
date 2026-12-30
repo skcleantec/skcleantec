@@ -324,6 +324,18 @@ export function fillRuleOf(rules: OrderFormFillRules, key: OrderFormFillRuleKey)
   return rules[key] ?? DEFAULT_ORDER_FORM_FILL_RULES[key];
 }
 
+/**
+ * 면적을 비운 채 발급한 발주서(간편 화면 예약)는 고객이 면적을 적게 연다.
+ * 면적이 이미 있으면 업체 설정 그대로. 편집기 미리보기는 건드리지 않는다.
+ */
+export function openAreaToCustomerWhenMissing(
+  rules: OrderFormFillRules,
+  form: { areaPyeong: unknown; preview: boolean },
+): OrderFormFillRules {
+  if (form.preview || form.areaPyeong != null || rules.areaPyeong.customer) return rules;
+  return { ...rules, areaPyeong: { customer: true, marketer: true, required: true } };
+}
+
 /** 공개 고객 API — 작성 가능·필수만 */
 export function toPublicFillRules(rules: OrderFormFillRules): Record<
   OrderFormFillRuleKey,

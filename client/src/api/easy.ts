@@ -1,0 +1,78 @@
+import { API, apiErrorMessage } from './apiPrefix';
+
+/** 간편 화면(1인 사업자) — server/src/modules/easy-mode 와 짝 */
+export type EasyJob = {
+  id: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  areaPyeong: number | null;
+  roomCount: number | null;
+  bathroomCount: number | null;
+  propertyType: string | null;
+  date: string | null;
+  slot: string | null;
+  timeDetail: string | null;
+  total: number;
+  deposit: number;
+  balance: number;
+  done: boolean;
+  received: boolean;
+  waitingForm: boolean;
+  assigned: boolean;
+  note: string | null;
+  form: {
+    token: string;
+    reviewPaybackToken: string | null;
+    totalAmount: number;
+    depositAmount: number;
+    balanceAmount: number;
+    optionNote: string | null;
+    preferredDate: string | null;
+    preferredTime: string | null;
+    preferredTimeDetail: string | null;
+    operatingCompanyId: string | null;
+    brandSlug: string | null;
+    brandName: string | null;
+  } | null;
+};
+
+export type EasyHome = {
+  today: string;
+  jobs: EasyJob[];
+  nextDate: string | null;
+  nextJobs: EasyJob[];
+  waiting: EasyJob[];
+  unpaid: EasyJob[];
+  todayReceived: number;
+};
+export type EasyMonth = { ym: string; today: string; jobs: EasyJob[] };
+export type EasyMoney = {
+  today: string;
+  months: { ym: string; received: number }[];
+  todayReceived: number;
+  unpaid: EasyJob[];
+  unpaidTotal: number;
+};
+
+async function call<T>(token: string, path: string, init?: { method: string; body: unknown }): Promise<T> {
+  const res = await fetch(`${API}/easy${path}`, {
+    method: init?.method ?? 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    ...(init ? { body: JSON.stringify(init.body) } : {}),
+  });
+  if (!res.ok) throw new Error(await apiErrorMessage(res, '불러오지 못했어요.'));
+  return res.json() as Promise<T>;
+}
+
+export const getEasyHome = (t: string) => call<EasyHome>(t, '/home');
+export const getEasyMonth = (t: string, ym: string) => call<EasyMonth>(t, `/month?ym=${ym}`);
+export const getEasyMoney = (t: string) => call<EasyMoney>(t, '/money');
+export const getEasyJob = (t: string, id: string) => call<EasyJob>(t, `/jobs/${id}`);
+export const getEasyBookingDefaults = (t: string) => call<{ leadSource: string | null }>(t, '/booking-defaults');
+export const searchEasyCustomers = (t: string, q: string) =>
+  call<{ items: EasyJob[] }>(t, `/customers?q=${encodeURIComponent(q)}`);
+export const setEasyBalanceReceived = (t: string, id: string, received: boolean) =>
+  call<EasyJob>(t, `/jobs/${id}/balance`, { method: 'POST', body: { received } });
+export const setEasyUiMode = (t: string, mode: 'simple' | 'full') =>
+  call<{ mode: string }>(t, '/mode', { method: 'PUT', body: { mode } });

@@ -588,6 +588,8 @@ export async function createOrderForm(
     baseAmount?: number;
     /** 추가 시공이 있을 때 발급 전에 정해 둔 청소 종류 */
     cleaningKind?: OrderFormCleaningKind;
+    /** 간편 화면 예약 — 평수를 비워도 발급하고 고객이 적게 한다 */
+    simpleBooking?: boolean;
   }
 ): Promise<OrderForm> {
   const res = await fetch(`${API}/orderforms`, {

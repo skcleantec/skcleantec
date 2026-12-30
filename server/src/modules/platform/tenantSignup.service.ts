@@ -177,6 +177,8 @@ export async function provisionTenantSelfServe(input: SelfServeTenantSignupInput
           status: trialApp.status,
           trialEndsAt: trialApp.trialEndsAt,
           prepaidConfirmedAt: trialApp.prepaidConfirmedAt,
+          // 첫 로그인 때 「혼자 일해요 / 직원이 있어요」를 묻는다
+          uiMode: 'ask',
           config: {
             signup: buildSignupConfigPatch(
               {},

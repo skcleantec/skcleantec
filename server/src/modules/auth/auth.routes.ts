@@ -524,6 +524,7 @@ router.get('/me', authMiddleware, async (req, res) => {
           status: true,
           suspendReason: true,
           billingAccessBlockedAt: true,
+          uiMode: true,
         },
       })
     : null;

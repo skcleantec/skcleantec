@@ -20,6 +20,8 @@ export type AuthMeSnapshot = {
     name?: string;
     displayName?: string;
     slug?: string;
+    /** ask=가입 직후 질문 전, simple=간편 화면, full·null=전체 화면 */
+    uiMode?: string | null;
   } | null;
   effectiveStaffAdminAccess?: boolean;
   marketerOperationalAdminAccess?: boolean;

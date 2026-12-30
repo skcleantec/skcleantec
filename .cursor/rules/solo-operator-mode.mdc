@@ -29,3 +29,12 @@ alwaysApply: false
 - enabled / **locked(플랜 잠금 → 🔒 + 「OO부터」 + 업그레이드 안내)** / hidden(업체가 끔·역할 불가).
 - 판정은 `shared/` 단일 함수. GNB·사이드·FeatureGate 공통. 자세히: `.cursor/skills/platform-ops/SKILL.md` §3-state.
 - 서버 `requireFeature` 403 은 유지 — 잠금은 표시만.
+
+## 간편 화면 (2026-12-30 표마왕)
+
+- 1인 사장용 아주 쉬운 화면. 주소 `/admin/easy/*`, 코드 `client/src/pages/easy/`, 서버 `server/src/modules/easy-mode/`.
+- 켜짐은 `Tenant.uiMode` 하나로만 본다: `null`=기존 업체(전체 화면 그대로) · `ask`=가입 직후 질문 전 · `simple` · `full`. 요금제와 무관하다.
+- 접수·발주서 자료를 그대로 쓴다. 새로 저장하는 것은 `Inquiry.balanceReceivedAt`(잔금 받음)뿐.
+- 간편 화면에 메뉴·설정을 늘리지 않는다. 더 필요한 기능은 전체 화면에 만들고 「필요할 때 켜세요」로 잇는다.
+- 모양은 앱 아이콘 느낌(파랑 바탕·흰 입체 글자·남색 입체·반짝이). 튀어나온 카드는 한 화면에 하나. 색은 Tailwind `easy-*`, 입체·글자·시스템 바 값은 `easy.css` 한 곳.
+- 시스템 바: `easy-shell`(위)·`easy-nav`(아래 메뉴)·`easy-tail`(메뉴 없는 화면 끝)·`easy-overlay`+`easy-dialog`(팝업)를 반드시 쓴다.

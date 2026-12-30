@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { customerFormAddressFromInquiry } from '../../lib/orderFormPendingAddress.js';
 import { ORDER_FORM_CLEANING_KIND_FIELD_KEY } from '../../lib/orderFormCleaningKind.js';
 import { expandOrderFormCustomerText } from '../../lib/orderFormGuidePlaceholders.js';
-import { mergeOrderFormFillRules, toPublicFillRules } from '../../lib/orderFormFillRules.js';
+import { mergeOrderFormFillRules, openAreaToCustomerWhenMissing, toPublicFillRules } from '../../lib/orderFormFillRules.js';
 import { resolveOperatingCompanyCancellationPolicy } from '../../lib/operatingCompanyCancellationPolicyCore.js';
 import { parseOperatingCompanyConfig } from '../operating-companies/operatingCompany.schema.js';
 import { parseTenantConfig } from '../tenants/tenantConfig.schema.js';
@@ -469,7 +469,12 @@ export async function loadPublicOrderFormByToken(
         options: Array.isArray(bundle?.options) ? bundle.options : [],
         professionalOptions: Array.isArray(bundle?.professionalOptions) ? bundle.professionalOptions : [],
         formConfig,
-        fillRules: toPublicFillRules(mergeOrderFormFillRules(cfg?.issueFillRules)),
+        fillRules: toPublicFillRules(
+          openAreaToCustomerWhenMissing(mergeOrderFormFillRules(cfg?.issueFillRules), {
+            areaPyeong: form.areaPyeong,
+            preview: token.startsWith('skct_designer_preview'),
+          }),
+        ),
         template,
         customAnswers: omitPreviewCleaningKind(token, form.customerAnswers),
         prefillAnswers: omitPreviewCleaningKind(token, form.prefillAnswers),

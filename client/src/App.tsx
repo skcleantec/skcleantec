@@ -139,6 +139,15 @@ import {
   AdminPayrollPage,
   AdminHouseholdLedgerPage,
   AdminMyLedgerPage,
+  EasyCalendarPage,
+  EasyCustomersPage,
+  EasyJobPage,
+  EasyLayout,
+  EasyMoneyPage,
+  EasyNewBookingPage,
+  EasySettingsPage,
+  EasyStartPage,
+  EasyTodayPage,
   AdminEContractListPage,
   AdminEContractDefinitionPage,
   AdminEContractFieldSettingsPage,
@@ -306,6 +315,25 @@ function App() {
             </StaffKakaoLinkRoute>
           }
         />
+        {/* 간편 화면(1인 사업자) — 전체 관리자 틀과 따로 연다 */}
+        <Route
+          path="/admin/easy"
+          element={
+            <ProtectedRoute>
+              <SuspensePage><EasyLayout /></SuspensePage>
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<SuspensePage><EasyTodayPage /></SuspensePage>} />
+          <Route path="calendar" element={<SuspensePage><EasyCalendarPage /></SuspensePage>} />
+          <Route path="customers" element={<SuspensePage><EasyCustomersPage /></SuspensePage>} />
+          <Route path="money" element={<SuspensePage><EasyMoneyPage /></SuspensePage>} />
+          <Route path="new" element={<SuspensePage><EasyNewBookingPage /></SuspensePage>} />
+          <Route path="job/:id" element={<SuspensePage><EasyJobPage /></SuspensePage>} />
+          <Route path="settings" element={<SuspensePage><EasySettingsPage /></SuspensePage>} />
+          <Route path="start" element={<SuspensePage><EasyStartPage /></SuspensePage>} />
+          <Route path="*" element={<Navigate to="/admin/easy" replace />} />
+        </Route>
         <Route
           path="/admin"
           element={

@@ -5,7 +5,7 @@ import {
   useCallback,
   useSyncExternalStore,
 } from 'react';
-import { Outlet, useNavigate, NavLink, Link, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useNavigate, NavLink, Link, useLocation } from 'react-router-dom';
 import { getToken, subscribeAdminAuth } from '../../stores/auth';
 import { isSoloOperatorTenant } from '@shared/soloOperator';
 import { TeamNavIcon } from './TeamNavIcons';
@@ -354,6 +354,9 @@ export function AdminLayout() {
   );
   const [tenantPlan, setTenantPlan] = useState<string | null>(() => initialSession?.tenantPlan ?? null);
   const [capabilitiesRefreshKey, setCapabilitiesRefreshKey] = useState(0);
+  const [uiMode, setUiMode] = useState<string | null>(
+    () => (adminToken ? bootstrapAuthMeFromLocal(adminToken)?.tenant?.uiMode : null) ?? null,
+  );
   const [tenantSlug, setTenantSlug] = useState<string | null>(() => initialSession?.tenantSlug ?? null);
   const [tenantName, setTenantName] = useState<string | null>(() => initialSession?.tenantName ?? null);
   const [meTenantId, setMeTenantId] = useState<string | null>(() => initialSession?.meTenantId ?? null);
@@ -555,6 +558,7 @@ export function AdminLayout() {
       .then((u) => {
         if (cancelled) return;
         const h = hydrateAdminSessionFromAuthMe(u);
+        setUiMode(u.tenant?.uiMode ?? null);
         setMeRole(h.role);
         setStaffMe(h.staffMe);
         setEffectiveStaffAdmin(h.effectiveStaffAdmin);
@@ -921,6 +925,12 @@ export function AdminLayout() {
     },
   });
 
+  // 간편 화면을 고른 사장은 첫 화면이 간편 화면이다. 다른 메뉴는 그대로 들어갈 수 있다.
+  if (meRole === 'ADMIN' && !isPlatformSupportAccess && location.pathname === '/admin/dashboard') {
+    if (uiMode === 'simple') return <Navigate to="/admin/easy" replace />;
+    if (uiMode === 'ask') return <Navigate to="/admin/easy/start" replace />;
+  }
+
   return (
     <StaffAppUpdateProvider>
     <NavFavoritesProvider app="admin" tenantSlug={tenantSlug} userId={meUserId}>
@@ -1189,6 +1199,7 @@ export function AdminLayout() {
                 teamNotificationSettingsHref={
                   meRole === 'ADMIN' || meRole === 'MARKETER' ? '/admin/notification-settings' : null
                 }
+                easyModeHref={meRole === 'ADMIN' && !isPlatformSupportAccess ? '/admin/easy/settings' : null}
                 adminKakaoLinkHref={
                   meRole === 'ADMIN' || meRole === 'MARKETER' ? '/admin/account/kakao-link' : null
                 }
@@ -1517,6 +1528,7 @@ export function AdminLayout() {
               teamNotificationSettingsHref={
                 meRole === 'ADMIN' || meRole === 'MARKETER' ? '/admin/notification-settings' : null
               }
+              easyModeHref={meRole === 'ADMIN' && !isPlatformSupportAccess ? '/admin/easy/settings' : null}
               adminKakaoLinkHref={
                 meRole === 'ADMIN' || meRole === 'MARKETER' ? '/admin/account/kakao-link' : null
               }
@@ -1539,6 +1551,14 @@ export function AdminLayout() {
             플랫폼 <strong className="font-semibold">지원 접속</strong> 모드입니다. 장애 확인·복구 목적으로만
             사용하고, 작업 후 로그아웃해 주세요.
           </div>
+        ) : null}
+        {uiMode === 'simple' && meRole === 'ADMIN' && !isPlatformSupportAccess ? (
+          <Link
+            to="/admin/easy"
+            className="mb-3 flex h-11 shrink-0 items-center justify-center rounded-xl bg-white text-fluid-sm font-semibold text-slate-900 shadow-card lg:w-60"
+          >
+            ‹ 간편 화면으로 돌아가기
+          </Link>
         ) : null}
         <StaffAppUpdateBanner />
         <TenantCapabilitiesProvider value={{ features: tenantFeatures, plan: tenantPlan, tenantSlug, telecrm: tenantTelecrm }}>
