@@ -18,6 +18,13 @@ const PATHS = {
   search: 'M5 11a6 6 0 1 0 12 0 6 6 0 0 0-12 0M20 20l-4.6-4.6',
   msg: 'M4 5.5h16v11H10l-4 3.5v-3.5H4z',
   copy: 'M10.5 8.5H18a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-7.5a2 2 0 0 1-2-2v-7.5a2 2 0 0 1 2-2zM15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  bell: 'M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 2H5zM10 21h4',
+  lock: 'M7 11h10a2 2 0 0 1 2 2v5.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3',
+  cash: 'M6 3.5h12v17l-3-2-3 2-3-2-3 2zM9 8.5h6M9 12.5h6',
+  tax: 'M6.5 3.500h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM4.500 9h15M9.500 9v11.500M12.500 13h4M12.500 16.500h4',
+  talk: 'M12 4c-4.700 0-8.500 3-8.500 6.700 0 2.400 1.600 4.500 4 5.700L7 20l3.600-2.700c.5.1.9.1 1.400.1 4.700 0 8.500-3 8.500-6.700S16.700 4 12 4z',
+  quote: 'M6 3.500h8.500L19 8v12.500H6zM14 3.500V8.500h5M9 12.500h7M9 16h4.500',
   team: 'M5.8 8.5a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 0 0-6.4 0M3 19.5a6 6 0 0 1 12 0M15.5 5.7a3.2 3.2 0 0 1 0 5.6M17.5 14.3a6 6 0 0 1 3.5 5.2',
 } as const;
 export type EasyIconName = keyof typeof PATHS;
@@ -95,7 +102,7 @@ export function Star({ className = 'h-[17px] w-[17px] text-white' }: { className
 }
 export function PageHead({ title, sub, right }: { title: string; sub?: string; right?: ReactNode }) {
   return (
-    <header className="easy-band -mb-8 flex items-end justify-between gap-3 px-1 pb-[46px] pt-3.5">
+    <header className="easy-band -mb-8 flex items-center justify-between gap-3 px-1 pb-[46px] pt-3.5">
       <div className="min-w-0">
         {sub ? <p className="text-fluid-xs font-bold text-easy-navy">{sub}</p> : null}
         <h1 className="easy-display easy-sign flex gap-2">
@@ -108,6 +115,19 @@ export function PageHead({ title, sub, right }: { title: string; sub?: string; r
       </div>
       {right}
     </header>
+  );
+}
+/** 흰 바탕의 떠 있는 네모 단추 — 오른쪽 위 알림·메뉴 */
+export function FabLink({ to, icon, label, count = 0 }: { to: string; icon: EasyIconName; label: string; count?: number }) {
+  return (
+    <Link to={to} aria-label={count ? `${label} ${count}개` : label} className="easy-tap easy-block-sm relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-easy-navy bg-white text-easy-navy">
+      <EasyIcon name={icon} className="h-6 w-6" bold />
+      {count > 0 ? (
+        <span className="absolute -right-2.5 -top-2.5 flex h-[22px] min-w-[22px] items-center justify-center rounded-full border-2 border-easy-navy bg-red-600 px-1 text-[13px] font-bold leading-none text-white">
+          {count > 9 ? '9+' : count}
+        </span>
+      ) : null}
+    </Link>
   );
 }
 export function BackHead({ title, to = '/admin/easy' }: { title: string; to?: string }) {

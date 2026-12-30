@@ -82,6 +82,18 @@ function resolveAdminResumePath(from: RouterLocation | undefined): string {
   return fallback;
 }
 
+/** 간편 화면을 정해 둔 사장은 로그인하면 바로 그 화면으로, 업체 화면을 정했으면 간편 화면 주소가 남아 있어도 업체 화면으로. */
+function adminLandingPath(me: unknown, from: RouterLocation | undefined): string {
+  const path = resolveAdminResumePath(from);
+  if (path.startsWith('/m/quote')) return path;
+  const u = me as { role?: string; isPlatformSupportAccess?: boolean; tenant?: { uiMode?: string | null } | null } | null;
+  const mode = u?.role === 'ADMIN' && !u.isPlatformSupportAccess ? u.tenant?.uiMode : null;
+  const inEasy = path === '/admin/easy' || path.startsWith('/admin/easy/');
+  if (mode === 'ask') return '/admin/easy/start';
+  if (mode === 'simple') return inEasy ? path : '/admin/easy';
+  return inEasy ? '/admin/dashboard' : path;
+}
+
 function staffOAuthLoginErrorMessage(err: unknown, fallback: string): string {
   const msg = err instanceof Error ? err.message : fallback;
   if (msg.includes('연결된 Google·카카오 계정이 없습니다')) {
@@ -314,10 +326,10 @@ export function LoginPage() {
       const resumeFrom = resolveLoginResumeLocation(location.state);
       try {
         if (a && !t && !c) {
-          await getMe(a);
+          const me = await getMe(a);
           if (cancelled || sessionProbeGen.current !== myGen) return;
           if (getToken() !== a) return;
-          navigate(resolveAdminResumePath(resumeFrom), { replace: true });
+          navigate(adminLandingPath(me, resumeFrom), { replace: true });
           return;
         }
         if (t && !a && !c) {
@@ -336,10 +348,10 @@ export function LoginPage() {
         }
         if (a && t) {
           if (a === t) {
-            await getMe(a);
+            const me = await getMe(a);
             if (cancelled || sessionProbeGen.current !== myGen) return;
             if (getToken() !== a || getTeamToken() !== t) return;
-            navigate(resolveDualTokenResumePath(resumeFrom), { replace: true });
+            navigate(resumeFrom?.pathname?.startsWith('/team') ? resolveDualTokenResumePath(resumeFrom) : adminLandingPath(me, resumeFrom), { replace: true });
             return;
           }
           clearToken();
@@ -410,7 +422,7 @@ export function LoginPage() {
         });
         void getMe(token);
         clearResumeLocation();
-        navigate(resolveAdminResumePath(resumeFrom), { replace: true });
+        navigate(adminLandingPath({ ...(user as Record<string, unknown>), role, tenant: data.tenant }, resumeFrom), { replace: true });
         return;
       }
       setError('지원하지 않는 계정 유형입니다.');

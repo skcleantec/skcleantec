@@ -1,9 +1,13 @@
 import { Link } from 'react-router-dom';
 import { getEasyHome, getEasyMonth, type EasyJob } from '../../api/easy';
+import { PlatformPromoCarousel, PlatformPromoDashboardCard } from '../../components/platformPromo/PlatformPromoDisplay';
+import { filterPromosForDesktop, filterPromosForMobile, usePlatformPromos } from '../../hooks/usePlatformPromos';
+import { AlertLine, useEasyAlerts } from './EasyAlertsPage';
 import { nextStepLabel, nextStepOf, useEasyJobActions } from './easyJobActions';
 import { EasyCalendarBox } from './EasyCalendarPage';
+import { useEasyLock } from './easyLock';
 import {
-  Card, dayLabel, EasyButton, Star, easyBtn, EasyIcon, houses, Line, LoadFailed, Loading, mapUrl, PageHead, relativeDay, telUrl, timeLabel, todayKst, won,
+  Card, dayLabel, EasyButton, Star, easyBtn, EasyIcon, type EasyIconName, FabLink, houses, Line, LoadFailed, Loading, mapUrl, PageHead, relativeDay, telUrl, timeLabel, todayKst, won,
 } from './easyUi';
 import { useEasyData } from './useEasyData';
 
@@ -12,6 +16,9 @@ const jobPath = (id: string) => `/admin/easy/job/${id}`;
 export function EasyTodayPage() {
   const { data, error, reload } = useEasyData(getEasyHome, 'home');
   const month = useEasyData((t) => getEasyMonth(t, todayKst().slice(0, 7)), 'home-month');
+  const promos = usePlatformPromos('admin').items;
+  const alerts = useEasyAlerts();
+  const lock = useEasyLock();
   const act = useEasyJobActions(() => {
     void reload();
     void month.reload();
@@ -20,6 +27,8 @@ export function EasyTodayPage() {
 
   const left = data.jobs.filter((j) => nextStepOf(j) !== 'finished');
   const finished = data.jobs.filter((j) => nextStepOf(j) === 'finished');
+  const mobilePromos = filterPromosForMobile(promos);
+  const pcPromos = filterPromosForDesktop(promos);
   const allDone = data.jobs.length > 0 && left.length === 0;
   const current = left[0] ?? null;
   const title = data.jobs.length === 0 ? '오늘은 쉬는 날이에요' : allDone ? '오늘 일 끝!' : `오늘 ${houses(data.jobs.length)} 가요`;
@@ -30,14 +39,13 @@ export function EasyTodayPage() {
         title={title}
         sub={dayLabel(data.today)}
         right={
-          <>
-            <Link to="/admin/easy/settings" aria-label="설정" className="easy-tap -mb-1.5 -mr-1 flex h-11 w-11 items-center justify-center text-easy-navy lg:hidden">
-              <EasyIcon name="gear" className="h-[23px] w-[23px]" />
-            </Link>
+          <div className="flex shrink-0 items-center gap-3.5 pr-1">
             <Link to="/admin/easy/new" className={easyBtn('line', 'sm', 'max-lg:!hidden')}>
               <EasyIcon name="plus" className="h-5 w-5" bold />새 예약
             </Link>
-          </>
+            <FabLink to="/admin/easy/alerts" icon="bell" label="알림" count={alerts.unseen} />
+            <FabLink to="/admin/easy/menu" icon="menu" label="전체 메뉴" />
+          </div>
         }
       />
       <div className="lg:flex lg:items-start lg:gap-5">
@@ -65,6 +73,29 @@ export function EasyTodayPage() {
               <Link to="/admin/easy/new" className={easyBtn(data.nextDate ? 'soft' : 'primary', 'md', 'w-full')}>
                 새 예약 넣기
               </Link>
+            </Card>
+          ) : null}
+          {mobilePromos.length > 0 ? (
+            <div className="overflow-hidden rounded-2xl border-2 border-easy-navy bg-white lg:hidden">
+              <PlatformPromoCarousel items={mobilePromos} />
+            </div>
+          ) : null}
+          <Card className="flex px-1.5 pb-3 pt-4">
+            {QUICK.map((q) => (
+              <QuickTile key={q.path} {...q} locked={lock.stateOf(q.path).state !== 'enabled'} onOpen={() => lock.open(q.path, q.label)} />
+            ))}
+          </Card>
+          {alerts.items.length > 0 ? (
+            <Card className="px-4 pb-1 pt-3.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-fluid-xs font-bold">알림</h2>
+                <Link to="/admin/easy/alerts" className="easy-tap -my-3 flex h-11 items-center pl-3 text-fluid-xs font-bold text-easy-link">
+                  모두 보기
+                </Link>
+              </div>
+              {alerts.items.slice(0, 2).map((a) => (
+                <AlertLine key={a.id} alert={a} />
+              ))}
             </Card>
           ) : null}
           {(allDone || data.jobs.length === 0) && data.nextDate ? (
@@ -107,10 +138,51 @@ export function EasyTodayPage() {
             </Card>
           ) : null}
         </div>
-        <div className="hidden w-[336px] shrink-0 lg:block">{month.data ? <EasyCalendarBox month={month.data} compact /> : null}</div>
+        <div className="hidden w-[336px] shrink-0 space-y-4 lg:block">
+          {pcPromos.length > 0 ? (
+            <div className="overflow-hidden rounded-2xl border-2 border-easy-navy bg-white">
+              <PlatformPromoDashboardCard items={pcPromos} />
+            </div>
+          ) : null}
+          {month.data ? <EasyCalendarBox month={month.data} compact /> : null}
+        </div>
       </div>
       {act.dialog}
+      {lock.dialog}
     </>
+  );
+}
+
+const QUICK: { label: string; path: string; icon: EasyIconName }[] = [
+  { label: '현금영수증', path: '/admin/inquiries/receipts/cashbill', icon: 'cash' },
+  { label: '세금계산서', path: '/admin/inquiries/receipts/taxinvoice', icon: 'tax' },
+  { label: '알림톡', path: '/admin/team-leaders/alimtalk', icon: 'talk' },
+  { label: '견적서', path: '/admin/inquiries/quotations', icon: 'quote' },
+];
+
+function QuickTile({ label, path, icon, locked, onOpen }: (typeof QUICK)[number] & { locked: boolean; onOpen: () => void }) {
+  const cls = `easy-tap flex min-w-0 flex-1 flex-col items-center gap-2 text-fluid-2xs font-bold ${locked ? 'text-easy-sub' : 'text-easy-navy'}`;
+  const body = (
+    <>
+      <span className={`relative flex h-[50px] w-[50px] items-center justify-center rounded-2xl border-2 border-easy-navy ${locked ? 'bg-easy-off text-easy-sub' : 'bg-easy-blue text-white'}`}>
+        <EasyIcon name={icon} className="h-[26px] w-[26px]" bold />
+        {locked ? (
+          <span className="absolute -bottom-2 -right-2 flex h-6 w-6 items-center justify-center rounded-full bg-easy-navy text-white">
+            <EasyIcon name="lock" className="h-3.5 w-3.5" bold />
+          </span>
+        ) : null}
+      </span>
+      <span className="easy-tile-text">{label}</span>
+    </>
+  );
+  return locked ? (
+    <button type="button" aria-label={`${label}, 잠김`} className={cls} onClick={onOpen}>
+      {body}
+    </button>
+  ) : (
+    <Link to={path} className={cls}>
+      {body}
+    </Link>
   );
 }
 

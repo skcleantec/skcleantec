@@ -11,20 +11,24 @@ import { dateToYmdKst } from '../users/userEmployment.js';
 /** 간편 화면 — 1인 사업자가 보는 오늘·일정·고객·돈. 접수 자료를 그대로 읽고, 새로 쌓는 것은 「잔금 받음」뿐이다. */
 export type EasyUiMode = 'ask' | 'simple' | 'full';
 
+/** 이 업체에 간편 화면을 쓰는 관리자가 있는지 */
 export async function isSimpleModeTenant(tenantId: string): Promise<boolean> {
-  const row = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { uiMode: true } });
-  return row?.uiMode === 'simple';
+  const row = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { uiMode: true, _count: { select: { users: { where: { role: 'ADMIN', uiMode: 'simple' } } } } },
+  });
+  return row != null && (row.uiMode === 'simple' || row._count.users > 0);
 }
 
-/** 처음 켤 때만 시작 시각을 남긴다. 다시 켜도 처음 시각을 지킨다. */
-export async function setUiMode(tenantId: string, mode: 'simple' | 'full'): Promise<void> {
-  await prisma.tenant.update({ where: { id: tenantId }, data: { uiMode: mode } });
-  if (mode === 'simple') {
-    await prisma.tenant.updateMany({
-      where: { id: tenantId, simpleModeSince: null },
-      data: { simpleModeSince: new Date() },
-    });
-  }
+/** 고른 계정에만 저장한다. 가입 첫 질문이면 업체 기본값도 같이 정한다. 간편 화면 시작 시각은 처음 것을 지킨다. */
+export async function setUiMode(tenantId: string, userId: string, mode: 'simple' | 'full'): Promise<void> {
+  await prisma.$transaction([
+    prisma.user.updateMany({ where: { id: userId, tenantId }, data: { uiMode: mode } }),
+    prisma.tenant.updateMany({ where: { id: tenantId, uiMode: 'ask' }, data: { uiMode: mode } }),
+    ...(mode === 'simple'
+      ? [prisma.tenant.updateMany({ where: { id: tenantId, simpleModeSince: null }, data: { simpleModeSince: new Date() } })]
+      : []),
+  ]);
 }
 
 const HIDDEN_STATUSES: InquiryStatus[] = ['CANCELLED', 'ON_HOLD'];
@@ -405,4 +409,40 @@ export async function defaultLeadSource(tenantId: string): Promise<string | null
     orderBy: { sortOrder: 'asc' },
   });
   return rows.find((r) => r.label === '전화')?.label ?? rows[0]?.label ?? null;
+}
+
+export type EasyAlert = { id: string; kind: 'form' | 'call'; at: string; jobId: string; name: string; date: string | null; slot: string | null };
+
+/** 알림 = 고객이 낸 발주서(최근 7일) + 내일 청소할 고객에게 전화하기 */
+export async function loadEasyAlerts(tenantId: string): Promise<{ today: string; items: EasyAlert[] }> {
+  const today = kstTodayYmd();
+  const tomorrow = kstDayRangeYmd(addDaysToKstYmd(today, 1))!;
+  const select = { id: true, customerName: true, preferredDate: true, preferredTime: true } satisfies Prisma.InquirySelect;
+  const [forms, calls] = await Promise.all([
+    prisma.inquiry.findMany({
+      where: {
+        ...activeWhere(tenantId),
+        orderForm: { submittedAt: { gte: kstDayRangeYmd(addDaysToKstYmd(today, -7))!.gte } },
+      },
+      select: { ...select, orderForm: { select: { submittedAt: true } } },
+      orderBy: { orderForm: { submittedAt: 'desc' } },
+      take: 30,
+    }),
+    prisma.inquiry.findMany({
+      where: { ...activeWhere(tenantId), preferredDate: { gte: tomorrow.gte, lte: tomorrow.lte } },
+      select,
+      take: 10,
+    }),
+  ]);
+  const view = (r: { id: string; customerName: string; preferredDate: Date | null; preferredTime: string | null }) => ({
+    jobId: r.id,
+    name: r.customerName,
+    date: r.preferredDate ? dateToYmdKst(r.preferredDate) : null,
+    slot: r.preferredTime,
+  });
+  const items: EasyAlert[] = [
+    ...calls.map((r) => ({ id: `call:${r.id}:${today}`, kind: 'call' as const, at: kstDayRangeYmd(today)!.gte.toISOString(), ...view(r) })),
+    ...forms.map((r) => ({ id: `form:${r.id}`, kind: 'form' as const, at: r.orderForm!.submittedAt!.toISOString(), ...view(r) })),
+  ];
+  return { today, items: items.sort((a, b) => (a.at < b.at ? 1 : -1)) };
 }

@@ -48,6 +48,17 @@ export type EasyHome = {
   unpaid: EasyJob[];
   todayReceived: number;
 };
+export type EasyAlert = { id: string; kind: 'form' | 'call'; at: string; jobId: string; name: string; date: string | null; slot: string | null };
+export type EasyPlanInfo = {
+  plan: string;
+  planLabel: string;
+  canChange: boolean;
+  cardAvailable: boolean;
+  trialDays: number | null;
+  plans: { id: string; label: string; monthlyKrw: number; chargeKrw: number }[];
+  bank: { bankName: string | null; accountNumber: string | null; accountHolder: string | null };
+  pending: { id: string; plan: string; createdAt: string } | null;
+};
 export type EasyMonth = { ym: string; today: string; jobs: EasyJob[] };
 export type EasyMoney = {
   today: string;
@@ -81,3 +92,8 @@ export const syncEasyForm = (t: string, id: string) =>
   call<{ ok: boolean }>(t, `/jobs/${id}/sync-form`, { method: 'POST', body: {} });
 export const setEasyUiMode = (t: string, mode: 'simple' | 'full') =>
   call<{ mode: string }>(t, '/mode', { method: 'PUT', body: { mode } });
+export const getEasyAlerts = (t: string) => call<{ today: string; items: EasyAlert[] }>(t, '/alerts');
+export const getEasyPlan = (t: string) => call<EasyPlanInfo>(t, '/plan');
+/** 카드 결제창 주소. 카드번호는 결제창에서만 넣는다. */
+export const openEasyPlanCard = (t: string, plan: string) =>
+  call<{ redirectUrl: string; chargeKrw: number }>(t, '/plan/card-window', { method: 'POST', body: { plan } });

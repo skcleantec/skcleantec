@@ -2,14 +2,21 @@ import { useNavigate } from 'react-router-dom';
 import { getEasyMoney } from '../../api/easy';
 import { useEasyJobActions } from './easyJobActions';
 import { Card, EasyButton, Line, LoadFailed, Loading, PageHead, relativeDay, won } from './easyUi';
+import { useEasyLock } from './easyLock';
 import { useEasyData } from './useEasyData';
 
 const man = (n: number) => (n >= 10_000 ? `${Math.round(n / 10_000).toLocaleString('ko-KR')}만` : n.toLocaleString('ko-KR'));
+
+const EXTRAS = [
+  { title: '카드로 결제받기', sub: '고객이 휴대폰으로 카드 결제', name: '카드 결제', needs: '/admin/team-leaders/pg-onboarding', to: '/admin/team-leaders/card-payment' },
+  { title: '현금영수증 끊기', sub: '전화번호만 넣으면 발행', name: '현금영수증', needs: '/admin/inquiries/receipts/cashbill', to: '/admin/inquiries/receipts/cashbill' },
+];
 
 export function EasyMoneyPage() {
   const navigate = useNavigate();
   const { data, error, reload } = useEasyData(getEasyMoney, 'money');
   const act = useEasyJobActions(() => void reload());
+  const lock = useEasyLock();
   if (!data) return error ? <LoadFailed message={error} onRetry={() => void reload()} /> : <Loading />;
   const now = data.months[data.months.length - 1]!;
   const max = Math.max(1, ...data.months.map((m) => m.received));
@@ -52,16 +59,13 @@ export function EasyMoneyPage() {
         </Card>
         <Card className="px-4 pb-1 pt-3.5">
           <h2 className="text-fluid-xs font-bold">필요할 때 켜세요</h2>
-          {[
-            ['카드로 결제받기', '고객이 휴대폰으로 카드 결제', '/admin/team-leaders/card-payment'],
-            ['현금영수증 끊기', '전화번호만 넣으면 발행', '/admin/inquiries/receipts/cashbill'],
-          ].map(([t, s, to]) => (
+          {EXTRAS.map((x) => (
             <Line
-              key={t}
-              title={t}
-              sub={s}
+              key={x.title}
+              title={x.title}
+              sub={x.sub}
               right={
-                <EasyButton tone="soft" size="sm" onClick={() => navigate(to!)}>
+                <EasyButton tone="soft" size="sm" onClick={() => (lock.stateOf(x.needs).state === 'enabled' ? navigate(x.to) : lock.open(x.needs, x.name))}>
                   알아보기
                 </EasyButton>
               }
@@ -70,6 +74,7 @@ export function EasyMoneyPage() {
         </Card>
       </div>
       {act.dialog}
+      {lock.dialog}
     </>
   );
 }

@@ -708,3 +708,7 @@ export const EasySettingsPage = lazyWithRetry(() =>
 export const EasyStartPage = lazyWithRetry(() =>
   import('../pages/easy/EasySettingsPage').then((m) => ({ default: m.EasyStartPage }))
 );
+export const EasyMenuPage = lazyWithRetry(() => import('../pages/easy/EasyMenuPage').then((m) => ({ default: m.EasyMenuPage })));
+export const EasyAlertsPage = lazyWithRetry(() => import('../pages/easy/EasyAlertsPage').then((m) => ({ default: m.EasyAlertsPage })));
+export const EasyPlanPage = lazyWithRetry(() => import('../pages/easy/EasyPlanPage').then((m) => ({ default: m.EasyPlanPage })));
+export const EasyPlanDonePage = lazyWithRetry(() => import('../pages/easy/EasyPlanPage').then((m) => ({ default: m.EasyPlanDonePage })));

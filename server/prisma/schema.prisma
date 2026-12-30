@@ -996,6 +996,8 @@ model UsageFeeCardPayment {
   linkExpiresAt           DateTime?                   @map("link_expires_at")
   linkClosedAt            DateTime?                   @map("link_closed_at")
   memo                    String?                     @db.Text
+  /// 무료 업체가 카드로 요금제를 바꿀 때 바뀔 요금제. 승인 통보가 오면 바로 적용한다.
+  upgradePlan             String?                     @map("upgrade_plan") @db.VarChar(32)
   invoiceApplied          Boolean                     @default(false) @map("invoice_applied")
   paidAt                  DateTime                    @map("paid_at")
   createdByPlatformUserId String?                     @map("created_by_platform_user_id")
@@ -2159,6 +2161,8 @@ model User {
   email        String
   /// null — SNS-only ADMIN (비밀번호 로그인 불가, OAuth·이메일 OTP 설정 후 가능)
   passwordHash String?  @map("password_hash")
+  /// 로그인하면 열 화면. null=업체 설정(tenants.ui_mode)을 따름 | simple=1인 화면 | full=업체 화면
+  uiMode       String?  @map("ui_mode") @db.VarChar(16)
   name         String
   /// 크루 현장 일정 등 표시용 로마자 이름 (선택)
   nameEn       String?  @map("name_en") @db.VarChar(128)

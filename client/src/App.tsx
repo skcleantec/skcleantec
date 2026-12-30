@@ -146,6 +146,10 @@ import {
   EasyMoneyPage,
   EasyNewBookingPage,
   EasySettingsPage,
+  EasyMenuPage,
+  EasyAlertsPage,
+  EasyPlanPage,
+  EasyPlanDonePage,
   EasyStartPage,
   EasyTodayPage,
   AdminEContractListPage,
@@ -331,6 +335,10 @@ function App() {
           <Route path="new" element={<SuspensePage><EasyNewBookingPage /></SuspensePage>} />
           <Route path="job/:id" element={<SuspensePage><EasyJobPage /></SuspensePage>} />
           <Route path="settings" element={<SuspensePage><EasySettingsPage /></SuspensePage>} />
+          <Route path="menu" element={<SuspensePage><EasyMenuPage /></SuspensePage>} />
+          <Route path="alerts" element={<SuspensePage><EasyAlertsPage /></SuspensePage>} />
+          <Route path="plan" element={<SuspensePage><EasyPlanPage /></SuspensePage>} />
+          <Route path="plan/done" element={<SuspensePage><EasyPlanDonePage /></SuspensePage>} />
           <Route path="start" element={<SuspensePage><EasyStartPage /></SuspensePage>} />
           <Route path="*" element={<Navigate to="/admin/easy" replace />} />
         </Route>

@@ -1,8 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import { adminRoleOnly, authMiddleware, type AuthPayload } from '../auth/auth.middleware.js';
+import { getPlanChangeInfo, openPlanUpgradeWindow } from '../billing/planCardUpgrade.service.js';
 import { requireTenantIdFromAuth } from '../tenants/tenantScope.helpers.js';
 import {
   defaultLeadSource,
+  loadEasyAlerts,
   loadEasyHome,
   loadEasyJob,
   loadEasyMoney,
@@ -33,19 +35,43 @@ function handle(fn: (tenantId: string, req: Request, res: Response, user: AuthPa
   };
 }
 
-router.put('/mode', handle(async (tenantId, req, res) => {
+router.put('/mode', handle(async (tenantId, req, res, user) => {
   const mode = (req.body as { mode?: unknown }).mode;
   if (mode !== 'simple' && mode !== 'full') {
     res.status(400).json({ error: '화면을 골라 주세요.' });
     return;
   }
-  await setUiMode(tenantId, mode);
+  await setUiMode(tenantId, user.userId, mode);
   res.json({ mode });
 }));
 
 router.get('/home', handle(async (tenantId, _req, res) => {
   const [home, money] = await Promise.all([loadEasyHome(tenantId), loadEasyMoney(tenantId)]);
   res.json({ ...home, todayReceived: money.todayReceived });
+}));
+
+router.get('/alerts', handle(async (tenantId, _req, res) => {
+  res.json(await loadEasyAlerts(tenantId));
+}));
+
+router.get('/plan', handle(async (tenantId, _req, res) => {
+  const info = await getPlanChangeInfo(tenantId);
+  if (!info) {
+    res.status(404).json({ error: '업체를 찾을 수 없어요.' });
+    return;
+  }
+  res.json(info);
+}));
+
+/** 카드 결제창 주소만 준다. 카드번호는 받지 않는다. */
+router.post('/plan/card-window', handle(async (tenantId, req, res) => {
+  const plan = (req.body as { plan?: unknown }).plan;
+  const opened = await openPlanUpgradeWindow(tenantId, typeof plan === 'string' ? plan : '');
+  if ('error' in opened) {
+    res.status(400).json(opened);
+    return;
+  }
+  res.json(opened);
 }));
 
 router.get('/month', handle(async (tenantId, req, res) => {

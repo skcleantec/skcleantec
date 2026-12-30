@@ -38,3 +38,9 @@ alwaysApply: false
 - 간편 화면에 메뉴·설정을 늘리지 않는다. 더 필요한 기능은 전체 화면에 만들고 「필요할 때 켜세요」로 잇는다.
 - 모양은 앱 아이콘 느낌(파랑 바탕·흰 입체 글자·남색 입체·반짝이). 튀어나온 카드는 한 화면에 하나. 색은 Tailwind `easy-*`, 입체·글자·시스템 바 값은 `easy.css` 한 곳.
 - 시스템 바: `easy-shell`(위)·`easy-nav`(아래 메뉴)·`easy-tail`(메뉴 없는 화면 끝)·`easy-overlay`+`easy-dialog`(팝업)를 반드시 쓴다.
+
+### 간편 화면 — 홈·전체 메뉴·요금제 (2026-12-30)
+- 여는 화면은 **계정마다** `users.ui_mode`(없으면 `tenants.ui_mode`). 로그인 응답과 `/auth/me` 의 `tenant.uiMode` 는 이미 합쳐진 값이다.
+- 잠긴 메뉴 판정은 `tenantNavPathVisibility` 하나만 쓴다. 간편 화면은 `useEasyLock()` 으로 팝업까지 처리한다.
+- 카드 요금제 변경: `billing/planCardUpgrade.service.ts`. 결제 승인 통보 → 요금제·첫 청구 납부·기능 열기를 한 번에, 당일 취소 → 무료 복귀. 체험 행사 중이거나 따로 약정한 업체는 신청만 받는다.
+- 현금영수증·세금계산서(`mod_cashbill`)는 Standard부터 포함.

@@ -1,4 +1,6 @@
-import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { takeEasyPlanPay } from '../../utils/easyPlanPay';
 import { getToken } from '../../stores/auth';
 import { getPlatformToken } from '../../stores/platformAuth';
 
@@ -26,6 +28,9 @@ function mainPath(): string {
 }
 
 export function PaysisCheckoutResultPage({ title }: { title: string }) {
+  const { pathname } = useLocation();
+  const [easyPlan] = useState(() => (getToken() ? takeEasyPlanPay() : false));
+  if (easyPlan) return <Navigate to={pathname.endsWith('/ok') ? '/admin/easy/plan/done' : '/admin/easy/plan'} replace />;
   return (
     <div className="min-h-dvh bg-slate-100 px-4 py-10">
       <div className="mx-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-lg">

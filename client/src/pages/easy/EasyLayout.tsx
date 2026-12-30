@@ -14,13 +14,13 @@ import { EasyIcon, Loading, type EasyIconName } from './easyUi';
 import './easy.css';
 
 const TABS: { to: string; label: string; icon: EasyIconName; end?: boolean }[] = [
-  { to: '/admin/easy', label: '오늘', icon: 'today', end: true },
+  { to: '/admin/easy', label: '홈', icon: 'today', end: true },
   { to: '/admin/easy/calendar', label: '일정', icon: 'cal' },
   { to: '/admin/easy/customers', label: '고객', icon: 'user' },
   { to: '/admin/easy/money', label: '돈', icon: 'won' },
 ];
 /** 아래 메뉴 대신 큰 버튼이나 뒤로가기를 쓰는 화면 */
-const NO_NAV = /^\/admin\/easy\/(new|start|settings|job\/)/;
+const NO_NAV = /^\/admin\/easy\/(new|start|settings|menu|plan|alerts|job\/)/;
 
 export function EasyLayout() {
   const token = getToken();
@@ -29,7 +29,7 @@ export function EasyLayout() {
   const [me, setMe] = useState<AuthMeSnapshot | null>(() => (token ? bootstrapAuthMeFromLocal(token) : null));
   const [checked, setChecked] = useState(false);
   useStaffAppNativePushRegister(token);
-  const tenant = me?.tenant as { slug?: string; name?: string; displayName?: string; uiMode?: string | null } | null | undefined;
+  const tenant = me?.tenant as { slug?: string; name?: string; displayName?: string; plan?: string; uiMode?: string | null } | null | undefined;
   const tenantName = tenant?.displayName || tenant?.name || null;
   useDocumentTitle(tenantName);
 
@@ -74,7 +74,7 @@ export function EasyLayout() {
 
   return (
     <StaffAppUpdateProvider>
-      <EasySessionContext.Provider value={{ tenantSlug: tenant?.slug ?? null, tenantName, uiMode: tenant?.uiMode ?? null }}>
+      <EasySessionContext.Provider value={{ tenantSlug: tenant?.slug ?? null, tenantName, uiMode: tenant?.uiMode ?? null, plan: tenant?.plan ?? null, features: me?.features ?? null }}>
         <div className="easy-app flex h-full min-h-0 flex-1 bg-easy-sky text-easy-navy">
           {start ? null : (
             <aside className="hidden w-[196px] shrink-0 flex-col gap-1 overflow-y-auto bg-easy-navy px-3 py-5 lg:flex">
@@ -86,6 +86,10 @@ export function EasyLayout() {
                 </NavLink>
               ))}
               <span className="flex-1" />
+              <NavLink to="/admin/easy/menu" className={sideClass}>
+                <EasyIcon name="menu" className="h-5 w-5" />
+                전체 메뉴
+              </NavLink>
               <NavLink to="/admin/easy/settings" className={sideClass}>
                 <EasyIcon name="gear" className="h-5 w-5" />
                 설정

@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma.js';
 import { getPublicAppBaseUrl } from '../../lib/publicAppBaseUrl.js';
 import { confirmInvoicePayment, confirmPaymentForSchedulePeriod, getTenantBillingSchedule } from '../billing/tenantBilling.service.js';
 import { kstYmdFromDate } from '../billing/tenantBilling.dates.js';
+import { applyPaidPlanUpgrade, revertPlanUpgradeAfterCancel } from '../billing/planCardUpgrade.service.js';
 import { creditWalletFromCardOnce, reverseWalletCardOnce } from '../alimtalk/alimtalkWallet.service.js';
 import { notifyPlatformOps } from '../platform/platformInboxNotify.service.js';
 import { validateWalletChargeAmountKrw } from '../../lib/paymentTestAmount.js';
@@ -704,6 +705,7 @@ async function markUsageFeeCancelled(row: {
   supplyAmountKrw: number;
   pgOrderId: string | null;
   payMethod: string;
+  upgradePlan: string | null;
 }) {
   const updated = await prisma.usageFeeCardPayment.updateMany({
     where: { id: row.id, status: 'APPROVED' },
@@ -727,6 +729,7 @@ async function markUsageFeeCancelled(row: {
       }
     } else if (row.invoiceApplied && row.invoiceId && row.tenantId) {
       await reopenInvoiceAfterCardCancel(row.invoiceId, row.tenantId);
+      if (row.upgradePlan) await revertPlanUpgradeAfterCancel(row);
     }
     await prisma.usageFeeCardPayment.updateMany({
       where: { id: row.id, status: 'CANCELLED' },
@@ -853,6 +856,7 @@ async function applyUsageFeeSideEffect(row: {
   supplyAmountKrw: number;
   pgOrderId: string | null;
   invoiceId: string | null;
+  upgradePlan: string | null;
 }): Promise<{ invoiceId: string | null; invoiceApplied: boolean }> {
   if (isWalletPayment(row)) {
     if (!row.tenantId || !row.pgOrderId) throw new Error('지갑 결제 정보가 없습니다.');
@@ -866,6 +870,7 @@ async function applyUsageFeeSideEffect(row: {
     });
     return { invoiceId: null, invoiceApplied: true };
   }
+  if (row.upgradePlan) return applyPaidPlanUpgrade(row);
   if (row.purpose === 'INVOICE' && row.tenantId && row.invoiceId) {
     try {
       const invoice = await confirmInvoicePayment(row.invoiceId, '', row.tenantId);

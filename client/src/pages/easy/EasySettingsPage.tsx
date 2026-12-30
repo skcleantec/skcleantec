@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { setEasyUiMode } from '../../api/easy';
 import { invalidateAuthMeCache } from '../../api/auth';
 import { clearAuthMeSnapshot } from '../../api/authMeSnapshot';
-import { confirmDialog, toast } from '../../components/ui/Toast';
+import { toast } from '../../components/ui/Toast';
 import { getToken } from '../../stores/auth';
 import { openHelpCenterWindow } from '../../utils/openHelpCenterWindow';
 import { performStaffLogout } from '../../utils/staffLogout';
@@ -27,42 +27,58 @@ async function changeMode(mode: 'simple' | 'full'): Promise<boolean> {
 }
 
 const LINKS = [
+  ['요금제 바꾸기', '/admin/easy/plan'],
   ['업체 이름과 연락처', '/admin/team-leaders/company-profile/business'],
   ['발주서 안내 문구', '/admin/inquiries/order-customer-link'],
-  ['알림', '/admin/notification-settings'],
+  ['알림 받기 설정', '/admin/notification-settings'],
+] as const;
+
+const MODES = [
+  { mode: 'simple', title: '1인 화면', sub: '혼자 일할 때. 지금 보는 쉬운 화면' },
+  { mode: 'full', title: '업체 화면', sub: '직원이 있을 때. 모든 메뉴가 있는 화면' },
 ] as const;
 
 export function EasySettingsPage() {
   const navigate = useNavigate();
   const { uiMode } = useEasySession();
-  const simple = uiMode === 'simple';
+  const saved = uiMode === 'simple' ? 'simple' : 'full';
+  const [picked, setPicked] = useState<'simple' | 'full' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const mode = picked ?? saved;
   const row = 'easy-tap flex min-h-[52px] w-full items-center gap-2.5 border-t border-easy-line text-left text-fluid-sm font-medium first:border-t-0';
   const next = <EasyIcon name="next" className="h-5 w-5 text-easy-sub" />;
+  const save = async () => {
+    if (mode === saved) {
+      toast.success({ title: `${mode === 'simple' ? '1인 화면' : '업체 화면'}으로 저장돼 있어요` });
+      return;
+    }
+    setBusy(true);
+    if (!(await changeMode(mode))) setBusy(false);
+  };
   return (
     <div className="lg:max-w-[560px]">
-      <BackHead title="설정" />
-      <div className="easy-tail space-y-3">
-        <Card className="p-4">
-          <h2 className="text-fluid-base font-bold">{simple ? '지금은 간편 화면이에요' : '간편 화면을 둘러보는 중이에요'}</h2>
-          <p className="pb-3.5 pt-1 text-fluid-xs text-easy-sub">
-            {simple
-              ? '직원이 생기거나 더 많은 기능이 필요하면 전체 화면으로 바꾸세요. 예약과 고객은 그대로 있고, 언제든 돌아올 수 있어요.'
-              : '간편 화면으로 정하면 로그인할 때 이 화면이 먼저 나와요. 예약과 고객은 그대로예요.'}
-          </p>
-          <EasyButton
-            tone="line"
-            className="w-full"
-            onClick={() =>
-              void (async () => {
-                if (!simple) return changeMode('simple');
-                if (await confirmDialog({ title: '전체 화면으로 바꿀까요?', body: '메뉴가 많아져요. 오른쪽 위 내 메뉴에서 「간편 화면」을 누르면 돌아올 수 있어요.', confirmLabel: '바꾸기' })) await changeMode('full');
-              })()
-            }
-          >
-            {simple ? '전체 화면으로 바꾸기' : '간편 화면으로 정하기'}
-          </EasyButton>
-        </Card>
-        <Card className="px-4 py-0.5">
+      <BackHead title="간편 화면 설정" />
+      <div className="easy-tail space-y-3.5">
+        <h2 className="text-fluid-base font-bold">로그인하면 어느 화면을 열까요?</h2>
+        {MODES.map((m) => {
+          const on = mode === m.mode;
+          return (
+            <button key={m.mode} type="button" aria-pressed={on} onClick={() => setPicked(m.mode)} className={`easy-tap flex w-full items-center gap-3.5 rounded-2xl border-2 border-easy-navy px-4 py-4 text-left ${on ? 'easy-block bg-easy-pick' : 'bg-white'}`}>
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-easy-navy bg-white">
+                {on ? <span className="h-4 w-4 rounded-full bg-easy-blue" /> : null}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-fluid-base font-bold">{m.title}</span>
+                <span className="block text-fluid-xs">{m.sub}</span>
+              </span>
+            </button>
+          );
+        })}
+        <p className="text-fluid-xs text-easy-sub">한 번 저장하면 다음부터 묻지 않고 바로 열려요. 이 아이디에만 적용되고, 예약과 고객은 그대로예요.</p>
+        <EasyButton size="lg" className="w-full" disabled={busy} onClick={() => void save()}>
+          저장
+        </EasyButton>
+        <Card className="!mt-6 px-4 py-0.5">
           {LINKS.map(([t, to]) => (
             <Link key={to} to={to} className={row}>
               <span className="flex-1">{t}</span>
