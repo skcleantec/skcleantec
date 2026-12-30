@@ -252,6 +252,22 @@ export async function updateUserCustomCalendar(
   return normalize(body.item);
 }
 
+/** 표시 순서 저장 — 위에서부터 보일 순서대로 id */
+export async function saveUserCustomCalendarOrder(
+  token: string,
+  ids: string[],
+): Promise<UserCustomCalendarItem[]> {
+  const res = await fetch(`${API}/user-custom-calendars/order`, {
+    method: 'PUT',
+    headers: headers(token, true),
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error(await readError(res, '캘린더 순서를 저장하지 못했습니다.'));
+  const body = (await res.json().catch(() => ({}))) as { items?: unknown };
+  if (!Array.isArray(body.items)) throw new Error('캘린더 순서를 저장하지 못했습니다.');
+  return body.items.map(normalize);
+}
+
 /** 삭제 — 본인 비밀번호 확인 필수 */
 export async function deleteUserCustomCalendar(
   token: string,
