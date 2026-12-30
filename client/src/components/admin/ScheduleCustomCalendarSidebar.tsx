@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { UserCustomCalendarItem } from '../../api/userCustomCalendars';
 import { ScheduleCustomCalendarListSection } from './ScheduleCustomCalendarListSection';
+import { ScheduleCustomCalendarOrderPanel } from './ScheduleCustomCalendarOrderPanel';
+import { Button } from '../ui/Button';
 
 export type ScheduleCustomCalendarSidebarProps = {
   regionCalendars: readonly UserCustomCalendarItem[];
@@ -20,6 +22,8 @@ export type ScheduleCustomCalendarSidebarProps = {
   onAddCompany: () => void;
   onAddPartner: () => void;
   onEditCalendar?: (cal: UserCustomCalendarItem) => void;
+  /** 있으면 「순서 바꾸기」 표시 */
+  onSaveOrder?: (orderedIds: string[]) => Promise<void>;
   canManage: boolean;
   showPartnerRow?: boolean;
   externalCompanyNames: ReadonlyMap<string, string>;
@@ -43,12 +47,17 @@ export function ScheduleCustomCalendarSidebar({
   onAddCompany,
   onAddPartner,
   onEditCalendar,
+  onSaveOrder,
   canManage,
   showPartnerRow = false,
   externalCompanyNames,
   partnerTenantNames,
 }: ScheduleCustomCalendarSidebarProps) {
   const [addExpanded, setAddExpanded] = useState(false);
+  const [ordering, setOrdering] = useState(false);
+  const canReorder =
+    Boolean(onSaveOrder) &&
+    (regionCalendars.length > 1 || companyCalendars.length > 1 || (showPartnerRow && partnerCalendars.length > 1));
 
   const activeFilterLabels = [
     activeRegionCalendar ? `지역 · ${activeRegionCalendar.name}` : null,
@@ -78,112 +87,131 @@ export function ScheduleCustomCalendarSidebar({
       </div>
 
       <div className="min-h-0 max-h-[min(52vh,28rem)] overflow-y-auto overscroll-y-contain px-2 py-1.5 space-y-2 [-webkit-overflow-scrolling:touch]">
-        {canManage ? (
-          <section>
-            <button
-              type="button"
-              onClick={() => setAddExpanded((v) => !v)}
-              className="flex w-full items-center justify-between rounded border border-dashed border-slate-300 bg-slate-50/80 px-2 py-1 min-h-[28px] touch-manipulation hover:bg-slate-100/80"
-              aria-expanded={addExpanded}
-            >
-              <span className="text-[12px] font-semibold text-slate-800">캘린더 추가</span>
-              <span className="text-base font-light leading-none text-slate-600" aria-hidden>
-                {addExpanded ? '−' : '+'}
-              </span>
-            </button>
-            {addExpanded ? (
-              <ul className="space-y-0 pl-0.5">
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAddRegion();
-                      setAddExpanded(false);
-                    }}
-                    className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 min-h-[26px] touch-manipulation leading-tight"
-                  >
-                    <span className="w-2 text-center text-[11px] text-slate-400">—</span>
-                    지역 캘린더
-                  </button>
-                </li>
-                <li>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAddCompany();
-                      setAddExpanded(false);
-                    }}
-                    className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 min-h-[26px] touch-manipulation leading-tight"
-                  >
-                    <span className="w-2 text-center text-[11px] text-slate-400">—</span>
-                    업체 캘린더
-                  </button>
-                </li>
-                {showPartnerRow ? (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAddPartner();
-                        setAddExpanded(false);
-                      }}
-                      className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 min-h-[26px] touch-manipulation leading-tight"
-                    >
-                      <span className="w-2 text-center text-[11px] text-slate-400">—</span>
-                      파트너 캘린더
-                    </button>
-                  </li>
-                ) : null}
-              </ul>
-            ) : null}
-          </section>
-        ) : null}
-
-        <button
-          type="button"
-          onClick={handleClearAll}
-          className={`flex w-full items-center gap-1 rounded px-1 py-0.5 text-left min-h-[26px] touch-manipulation text-slate-700 hover:bg-slate-100 active:bg-slate-200/70 ${
-            !hasActiveFilter ? 'font-semibold text-slate-900' : ''
-          }`}
-        >
-          <span className="shrink-0 w-2 text-center text-[11px] text-slate-400">—</span>
-          <span className="text-[12px] leading-tight">전체</span>
-        </button>
-
-        <ScheduleCustomCalendarListSection
-          title="지역별"
-          calendars={regionCalendars}
-          activeId={activeRegionCalendarId}
-          rowKind="region"
-          externalCompanyNames={externalCompanyNames}
-          partnerTenantNames={partnerTenantNames}
-          onSelect={onSelectRegion}
-          onEditCalendar={onEditCalendar}
-        />
-
-        <ScheduleCustomCalendarListSection
-          title="업체별"
-          calendars={companyCalendars}
-          activeId={activeCompanyCalendarId}
-          rowKind="company"
-          externalCompanyNames={externalCompanyNames}
-          partnerTenantNames={partnerTenantNames}
-          onSelect={onSelectCompany}
-          onEditCalendar={onEditCalendar}
-        />
-
-        {showPartnerRow ? (
-          <ScheduleCustomCalendarListSection
-            title="파트너별"
-            calendars={partnerCalendars}
-            activeId={activePartnerCalendarId}
-            rowKind="partner"
-            externalCompanyNames={externalCompanyNames}
-            partnerTenantNames={partnerTenantNames}
-            onSelect={onSelectPartner}
-            onEditCalendar={onEditCalendar}
+        {ordering && onSaveOrder ? (
+          <ScheduleCustomCalendarOrderPanel
+            regionCalendars={regionCalendars}
+            companyCalendars={companyCalendars}
+            partnerCalendars={showPartnerRow ? partnerCalendars : []}
+            onSave={onSaveOrder}
+            onClose={() => setOrdering(false)}
           />
-        ) : null}
+        ) : (
+          <>
+            {canManage ? (
+              <section>
+                <button
+                  type="button"
+                  onClick={() => setAddExpanded((v) => !v)}
+                  className="flex w-full items-center justify-between rounded border border-dashed border-slate-300 bg-slate-50/80 px-2 py-1 min-h-[28px] touch-manipulation hover:bg-slate-100/80"
+                  aria-expanded={addExpanded}
+                >
+                  <span className="text-[12px] font-semibold text-slate-800">캘린더 추가</span>
+                  <span className="text-base font-light leading-none text-slate-600" aria-hidden>
+                    {addExpanded ? '−' : '+'}
+                  </span>
+                </button>
+                {addExpanded ? (
+                  <ul className="space-y-0 pl-0.5">
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddRegion();
+                          setAddExpanded(false);
+                        }}
+                        className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 min-h-[26px] touch-manipulation leading-tight"
+                      >
+                        <span className="w-2 text-center text-[11px] text-slate-400">—</span>
+                        지역 캘린더
+                      </button>
+                    </li>
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddCompany();
+                          setAddExpanded(false);
+                        }}
+                        className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 min-h-[26px] touch-manipulation leading-tight"
+                      >
+                        <span className="w-2 text-center text-[11px] text-slate-400">—</span>
+                        업체 캘린더
+                      </button>
+                    </li>
+                    {showPartnerRow ? (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onAddPartner();
+                            setAddExpanded(false);
+                          }}
+                          className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[12px] text-slate-700 hover:bg-slate-100 min-h-[26px] touch-manipulation leading-tight"
+                        >
+                          <span className="w-2 text-center text-[11px] text-slate-400">—</span>
+                          파트너 캘린더
+                        </button>
+                      </li>
+                    ) : null}
+                  </ul>
+                ) : null}
+              </section>
+            ) : null}
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleClearAll}
+                className={`flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left min-h-[26px] touch-manipulation text-slate-700 hover:bg-slate-100 active:bg-slate-200/70 ${
+                  !hasActiveFilter ? 'font-semibold text-slate-900' : ''
+                }`}
+              >
+                <span className="shrink-0 w-2 text-center text-[11px] text-slate-400">—</span>
+                <span className="text-[12px] leading-tight">전체</span>
+              </button>
+              {canReorder ? (
+                <Button variant="quiet" size="sm" onClick={() => setOrdering(true)}>
+                  순서 바꾸기
+                </Button>
+              ) : null}
+            </div>
+
+            <ScheduleCustomCalendarListSection
+              title="지역별"
+              calendars={regionCalendars}
+              activeId={activeRegionCalendarId}
+              rowKind="region"
+              externalCompanyNames={externalCompanyNames}
+              partnerTenantNames={partnerTenantNames}
+              onSelect={onSelectRegion}
+              onEditCalendar={onEditCalendar}
+            />
+
+            <ScheduleCustomCalendarListSection
+              title="업체별"
+              calendars={companyCalendars}
+              activeId={activeCompanyCalendarId}
+              rowKind="company"
+              externalCompanyNames={externalCompanyNames}
+              partnerTenantNames={partnerTenantNames}
+              onSelect={onSelectCompany}
+              onEditCalendar={onEditCalendar}
+            />
+
+            {showPartnerRow ? (
+              <ScheduleCustomCalendarListSection
+                title="파트너별"
+                calendars={partnerCalendars}
+                activeId={activePartnerCalendarId}
+                rowKind="partner"
+                externalCompanyNames={externalCompanyNames}
+                partnerTenantNames={partnerTenantNames}
+                onSelect={onSelectPartner}
+                onEditCalendar={onEditCalendar}
+              />
+            ) : null}
+          </>
+        )}
       </div>
 
       <div className="shrink-0 px-3 pb-3 pt-1">

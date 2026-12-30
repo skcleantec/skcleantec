@@ -16,6 +16,7 @@ import {
   createUserCustomCalendar,
   updateUserCustomCalendar,
   deleteUserCustomCalendar,
+  saveUserCustomCalendarOrder,
   type UserCustomCalendarItem,
 } from '../../api/userCustomCalendars';
 import { listServiceZones, type ServiceZoneItem } from '../../api/serviceZones';
@@ -1670,6 +1671,14 @@ export function AdminSchedulePage() {
     [customCalendars]
   );
 
+  const handleSaveCustomCalendarOrder = useCallback(
+    async (ids: string[]) => {
+      if (!token) return;
+      setCustomCalendars(await saveUserCustomCalendarOrder(token, ids));
+    },
+    [token],
+  );
+
   const openEditCustomCalendar = useCallback((cal: UserCustomCalendarItem) => {
     setCustomCalendarCreateFocus(
       isPartnerTabCalendar(cal) ? 'partner' : isCompanyTabCalendar(cal) ? 'company' : 'region',
@@ -2065,6 +2074,7 @@ export function AdminSchedulePage() {
                 setCustomCalendarModalOpen(true);
               }}
               onEditCalendar={canManageCustomCalendar ? openEditCustomCalendar : undefined}
+              onSaveOrder={canManageCustomCalendar ? handleSaveCustomCalendarOrder : undefined}
               canManage={canManageCustomCalendar}
               showPartnerRow={hasTenantExchange}
               externalCompanyNames={externalCompanyNameById}
@@ -4137,6 +4147,7 @@ export function AdminSchedulePage() {
           setCustomCalendarModalOpen(true);
         }}
         onEditCalendar={canManageCustomCalendar ? openEditCustomCalendar : undefined}
+        onSaveOrder={canManageCustomCalendar ? handleSaveCustomCalendarOrder : undefined}
         canManage={canManageCustomCalendar}
         showPartnerRow={hasTenantExchange}
         externalCompanyNames={externalCompanyNameById}

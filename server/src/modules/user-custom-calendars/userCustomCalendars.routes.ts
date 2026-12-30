@@ -323,6 +323,45 @@ router.post(
   })
 );
 
+/** 표시 순서 저장 — 보낸 순서대로. 빠진 캘린더(그 사이 새로 만든 것 등)는 기존 순서 그대로 뒤에 붙는다 */
+router.put(
+  '/order',
+  asyncHandler(async (req, res) => {
+    const { userId } = authUser(req);
+    const tenantId = (req as unknown as TenantScopedRequest).tenantId;
+    const raw = (req.body as { ids?: unknown } | undefined)?.ids;
+    if (!Array.isArray(raw)) {
+      res.status(400).json({ error: '캘린더 순서가 올바르지 않습니다.' });
+      return;
+    }
+    const owned = await prisma.userCustomCalendar.findMany({
+      where: { tenantId, userId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, sortOrder: true },
+    });
+    const ownedIds = new Set(owned.map((c) => c.id));
+    const ordered = new Set(raw.filter((x): x is string => typeof x === 'string' && ownedIds.has(x)));
+    for (const c of owned) ordered.add(c.id);
+
+    const before = new Map(owned.map((c) => [c.id, c.sortOrder]));
+    await prisma.$transaction(
+      Array.from(ordered)
+        .map((id, index) => ({ id, index }))
+        .filter(({ id, index }) => before.get(id) !== index)
+        .map(({ id, index }) =>
+          prisma.userCustomCalendar.updateMany({ where: { id, tenantId, userId }, data: { sortOrder: index } }),
+        ),
+    );
+
+    const list = await prisma.userCustomCalendar.findMany({
+      where: { tenantId, userId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: calendarListInclude,
+    });
+    res.json({ items: list.map(serializeCalendar) });
+  })
+);
+
 router.patch(
   '/:id',
   asyncHandler(async (req, res) => {
