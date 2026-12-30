@@ -150,6 +150,13 @@ import {
   EasyAlertsPage,
   EasyPlanPage,
   EasyPlanDonePage,
+  EasyQuotesPage,
+  EasyQuoteEditPage,
+  EasyQuoteDonePage,
+  EasyTalkPage,
+  EasyReceiptsPage,
+  EasyCashReceiptPage,
+  EasyTaxInvoicePage,
   EasyStartPage,
   EasyTodayPage,
   AdminEContractListPage,
@@ -338,6 +345,14 @@ function App() {
           <Route path="menu" element={<SuspensePage><EasyMenuPage /></SuspensePage>} />
           <Route path="alerts" element={<SuspensePage><EasyAlertsPage /></SuspensePage>} />
           <Route path="plan" element={<SuspensePage><EasyPlanPage /></SuspensePage>} />
+          <Route path="quotes" element={<SuspensePage><EasyQuotesPage /></SuspensePage>} />
+          <Route path="quotes/new" element={<SuspensePage><EasyQuoteEditPage /></SuspensePage>} />
+          <Route path="quotes/:id" element={<SuspensePage><EasyQuoteDonePage /></SuspensePage>} />
+          <Route path="quotes/:id/edit" element={<SuspensePage><EasyQuoteEditPage /></SuspensePage>} />
+          <Route path="talk" element={<SuspensePage><EasyTalkPage /></SuspensePage>} />
+          <Route path="receipts" element={<SuspensePage><EasyReceiptsPage /></SuspensePage>} />
+          <Route path="receipts/cash" element={<SuspensePage><EasyCashReceiptPage /></SuspensePage>} />
+          <Route path="receipts/tax" element={<SuspensePage><EasyTaxInvoicePage /></SuspensePage>} />
           <Route path="plan/done" element={<SuspensePage><EasyPlanDonePage /></SuspensePage>} />
           <Route path="start" element={<SuspensePage><EasyStartPage /></SuspensePage>} />
           <Route path="*" element={<Navigate to="/admin/easy" replace />} />

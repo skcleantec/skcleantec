@@ -7,7 +7,7 @@ import { cancelTenantPlanUpgradeRequest, createTenantPlanUpgradeRequest } from '
 import { confirmDialog, toast } from '../../components/ui/Toast';
 import { getToken } from '../../stores/auth';
 import { copyTextToClipboard } from '../../utils/clipboard';
-import { markEasyPlanPay } from '../../utils/easyPlanPay';
+import { markEasyPay } from '../../utils/easyPay';
 import { BackHead, Card, EasyButton, easyBtn, EasyIcon, type EasyIconName, LoadFailed, Loading, Star, won } from './easyUi';
 import { useEasyData } from './useEasyData';
 
@@ -61,7 +61,7 @@ export function EasyPlanPage() {
     run(async (token) => {
       if (card) {
         const opened = await openEasyPlanCard(token, plan.id);
-        markEasyPlanPay();
+        markEasyPay({ ok: '/admin/easy/plan/done', fail: '/admin/easy/plan' });
         window.location.assign(opened.redirectUrl);
         return;
       }
@@ -109,7 +109,7 @@ export function EasyPlanPage() {
             onClick={() =>
               void run(async (token) => {
                 const opened = await openEasyPlanCard(token, wait.id);
-                markEasyPlanPay();
+                markEasyPay({ ok: '/admin/easy/plan/done', fail: '/admin/easy/plan' });
                 window.location.assign(opened.redirectUrl);
               })
             }
@@ -254,8 +254,8 @@ export function EasyPlanDonePage() {
     );
   }
   const next: { icon: EasyIconName; title: string; sub: string; button: string; to: string }[] = [
-    { icon: 'talk', title: '알림톡', sub: '충전하면 바로 보낼 수 있어요', button: '충전', to: '/admin/team-leaders/wallet' },
-    { icon: 'cash', title: '현금영수증, 세금계산서', sub: '처음 한 번만 가입과 연결을 해요', button: '시작', to: '/admin/inquiries/receipts/cashbill' },
+    { icon: 'talk', title: '알림톡', sub: '충전하면 바로 보낼 수 있어요', button: '충전', to: '/admin/easy/talk?charge=1' },
+    { icon: 'cash', title: '현금영수증, 세금계산서', sub: '처음 한 번만 가입과 연결을 해요', button: '시작', to: '/admin/easy/receipts' },
   ];
   return (
     <div className="easy-tail space-y-4 lg:max-w-[560px]">

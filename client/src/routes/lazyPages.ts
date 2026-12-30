@@ -712,3 +712,10 @@ export const EasyMenuPage = lazyWithRetry(() => import('../pages/easy/EasyMenuPa
 export const EasyAlertsPage = lazyWithRetry(() => import('../pages/easy/EasyAlertsPage').then((m) => ({ default: m.EasyAlertsPage })));
 export const EasyPlanPage = lazyWithRetry(() => import('../pages/easy/EasyPlanPage').then((m) => ({ default: m.EasyPlanPage })));
 export const EasyPlanDonePage = lazyWithRetry(() => import('../pages/easy/EasyPlanPage').then((m) => ({ default: m.EasyPlanDonePage })));
+export const EasyQuotesPage = lazyWithRetry(() => import('../pages/easy/EasyQuotePages').then((m) => ({ default: m.EasyQuotesPage })));
+export const EasyQuoteEditPage = lazyWithRetry(() => import('../pages/easy/EasyQuotePages').then((m) => ({ default: m.EasyQuoteEditPage })));
+export const EasyQuoteDonePage = lazyWithRetry(() => import('../pages/easy/EasyQuotePages').then((m) => ({ default: m.EasyQuoteDonePage })));
+export const EasyTalkPage = lazyWithRetry(() => import('../pages/easy/EasyTalkPage').then((m) => ({ default: m.EasyTalkPage })));
+export const EasyReceiptsPage = lazyWithRetry(() => import('../pages/easy/EasyReceiptsPage').then((m) => ({ default: m.EasyReceiptsPage })));
+export const EasyCashReceiptPage = lazyWithRetry(() => import('../pages/easy/EasyReceiptIssuePages').then((m) => ({ default: m.EasyCashReceiptPage })));
+export const EasyTaxInvoicePage = lazyWithRetry(() => import('../pages/easy/EasyReceiptIssuePages').then((m) => ({ default: m.EasyTaxInvoicePage })));

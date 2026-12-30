@@ -20,7 +20,7 @@ const TABS: { to: string; label: string; icon: EasyIconName; end?: boolean }[] =
   { to: '/admin/easy/money', label: '돈', icon: 'won' },
 ];
 /** 아래 메뉴 대신 큰 버튼이나 뒤로가기를 쓰는 화면 */
-const NO_NAV = /^\/admin\/easy\/(new|start|settings|menu|plan|alerts|job\/)/;
+const NO_NAV = /^\/admin\/easy\/(new|start|settings|menu|plan|alerts|quotes|talk|receipts|job\/)/;
 
 export function EasyLayout() {
   const token = getToken();

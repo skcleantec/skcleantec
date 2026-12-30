@@ -44,3 +44,11 @@ alwaysApply: false
 - 잠긴 메뉴 판정은 `tenantNavPathVisibility` 하나만 쓴다. 간편 화면은 `useEasyLock()` 으로 팝업까지 처리한다.
 - 카드 요금제 변경: `billing/planCardUpgrade.service.ts`. 결제 승인 통보 → 요금제·첫 청구 납부·기능 열기를 한 번에, 당일 취소 → 무료 복귀. 체험 행사 중이거나 따로 약정한 업체는 신청만 받는다.
 - 현금영수증·세금계산서(`mod_cashbill`)는 Standard부터 포함.
+
+## 간편 화면의 견적서·알림톡·영수증 (2026-12-30)
+
+- 화면: `client/src/pages/easy/` `EasyQuotePages` · `EasyTalkPage` · `EasyReceiptsPage` · `EasyReceiptIssuePages`. 서버 기능은 전체 화면과 같은 것을 쓰고 따로 만들지 않는다.
+- 영수증을 끊는 단추는 반드시 확인 팝업을 한 번 거친다. 답을 못 받았거나 「처리 중」이면 같은 요청 번호를 다시 써서 두 번 끊기지 않게 한다(`useIssue`).
+- 과세 구분·품목 이름은 업체 발행 기본설정에서 읽는다. 못 읽으면 끊지 않는다.
+- 업체 화면에 발행 대행사 이름을 쓰지 않는다. 오류 글은 `receiptError` 를 거친다.
+- 카드 결제창으로 나갈 때는 `utils/easyPay.ts` 의 `markEasyPay` 로 돌아올 화면을 남긴다.

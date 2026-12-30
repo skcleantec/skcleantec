@@ -56,6 +56,7 @@ const easySelect = {
   createdAt: true,
   orderForm: {
     select: {
+      id: true,
       token: true,
       submittedAt: true,
       reviewPaybackToken: true,
@@ -100,6 +101,7 @@ export type EasyJob = {
   assigned: boolean;
   note: string | null;
   form: {
+    id: string;
     token: string;
     submitted: boolean;
     reviewPaybackToken: string | null;
@@ -156,6 +158,7 @@ function toJob(row: EasyRow, sinceYmd: string, today: string): EasyJob {
     note: form?.customerSpecialNotes?.trim() || null,
     form: form
       ? {
+          id: form.id,
           token: form.token,
           submitted: form.submittedAt != null,
           reviewPaybackToken: form.reviewPaybackToken,

@@ -9,7 +9,7 @@ const man = (n: number) => (n >= 10_000 ? `${Math.round(n / 10_000).toLocaleStri
 
 const EXTRAS = [
   { title: '카드로 결제받기', sub: '고객이 휴대폰으로 카드 결제', name: '카드 결제', needs: '/admin/team-leaders/pg-onboarding', to: '/admin/team-leaders/card-payment' },
-  { title: '현금영수증 끊기', sub: '전화번호만 넣으면 발행', name: '현금영수증', needs: '/admin/inquiries/receipts/cashbill', to: '/admin/inquiries/receipts/cashbill' },
+  { title: '현금영수증 끊기', sub: '전화번호만 넣으면 발행', name: '현금영수증', needs: '/admin/inquiries/receipts/cashbill', to: '/admin/easy/receipts' },
 ];
 
 export function EasyMoneyPage() {

@@ -153,14 +153,14 @@ export function EasyTodayPage() {
   );
 }
 
-const QUICK: { label: string; path: string; icon: EasyIconName }[] = [
-  { label: '현금영수증', path: '/admin/inquiries/receipts/cashbill', icon: 'cash' },
-  { label: '세금계산서', path: '/admin/inquiries/receipts/taxinvoice', icon: 'tax' },
-  { label: '알림톡', path: '/admin/team-leaders/alimtalk', icon: 'talk' },
-  { label: '견적서', path: '/admin/inquiries/quotations', icon: 'quote' },
+const QUICK: { label: string; path: string; to: string; icon: EasyIconName }[] = [
+  { label: '현금영수증', path: '/admin/inquiries/receipts/cashbill', to: '/admin/easy/receipts', icon: 'cash' },
+  { label: '세금계산서', path: '/admin/inquiries/receipts/taxinvoice', to: '/admin/easy/receipts?tab=tax', icon: 'tax' },
+  { label: '알림톡', path: '/admin/team-leaders/alimtalk', to: '/admin/easy/talk', icon: 'talk' },
+  { label: '견적서', path: '/admin/inquiries/quotations', to: '/admin/easy/quotes', icon: 'quote' },
 ];
 
-function QuickTile({ label, path, icon, locked, onOpen }: (typeof QUICK)[number] & { locked: boolean; onOpen: () => void }) {
+function QuickTile({ label, to, icon, locked, onOpen }: (typeof QUICK)[number] & { locked: boolean; onOpen: () => void }) {
   const cls = `easy-tap flex min-w-0 flex-1 flex-col items-center gap-2 text-fluid-2xs font-bold ${locked ? 'text-easy-sub' : 'text-easy-navy'}`;
   const body = (
     <>
@@ -180,7 +180,7 @@ function QuickTile({ label, path, icon, locked, onOpen }: (typeof QUICK)[number]
       {body}
     </button>
   ) : (
-    <Link to={path} className={cls}>
+    <Link to={to} className={cls}>
       {body}
     </Link>
   );

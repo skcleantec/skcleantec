@@ -4,8 +4,10 @@ import { getEasyBookingDefaults, getEasyJob, type EasyJob } from '../../api/easy
 import { createOrderForm } from '../../api/orderform';
 import { confirmDialog, toast } from '../../components/ui/Toast';
 import { getToken } from '../../stores/auth';
+import { DoneHead } from './easyDone';
 import { useEasyJobActions } from './easyJobActions';
-import { BackHead, Card, dayLabel, EasyButton, EasyIcon, shiftYmd, Star, timeLabel, todayKst } from './easyUi';
+import { SendForm } from './easySendForm';
+import { BackHead, Card, dayLabel, EasyButton, shiftYmd, timeLabel, todayKst } from './easyUi';
 
 const FIELD =
   'h-[50px] w-full rounded-xl border-2 border-easy-navy bg-white px-3.5 text-fluid-base font-medium text-easy-navy outline-none placeholder:text-easy-sub focus:ring-2 focus:ring-easy-blue';
@@ -174,30 +176,9 @@ function Saved({ job }: { job: EasyJob }) {
   const act = useEasyJobActions(() => undefined);
   return (
     <div className="easy-tail flex flex-col lg:max-w-[480px]">
-      <header className="easy-band -mb-7 px-1.5 pb-14 pt-14 lg:pt-8">
-        <Star className="easy-star-on absolute right-7 top-10 h-14 w-14 text-white" />
-        <Star className="easy-star-on absolute right-3 top-24 h-[26px] w-[26px] text-white" />
-        <h1 className="easy-display easy-sign easy-sign-lg">예약했어요</h1>
-        <p className="pt-2 text-fluid-xs font-bold text-easy-navy">
-          {job.date ? `${dayLabel(job.date)} ${timeLabel(job)}, ` : ''}
-          {job.name} 고객님
-        </p>
-      </header>
+      <DoneHead lines={['예약했어요']} sub={`${job.date ? `${dayLabel(job.date)} ${timeLabel(job)}, ` : ''}${job.name} 고객님`} />
       <Card block className="relative px-4 py-[18px]">
-        <h2 className="text-fluid-base font-bold">이제 고객에게 발주서를 보내세요</h2>
-        <p className="pb-4 pt-1 text-fluid-xs text-easy-sub">주소와 방 개수는 고객이 직접 적어요.</p>
-        <div className="space-y-3">
-          {job.phone ? (
-            <EasyButton size="lg" className="w-full lg:hidden" disabled={act.busyId !== null} onClick={() => void act.textForm(job)}>
-              <EasyIcon name="msg" className="h-[21px] w-[21px]" />
-              문자로 보내기
-            </EasyButton>
-          ) : null}
-          <EasyButton tone={job.phone ? 'line' : 'primary'} size="lg" className="w-full" disabled={act.busyId !== null} onClick={() => void act.copyForm(job)}>
-            <EasyIcon name="copy" className="h-5 w-5" />
-            복사해서 숨고·카톡에 붙이기
-          </EasyButton>
-        </div>
+        <SendForm job={job} act={act} />
       </Card>
       <button type="button" className="mt-6 h-12 text-fluid-sm font-bold text-easy-sub" onClick={() => navigate('/admin/easy')}>
         오늘 화면으로

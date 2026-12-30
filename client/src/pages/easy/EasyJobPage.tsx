@@ -1,18 +1,27 @@
 import { useState, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getEasyJob, syncEasyForm, type EasyJob } from '../../api/easy';
 import { updateInquiry } from '../../api/inquiries';
 import { confirmDialog, toast } from '../../components/ui/Toast';
 import { EasyDialog, nextStepLabel, nextStepOf, useEasyJobActions } from './easyJobActions';
+import { useEasyLock } from './easyLock';
+import { SendForm } from './easySendForm';
 import { Group, Money, Pick } from './EasyNewBookingPage';
 import { BackHead, Card, dayLabel, EasyButton, easyBtn, EasyIcon, LoadFailed, Loading, mapUrl, Star, telUrl, timeLabel, won } from './easyUi';
 import { useEasyData } from './useEasyData';
+
+const PAPERS = [
+  { label: '견적서', path: '/admin/inquiries/quotations', to: '/admin/easy/quotes/new' },
+  { label: '현금영수증', path: '/admin/inquiries/receipts/cashbill', to: '/admin/easy/receipts/cash' },
+  { label: '세금계산서', path: '/admin/inquiries/receipts/taxinvoice', to: '/admin/easy/receipts/tax' },
+];
 
 export function EasyJobPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { data: job, error, reload } = useEasyData((t) => getEasyJob(t, id), id);
   const act = useEasyJobActions(() => void reload());
+  const lock = useEasyLock();
   const [edit, setEdit] = useState<'date' | 'money' | null>(null);
   if (!job) {
     return (
@@ -85,7 +94,11 @@ export function EasyJobPage() {
             {won(job.balance)} {job.balance > 0 ? (job.received ? '받음' : '아직 안 받음') : ''}
           </Row>
         </Card>
-        {job.waitingForm && job.form ? (
+        {step === 'send' && job.form ? (
+          <Card block className="px-4 py-[18px]">
+            <SendForm job={job} act={act} title="고객이 아직 발주서를 안 썼어요" />
+          </Card>
+        ) : job.waitingForm && job.form ? (
           <div className="flex gap-2">
             {job.phone ? (
               <EasyButton tone="line" size="sm" className="flex-1 lg:hidden" disabled={act.busyId !== null} onClick={() => void act.textForm(job)}>
@@ -108,8 +121,22 @@ export function EasyJobPage() {
             예약 취소
           </EasyButton>
         </div>
+        <div className="flex gap-2">
+          {PAPERS.map((p) =>
+            lock.stateOf(p.path).state === 'enabled' ? (
+              <Link key={p.path} to={`${p.to}?job=${job.id}`} className={easyBtn('line', 'sm', 'easy-pick min-w-0 flex-1 !px-1')}>
+                {p.label}
+              </Link>
+            ) : (
+              <EasyButton key={p.path} tone="line" size="sm" className="easy-pick min-w-0 flex-1 !bg-easy-off !px-1 !text-easy-sub" onClick={() => lock.open(p.path, p.label)}>
+                <EasyIcon name="lock" className="-mr-1 h-4 w-4" bold />
+                {p.label}
+              </EasyButton>
+            ),
+          )}
+        </div>
         <div className="easy-tail pt-3">
-          {step === 'finished' ? (
+          {step === 'send' ? null : step === 'finished' ? (
             <p className="flex h-[54px] items-center justify-center gap-2 rounded-xl bg-easy-pick2 text-fluid-base font-bold text-easy-navy">
               <Star className="h-5 w-5 text-easy-blue" />이 집은 다 끝났어요
             </p>
@@ -151,6 +178,7 @@ export function EasyJobPage() {
         } />
       ) : null}
       {act.dialog}
+      {lock.dialog}
     </div>
   );
 }

@@ -22,6 +22,7 @@ export type EasyJob = {
   assigned: boolean;
   note: string | null;
   form: {
+    id: string;
     token: string;
     submitted: boolean;
     reviewPaybackToken: string | null;
