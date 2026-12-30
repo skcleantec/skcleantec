@@ -13,7 +13,7 @@ import { notifyInboxRefresh } from './inboxNotify.js';
 import { notifyStaffInboxRefresh, notifyScheduleAlertToOfficeStaff } from './navBadgeNotify.js';
 import { resolveFieldOwnerIds } from '../../lib/fieldOwner.js';
 import { getEffectiveEnabledModules } from '../tenants/tenantFeatures.service.js';
-import { isSoloOperatorTenant } from '../../lib/soloOperator.js';
+import { isSoloOperation } from '../../lib/soloOperator.js';
 
 /** 휴대폰 푸시 수신에서만 뺀다. 웹소켓 목록은 그대로 둔다. */
 export function staffChangePushUserIds(
@@ -36,7 +36,7 @@ async function omitSoloActor(
 ): Promise<string[]> {
   if (!actorId) return userIds;
   const enabled = await getEffectiveEnabledModules(tenantId);
-  if (!isSoloOperatorTenant(enabled)) return userIds;
+  if (!(await isSoloOperation(tenantId, enabled))) return userIds;
   return userIds.filter((id) => id !== actorId);
 }
 

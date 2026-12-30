@@ -74,7 +74,7 @@ export function EasyLayout() {
 
   return (
     <StaffAppUpdateProvider>
-      <EasySessionContext.Provider value={{ tenantSlug: tenant?.slug ?? null, tenantName, uiMode: tenant?.uiMode ?? null, plan: tenant?.plan ?? null, features: me?.features ?? null }}>
+      <EasySessionContext.Provider value={{ tenantSlug: tenant?.slug ?? null, tenantName, uiMode: tenant?.uiMode ?? null, plan: tenant?.plan ?? null, features: me?.features ?? null, solo: me?.soloOperation === true }}>
         <div className="easy-app flex h-full min-h-0 flex-1 bg-easy-sky text-easy-navy">
           {start ? null : (
             <aside className="hidden w-[196px] shrink-0 flex-col gap-1 overflow-y-auto bg-easy-navy px-3 py-5 lg:flex">

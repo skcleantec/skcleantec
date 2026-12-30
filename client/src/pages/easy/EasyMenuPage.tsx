@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { AdminSideNavItem } from '../../components/layout/AdminSectionSideNav';
 import { ADMIN_INQUIRIES_NAV_ITEMS } from '../../constants/adminInquiriesNav';
 import { ADMIN_TEAM_LEADERS_NAV_ITEMS } from '../../constants/adminTeamLeadersNav';
-import { isSoloOperatorTenant } from '@shared/soloOperator';
 import { useEasyLock } from './easyLock';
 import { useEasySession } from './easySession';
 import { EasyIcon } from './easyUi';
@@ -30,11 +29,10 @@ const LEDGER = '/admin/team-leaders/household-ledger';
 
 export function EasyMenuPage() {
   const navigate = useNavigate();
-  const { features } = useEasySession();
+  const { solo } = useEasySession();
   const [tab, setTab] = useState(0);
   const lock = useEasyLock();
   // 혼자 일하는 업체에는 팀장 가계부 대신 본인 가계부가 있다
-  const solo = features != null && isSoloOperatorTenant(features);
   const own = (it: Item): Item => (solo && it.to === LEDGER ? { to: '/admin/my-ledger', label: '내 가계부' } : it);
   const tile = 'easy-tap flex h-14 min-w-0 items-center gap-1.5 rounded-xl px-3 text-left text-fluid-xs font-bold leading-tight';
   return (

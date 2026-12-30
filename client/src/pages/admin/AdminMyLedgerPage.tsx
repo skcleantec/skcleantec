@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { isSoloOperatorTenant } from '@shared/soloOperator';
 import { TeamHouseholdLedgerPage } from '../team/TeamHouseholdLedgerPage';
+import { bootstrapAuthMeFromLocal } from '../../api/authMeSnapshot';
 import { clearToken, getToken } from '../../stores/auth';
 import { useTenantCapabilities } from '../../hooks/useTenantCapabilities';
 import { useAdminStaffSession } from '../../hooks/useAdminStaffSession';
@@ -21,7 +22,8 @@ export function AdminMyLedgerPage() {
   if (!token) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
-  if (ready && features && (role !== 'ADMIN' || !isSoloOperatorTenant(features))) {
+  const solo = isSoloOperatorTenant(features) || bootstrapAuthMeFromLocal(token)?.soloOperation === true;
+  if (ready && features && (role !== 'ADMIN' || !solo)) {
     return <Navigate to="/admin/dashboard" replace />;
   }
 

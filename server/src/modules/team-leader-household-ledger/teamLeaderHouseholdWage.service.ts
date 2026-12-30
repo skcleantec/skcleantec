@@ -12,7 +12,7 @@ import {
 import { HouseholdLedgerValidationError } from './teamLeaderHouseholdLedger.errors.js';
 import { parseOccurredOnYmd } from './teamLeaderHouseholdLedgerDateRange.js';
 import { getEffectiveEnabledModules } from '../tenants/tenantFeatures.service.js';
-import { isSoloOperatorTenant } from '../../lib/soloOperator.js';
+import { isSoloOperation } from '../../lib/soloOperator.js';
 
 export type HouseholdWageSettingDto = {
   wageMode: TeamLeaderHouseholdWageMode;
@@ -203,7 +203,7 @@ async function listWorkJobs(
   });
   if (subject?.role === 'ADMIN') {
     const enabled = await getEffectiveEnabledModules(opts.tenantId);
-    if (isSoloOperatorTenant(enabled)) {
+    if (await isSoloOperation(opts.tenantId, enabled)) {
       const inquiries = await db.inquiry.findMany({
         where: {
           tenantId: opts.tenantId,

@@ -1,3 +1,4 @@
+import { isSoloOperation } from '../../lib/soloOperator.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
@@ -620,6 +621,8 @@ router.get('/me', authMiddleware, async (req, res) => {
     effectiveStaffAdminAccess,
     tenant: tenant ? tenantSummary({ ...tenant, uiMode: user.uiMode ?? tenant.uiMode }, (config as { branding?: { displayName?: string } }).branding?.displayName) : null,
     features,
+    /** 혼자 일하는 업체(사장이 현장 담당) — 가계부 메뉴 등 */
+    soloOperation: tenantId ? await isSoloOperation(tenantId, features) : false,
     telecrm,
     config,
     operatingCompanies: operatingCompaniesResolved,
