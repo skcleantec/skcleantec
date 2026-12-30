@@ -10,6 +10,7 @@ import {
   searchEasyCustomers,
   setBalanceReceived,
   setUiMode,
+  syncWaitingForm,
 } from './easyMode.service.js';
 
 /** 간편 화면(1인 사업자) — 사장(관리자)만 쓴다. */
@@ -76,6 +77,15 @@ router.get('/jobs/:id', handle(async (tenantId, req, res) => {
     return;
   }
   res.json(job);
+}));
+
+router.post('/jobs/:id/sync-form', handle(async (tenantId, req, res) => {
+  const id = String(req.params.id);
+  if (!UUID.test(id) || !(await syncWaitingForm(tenantId, id))) {
+    res.status(404).json({ error: '예약을 찾을 수 없어요.' });
+    return;
+  }
+  res.json({ ok: true });
 }));
 
 router.post('/jobs/:id/balance', handle(async (tenantId, req, res, user) => {

@@ -34,6 +34,7 @@ export type EasyJob = {
     operatingCompanyId: string | null;
     brandSlug: string | null;
     brandName: string | null;
+    hasExtraWorks: boolean;
   } | null;
 };
 
@@ -74,5 +75,8 @@ export const searchEasyCustomers = (t: string, q: string) =>
   call<{ items: EasyJob[] }>(t, `/customers?q=${encodeURIComponent(q)}`);
 export const setEasyBalanceReceived = (t: string, id: string, received: boolean) =>
   call<EasyJob>(t, `/jobs/${id}/balance`, { method: 'POST', body: { received } });
+/** 고객이 아직 안 낸 발주서에 바뀐 날짜·금액을 옮긴다 */
+export const syncEasyForm = (t: string, id: string) =>
+  call<{ ok: boolean }>(t, `/jobs/${id}/sync-form`, { method: 'POST', body: {} });
 export const setEasyUiMode = (t: string, mode: 'simple' | 'full') =>
   call<{ mode: string }>(t, '/mode', { method: 'PUT', body: { mode } });

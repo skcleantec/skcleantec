@@ -60,6 +60,7 @@ const easySelect = {
       depositAmount: true,
       balanceAmount: true,
       optionNote: true,
+      extraWorks: true,
       preferredDate: true,
       preferredTime: true,
       preferredTimeDetail: true,
@@ -107,6 +108,8 @@ export type EasyJob = {
     operatingCompanyId: string | null;
     brandSlug: string | null;
     brandName: string | null;
+    /** 추가 시공 금액이 따로 있는 발주서 — 금액은 전체 화면에서만 바꾼다 */
+    hasExtraWorks: boolean;
   } | null;
 };
 
@@ -160,6 +163,7 @@ function toJob(row: EasyRow, sinceYmd: string, today: string): EasyJob {
           operatingCompanyId: form.operatingCompanyId,
           brandSlug: form.operatingCompany?.slug ?? null,
           brandName: form.operatingCompany ? toOperatingCompanyPublicSummary(form.operatingCompany).displayName : null,
+          hasExtraWorks: Array.isArray(form.extraWorks) && form.extraWorks.length > 0,
         }
       : null,
   };
@@ -350,6 +354,45 @@ export async function setBalanceReceived(opts: {
     }
     return true;
   });
+}
+
+/**
+ * 고객이 아직 안 낸 발주서에 접수의 날짜·시간·금액을 옮긴다.
+ * 안 옮기면 고객은 옛 금액을 보고, 제출하는 순간 접수도 옛 값으로 돌아간다. 이미 낸 발주서는 건드리지 않는다.
+ */
+export async function syncWaitingForm(tenantId: string, inquiryId: string): Promise<boolean> {
+  const row = await prisma.inquiry.findFirst({
+    where: { id: inquiryId, tenantId, ...inquiryActiveOnlyWhere() },
+    select: {
+      orderFormId: true,
+      preferredDate: true,
+      preferredTime: true,
+      preferredTimeDetail: true,
+      serviceTotalAmount: true,
+      serviceDepositAmount: true,
+      serviceBalanceAmount: true,
+      orderForm: { select: { token: true, submittedAt: true, extraWorks: true } },
+    },
+  });
+  if (!row) return false;
+  if (!row.orderFormId || !row.orderForm || row.orderForm.submittedAt) return true;
+  const hasExtra = Array.isArray(row.orderForm.extraWorks) && row.orderForm.extraWorks.length > 0;
+  await prisma.orderForm.updateMany({
+    where: { id: row.orderFormId, tenantId, submittedAt: null },
+    data: {
+      preferredDate: row.preferredDate ? dateToYmdKst(row.preferredDate) : null,
+      preferredTime: row.preferredTime,
+      preferredTimeDetail: row.preferredTimeDetail,
+      ...(!hasExtra && row.serviceTotalAmount != null
+        ? {
+            totalAmount: row.serviceTotalAmount,
+            depositAmount: row.serviceDepositAmount ?? 0,
+            balanceAmount: balanceOf(row),
+          }
+        : {}),
+    },
+  });
+  return true;
 }
 
 /** 새 예약에 넣을 유입 경로 — 업체 목록에 있는 것만 쓴다. */

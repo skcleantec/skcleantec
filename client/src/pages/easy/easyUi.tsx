@@ -51,7 +51,8 @@ export function relativeDay(ymd: string | null, today: string): string {
 }
 export function timeLabel(job: Pick<EasyJob, 'slot' | 'timeDetail'>): string {
   const slot = job.slot === '조율' || !job.slot ? '' : job.slot;
-  const detail = job.timeDetail ?? '';
+  // 「9」「9:30」처럼 숫자만 적힌 시각은 읽기 좋게
+  const detail = (job.timeDetail ?? '').replace(/^(\d{1,2})$/, '$1시');
   if (detail && slot && detail.startsWith(slot)) return detail;
   return [slot, detail].filter(Boolean).join(' ') || '시간 미정';
 }

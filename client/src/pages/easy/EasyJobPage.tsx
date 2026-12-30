@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { getEasyJob, type EasyJob } from '../../api/easy';
+import { getEasyJob, syncEasyForm, type EasyJob } from '../../api/easy';
 import { updateInquiry } from '../../api/inquiries';
-import { confirmDialog } from '../../components/ui/Toast';
+import { confirmDialog, toast } from '../../components/ui/Toast';
 import { EasyDialog, nextStepLabel, nextStepOf, useEasyJobActions } from './easyJobActions';
 import { Group, Money, Pick } from './EasyNewBookingPage';
 import { BackHead, Card, dayLabel, EasyButton, easyBtn, EasyIcon, LoadFailed, Loading, mapUrl, Star, telUrl, timeLabel, won } from './easyUi';
@@ -27,6 +27,18 @@ export function EasyJobPage() {
     .filter(Boolean)
     .join(', ');
 
+  // 이미 보낸 안내글에는 옛 날짜·금액이 적혀 있다
+  const afterEdit = () => {
+    setEdit(null);
+    if (job.waitingForm) toast.success({ title: '발주서도 함께 바꿨어요', body: '이미 보냈다면 안내글을 다시 보내 주세요.' });
+  };
+  const editMoney = () => {
+    if (job.waitingForm && job.form?.hasExtraWorks) {
+      toast.info({ title: '추가 시공이 있는 예약이에요', body: '이 예약의 금액은 전체 화면의 접수에서 바꿔 주세요.' });
+      return;
+    }
+    setEdit('money');
+  };
   const cancel = async () => {
     if (!(await confirmDialog({ title: `${job.name} 고객님 예약을 취소할까요?`, body: '일정에서 빠져요.', confirmLabel: '예약 취소', cancelLabel: '그냥 두기', danger: true }))) return;
     if (await act.run(job.id, (t) => updateInquiry(t, job.id, { status: 'CANCELLED' }))) navigate('/admin/easy');
@@ -89,7 +101,7 @@ export function EasyJobPage() {
           <EasyButton tone="line" size="sm" className="easy-pick flex-1 !px-1" onClick={() => setEdit('date')}>
             날짜 바꾸기
           </EasyButton>
-          <EasyButton tone="line" size="sm" className="easy-pick flex-1 !px-1" onClick={() => setEdit('money')}>
+          <EasyButton tone="line" size="sm" className="easy-pick flex-1 !px-1" onClick={editMoney}>
             금액 바꾸기
           </EasyButton>
           <EasyButton tone="danger" size="sm" className="easy-pick flex-1 !px-1" onClick={() => void cancel()}>
@@ -116,24 +128,26 @@ export function EasyJobPage() {
       {edit === 'date' ? (
         <DateDialog job={job} busy={act.busyId !== null} onClose={() => setEdit(null)} onSave={(date, slot) =>
           void act
-            .run(job.id, (t) =>
-              updateInquiry(t, job.id, {
+            .run(job.id, async (t) => {
+              await updateInquiry(t, job.id, {
                 preferredDate: `${date}T12:00:00+09:00`,
                 preferredTime: slot,
                 // 오전에서 오후로 바뀌면 예전 시각은 맞지 않는다
                 ...(slot !== job.slot ? { preferredTimeDetail: '' } : {}),
-              }),
-            )
-            .then((ok) => ok && setEdit(null))
+              });
+              await syncEasyForm(t, job.id);
+            })
+            .then((ok) => ok && afterEdit())
         } />
       ) : null}
       {edit === 'money' ? (
         <MoneyDialog job={job} busy={act.busyId !== null} onClose={() => setEdit(null)} onSave={(total, deposit) =>
           void act
-            .run(job.id, (t) =>
-              updateInquiry(t, job.id, { serviceTotalAmount: total, serviceDepositAmount: deposit, serviceBalanceAmount: total - deposit }),
-            )
-            .then((ok) => ok && setEdit(null))
+            .run(job.id, async (t) => {
+              await updateInquiry(t, job.id, { serviceTotalAmount: total, serviceDepositAmount: deposit, serviceBalanceAmount: total - deposit });
+              await syncEasyForm(t, job.id);
+            })
+            .then((ok) => ok && afterEdit())
         } />
       ) : null}
       {act.dialog}
