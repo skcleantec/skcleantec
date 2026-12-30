@@ -54,6 +54,7 @@ export const HELP_HOME_AUDIENCE = [
 /** 분류 slug → 그림·연한 바탕·진한 글자 색 (없는 slug면 그림 없이) */
 export const HELP_CATEGORY_ART: Record<string, { icon: string; tint: string; ink: string }> = {
   start: { icon: '/help/art/cat-start.svg', tint: '#e0f2fe', ink: '#0369a1' },
+  easy: { icon: '/help/art/cat-easy.svg', tint: '#dbeafe', ink: '#1d4ed8' },
   intake: { icon: '/help/art/cat-intake.svg', tint: '#e0e7ff', ink: '#4338ca' },
   'order-form': { icon: '/help/art/cat-order-form.svg', tint: '#ede9fe', ink: '#6d28d9' },
   schedule: { icon: '/help/art/cat-schedule.svg', tint: '#ccfbf1', ink: '#0f766e' },
