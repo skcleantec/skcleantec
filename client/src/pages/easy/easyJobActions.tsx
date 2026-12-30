@@ -90,7 +90,9 @@ export function useEasyJobActions(onChanged: () => void) {
       setAddressJob(job);
       return Promise.resolve(false);
     }
-    return run(job.id, (t) => updateInquiry(t, job.id, { status: done ? 'COMPLETED' : job.assigned ? 'ASSIGNED' : 'RECEIVED' }));
+    // 되돌릴 때는 원래 자리로: 배정됨 → 분배완료, 발주서 안 냄 → 미제출, 그 밖 → 접수
+    const before = job.assigned ? 'ASSIGNED' : job.form && !job.form.submitted ? 'ORDER_FORM_PENDING' : 'RECEIVED';
+    return run(job.id, (t) => updateInquiry(t, job.id, { status: done ? 'COMPLETED' : before }));
   };
   const setReceived = (job: EasyJob, received: boolean) =>
     run(job.id, (t) => setEasyBalanceReceived(t, job.id, received));

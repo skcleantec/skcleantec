@@ -97,6 +97,7 @@ export type EasyJob = {
   note: string | null;
   form: {
     token: string;
+    submitted: boolean;
     reviewPaybackToken: string | null;
     totalAmount: number;
     depositAmount: number;
@@ -152,6 +153,7 @@ function toJob(row: EasyRow, sinceYmd: string, today: string): EasyJob {
     form: form
       ? {
           token: form.token,
+          submitted: form.submittedAt != null,
           reviewPaybackToken: form.reviewPaybackToken,
           totalAmount: form.totalAmount,
           depositAmount: form.depositAmount,

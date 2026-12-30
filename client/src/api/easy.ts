@@ -23,6 +23,7 @@ export type EasyJob = {
   note: string | null;
   form: {
     token: string;
+    submitted: boolean;
     reviewPaybackToken: string | null;
     totalAmount: number;
     depositAmount: number;
