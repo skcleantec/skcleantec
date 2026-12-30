@@ -14,7 +14,7 @@ import {
   resolveAlimtalkCustomerContextFromInquiry,
   resolveAlimtalkCustomerContextFromOrderForm,
 } from './alimtalkCustomerContext.service.js';
-import { normalizeAlimtalkPhone } from './alimtalkPhone.js';
+import { isAlimtalkDeliverablePhone, normalizeAlimtalkPhone, undeliverablePhoneMessage } from './alimtalkPhone.js';
 import { buildAlimtalkVariables } from './alimtalkTemplateRegistry.js';
 import { validateAlimtalkTemplateVariables } from './alimtalkVariableValidation.js';
 import { buildOrderFormAlimtalkPublicUrl } from './alimtalkPublicUrl.js';
@@ -162,6 +162,52 @@ export async function executeAlimtalkSend(params: {
   };
 }
 
+/** 자동 발송을 더 하지 않기로 한 건. 실패가 아니라 건너뜀으로 센다. */
+export const ALIMTALK_AUTO_GIVE_UP = '더 보내지 않는 건입니다.';
+/** 같은 접수·같은 번호로 이만큼 실패하면 그만 보낸다. 15분마다 도는 작업이 하루 종일 되풀이하지 않게. */
+const AUTO_SEND_MAX_FAILURES = 3;
+
+/**
+ * 자동 발송 전에 이 번호로 보낼 수 있는지 본다. null 이면 보내도 된다.
+ * 못 받는 번호는 발송하지 않고 실패 기록을 한 줄만 남긴다. 고객 번호가 바뀌면 다시 보낸다.
+ */
+async function autoSendBlock(params: {
+  billingTenantId: string;
+  templateCode: AlimtalkTemplateCode;
+  phone: string;
+  orderFormId: string;
+  inquiryId: string;
+  customerFacingTenantId: string;
+  customerFacingOperatingCompanyId: string | null;
+}): Promise<string | null> {
+  const where = {
+    tenantId: params.billingTenantId,
+    inquiryId: params.inquiryId,
+    templateCode: params.templateCode,
+    toPhone: params.phone,
+    chargeStatus: 'FAILED',
+  };
+  if (isAlimtalkDeliverablePhone(params.phone)) {
+    const failures = await prisma.alimtalkSendLog.count({ where });
+    return failures >= AUTO_SEND_MAX_FAILURES ? ALIMTALK_AUTO_GIVE_UP : null;
+  }
+  const errorMessage = undeliverablePhoneMessage(params.phone);
+  const noted = await prisma.alimtalkSendLog.findFirst({ where: { ...where, errorMessage }, select: { id: true } });
+  if (!noted) {
+    await prisma.alimtalkSendLog.create({
+      data: {
+        ...where,
+        orderFormId: params.orderFormId,
+        errorMessage,
+        finalizedAt: new Date(),
+        customerFacingTenantId: params.customerFacingTenantId,
+        customerFacingOperatingCompanyId: params.customerFacingOperatingCompanyId,
+      },
+    });
+  }
+  return ALIMTALK_AUTO_GIVE_UP;
+}
+
 export type TriggerAlimtalkOrderLinkInput = {
   tenantId: string;
   orderFormId: string;
@@ -254,6 +300,17 @@ export async function triggerAlimtalkOrderDone(
     return { ok: false, error: '고객 연락처가 없거나 형식이 올바르지 않습니다.' };
   }
 
+  const block = await autoSendBlock({
+    billingTenantId: ctx.billingTenantId,
+    templateCode,
+    phone,
+    orderFormId: ctx.order.id,
+    inquiryId: ctx.sourceInquiryId,
+    customerFacingTenantId: ctx.customerFacingTenant.id,
+    customerFacingOperatingCompanyId: ctx.customerFacingOperatingCompanyId,
+  });
+  if (block) return { ok: false, error: block };
+
   const variables = await buildAlimtalkVariables(templateCode, {
     order: ctx.order,
     tenant: ctx.customerFacingTenant,
@@ -329,6 +386,17 @@ export async function triggerAlimtalkScheduleD2(
   if (!phone) {
     return { ok: false, error: '고객 연락처가 없거나 형식이 올바르지 않습니다.' };
   }
+
+  const block = await autoSendBlock({
+    billingTenantId: ctx.billingTenantId,
+    templateCode,
+    phone,
+    orderFormId: ctx.order.id,
+    inquiryId: ctx.sourceInquiryId,
+    customerFacingTenantId: ctx.customerFacingTenant.id,
+    customerFacingOperatingCompanyId: ctx.customerFacingOperatingCompanyId,
+  });
+  if (block) return { ok: false, error: block };
 
   const variables = await buildAlimtalkVariables(templateCode, {
     order: ctx.order,

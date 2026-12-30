@@ -104,7 +104,7 @@ export async function patchTenantAlimtalkSettings(
 
 export async function getTenantAlimtalkSendLogs(
   token: string,
-  params?: { templateCode?: AlimtalkTemplateCode; limit?: number; offset?: number },
+  params?: { templateCode?: AlimtalkTemplateCode | 'all'; limit?: number; offset?: number },
 ): Promise<{ items: AlimtalkSendLogListItem[]; total: number }> {
   const qs = new URLSearchParams();
   if (params?.templateCode) qs.set('templateCode', params.templateCode);

@@ -14,7 +14,7 @@ const TALK_PATH = '/admin/team-leaders/alimtalk';
 /** 발주서 보내기: 알림톡(쓸 수 있는 요금제) → 내 휴대폰 문자 → 복사 */
 export function SendForm({ job, act, title = '이제 고객에게 발주서를 보내세요' }: { job: EasyJob; act: ReturnType<typeof useEasyJobActions>; title?: string }) {
   const lock = useEasyLock();
-  const talkOn = lock.stateOf(TALK_PATH).state === 'enabled' && !!job.phone && !!job.form;
+  const talkOn = lock.stateOf(TALK_PATH).state === 'enabled' && /^01\d{8,9}$/.test((job.phone ?? '').replace(/\D/g, '')) && !!job.form;
   return talkOn ? <WithTalk job={job} act={act} title={title} /> : <WithoutTalk job={job} act={act} title={title} />;
 }
 

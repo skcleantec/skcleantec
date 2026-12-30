@@ -217,7 +217,7 @@ export function walletChargePresentation(memo: string | null): {
   tenantLabel: string;
 } {
   if (memo?.startsWith('cbiseo:paid:')) {
-    return { kind: 'paid', reason: memo.slice('cbiseo:paid:'.length) || null, tenantLabel: '청소비서 지급' };
+    return { kind: 'paid', reason: memo.slice('cbiseo:paid:'.length) || null, tenantLabel: '계좌 충전' };
   }
   if (memo?.startsWith('cbiseo:grant:')) {
     return { kind: 'grant', reason: memo.slice('cbiseo:grant:'.length) || null, tenantLabel: '청소비서 지급' };

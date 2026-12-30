@@ -5,6 +5,7 @@ import { addDaysToKstYmd, kstDayRangeYmd, kstTodayYmd } from '../inquiries/inqui
 import { ALIMTALK_MODULE_ID, alimtalkPlanAllowsFeature } from '../../lib/alimtalkPolicy.js';
 import { isFeatureEnabled } from '../tenants/tenantFeatures.service.js';
 import {
+  ALIMTALK_AUTO_GIVE_UP,
   ALIMTALK_SCHEDULE_D2_ELIGIBLE_STATUSES,
   triggerAlimtalkScheduleD2,
 } from './alimtalkSend.service.js';
@@ -130,7 +131,7 @@ export async function runAlimtalkScheduleD2Job(opts?: {
     const send = await triggerAlimtalkScheduleD2({ inquiryId: row.id, skipSendYmdGuard: false });
     if (send.ok) {
       result.sent += 1;
-    } else if (send.error === '이미 발송된 건입니다.') {
+    } else if (send.error === '이미 발송된 건입니다.' || send.error === ALIMTALK_AUTO_GIVE_UP) {
       result.skipped += 1;
     } else {
       result.failed += 1;

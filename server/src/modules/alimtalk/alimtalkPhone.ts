@@ -14,6 +14,15 @@ export function normalizeAlimtalkPhone(raw: string | null | undefined): string |
   return null;
 }
 
+/** 알림톡은 휴대폰(01x)에만 간다. 0504·0507 안심번호와 일반 전화는 발송 서비스가 모두 거절한다. */
+export function isAlimtalkDeliverablePhone(normalized: string): boolean {
+  return /^01[016789]\d{7,8}$/.test(normalized);
+}
+
+export function undeliverablePhoneMessage(normalized: string): string {
+  return `${normalized.startsWith('050') ? '안심번호라' : '휴대폰 번호가 아니라'} 알림톡을 보낼 수 없어요. 문자나 전화로 알려 주세요.`;
+}
+
 export function formatWonAmount(n: number): string {
   return Number(n).toLocaleString('ko-KR');
 }

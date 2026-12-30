@@ -719,3 +719,4 @@ export const EasyTalkPage = lazyWithRetry(() => import('../pages/easy/EasyTalkPa
 export const EasyReceiptsPage = lazyWithRetry(() => import('../pages/easy/EasyReceiptsPage').then((m) => ({ default: m.EasyReceiptsPage })));
 export const EasyCashReceiptPage = lazyWithRetry(() => import('../pages/easy/EasyReceiptIssuePages').then((m) => ({ default: m.EasyCashReceiptPage })));
 export const EasyTaxInvoicePage = lazyWithRetry(() => import('../pages/easy/EasyReceiptIssuePages').then((m) => ({ default: m.EasyTaxInvoicePage })));
+export const EasyWalletHistoryPage = lazyWithRetry(() => import('../pages/easy/EasyWalletHistoryPage').then((m) => ({ default: m.EasyWalletHistoryPage })));

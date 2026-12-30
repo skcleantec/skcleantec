@@ -10,6 +10,7 @@ import {
   requestAlimtalkTopUpForTenantAdmin,
   saveAlimtalkTemplatesForTenantAdmin,
 } from './alimtalkTenantSettings.service.js';
+import { listReceiptWalletLedger, parseWalletLedgerFilter } from '../wallet/receiptWallet.service.js';
 import { listAlimtalkSendLogsForTenantAdmin } from './alimtalkSendLog.service.js';
 import { getTenantWalletTaxInvoiceViewUrl } from '../wallet/receiptWallet.service.js';
 import { listTenantBrandChannels, requestBrandChannel } from './alimtalkBrandChannel.service.js';
@@ -93,13 +94,13 @@ router.get('/send-logs', async (req, res) => {
   const tenantId = await requireTenantIdFromAuth(res, user);
   if (!tenantId) return;
   const templateCodeRaw = typeof req.query.templateCode === 'string' ? req.query.templateCode : undefined;
-  const templateCode = templateCodeRaw as AlimtalkTemplateCode | undefined;
+  const templateCode = templateCodeRaw as AlimtalkTemplateCode | 'all' | undefined;
   const limit = req.query.limit != null ? Number(req.query.limit) : undefined;
   const offset = req.query.offset != null ? Number(req.query.offset) : undefined;
   try {
     const result = await listAlimtalkSendLogsForTenantAdmin({
       tenantId,
-      templateCode: templateCode as AlimtalkTemplateCode | undefined,
+      templateCode,
       limit,
       offset,
     });
@@ -107,6 +108,22 @@ router.get('/send-logs', async (req, res) => {
   } catch (e) {
     const msg = e instanceof Error ? e.message : '발송 내역 조회에 실패했습니다.';
     res.status(400).json({ error: msg });
+  }
+});
+
+/** 충전·사용 내역. 알림톡만 쓰는 업체도 자기 충전 내역을 본다. */
+router.get('/wallet-ledger', async (req, res) => {
+  const user = (req as unknown as { user: AuthPayload }).user;
+  if (!requireTenantAdmin(res, user)) return;
+  const tenantId = await requireTenantIdFromAuth(res, user);
+  if (!tenantId) return;
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 30));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  try {
+    res.json(await listReceiptWalletLedger(tenantId, parseWalletLedgerFilter(req.query.type), limit, offset));
+  } catch (e) {
+    console.error('[alimtalk] wallet-ledger', e);
+    res.status(500).json({ error: '충전 내역을 불러오지 못했습니다.' });
   }
 });
 

@@ -6,7 +6,7 @@ import { getTenantAlimtalkSendLogs, patchTenantAlimtalkSettings, type AlimtalkSe
 import { toast } from '../../components/ui/Toast';
 import { getToken } from '../../stores/auth';
 import { useEasyJobActions } from './easyJobActions';
-import { BackHead, Card, dayLabel, EasyButton, Line, LoadFailed, Loading, todayKst, won } from './easyUi';
+import { BackHead, Card, dayLabel, EasyButton, easyBtn, Line, LoadFailed, Loading, todayKst, won } from './easyUi';
 import { useEasyData } from './useEasyData';
 import { useEasyWallet } from './easyWallet';
 
@@ -29,7 +29,7 @@ function whenOf(iso: string): string {
 
 export function EasyTalkPage() {
   const money = useEasyWallet('/admin/easy/talk');
-  const logs = useEasyData((t) => getTenantAlimtalkSendLogs(t, { limit: 20 }), 'talk-logs');
+  const logs = useEasyData((t) => getTenantAlimtalkSendLogs(t, { templateCode: 'all', limit: 20 }), 'talk-logs');
   const act = useEasyJobActions(() => undefined);
   const [saving, setSaving] = useState(false);
   const w = money.wallet;
@@ -79,6 +79,9 @@ export function EasyTalkPage() {
         </div>
         <EasyButton onClick={() => money.openCharge()}>충전</EasyButton>
       </Card>
+      <Link to="/admin/easy/talk/history" className={easyBtn('line', 'md', 'w-full')}>
+        충전 내역 보기
+      </Link>
       <Card className="px-4 pb-1.5 pt-3">
         <h2 className="text-fluid-xs font-bold">저절로 보내기</h2>
         {AUTO.map((a) => {
@@ -101,6 +104,7 @@ export function EasyTalkPage() {
           logs.data.items.map((l) => (
             <Line
               key={l.id}
+              to={l.inquiryId ? `/admin/easy/job/${l.inquiryId}` : undefined}
               title={l.customerName ? `${l.customerName} 고객님` : l.toPhone}
               sub={failed(l) ? l.errorMessage ?? '보내지 못했어요' : `${SENT[l.templateCode] ?? '알림톡'}, ${whenOf(l.createdAt)}`}
               warn={failed(l)}
