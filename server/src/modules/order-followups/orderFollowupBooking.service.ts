@@ -1,3 +1,4 @@
+import { soomgoRoomNameMatches } from '../telecrm/soomgoCustomerLookup.logic.js';
 import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import {
@@ -821,9 +822,9 @@ export async function closeFollowupsForIssuedOrder(
     try {
       const inquiry = await db.inquiry.findFirst({
         where: { id: params.inquiryId, tenantId: params.tenantId, deletedAt: null },
-        select: { operatingCompanyId: true },
+        select: { operatingCompanyId: true, nickname: true, customerName: true },
       });
-      const rows = inquiry
+      const sameRoom = inquiry
         ? await db.orderFollowup.findMany({
             where: {
               tenantId: params.tenantId,
@@ -831,10 +832,16 @@ export async function closeFollowupsForIssuedOrder(
               chatKey,
               status: { in: [...OPEN_STATUSES] },
             },
-            select: { id: true },
+            select: { id: true, nickname: true, customerName: true },
             take: 20,
           })
         : [];
+      // 숨고는 방 번호가 같아도 이름(닉네임·고객명)이 같은 건만 내린다 — 방 번호가 잘못 붙은 남의 건을 내리지 않게
+      const rows = chatKey.startsWith('miso:')
+        ? sameRoom
+        : sameRoom.filter((r) =>
+            [inquiry?.nickname, inquiry?.customerName].some((n) => soomgoRoomNameMatches(n, [r.nickname, r.customerName])),
+          );
       for (const row of rows) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);

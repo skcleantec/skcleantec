@@ -80,6 +80,7 @@ import {
   targetFollowupRejectReason,
 } from './orderFollowupIdentity.service.js';
 import { readCrmWorkBrandInput, resolveCrmWorkOperatingCompanyId } from '../telecrm/crmWorkBrandResolve.service.js';
+import { soomgoRoomNameMatches } from '../telecrm/soomgoCustomerLookup.logic.js';
 import {
   bookOpenHotMarksForCustomerPhones,
   hotMarkSummary,
@@ -1080,11 +1081,17 @@ router.post('/booking-check', async (req, res) => {
   const checkChatKey = typeof body.chatKey === 'string' ? body.chatKey.trim() : '';
   let chatLinkedInquiryId: string | null = null;
   if (/^(sg|miso):\d{3,20}$/.test(checkChatKey)) {
-    const linked = await prisma.orderFollowup.findFirst({
+    const linkedRows = await prisma.orderFollowup.findMany({
       where: { tenantId, operatingCompanyId, chatKey: checkChatKey, inquiryId: { not: null } },
       orderBy: { updatedAt: 'desc' },
-      select: { inquiryId: true },
+      select: { inquiryId: true, nickname: true, customerName: true },
+      take: 10,
     });
+    // 방 번호가 같아도 이름(닉네임·고객명)이 같은 기록만 같은 고객으로 본다(미소는 고객번호가 곧 고객)
+    const askNames = [typeof body.nickname === 'string' ? body.nickname : '', typeof body.customerName === 'string' ? body.customerName : ''];
+    const linked = checkChatKey.startsWith('miso:')
+      ? linkedRows[0]
+      : linkedRows.find((r) => askNames.some((n) => soomgoRoomNameMatches(n, [r.nickname, r.customerName])));
     chatLinkedInquiryId = linked?.inquiryId ?? null;
   }
   const input = followupMatchInput({
@@ -1360,11 +1367,16 @@ router.post('/', async (req, res) => {
   }
   /** 같은 숨고 채팅방 / 미소 고객으로 저장해 둔 진행 중인 건이 있으면 그 건에 합친다(이름·번호가 바뀌었어도 같은 고객) */
   if (!existing && chatKey) {
-    const sameChat = await prisma.orderFollowup.findFirst({
+    const sameChatRows = await prisma.orderFollowup.findMany({
       where: { tenantId, operatingCompanyId, chatKey, status: { in: [...OPEN_FOLLOWUP_MERGE_STATUSES] } },
       include: FOLLOWUP_INCLUDE,
       orderBy: { updatedAt: 'desc' },
+      take: 10,
     });
+    // 숨고는 「방 번호 + 이름」이 같아야 같은 고객 — 방 번호가 남의 기록에 잘못 붙어 있어도 그 기록에 합치지 않는다
+    const sameChat = chatKey.startsWith('miso:')
+      ? (sameChatRows[0] ?? null)
+      : (sameChatRows.find((r) => [nickname, customerName].some((n) => soomgoRoomNameMatches(n, [r.nickname, r.customerName]))) ?? null);
     // 양쪽에 실제 번호(안심번호 제외)가 다 있는데 서로 다르면 다른 고객으로 본다
     const realTails = (phones: (string | null | undefined)[]) =>
       phones

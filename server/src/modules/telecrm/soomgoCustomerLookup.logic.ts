@@ -31,11 +31,32 @@ export type SoomgoCustomerStoredRow = {
   addressDetail: string | null;
   leadSource: string | null;
   updatedAt: Date;
+  /** 이 기록에 묶인 채팅방(sg:…) — 다른 방에 묶인 기록은 닉네임만 같다고 같은 고객으로 보지 않는다 */
+  chatKey?: string | null;
 };
 
 /** 공백을 빼고 소문자로. 비교에만 쓴다. */
 export function soomgoNicknameKey(raw: string | null | undefined): string {
   return (raw ?? '').replace(/\s+/g, '').toLowerCase();
+}
+
+/**
+ * 방 번호만으로는 같은 고객이라 하지 않는다 — 그 방의 숨고 닉네임이 기록의 닉네임·고객명 가운데 하나와 같아야 한다.
+ * (다른 고객을 접수란에 올린 채 저장해 방 번호가 엉뚱한 기록에 붙은 일이 있었다)
+ */
+export function soomgoRoomNameMatches(
+  roomNickname: string | null | undefined,
+  names: ReadonlyArray<string | null | undefined>,
+): boolean {
+  const key = soomgoNicknameKey(roomNickname);
+  if (key.length < 2) return false;
+  return names.some((name) => soomgoNicknameKey(name) === key);
+}
+
+/** 닉네임만으로 찾을 때 — 이미 다른 방에 묶인 기록은 뺀다(방 번호가 없거나 같은 방인 기록만) */
+export function soomgoRowUsableForChat(row: { chatKey?: string | null }, chatKey: string): boolean {
+  const own = (row.chatKey ?? '').trim();
+  return !own || !own.startsWith('sg:') || !chatKey || own === chatKey;
 }
 
 export function parseSoomgoCustomerLookupRows(body: unknown): { rows: SoomgoLookupInput[] } | { error: string } {

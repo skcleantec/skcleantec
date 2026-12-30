@@ -156,3 +156,16 @@ describe('숨고 고객 조회', () => {
     assert.equal(customers[0]?.statusLabel, '분배완료');
   });
 });
+
+it('방 번호 + 이름: 방 닉네임이 기록의 닉네임·고객명과 같을 때만 같은 고객', async () => {
+  const { soomgoRoomNameMatches, soomgoRowUsableForChat } = await import('./soomgoCustomerLookup.logic.js');
+  // lee jae 방 번호가 김정현 기록에 잘못 붙은 경우 — 같은 고객이 아니다
+  assert.equal(soomgoRoomNameMatches('lee jae', ['김정현', '김정현']), false);
+  assert.equal(soomgoRoomNameMatches('lee jae', ['Lee Jae', '이재']), true);
+  assert.equal(soomgoRoomNameMatches('lee jae', [null, 'LEEJAE']), true);
+  assert.equal(soomgoRoomNameMatches('김', ['김']), false);
+  // 닉네임만으로 찾을 때: 다른 방에 묶인 기록은 빼고, 방 번호 없는 예전 기록·같은 방 기록은 쓴다
+  assert.equal(soomgoRowUsableForChat({ chatKey: 'sg:111' }, 'sg:222'), false);
+  assert.equal(soomgoRowUsableForChat({ chatKey: 'sg:222' }, 'sg:222'), true);
+  assert.equal(soomgoRowUsableForChat({ chatKey: null }, 'sg:222'), true);
+});
