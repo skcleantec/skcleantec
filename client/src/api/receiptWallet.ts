@@ -77,14 +77,15 @@ export async function fetchReceiptWallet(): Promise<ReceiptWalletSummary> {
   return res.json() as Promise<ReceiptWalletSummary>;
 }
 
-export async function fetchReceiptWalletLedger(type: string, limit: number, offset: number): Promise<{
+/** from=어느 기능의 권한으로 읽는지. 내용은 같다 */
+export async function fetchReceiptWalletLedger(type: string, limit: number, offset: number, from: 'receipt' | 'alimtalk' = 'receipt'): Promise<{
   items: ReceiptWalletLedgerItem[];
   pendingChargeRequests: ReceiptWalletPendingChargeRequest[];
   total: number;
   trend: { at: string; balanceAfterKrw: number }[];
 }> {
   const qs = new URLSearchParams({ type, limit: String(limit), offset: String(offset) });
-  const res = await fetch(`${API}/cashbill/wallet/ledger?${qs}`, { headers: headers() });
+  const res = await fetch(`${API}/${from === 'alimtalk' ? 'alimtalk/wallet-ledger' : 'cashbill/wallet/ledger'}?${qs}`, { headers: headers() });
   if (!res.ok) throw new Error(await apiErrorMessage(res, '충전·사용 내역을 불러오지 못했습니다.'));
   const body = (await res.json()) as {
     items: ReceiptWalletLedgerItem[];

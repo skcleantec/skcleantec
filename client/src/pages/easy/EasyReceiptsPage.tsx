@@ -80,7 +80,12 @@ export function EasyReceiptsPage() {
         </Card>
       )}
       <div className="flex items-center justify-between gap-3 px-0.5">
-        <p className="min-w-0 text-fluid-2xs text-easy-sub">{feeNote(tab, money.wallet?.prepaidBalanceKrw)}</p>
+        <p className="min-w-0 text-fluid-2xs text-easy-sub">
+          {feeNote(tab, money.wallet?.prepaidBalanceKrw)}
+          <Link to="/admin/easy/talk/history" className="flex h-11 items-center text-fluid-xs font-bold text-easy-link">
+            충전 내역 보기
+          </Link>
+        </p>
         <EasyButton tone="soft" size="sm" className="shrink-0" onClick={() => money.openCharge()}>
           충전
         </EasyButton>

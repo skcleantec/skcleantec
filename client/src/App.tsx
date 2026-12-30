@@ -154,6 +154,7 @@ import {
   EasyQuoteEditPage,
   EasyQuoteDonePage,
   EasyTalkPage,
+  EasyWalletHistoryPage,
   EasyReceiptsPage,
   EasyCashReceiptPage,
   EasyTaxInvoicePage,
@@ -349,6 +350,7 @@ function App() {
           <Route path="quotes/new" element={<SuspensePage><EasyQuoteEditPage /></SuspensePage>} />
           <Route path="quotes/:id" element={<SuspensePage><EasyQuoteDonePage /></SuspensePage>} />
           <Route path="quotes/:id/edit" element={<SuspensePage><EasyQuoteEditPage /></SuspensePage>} />
+          <Route path="talk/history" element={<SuspensePage><EasyWalletHistoryPage /></SuspensePage>} />
           <Route path="talk" element={<SuspensePage><EasyTalkPage /></SuspensePage>} />
           <Route path="receipts" element={<SuspensePage><EasyReceiptsPage /></SuspensePage>} />
           <Route path="receipts/cash" element={<SuspensePage><EasyCashReceiptPage /></SuspensePage>} />
