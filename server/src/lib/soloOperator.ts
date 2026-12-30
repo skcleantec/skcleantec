@@ -26,3 +26,17 @@ export async function isSoloOperation(
   if (!row || row.users.some((u) => u.role === 'TEAM_LEADER')) return false;
   return row.users.some((u) => (u.uiMode ?? row.uiMode) === 'simple');
 }
+
+/**
+ * 간편 화면을 한 번 권할 사장인지. 팀장을 한 번도 등록하지 않았고 아직 화면을 고른 적이 없을 때만.
+ * 권유 팝업에서 무엇을 누르든 고른 화면이 계정에 저장되므로 다시 권하지 않는다.
+ */
+export async function shouldSuggestEasyMode(
+  tenantId: string,
+  user: { role: string; uiMode: string | null; platformSupportAccessId: string | null },
+  tenantUiMode: string | null | undefined,
+): Promise<boolean> {
+  if (user.role !== 'ADMIN' || user.platformSupportAccessId || user.uiMode || tenantUiMode) return false;
+  const leader = await prisma.user.findFirst({ where: { tenantId, role: 'TEAM_LEADER' }, select: { id: true } });
+  return !leader;
+}

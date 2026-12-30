@@ -15,6 +15,8 @@ export type AuthMeSnapshot = {
   features?: string[];
   /** 혼자 일하는 업체. 유료 요금제여도 간편 화면 + 팀장 없음이면 true */
   soloOperation?: boolean;
+  /** 팀장을 등록한 적 없고 화면을 고른 적도 없는 사장 — 간편 화면을 한 번 권한다 */
+  suggestEasyMode?: boolean;
   telecrm?: unknown;
   tenant?: {
     id?: string;
