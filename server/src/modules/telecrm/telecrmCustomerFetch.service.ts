@@ -2,6 +2,7 @@
  * 텔레CRM 고객 갖고오기 — 브랜드 상담사가 같이 보는 접촉 대상 목록.
  * 예약된 고객은 보낸 견적에 남은 숨고 채팅 번호로 접수·부재보류가 이어진 경우만 뺀다.
  */
+import { soomgoRoomNameMatches } from './soomgoCustomerLookup.logic.js';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { mobileQuoteChatKey } from './telecrmMobileQuote.logic.js';
@@ -287,17 +288,17 @@ async function syncSavedContacts(tenantId: string, operatingCompanyId: string | 
   const where = brandWhere(tenantId, operatingCompanyId);
   const todo = await prisma.telecrmCustomerFetchItem.findMany({
     where: { ...where, status: 'todo' },
-    select: { id: true, chatId: true, todoSince: true },
+    select: { id: true, chatId: true, todoSince: true, customerName: true },
     take: ITEM_CAP,
   });
   if (todo.length === 0) return;
-  const byKey = new Map<string, Array<{ id: string; todoSince: Date }>>();
+  const byKey = new Map<string, Array<{ id: string; todoSince: Date; customerName: string | null }>>();
   let oldest = todo[0].todoSince;
   for (const item of todo) {
     const key = mobileQuoteChatKey('soomgo', item.chatId);
     if (!key) continue;
     const list = byKey.get(key) ?? [];
-    list.push({ id: item.id, todoSince: item.todoSince });
+    list.push({ id: item.id, todoSince: item.todoSince, customerName: item.customerName });
     byKey.set(key, list);
     if (item.todoSince < oldest) oldest = item.todoSince;
   }
@@ -306,27 +307,30 @@ async function syncSavedContacts(tenantId: string, operatingCompanyId: string | 
   const [followups, inquiries] = await Promise.all([
     prisma.orderFollowup.findMany({
       where: { tenantId, chatKey: { in: keys }, updatedAt: { gt: oldest } },
-      select: { chatKey: true, updatedAt: true, createdBy: { select: { name: true } }, handledBy: { select: { name: true } } },
+      select: { chatKey: true, updatedAt: true, nickname: true, customerName: true, createdBy: { select: { name: true } }, handledBy: { select: { name: true } } },
       orderBy: { updatedAt: 'desc' },
     }),
     prisma.inquiry.findMany({
       where: { tenantId, crmChatKey: { in: keys }, createdAt: { gt: oldest } },
-      select: { crmChatKey: true, createdAt: true, createdBy: { select: { name: true } } },
+      select: { crmChatKey: true, createdAt: true, nickname: true, customerName: true, createdBy: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
     }),
   ]);
+  // 방 번호가 같아도 이름이 다르면 다른 고객 — 방 번호가 남의 기록에 잘못 붙어 있어도 이 고객을 「완료」로 빼지 않는다
+  const sameCustomer = (item: { customerName: string | null }, row: { nickname: string | null; customerName: string | null }) =>
+    !(item.customerName ?? '').trim() || soomgoRoomNameMatches(item.customerName, [row.nickname, row.customerName]);
   const hits = new Map<string, { at: Date; name: string | null; kind: 'followup' | 'inquiry' }>();
   // 접수가 부재·보류보다 앞선다(발주서까지 간 고객)
   for (const row of inquiries) {
     for (const item of byKey.get(row.crmChatKey ?? '') ?? []) {
-      if (row.createdAt > item.todoSince && !hits.has(item.id)) {
+      if (row.createdAt > item.todoSince && !hits.has(item.id) && sameCustomer(item, row)) {
         hits.set(item.id, { at: row.createdAt, name: row.createdBy?.name ?? null, kind: 'inquiry' });
       }
     }
   }
   for (const row of followups) {
     for (const item of byKey.get(row.chatKey ?? '') ?? []) {
-      if (row.updatedAt > item.todoSince && !hits.has(item.id)) {
+      if (row.updatedAt > item.todoSince && !hits.has(item.id) && sameCustomer(item, row)) {
         hits.set(item.id, { at: row.updatedAt, name: row.handledBy?.name ?? row.createdBy?.name ?? null, kind: 'followup' });
       }
     }

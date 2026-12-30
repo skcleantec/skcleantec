@@ -193,6 +193,7 @@ import {
 } from '../../../utils/crmSoomgoInboxRules';
 import { arrangeSoomgoBridgeLayout, setSoomgoTransport } from '../../../api/soomgoBridge';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
+import { crmChatKeyForCustomer, SOOMGO_ROOM_NICK_UNVERIFIED } from '../../../utils/crmChatRoomMatch';
 import { useAiBotPassiveSync } from '../ai-chatbot/useAiBotPassiveSync';
 import { CrmAiBotInbox } from '../../../components/crm/ai/CrmAiBotInbox';
 import { lookupSoomgoCustomers } from '../../../api/soomgoCustomers';
@@ -497,12 +498,37 @@ export function CrmPage() {
   /** 팀장 전달 메모 — 고객(번호·채팅방)마다 이 브라우저에 남기고, 발주서 발급 때 접수 「마케터 메모」로 넘긴다 */
   const [leaderMemo, setLeaderMemo] = useState('');
   /** 전화번호 없는 채팅 고객의 견적 묶음 키 — sg:숨고방 / miso:미소고객번호 */
-  const [intakeChatKey, setIntakeChatKey] = useState('');
-  const rememberIntakeChat = useCallback((platform: 'soomgo' | 'miso' | null, id: string | null) => {
-    lastIntakeChatIdRef.current = id;
-    const digits = (id ?? '').replace(/\D/g, '');
-    setIntakeChatKey(platform && /^\d{3,20}$/.test(digits) ? `${platform === 'miso' ? 'miso' : 'sg'}:${digits}` : '');
+  const [intakeChatKeyRaw, setIntakeChatKey] = useState('');
+  /**
+   * 그 방의 숨고 닉네임 — 방 번호는 접수란의 닉네임·고객명과 같을 때만 그 고객 것으로 쓴다.
+   * null = 닉네임을 알 수 없는 예전 방식(그대로 씀), SOOMGO_ROOM_NICK_UNVERIFIED = 아직 확인 전(쓰지 않음)
+   */
+  const [intakeChatNick, setIntakeChatNick] = useState<string | null>(null);
+  const rememberIntakeChat = useCallback(
+    (platform: 'soomgo' | 'miso' | null, id: string | null, roomNick?: string | null) => {
+      lastIntakeChatIdRef.current = id;
+      const digits = (id ?? '').replace(/\D/g, '');
+      setIntakeChatKey(platform && /^\d{3,20}$/.test(digits) ? `${platform === 'miso' ? 'miso' : 'sg'}:${digits}` : '');
+      setIntakeChatNick(platform === 'soomgo' ? (roomNick ?? null) : null);
+    },
+    [],
+  );
+  /** 방에 도착한 뒤 숨고 창에 그 방 닉네임을 물어 확인한다(크롬 확장 방식) */
+  const verifyIntakeChatNick = useCallback(async (chatId: string) => {
+    const pk = await soomgoExtRequest('peek', {}, 15000).catch(() => null);
+    if (!pk?.ok || String(pk.chatId ?? '').trim() !== chatId || lastIntakeChatIdRef.current !== chatId) return;
+    const nick = String(pk.nickname ?? pk.customerName ?? '').trim();
+    if (nick) setIntakeChatNick(nick);
   }, []);
+  const intakeChatKey = useMemo(
+    () =>
+      crmChatKeyForCustomer(intakeChatKeyRaw, intakeChatNick, [
+        intakeIdentity.nickname,
+        intakeIdentity.customerName,
+        customerName,
+      ]),
+    [intakeChatKeyRaw, intakeChatNick, intakeIdentity.nickname, intakeIdentity.customerName, customerName],
+  );
   /** 지금 접수란 내용이 어느 연동에서 왔는지 — 미소 고객을 숨고 연동으로 넘겨 숨고 방을 엉뚱하게 찾지 않게 */
   const intakeOriginRef = useRef<'miso' | 'soomgo' | null>(null);
   /** 기존 고객 찾기로 숨고 채팅방을 연 고객 — 같은 고객을 다시 불러와도 또 이동하지 않게 */
@@ -1502,7 +1528,7 @@ export function CrmPage() {
       const checkLines = soomgoCheckBannerLines(requestCheck);
       work.noteLoad('soomgo');
       intakeOriginRef.current = 'soomgo';
-      if (data.chatId?.trim()) rememberIntakeChat('soomgo', data.chatId.trim());
+      if (data.chatId?.trim()) rememberIntakeChat('soomgo', data.chatId.trim(), (data.nickname ?? data.customerName ?? '').trim() || null);
       const mergeBase = followupSoomgoMergeRef.current;
       if (mergeBase) {
         followupSoomgoMergeRef.current = null;
@@ -1771,7 +1797,12 @@ export function CrmPage() {
       try {
         const opened = await openChatByNicknameRaw(...args);
         const openedChatId = opened?.chatId != null ? String(opened.chatId).trim() : '';
-        if (openedChatId) rememberIntakeChat('soomgo', openedChatId);
+        if (openedChatId) {
+          // 찾아서 연 방이 정말 이 고객 방인지는 닉네임으로 가린다(다른 고객 방 번호가 붙지 않게)
+          const openedNick = String((opened as { nickname?: string | null } | null)?.nickname ?? '').trim();
+          rememberIntakeChat('soomgo', openedChatId, openedNick || SOOMGO_ROOM_NICK_UNVERIFIED);
+          if (!openedNick) void verifyIntakeChatNick(openedChatId);
+        }
         return opened;
       } finally {
         // 방이 열린 소식(숨고 창 → CRM)이 조금 늦게 올 수 있어 잠깐 더 기다린다
@@ -1779,7 +1810,7 @@ export function CrmPage() {
         markSoomgoSelfNav('open-room');
       }
     },
-    [markSoomgoSelfNav, openChatByNicknameRaw],
+    [markSoomgoSelfNav, openChatByNicknameRaw, rememberIntakeChat, verifyIntakeChatNick],
   );
   const openChatRoomAndExtract = useCallback(
     async (...args: Parameters<typeof openChatRoomAndExtractRaw>) => {
@@ -2274,7 +2305,7 @@ export function CrmPage() {
         if (saved.kind === 'followup' && snapFound) {
           const snap = snapFound;
           applyFollowupFieldsRef.current(snap, { notice: savedNotice });
-          rememberIntakeChat('soomgo', chatId);
+          rememberIntakeChat('soomgo', chatId, nickname || null);
           intakeOriginRef.current = 'soomgo';
           // 저장된 기록에 방·화장실·베란다·평수·주소 등이 비어 있으면 숨고 요청서에서 마저 채운다(저장된 값은 그대로)
           const needsMore = !snap.roomCount.trim() || !snap.bathroomCount.trim() || !snap.pyeong.trim() || !snap.address.trim();
@@ -2290,7 +2321,7 @@ export function CrmPage() {
           return;
         }
         work.noteLoad('soomgo');
-        rememberIntakeChat('soomgo', chatId);
+        rememberIntakeChat('soomgo', chatId, nickname || null);
         intakeOriginRef.current = 'soomgo';
         resetQuotePricingState();
         setMode('existing');
@@ -2359,7 +2390,11 @@ export function CrmPage() {
       if (nextId) soomgoRoomVisitedRef.current(nextId);
       if (Date.now() < soomgoWebSelfOpenUntilRef.current) {
         // CRM 이 불러온 고객 방으로 옮기는 중 — 목록을 거쳐 가도 묻지 않고, 도착한 방을 이 고객 방으로 기억한다
-        if (nextId) rememberIntakeChat('soomgo', nextId);
+        // 도착한 방의 닉네임이 접수란 고객과 같을 때만 그 방 번호를 이 고객 것으로 쓴다
+        if (nextId) {
+          rememberIntakeChat('soomgo', nextId, SOOMGO_ROOM_NICK_UNVERIFIED);
+          void verifyIntakeChatNick(nextId);
+        }
         return;
       }
       const loaded = lastIntakeChatIdRef.current ?? '';
@@ -2378,7 +2413,7 @@ export function CrmPage() {
       }
       if (nextId) autoExtractSoomgoRoom(nextId);
     },
-    [autoExtractSoomgoRoom, intakeHasContent, clearIntakeForMiso, intakeIsCleanSaved],
+    [autoExtractSoomgoRoom, intakeHasContent, clearIntakeForMiso, intakeIsCleanSaved, rememberIntakeChat, verifyIntakeChatNick],
   );
 
   // 숨고 연동을 켠 순간 이미 열려 있던 방은 기억만 한다(그 뒤 방 바뀜만 따른다)
