@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { isValidKoreanBizNumberChecksum } from '@shared/authSignup';
 import { getEasyJob, type EasyJob } from '../../api/easy';
 import { issueCashbill, searchCashbillInquiries, type CashbillUsage } from '../../api/cashbillIssues';
-import { fetchCashbillIssueSettings } from '../../api/receiptIssueSettings';
+import { cashbillTaxKindLabel, fetchCashbillIssueSettings, fetchTaxInvoiceIssueSettings, taxInvoiceTaxKindLabel } from '../../api/receiptIssueSettings';
 import { listTaxInvoiceBuyers, type TaxInvoiceBuyerRow } from '../../api/taxInvoiceBuyers';
 import { issueTaxInvoice, listTaxInvoices, searchTaxInvoiceInquiries, taxNtsIssueNotice } from '../../api/taxInvoices';
 import type { CashbillSettings } from '../../api/cashbill';
@@ -88,6 +88,29 @@ function useIssue(kind: ReceiptKind, onShort: (why: string) => void) {
   };
   return { busy, run, renew };
 }
+/** 과세 구분·품목은 업체가 정해 둔 발행 기본설정을 그대로 쓴다. 못 읽으면 끊지 않는다(과세를 짐작하지 않는다). */
+type Rule<K> = { brandId: string; taxKind: K; itemName: string };
+function useRule<K>(brandId: string, load: (brandId: string) => Promise<{ values: { taxKind: K; itemName: string } }>) {
+  const [rule, setRule] = useState<Rule<K> | null>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const read = async (): Promise<Rule<K> | null> => {
+    if (rule?.brandId === brandId) return rule;
+    try {
+      const { values } = await loadRef.current(brandId);
+      const next = { brandId, taxKind: values.taxKind, itemName: values.itemName.trim() };
+      setRule(next);
+      return next;
+    } catch (e) {
+      toast.error({ title: '업체 설정을 못 불러왔어요', body: receiptError(e) });
+      return null;
+    }
+  };
+  useEffect(() => {
+    void read();
+  }, [brandId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { rule: rule?.brandId === brandId ? rule : null, read };
+}
 const shortWhy = (kind: ReceiptKind) => `${RECEIPT_NAME[kind]}${kind === 'cash' ? '은' : '는'} 한 건에 ${RECEIPT_FEE[kind]}원이에요.`;
 
 function OverReason({ remain, amount, value, onChange }: { remain: number | null; amount: number; value: string; onChange: (v: string) => void }) {
@@ -169,6 +192,9 @@ function CashForm({ brand, member, balance }: FormProps) {
   const [done, setDone] = useState<ReceiptRef | null>(null);
   const money = useEasyWallet('/admin/easy/receipts/cash');
   const issue = useIssue('cash', money.openCharge);
+  const brandId = job?.form?.operatingCompanyId ?? brand.operatingCompanyId;
+  const { rule, read } = useRule(brandId, fetchCashbillIssueSettings);
+  const taxKind = member.taxType === '4' ? 'exempt' : rule?.taxKind;
   const pickSeq = useRef(0);
   const { renew } = issue;
   useEffect(() => renew(), [job, name, amount, usage, phone, biz, reason]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -195,25 +221,23 @@ function CashForm({ brand, member, balance }: FormProps) {
 
   if (done) return <Done receipt={done} />;
   const number = usage === 'phone' ? phone : usage === 'biz' ? bizText(biz) : '번호 없음';
-  const check = () => {
+  const check = async () => {
     const bad = [!name.trim() && '고객', !amount && '받는 금액', usage === 'phone' && !/^01\d{8,9}$/.test(digits(phone)) && '휴대폰 번호', usage === 'biz' && !isValidKoreanBizNumberChecksum(biz) && '사업자 번호', remain != null && amount > remain && !reason.trim() && '더 끊는 이유'].filter(Boolean);
     if (bad.length) return void toast.error({ title: '이것을 다시 봐 주세요', body: bad.join(', ') });
     if ((money.wallet?.prepaidBalanceKrw ?? balance) < RECEIPT_FEE.cash) return money.openCharge(shortWhy('cash'));
-    setAsking(true);
+    if (await read()) setAsking(true);
   };
   const send = async () => {
     const r = await issue.run(async (requestId) => {
-      const brandId = job?.form?.operatingCompanyId ?? brand.operatingCompanyId;
-      // 업체가 정해 둔 과세 구분·품목 이름을 그대로 쓴다. 못 읽으면 멈춘다(과세를 짐작하지 않는다)
-      const { values } = await fetchCashbillIssueSettings(brandId);
+      if (!rule || !taxKind) throw new Error('업체 설정을 불러온 뒤 다시 눌러 주세요.');
       const row = await issueCashbill({
         inquiryId: job?.id ?? null,
         operatingCompanyId: brandId,
         amount,
         usage,
         identity: usage === 'phone' ? digits(phone) : usage === 'biz' ? digits(biz) : undefined,
-        itemName: values.itemName || undefined,
-        taxKind: member.taxType === '4' ? 'exempt' : values.taxKind,
+        itemName: rule.itemName || undefined,
+        taxKind,
         customerName: name.trim(),
         ...(remain != null && amount > remain ? { extraReason: reason.trim() } : {}),
         requestId,
@@ -253,14 +277,14 @@ function CashForm({ brand, member, balance }: FormProps) {
         <p className="!mt-2.5 text-fluid-xs text-easy-sub">{USAGE.find((u) => u.id === usage)!.note}</p>
         <div className="easy-tail space-y-2.5 pt-1">
           <p className="text-fluid-2xs text-easy-sub">{feeNote('cash', money.wallet?.prepaidBalanceKrw ?? balance)}</p>
-          <EasyButton size="lg" className="w-full" disabled={issue.busy} onClick={check}>
+          <EasyButton size="lg" className="w-full" disabled={issue.busy} onClick={() => void check()}>
             현금영수증 끊기
           </EasyButton>
         </div>
       </div>
       {picking ? <CustomerDialog onClose={() => setPicking(false)} onPick={(j) => { choose(j); setPicking(false); }} onName={(n) => { pickSeq.current += 1; setJob(null); setRemain(null); setName(n); setPicking(false); }} /> : null}
       {asking ? (
-        <Confirm title="이대로 끊을까요?" yes="끊기" busy={issue.busy} rows={[['고객', `${name} 고객님`], ['금액', won(amount)], ['번호', number]]} note={`끊으면 국세청에 신고돼요. 충전금에서 ${RECEIPT_FEE.cash}원이 나가요.`} onClose={() => setAsking(false)} onYes={() => void send()} />
+        <Confirm title="이대로 끊을까요?" yes="끊기" busy={issue.busy} rows={[['고객', `${name} 고객님`], ['금액', won(amount)], ['번호', number], ['세금', taxKind ? cashbillTaxKindLabel(taxKind) : '']]} note={`끊으면 국세청에 신고돼요. 충전금에서 ${RECEIPT_FEE.cash}원이 나가요.`} onClose={() => setAsking(false)} onYes={() => void send()} />
       ) : null}
       {money.dialog}
     </div>
@@ -284,6 +308,9 @@ function TaxForm({ brand, member, balance }: FormProps) {
   const [done, setDone] = useState<ReceiptRef | null>(null);
   const money = useEasyWallet('/admin/easy/receipts/tax');
   const issue = useIssue('tax', money.openCharge);
+  const brandId = job?.form?.operatingCompanyId ?? brand.operatingCompanyId;
+  const { rule, read } = useRule(brandId, fetchTaxInvoiceIssueSettings);
+  const taxKind = member.taxType === '4' ? 'exempt' : rule?.taxKind;
   const { renew } = issue;
   const pickSeq = useRef(0);
   useEffect(() => renew(), [job, buyer, amount, paid, reason]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -313,27 +340,28 @@ function TaxForm({ brand, member, balance }: FormProps) {
   useStartJob(choose);
 
   if (done) return <Done receipt={done} />;
-  const exempt = member.taxType === '4';
+  const exempt = taxKind === 'exempt' || taxKind === 'zero';
   // 서버와 같은 나눔: 합계 ÷ 1.1
   const supply = exempt ? amount : Math.round(amount / 1.1);
   const put = (p: Partial<Buyer>) => setBuyer((b) => ({ ...b, ...p }));
-  const check = () => {
+  const check = async () => {
     const bad = [!isValidKoreanBizNumberChecksum(buyer.corpNum) && '사업자 번호', !buyer.corpName.trim() && '상호', !buyer.ceoName.trim() && '대표자', !buyer.addr.trim() && '주소', !/^\S+@\S+\.\S+$/.test(buyer.email.trim()) && '이메일', !amount && '받는 금액', paid == null && '돈을 받았는지', remain != null && amount > remain && !reason.trim() && '더 끊는 이유'].filter(Boolean);
     if (bad.length) return void toast.error({ title: '이것을 다시 봐 주세요', body: bad.join(', ') });
     if ((money.wallet?.prepaidBalanceKrw ?? balance) < RECEIPT_FEE.tax) return money.openCharge(shortWhy('tax'));
-    setAsking(true);
+    if (await read()) setAsking(true);
   };
   const send = async () => {
     const r = await issue.run(async (requestId) => {
+      if (!rule || !taxKind) throw new Error('업체 설정을 불러온 뒤 다시 눌러 주세요.');
       const sent = await issueTaxInvoice({
         inquiryId: job?.id ?? null,
-        operatingCompanyId: job?.form?.operatingCompanyId ?? brand.operatingCompanyId,
+        operatingCompanyId: brandId,
         requestId,
         purposeType: paid ? 1 : 2,
         writeDate: todayKst(),
-        taxKind: exempt ? 'exempt' : 'taxable',
+        taxKind,
         buyer: { ...buyer, corpName: buyer.corpName.trim(), ceoName: buyer.ceoName.trim(), addr: buyer.addr.trim(), email: buyer.email.trim() },
-        lines: [{ name: '청소 서비스', total: amount, supply, tax: amount - supply }],
+        lines: [{ name: rule.itemName || '청소 서비스', total: amount, supply, tax: amount - supply }],
         ...(remain != null && amount > remain ? { extraReason: reason.trim() } : {}),
       });
       // 국세청에 바로 가는 설정이면 취소가 안 되므로 실제 줄에서 읽는다
@@ -396,14 +424,14 @@ function TaxForm({ brand, member, balance }: FormProps) {
         </div>
         <div className="easy-tail space-y-2.5 pt-1">
           <p className="text-fluid-2xs text-easy-sub">{feeNote('tax', money.wallet?.prepaidBalanceKrw ?? balance)}</p>
-          <EasyButton size="lg" className="w-full" disabled={issue.busy} onClick={check}>
+          <EasyButton size="lg" className="w-full" disabled={issue.busy} onClick={() => void check()}>
             세금계산서 보내기
           </EasyButton>
         </div>
       </div>
       {picking ? <CustomerDialog bookingOnly onClose={() => setPicking(false)} onPick={(j) => { choose(j); setPicking(false); }} onName={() => undefined} /> : null}
       {asking ? (
-        <Confirm title="이대로 보낼까요?" yes="보내기" busy={issue.busy} rows={[['받는 곳', buyer.corpName], ['번호', bizText(buyer.corpNum)], ['이메일', buyer.email], ['금액', won(amount)], ['돈', paid ? '받았어요' : '아직 안 받았어요']]} note={`${notice ? `${notice} ` : ''}충전금에서 ${RECEIPT_FEE.tax}원이 나가요.`} onClose={() => setAsking(false)} onYes={() => void send()} />
+        <Confirm title="이대로 보낼까요?" yes="보내기" busy={issue.busy} rows={[['받는 곳', buyer.corpName], ['번호', bizText(buyer.corpNum)], ['이메일', buyer.email], ['금액', won(amount)], ['세금', taxKind ? taxInvoiceTaxKindLabel(taxKind) : ''], ['돈', paid ? '받았어요' : '아직 안 받았어요']]} note={`${notice ? `${notice} ` : ''}충전금에서 ${RECEIPT_FEE.tax}원이 나가요.`} onClose={() => setAsking(false)} onYes={() => void send()} />
       ) : null}
       {money.dialog}
     </div>
