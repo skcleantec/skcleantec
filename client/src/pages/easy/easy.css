@@ -1,0 +1,129 @@
+@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap');
+
+/* 간편 화면 — 글자 5단계 클래스를 그대로 쓰되 읽기 쉬운 크기로 고정 (시안 23·17·16·15·13) */
+/*
+ * 휴대폰 시스템 바 — 값은 여기서만 정한다.
+ * top/bottom = 상태 바·내비게이션 바 높이(브라우저 env, 청소비서 앱이 알려 주는 값 중 큰 쪽).
+ * flow-bottom = 화면 흐름 안에서 더 띄울 높이. 청소비서 앱은 body 가 이미 아래를 띄우므로 0.
+ */
+html.easy-mode .cb-toast-overlay,
+.easy-app {
+  --easy-top: max(env(safe-area-inset-top, 0px), var(--cbiseo-safe-area-top, 0px));
+  --easy-bottom: max(env(safe-area-inset-bottom, 0px), var(--cbiseo-safe-area-bottom, 0px));
+  --easy-flow-bottom: var(--easy-bottom);
+}
+html.cbiseo-staff-app .easy-app { --easy-flow-bottom: 0px; }
+/* 상태 바 자리는 스크롤 칸 바깥에서 파랗게 막는다 — 내용이 밑으로 지나가지 않는다 */
+.easy-app .easy-shell { padding-top: var(--easy-top); background: #058cf9; }
+.easy-app .easy-nav { padding-bottom: calc(var(--easy-flow-bottom) + 8px); }
+/* 아래 메뉴가 없는 화면: 마지막 큰 버튼이 바 위로 넉넉히 올라온다 */
+.easy-app .easy-tail { padding-bottom: calc(var(--easy-flow-bottom) + 40px); }
+/* 팝업: 위아래 바를 뺀 안쪽에만 놓고, 길면 팝업 안에서 스크롤 */
+.easy-app.easy-overlay { padding: calc(var(--easy-top) + 16px) 16px calc(var(--easy-bottom) + 16px); }
+.easy-app .easy-dialog { display: flex; flex-direction: column; max-height: 100%; overflow: hidden; border: 2px solid #04194a; border-radius: 16px; background: #fff; }
+.easy-app .easy-dialog-title { font-size: min(1.375rem, 6vw); line-height: 1.35; padding-bottom: 3px; }
+.easy-app main { scroll-padding: 16px 0 96px; }
+.easy-app .text-fluid-xl { font-size: 1.4375rem; line-height: 1.3; }
+.easy-app .text-fluid-base { font-size: 1.0625rem; line-height: 1.4; }
+.easy-app .text-fluid-sm { font-size: 1rem; line-height: 1.4; }
+.easy-app .text-fluid-xs { font-size: 0.9375rem; line-height: 1.45; }
+.easy-app .text-fluid-2xs { font-size: 0.8125rem; line-height: 1.4; }
+.easy-app .easy-big { position: relative; font-size: min(2.625rem, 10.4vw); line-height: 1.35; }
+.easy-app .easy-big-blue { text-shadow: 1px 1px #058cf9, 2px 2px #058cf9, 3px 3px #058cf9; }
+.easy-app button, .easy-app a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.easy-app .easy-tap { transition: background-color 120ms ease, opacity 120ms ease; }
+.easy-app .easy-tap:active { opacity: 0.75; }
+.easy-app .easy-step { transition: background-color 220ms ease; }
+.easy-app .easy-pop { animation: easy-pop 240ms ease-out; }
+@keyframes easy-pop { from { transform: scale(0.96); opacity: 0.4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .easy-app .easy-pop { animation: none; }
+  .easy-app .easy-tap, .easy-app .easy-step { transition: none; }
+}
+
+/* 앱 아이콘 느낌 — 흰 글자 + 남색 테두리 + 오른쪽 아래로 튀어나온 입체 */
+.easy-app .easy-display { font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em; }
+.easy-app .easy-sign {
+  color: #fff;
+  text-shadow: -1.5px 0 #04194a, 1.5px 0 #04194a, 0 -1.5px #04194a, 0 1.5px #04194a, -1px -1px #04194a, 1px -1px #04194a, -1px 1px #04194a,
+    1px 1px #04194a, 2px 2px #04194a, 3px 3px #04194a, 4px 4px #04194a;
+}
+.easy-app h1.easy-sign { font-size: min(1.9375rem, 8.4vw); line-height: 1.25; }
+.easy-app h1.easy-sign-lg { font-size: min(2.625rem, 11vw); line-height: 1.2; }
+.easy-app h1.easy-sign-menu { font-size: min(1.75rem, 7.6vw); }
+.easy-app .easy-tile-text { white-space: nowrap; font-size: min(0.8125rem, 3.5vw); }
+.easy-app h1.easy-sign-sm { font-size: min(1.5rem, 7vw); line-height: 1.3; }
+.easy-app .easy-block { box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a, 4px 4px 0 #04194a; }
+.easy-app .easy-block-sm { box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a; }
+.easy-app .easy-primary {
+  background: #058cf9; color: #fff; border: 2px solid #04194a;
+  font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em;
+  text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1.5px 1.5px #04194a;
+  box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a, 4px 4px 0 #04194a;
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+.easy-app .easy-primary.easy-size-lg { font-size: min(1.3125rem, 5.8vw); }
+.easy-app .easy-primary.easy-size-md { font-size: 1.1875rem; }
+.easy-app .easy-primary.easy-size-sm { font-size: 1.0625rem; }
+.easy-app .easy-primary:active { opacity: 1; transform: translate(3px, 3px); box-shadow: 1px 1px 0 #04194a; }
+/* 파란 머리띠 — 내용 폭과 상관없이 화면 끝까지 */
+.easy-app .easy-band { position: relative; isolation: isolate; }
+.easy-app .easy-band::before { content: ''; position: absolute; z-index: -1; inset: -100vh -100vw 0; background: #058cf9; }
+.easy-app .easy-band + * { position: relative; z-index: 1; }
+.easy-app .easy-band-line::after { content: ''; position: absolute; left: -100vw; right: -100vw; bottom: 0; height: 2px; background: #04194a; }
+.easy-app .easy-star-on { animation: easy-star 420ms ease-out; }
+@keyframes easy-star { 0% { transform: scale(0.2) rotate(-60deg); } 60% { transform: scale(1.35) rotate(8deg); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .easy-app .easy-star-on { animation: none; }
+  .easy-app .easy-primary { transition: none; }
+}
+/* 전체 메뉴: 머리와 두 갈래 단추는 붙어 있고 아래만 스크롤 */
+.easy-app .easy-band.easy-stick { position: sticky; top: 0; z-index: 5; }
+/* 휴대폰 글자를 크게 써도 낱말이 끊기거나 버튼 밖으로 나가지 않게 */
+.easy-app { word-break: keep-all; overflow-wrap: anywhere; }
+.easy-app .easy-pick { font-size: min(0.9375rem, 4.1vw); }
+/* 주소 검색 부품을 간편 화면 모양으로 */
+.easy-app .easy-address textarea { border: 2px solid #04194a; border-radius: 12px; background: #fff; }
+.easy-app .easy-address button { height: 48px; border-radius: 12px; background: #04194a; font-weight: 700; }
+
+/* 공용 알림·확인 팝업 — 간편 화면에서만 간판 모양. 위는 파란 머리, 아래는 흰 바탕 */
+html.easy-mode .cb-toast-overlay { padding: calc(var(--easy-top) + 16px) 18px calc(var(--easy-bottom) + 16px) 16px; background: rgba(4, 25, 74, 0.6); word-break: keep-all; }
+html.easy-mode .cb-toast-card {
+  isolation: isolate; max-height: 100%; overflow: hidden auto; padding: 22px 18px 22px 16px;
+  border: 2px solid #04194a; border-radius: 16px;
+  box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a, 4px 4px 0 #04194a, 5px 5px 0 #04194a;
+}
+html.easy-mode .cb-toast-title {
+  position: relative; margin-top: 14px; padding-bottom: 18px;
+  font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em;
+  font-size: min(1.625rem, 7.2vw); line-height: 1.3; color: #fff;
+  text-shadow: -1.5px 0 #04194a, 1.5px 0 #04194a, 0 -1.5px #04194a, 0 1.5px #04194a, -1px -1px #04194a, 1px -1px #04194a, -1px 1px #04194a,
+    1px 1px #04194a, 2px 2px #04194a, 3px 3px #04194a;
+}
+html.easy-mode .cb-toast-title::before { content: ''; position: absolute; z-index: -1; inset: -100vh -100vw 0; background: #058cf9; border-bottom: 2px solid #04194a; }
+/* 끝났을 때는 앱 아이콘의 반짝이, 나머지는 남색 테두리 표지 */
+html.easy-mode .cb-toast-badge {
+  width: 52px; height: 52px; border: 2px solid #04194a; border-radius: 14px; background: #fff; color: #b93a06;
+  box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a; --tw-ring-shadow: 0 0 #0000;
+}
+html.easy-mode .cb-toast-card[data-tone='info'] .cb-toast-badge { color: #0563c1; }
+html.easy-mode .cb-toast-card[data-tone='success'] .cb-toast-badge {
+  width: 84px; height: 56px; border: 0; border-radius: 0; box-shadow: none; animation: easy-star 420ms ease-out;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 84 56' fill='%23fff'%3E%3Cpath d='M34 0c3 16.800 11.200 25 28 28-16.800 3-25 11.200-28 28-3-16.800-11.200-25-28-28C22.800 25 31 16.800 34 0z'/%3E%3Cpath d='M69 30c1.300 7.200 4.800 10.700 12 12-7.200 1.300-10.700 4.800-12 12-1.300-7.200-4.800-10.700-12-12 7.200-1.300 10.700-4.800 12-12z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html.easy-mode .cb-toast-card[data-tone='success'] .cb-toast-badge svg { display: none; }
+html.easy-mode .cb-toast-close { color: #04194a; width: 44px; height: 44px; right: 2px; top: 2px; }
+html.easy-mode .cb-toast-body { margin-top: 16px; font-size: 1rem; line-height: 1.5; font-weight: 500; color: #44557a; }
+html.easy-mode .cb-toast-actions { margin-top: 18px; gap: 10px; }
+html.easy-mode .cb-toast-primary, html.easy-mode .cb-toast-secondary { height: 50px; padding: 0 8px; border: 2px solid #04194a; border-radius: 12px; }
+html.easy-mode .cb-toast-secondary { color: #04194a; font-size: min(1rem, 4.4vw); font-weight: 700; }
+html.easy-mode .cb-toast-primary {
+  background: #058cf9; color: #fff; font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400;
+  font-size: min(1.25rem, 5.4vw); letter-spacing: 0.03em; text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1.5px 1.5px #04194a;
+  box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a, 4px 4px 0 #04194a; transition: transform 90ms ease, box-shadow 90ms ease;
+}
+html.easy-mode .cb-toast-primary:hover { background: #0580e3; }
+html.easy-mode .cb-toast-primary:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 #04194a; }
+@media (prefers-reduced-motion: reduce) {
+  html.easy-mode .cb-toast-card[data-tone='success'] .cb-toast-badge { animation: none; }
+}

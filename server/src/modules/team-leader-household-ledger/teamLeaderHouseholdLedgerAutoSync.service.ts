@@ -9,7 +9,7 @@ import {
 import { getHouseholdWageSetting, syncHouseholdWageEntries } from './teamLeaderHouseholdWage.service.js';
 import { resolveFieldOwnerIds } from '../../lib/fieldOwner.js';
 import { getEffectiveEnabledModules } from '../tenants/tenantFeatures.service.js';
-import { isSoloOperatorTenant } from '../../lib/soloOperator.js';
+import { isSoloOperation } from '../../lib/soloOperator.js';
 
 /** 총액 참고(`total`)는 예약금·잔금과 중복되므로 자동·일괄 반영에서 제외 */
 export const HOUSEHOLD_LEDGER_SYNC_PREFILL_KINDS = new Set<TeamLeaderHouseholdPrefillKind>([
@@ -91,7 +91,7 @@ export async function applyHouseholdLedgerPrefillForInquiryLeader(
     if (!assigned) return { created: 0, updated: 0, removed: 0 };
   } else if (leader.role === 'ADMIN') {
     const enabled = await getEffectiveEnabledModules(opts.tenantId);
-    if (!isSoloOperatorTenant(enabled)) return { created: 0, updated: 0, removed: 0 };
+    if (!(await isSoloOperation(opts.tenantId, enabled))) return { created: 0, updated: 0, removed: 0 };
     const owners = await resolveFieldOwnerIds(opts.tenantId, opts.inquiryId);
     if (!owners.includes(opts.teamLeaderId)) return { created: 0, updated: 0, removed: 0 };
   } else {
@@ -267,7 +267,7 @@ export async function resyncHouseholdLedgerForAllTeamLeaders(
   });
 
   const enabled = await getEffectiveEnabledModules(tenantId);
-  const soloInquiries = isSoloOperatorTenant(enabled)
+  const soloInquiries = (await isSoloOperation(tenantId, enabled))
     ? await db.inquiry.findMany({
         where: { tenantId, deletedAt: null, assignments: { none: {} } },
         select: { id: true },

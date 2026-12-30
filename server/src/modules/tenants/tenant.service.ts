@@ -83,7 +83,7 @@ export function normalizeTenantSlugInput(raw: unknown): string {
 }
 
 export function tenantSummary(
-  t: { id: string; slug: string; name: string; plan: string; status: TenantStatus },
+  t: { id: string; slug: string; name: string; plan: string; status: TenantStatus; uiMode?: string | null },
   displayNameRaw?: string | null,
 ) {
   const displayName = (typeof displayNameRaw === 'string' && displayNameRaw.trim()) || t.name;
@@ -94,6 +94,7 @@ export function tenantSummary(
     displayName,
     plan: t.plan,
     status: t.status,
+    uiMode: t.uiMode ?? null,
   };
 }
 

@@ -4,7 +4,7 @@ import {
   inquiryHouseholdPrefillSelect,
 } from './teamLeaderHouseholdLedgerAutoSync.service.js';
 import { getEffectiveEnabledModules } from '../tenants/tenantFeatures.service.js';
-import { isSoloOperatorTenant } from '../../lib/soloOperator.js';
+import { isSoloOperation } from '../../lib/soloOperator.js';
 import { resolveFieldOwnerIds } from '../../lib/fieldOwner.js';
 
 export type HouseholdLedgerSyncResult = {
@@ -23,7 +23,7 @@ export async function syncHouseholdLedgerFromAssignments(
     select: { role: true },
   });
   const enabled = subject?.role === 'ADMIN' ? await getEffectiveEnabledModules(opts.tenantId) : null;
-  const soloAdmin = subject?.role === 'ADMIN' && isSoloOperatorTenant(enabled);
+  const soloAdmin = subject?.role === 'ADMIN' && (await isSoloOperation(opts.tenantId, enabled));
 
   const assignments = soloAdmin
     ? await db.inquiry.findMany({

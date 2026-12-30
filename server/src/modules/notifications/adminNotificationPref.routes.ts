@@ -11,7 +11,7 @@ import {
   buildTeamNotificationSettingsView,
 } from '../../lib/notificationPolicy.helpers.js';
 import { getEffectiveEnabledModules } from '../tenants/tenantFeatures.service.js';
-import { isSoloOperatorTenant } from '../../lib/soloOperator.js';
+import { isSoloOperation } from '../../lib/soloOperator.js';
 import type { StaffAppPushKind } from '../../lib/staffAppPush.helpers.js';
 
 type NotificationSettingItem = {
@@ -61,7 +61,7 @@ router.get('/', async (req, res) => {
   });
   res.json({
     items:
-      role === 'ADMIN' && isSoloOperatorTenant(enabledModules)
+      role === 'ADMIN' && (await isSoloOperation(tenantId, enabledModules))
         ? filterSoloAdminNotificationItems(items)
         : items,
   });
@@ -88,7 +88,7 @@ router.patch('/', async (req, res) => {
   });
   res.json({
     items:
-      role === 'ADMIN' && isSoloOperatorTenant(enabledModules)
+      role === 'ADMIN' && (await isSoloOperation(tenantId, enabledModules))
         ? filterSoloAdminNotificationItems(items)
         : items,
   });

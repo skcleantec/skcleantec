@@ -21,7 +21,7 @@ import {
   upsertHouseholdWageSetting,
 } from './teamLeaderHouseholdWage.service.js';
 import { getEffectiveEnabledModules } from '../tenants/tenantFeatures.service.js';
-import { isSoloOperatorTenant } from '../../lib/soloOperator.js';
+import { isSoloOperation } from '../../lib/soloOperator.js';
 
 const router = Router();
 
@@ -39,7 +39,7 @@ async function requireHouseholdSelf(
   if (user.role === 'TEAM_LEADER') return user;
   if (user.role === 'ADMIN') {
     const enabled = await getEffectiveEnabledModules(tenantId);
-    if (isSoloOperatorTenant(enabled)) return user;
+    if (await isSoloOperation(tenantId, enabled)) return user;
   }
   res.status(403).json({ error: '팀장 전용 메뉴입니다.' });
   return null;

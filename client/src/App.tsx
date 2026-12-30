@@ -139,6 +139,26 @@ import {
   AdminPayrollPage,
   AdminHouseholdLedgerPage,
   AdminMyLedgerPage,
+  EasyCalendarPage,
+  EasyCustomersPage,
+  EasyJobPage,
+  EasyLayout,
+  EasyMoneyPage,
+  EasyNewBookingPage,
+  EasySettingsPage,
+  EasyMenuPage,
+  EasyAlertsPage,
+  EasyPlanPage,
+  EasyPlanDonePage,
+  EasyQuotesPage,
+  EasyQuoteEditPage,
+  EasyQuoteDonePage,
+  EasyTalkPage,
+  EasyReceiptsPage,
+  EasyCashReceiptPage,
+  EasyTaxInvoicePage,
+  EasyStartPage,
+  EasyTodayPage,
   AdminEContractListPage,
   AdminEContractDefinitionPage,
   AdminEContractFieldSettingsPage,
@@ -306,6 +326,37 @@ function App() {
             </StaffKakaoLinkRoute>
           }
         />
+        {/* 간편 화면(1인 사업자) — 전체 관리자 틀과 따로 연다 */}
+        <Route
+          path="/admin/easy"
+          element={
+            <ProtectedRoute>
+              <SuspensePage><EasyLayout /></SuspensePage>
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<SuspensePage><EasyTodayPage /></SuspensePage>} />
+          <Route path="calendar" element={<SuspensePage><EasyCalendarPage /></SuspensePage>} />
+          <Route path="customers" element={<SuspensePage><EasyCustomersPage /></SuspensePage>} />
+          <Route path="money" element={<SuspensePage><EasyMoneyPage /></SuspensePage>} />
+          <Route path="new" element={<SuspensePage><EasyNewBookingPage /></SuspensePage>} />
+          <Route path="job/:id" element={<SuspensePage><EasyJobPage /></SuspensePage>} />
+          <Route path="settings" element={<SuspensePage><EasySettingsPage /></SuspensePage>} />
+          <Route path="menu" element={<SuspensePage><EasyMenuPage /></SuspensePage>} />
+          <Route path="alerts" element={<SuspensePage><EasyAlertsPage /></SuspensePage>} />
+          <Route path="plan" element={<SuspensePage><EasyPlanPage /></SuspensePage>} />
+          <Route path="quotes" element={<SuspensePage><EasyQuotesPage /></SuspensePage>} />
+          <Route path="quotes/new" element={<SuspensePage><EasyQuoteEditPage /></SuspensePage>} />
+          <Route path="quotes/:id" element={<SuspensePage><EasyQuoteDonePage /></SuspensePage>} />
+          <Route path="quotes/:id/edit" element={<SuspensePage><EasyQuoteEditPage /></SuspensePage>} />
+          <Route path="talk" element={<SuspensePage><EasyTalkPage /></SuspensePage>} />
+          <Route path="receipts" element={<SuspensePage><EasyReceiptsPage /></SuspensePage>} />
+          <Route path="receipts/cash" element={<SuspensePage><EasyCashReceiptPage /></SuspensePage>} />
+          <Route path="receipts/tax" element={<SuspensePage><EasyTaxInvoicePage /></SuspensePage>} />
+          <Route path="plan/done" element={<SuspensePage><EasyPlanDonePage /></SuspensePage>} />
+          <Route path="start" element={<SuspensePage><EasyStartPage /></SuspensePage>} />
+          <Route path="*" element={<Navigate to="/admin/easy" replace />} />
+        </Route>
         <Route
           path="/admin"
           element={

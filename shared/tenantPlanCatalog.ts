@@ -112,6 +112,7 @@ export const TENANT_PLAN_PRESENTATIONS: Record<TenantPlanId, TenantPlanPresentat
       '팀장 5명 · 맞춤 캘린더 2개',
       `월 ${formatLimit(TENANT_PLAN_USAGE_LIMITS.standard.monthlyCoins, '코인')}`,
       'C/S · 크루 · 타업체 · 광고비',
+      '알림톡 · 현금영수증 · 세금계산서 (건당 요금 별도)',
       '브랜드 추가 불가',
     ],
   },

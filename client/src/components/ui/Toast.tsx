@@ -101,8 +101,8 @@ const CloseContext = createContext<() => void>(() => {});
 const BTN_BASE =
   'inline-flex h-11 w-full items-center justify-center whitespace-nowrap rounded-xl px-4 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none';
 export const TOAST_BTN = {
-  primary: `${BTN_BASE} bg-[#111a2b] text-white hover:bg-slate-800`,
-  secondary: `${BTN_BASE} border border-[#dde3ea] bg-white text-[#141b26] hover:bg-[#eef2f7]`,
+  primary: `cb-toast-primary ${BTN_BASE} bg-[#111a2b] text-white hover:bg-slate-800`,
+  secondary: `cb-toast-secondary ${BTN_BASE} border border-[#dde3ea] bg-white text-[#141b26] hover:bg-[#eef2f7]`,
 };
 
 /** 팝업 버튼: 누르면 할 일을 하고 팝업을 닫는다(keepOpen이면 그대로 둔다). */
@@ -174,7 +174,7 @@ export function ToastHost() {
     <CloseContext.Provider value={close}>
       <style>{'@keyframes cbToastIn{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}@keyframes cbToastFade{from{opacity:0}to{opacity:1}}'}</style>
       <div
-        className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/30 px-4"
+        className="cb-toast-overlay fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/30 px-4"
         style={{ animation: 'cbToastFade .15s ease-out' }}
         role="presentation"
         onMouseDown={(event) => {
@@ -187,23 +187,24 @@ export function ToastHost() {
           aria-modal="true"
           aria-label={item.title}
           aria-live="polite"
-          className="relative w-full max-w-[360px] rounded-2xl bg-white px-6 pb-6 pt-7 text-center shadow-[0_24px_64px_rgba(15,23,42,0.28)]"
+          data-tone={item.tone}
+          className="cb-toast-card relative w-full max-w-[360px] rounded-2xl bg-white px-6 pb-6 pt-7 text-center shadow-[0_24px_64px_rgba(15,23,42,0.28)]"
           style={{ animation: 'cbToastIn .18s ease-out' }}
         >
           <button
             type="button"
             aria-label="닫기"
-            className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+            className="cb-toast-close absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
             onClick={close}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
-          <span className={`mx-auto inline-flex size-14 items-center justify-center rounded-full ring-8 ${tone.badge} ${tone.ring}`}>
+          <span className={`cb-toast-badge mx-auto inline-flex size-14 items-center justify-center rounded-full ring-8 ${tone.badge} ${tone.ring}`}>
             <ToneIcon tone={item.tone} />
           </span>
-          <p className="mt-5 break-keep text-[17px] font-bold leading-6 text-[#141b26]">{item.title}</p>
-          {item.body ? <div className="mt-1.5 break-keep text-[14px] leading-[22px] text-slate-600">{item.body}</div> : null}
-          <div className={`mt-6 grid gap-2 ${count >= 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <p className="cb-toast-title mt-5 break-keep text-[17px] font-bold leading-6 text-[#141b26]">{item.title}</p>
+          {item.body ? <div className="cb-toast-body mt-1.5 break-keep text-[14px] leading-[22px] text-slate-600">{item.body}</div> : null}
+          <div className={`cb-toast-actions mt-6 grid gap-2 ${count >= 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
             {item.actions ?? <ToastButton variant="primary">확인</ToastButton>}
           </div>
         </div>

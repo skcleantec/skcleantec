@@ -100,7 +100,7 @@ export function AddressSearch({ value, onChange, placeholder, className = '', mo
       {!disabled && layerOpen &&
         createPortal(
           <div
-            className={`fixed inset-0 ${layerZClass} flex flex-col bg-black/50 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ${mobilePreferred ? 'bg-black/60' : ''}`}
+            className={`cbiseo-staff-safe-overlay fixed inset-0 ${layerZClass} flex flex-col bg-black/50 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] ${mobilePreferred ? 'bg-black/60' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-label="주소 검색"

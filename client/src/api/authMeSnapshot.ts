@@ -13,6 +13,8 @@ export type AuthMeSnapshot = {
   vehicleNumber?: string | null;
   tenantId?: string;
   features?: string[];
+  /** 혼자 일하는 업체. 유료 요금제여도 간편 화면 + 팀장 없음이면 true */
+  soloOperation?: boolean;
   telecrm?: unknown;
   tenant?: {
     id?: string;
@@ -20,6 +22,8 @@ export type AuthMeSnapshot = {
     name?: string;
     displayName?: string;
     slug?: string;
+    /** ask=가입 직후 질문 전, simple=간편 화면, full·null=전체 화면 */
+    uiMode?: string | null;
   } | null;
   effectiveStaffAdminAccess?: boolean;
   marketerOperationalAdminAccess?: boolean;

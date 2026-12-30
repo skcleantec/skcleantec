@@ -1,3 +1,4 @@
+import { isSoloOperation } from '../../lib/soloOperator.js';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
@@ -270,6 +271,7 @@ type StaffLoginUser = {
   isTenantOwner?: boolean | null;
   platformSupportAccessId?: string | null;
   staffAuthVersion?: number;
+  uiMode?: string | null;
 };
 
 async function sendStaffLoginSuccess(
@@ -306,7 +308,7 @@ async function sendStaffLoginSuccess(
       role: user.role,
       isPlatformSupportAccess: isSupport || undefined,
     },
-    tenant: tenantSummary(tenant, tenantConfig.branding?.displayName),
+    tenant: tenantSummary({ ...tenant, uiMode: user.uiMode ?? tenant.uiMode }, tenantConfig.branding?.displayName),
   });
 }
 
@@ -473,6 +475,7 @@ router.get('/me', authMiddleware, async (req, res) => {
       allowSelfDayOffEdit: true,
       staffIdCardUrl: true,
       hireDate: true,
+      uiMode: true,
       isTenantOwner: true,
       platformSupportAccessId: true,
       staffAuthVersion: true,
@@ -524,6 +527,7 @@ router.get('/me', authMiddleware, async (req, res) => {
           status: true,
           suspendReason: true,
           billingAccessBlockedAt: true,
+          uiMode: true,
         },
       })
     : null;
@@ -615,8 +619,10 @@ router.get('/me', authMiddleware, async (req, res) => {
     hasAdminPrivileges: marketerOperationalAdminAccess,
     marketerAdminAccess,
     effectiveStaffAdminAccess,
-    tenant: tenant ? tenantSummary(tenant, (config as { branding?: { displayName?: string } }).branding?.displayName) : null,
+    tenant: tenant ? tenantSummary({ ...tenant, uiMode: user.uiMode ?? tenant.uiMode }, (config as { branding?: { displayName?: string } }).branding?.displayName) : null,
     features,
+    /** 혼자 일하는 업체(사장이 현장 담당) — 가계부 메뉴 등 */
+    soloOperation: tenantId ? await isSoloOperation(tenantId, features) : false,
     telecrm,
     config,
     operatingCompanies: operatingCompaniesResolved,

@@ -24,6 +24,20 @@ export default {
         canvas: '#F1F4F9',
         field: '#F4F6FA',
         track: '#EEF1F6',
+        /** 간편 화면 — 앱 아이콘(파랑 바탕·흰 글자·남색 입체)에서 뽑은 색 */
+        easy: {
+          blue: '#058CF9',
+          navy: '#04194A',
+          sky: '#EAF5FF',
+          tint: '#E3F1FF',
+          pick: '#BFE0FF',
+          pick2: '#D3EAFF',
+          line: '#E3EDF8',
+          sub: '#44557A',
+          link: '#0563C1',
+          warn: '#B93A06',
+          off: '#DDE4EE',
+        },
       },
       /** 디자인 규칙 v3 — 카드는 테두리 대신 그림자, 하단 고정 실행줄 */
       boxShadow: {

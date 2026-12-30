@@ -1,5 +1,5 @@
 import { prisma } from './prisma.js';
-import { isSoloOperatorTenant } from './soloOperator.js';
+import { isSoloOperation } from './soloOperator.js';
 import { getEffectiveEnabledModules } from '../modules/tenants/tenantFeatures.service.js';
 
 /**
@@ -29,7 +29,7 @@ export async function resolveFieldOwnerIds(tenantId: string, inquiryId: string):
   if (leaderIds.length > 0) return leaderIds;
 
   const enabled = await getEffectiveEnabledModules(tenantId);
-  if (!isSoloOperatorTenant(enabled)) return [];
+  if (!(await isSoloOperation(tenantId, enabled))) return [];
 
   const admins = await prisma.user.findMany({
     where: { tenantId, role: 'ADMIN', isActive: true },

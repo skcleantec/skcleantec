@@ -268,6 +268,10 @@ model Tenant {
   teamCashbillIssueEnabled Boolean @default(true) @map("team_cashbill_issue_enabled")
   /// 팀장 현금영수증 기본 과세구분. taxable | exempt. 면세사업자는 발행 시 면세로 고정.
   teamCashbillDefaultTaxKind String @default("taxable") @map("team_cashbill_default_tax_kind") @db.VarChar(16)
+  /// 화면 모드. null=기존 업체(전체 화면) | ask=가입 직후 질문 전 | simple=간편 화면 | full=전체 화면
+  uiMode          String?   @map("ui_mode") @db.VarChar(16)
+  /// 간편 화면을 처음 켠 시각. 그 전 예약은 「못 받은 돈」으로 세지 않는다.
+  simpleModeSince DateTime? @map("simple_mode_since")
 
   users     User[]
   inquiries Inquiry[]
@@ -992,6 +996,8 @@ model UsageFeeCardPayment {
   linkExpiresAt           DateTime?                   @map("link_expires_at")
   linkClosedAt            DateTime?                   @map("link_closed_at")
   memo                    String?                     @db.Text
+  /// 무료 업체가 카드로 요금제를 바꿀 때 바뀔 요금제. 승인 통보가 오면 바로 적용한다.
+  upgradePlan             String?                     @map("upgrade_plan") @db.VarChar(32)
   invoiceApplied          Boolean                     @default(false) @map("invoice_applied")
   paidAt                  DateTime                    @map("paid_at")
   createdByPlatformUserId String?                     @map("created_by_platform_user_id")
@@ -2155,6 +2161,8 @@ model User {
   email        String
   /// null — SNS-only ADMIN (비밀번호 로그인 불가, OAuth·이메일 OTP 설정 후 가능)
   passwordHash String?  @map("password_hash")
+  /// 로그인하면 열 화면. null=업체 설정(tenants.ui_mode)을 따름 | simple=1인 화면 | full=업체 화면
+  uiMode       String?  @map("ui_mode") @db.VarChar(16)
   name         String
   /// 크루 현장 일정 등 표시용 로마자 이름 (선택)
   nameEn       String?  @map("name_en") @db.VarChar(128)
@@ -3169,6 +3177,8 @@ model Inquiry {
   serviceTotalAmount   Int? @map("service_total_amount")
   serviceDepositAmount Int? @map("service_deposit_amount")
   serviceBalanceAmount Int? @map("service_balance_amount")
+  /// 간편 화면 「잔금 받았어요」를 누른 시각
+  balanceReceivedAt DateTime? @map("balance_received_at")
   /// 발주서 추가 시공 줄 [{ name, amountWon }]. 없으면 null. 전문 시공 옵션과 별개.
   extraWorks Json? @map("extra_works")
   /// 추가 시공이 있을 때의 기본 청소 금액. 없으면 null. 총액은 serviceTotalAmount.

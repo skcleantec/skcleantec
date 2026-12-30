@@ -29,3 +29,26 @@ alwaysApply: false
 - enabled / **locked(플랜 잠금 → 🔒 + 「OO부터」 + 업그레이드 안내)** / hidden(업체가 끔·역할 불가).
 - 판정은 `shared/` 단일 함수. GNB·사이드·FeatureGate 공통. 자세히: `.cursor/skills/platform-ops/SKILL.md` §3-state.
 - 서버 `requireFeature` 403 은 유지 — 잠금은 표시만.
+
+## 간편 화면 (2026-12-30 표마왕)
+
+- 1인 사장용 아주 쉬운 화면. 주소 `/admin/easy/*`, 코드 `client/src/pages/easy/`, 서버 `server/src/modules/easy-mode/`.
+- 켜짐은 `Tenant.uiMode` 하나로만 본다: `null`=기존 업체(전체 화면 그대로) · `ask`=가입 직후 질문 전 · `simple` · `full`. 요금제와 무관하다.
+- 접수·발주서 자료를 그대로 쓴다. 새로 저장하는 것은 `Inquiry.balanceReceivedAt`(잔금 받음)뿐.
+- 간편 화면에 메뉴·설정을 늘리지 않는다. 더 필요한 기능은 전체 화면에 만들고 「필요할 때 켜세요」로 잇는다.
+- 모양은 앱 아이콘 느낌(파랑 바탕·흰 입체 글자·남색 입체·반짝이). 튀어나온 카드는 한 화면에 하나. 색은 Tailwind `easy-*`, 입체·글자·시스템 바 값은 `easy.css` 한 곳.
+- 시스템 바: `easy-shell`(위)·`easy-nav`(아래 메뉴)·`easy-tail`(메뉴 없는 화면 끝)·`easy-overlay`+`easy-dialog`(팝업)를 반드시 쓴다.
+
+### 간편 화면 — 홈·전체 메뉴·요금제 (2026-12-30)
+- 여는 화면은 **계정마다** `users.ui_mode`(없으면 `tenants.ui_mode`). 로그인 응답과 `/auth/me` 의 `tenant.uiMode` 는 이미 합쳐진 값이다.
+- 잠긴 메뉴 판정은 `tenantNavPathVisibility` 하나만 쓴다. 간편 화면은 `useEasyLock()` 으로 팝업까지 처리한다.
+- 카드 요금제 변경: `billing/planCardUpgrade.service.ts`. 결제 승인 통보 → 요금제·첫 청구 납부·기능 열기를 한 번에, 당일 취소 → 무료 복귀. 체험 행사 중이거나 따로 약정한 업체는 신청만 받는다.
+- 현금영수증·세금계산서(`mod_cashbill`)는 Standard부터 포함.
+
+## 간편 화면의 견적서·알림톡·영수증 (2026-12-30)
+
+- 화면: `client/src/pages/easy/` `EasyQuotePages` · `EasyTalkPage` · `EasyReceiptsPage` · `EasyReceiptIssuePages`. 서버 기능은 전체 화면과 같은 것을 쓰고 따로 만들지 않는다.
+- 영수증을 끊는 단추는 반드시 확인 팝업을 한 번 거친다. 답을 못 받았거나 「처리 중」이면 같은 요청 번호를 다시 써서 두 번 끊기지 않게 한다(`useIssue`).
+- 과세 구분·품목 이름은 업체 발행 기본설정에서 읽는다. 못 읽으면 끊지 않는다.
+- 업체 화면에 발행 대행사 이름을 쓰지 않는다. 오류 글은 `receiptError` 를 거친다.
+- 카드 결제창으로 나갈 때는 `utils/easyPay.ts` 의 `markEasyPay` 로 돌아올 화면을 남긴다.
