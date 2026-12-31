@@ -441,6 +441,8 @@ export type AiChatbotChange =
   | { op: 'price_set'; label: string; price: number }
   | { op: 'price_remove'; label: string }
   | { op: 'extra_add'; when: string; amount: number; mode?: AiChatbotExtraMode; max?: number; unit?: string; ask?: boolean; note?: string }
+  /** 있는 추가 금액 줄 고치기 — 적은 것만 바뀌고 나머지(먼저 여쭙기·메모·묶음)는 그대로 둔다 */
+  | { op: 'extra_update'; id: string; when?: string; amount?: number; mode?: AiChatbotExtraMode; max?: number; unit?: string; ask?: boolean; note?: string; on?: boolean }
   | { op: 'extra_remove'; id: string }
   | { op: 'pricing_memo'; text: string }
   | { op: 'booking_set'; ymd: string; state: 'open' | 'closed' | 'limited'; condition?: string }
@@ -485,6 +487,27 @@ export function sanitizeAiChatbotChanges(raw: unknown): AiChatbotChange[] {
       const note = text(o.note, 200);
       if (when && (amount != null || mode === 'site'))
         out.push({ op, when, amount: amount ?? 0, ...(mode !== 'fixed' ? { mode } : {}), ...(mode === 'range' && max != null ? { max } : {}), ...(mode === 'unit' && unit ? { unit } : {}), ...(o.ask === true ? { ask: true } : {}), ...(note ? { note } : {}) });
+    } else if (op === 'extra_update') {
+      const id = cleanId(o.id);
+      const when = text(o.when, 200);
+      const amount = num(o.amount);
+      const mode = (AI_CHATBOT_EXTRA_MODES as readonly string[]).includes(String(o.mode)) ? (o.mode as AiChatbotExtraMode) : null;
+      const max = num(o.max);
+      const unit = text(o.unit, 10);
+      const note = typeof o.note === 'string' ? o.note.trim().slice(0, 200) : null;
+      const c: Extract<AiChatbotChange, { op: 'extra_update' }> = {
+        op,
+        id,
+        ...(when ? { when } : {}),
+        ...(amount != null ? { amount } : {}),
+        ...(mode ? { mode } : {}),
+        ...(max != null ? { max } : {}),
+        ...(unit ? { unit } : {}),
+        ...(typeof o.ask === 'boolean' ? { ask: o.ask } : {}),
+        ...(note != null ? { note } : {}),
+        ...(typeof o.on === 'boolean' ? { on: o.on } : {}),
+      };
+      if (id && Object.keys(c).length > 2) out.push(c);
     } else if (op === 'pricing_memo') {
       out.push({ op, text: typeof o.text === 'string' ? o.text.trim().slice(0, 2000) : '' });
     } else if (op === 'booking_set') {
@@ -518,6 +541,18 @@ export function describeAiChatbotChange(c: AiChatbotChange, b: AiChatbotBrandSet
       return `견적 금액에서 빼기: ${c.label}`;
     case 'extra_add':
       return `추가 금액: ${c.when} → ${aiChatbotExtraAmountText({ id: '', on: true, ...c })}${c.ask ? ' (먼저 여쭙기)' : ''}`;
+    case 'extra_update': {
+      const cur = b.pricing.extras.find((x) => x.id === c.id);
+      if (!cur) return '추가 금액 고치기: (없는 항목)';
+      const next = { ...cur, ...c, op: undefined } as AiChatbotExtra;
+      const parts: string[] = [];
+      if (c.when && c.when !== cur.when) parts.push(`조건 「${cur.when}」 → 「${c.when}」`);
+      if (aiChatbotExtraAmountText(next) !== aiChatbotExtraAmountText(cur)) parts.push(`${aiChatbotExtraAmountText(cur)} → ${aiChatbotExtraAmountText(next)}`);
+      if (typeof c.ask === 'boolean' && c.ask !== Boolean(cur.ask)) parts.push(c.ask ? '먼저 여쭙기' : '먼저 여쭙지 않기');
+      if (c.note != null && c.note !== (cur.note ?? '')) parts.push(`메모 「${c.note || '(비움)'}」`);
+      if (typeof c.on === 'boolean' && c.on !== cur.on) parts.push(c.on ? '켜기' : '끄기');
+      return `추가 금액 고치기 「${cur.when}」: ${parts.join(', ') || '(바뀌는 것 없음)'}`;
+    }
     case 'extra_remove':
       return `추가 금액 빼기: ${b.pricing.extras.find((x) => x.id === c.id)?.when ?? '(없는 항목)'}`;
     case 'pricing_memo':
@@ -547,6 +582,17 @@ export function applyAiChatbotChanges(brand: AiChatbotBrandSettings, changes: Ai
       b.pricing.rows = hit ? b.pricing.rows.map((r) => (r.label === c.label ? { ...r, price: c.price } : r)) : [...b.pricing.rows, { id: newId('p'), label: c.label, price: c.price }];
     } else if (c.op === 'price_remove') b.pricing.rows = b.pricing.rows.filter((r) => r.label !== c.label);
     else if (c.op === 'extra_add') b.pricing.extras.push({ id: newId('x'), when: c.when, amount: c.amount, on: true, ...(c.mode ? { mode: c.mode } : {}), ...(c.max != null ? { max: c.max } : {}), ...(c.unit ? { unit: c.unit } : {}), ...(c.ask ? { ask: true } : {}), ...(c.note ? { note: c.note } : {}) });
+    else if (c.op === 'extra_update')
+      b.pricing.extras = b.pricing.extras.map((x) => {
+        if (x.id !== c.id) return x;
+        // 적은 것만 바꾼다 — 먼저 여쭙기·메모·묶음은 손대지 않으면 그대로
+        const n: AiChatbotExtra = { ...x, ...(c.when ? { when: c.when } : {}), ...(c.amount != null ? { amount: c.amount } : {}), ...(c.mode ? { mode: c.mode } : {}), ...(c.max != null ? { max: c.max } : {}), ...(c.unit ? { unit: c.unit } : {}), ...(typeof c.ask === 'boolean' ? { ask: c.ask } : {}), ...(c.note != null ? { note: c.note } : {}), ...(typeof c.on === 'boolean' ? { on: c.on } : {}) };
+        if ((n.mode ?? 'fixed') !== 'range') delete n.max;
+        if ((n.mode ?? 'fixed') !== 'unit') delete n.unit;
+        if (!n.ask) delete n.ask;
+        if (!n.note) delete n.note;
+        return n;
+      });
     else if (c.op === 'extra_remove') b.pricing.extras = b.pricing.extras.filter((x) => x.id !== c.id);
     else if (c.op === 'pricing_memo') b.pricing = { ...b.pricing, memo: c.text };
     else if (c.op === 'booking_set') {
