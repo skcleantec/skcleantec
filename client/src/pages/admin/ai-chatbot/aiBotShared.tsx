@@ -70,7 +70,7 @@ export function PresenceDot({ online, onlineAt, checkedAt, compact }: { online?:
 export function HiredTag({ hiredAt, compact }: { hiredAt?: string | null; compact?: boolean }) {
   if (!hiredAt) return null;
   return (
-    <span data-cb-chip className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-600 px-1.5 text-fluid-2xs font-bold text-white" title="고객이 우리를 고용했어요 — 봇은 사후관리 채팅만 해요">
+    <span data-cb-chip className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-600 px-1.5 text-fluid-2xs font-bold text-white" title="고객이 우리를 고용한 방 — 고객이 다시 말을 걸어 살아난 방이고, 봇은 사후관리 채팅만 해요">
       {compact ? '고용' : '내 고용'}
     </span>
   );
