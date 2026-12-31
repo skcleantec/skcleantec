@@ -4,9 +4,9 @@ import { createPortal } from 'react-dom';
 import { getToken } from '../../../stores/auth';
 import { toast } from '../../ui/Toast';
 import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
-import { fetchAiBotRooms, fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
+import { fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiChatbot';
-import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
+import { useAiBotRooms } from '../../../pages/admin/ai-chatbot/useAiBotRooms';
 import { AI_BOT_STATE_SHORT, CallWantedTag, FavoriteHeart, HiredTag, PresenceDot, StateChip } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import { BRAND_TONES, CHANNEL as CHANNEL_TAG, CrmMatchTag, RoomModal, Tag } from '../../../pages/admin/ai-chatbot/AiBotControl';
 import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
@@ -55,9 +55,7 @@ function useAiBotInbox(filter: InboxFilter, notify: boolean) {
   const enabled = Boolean(features?.includes('mod_ai_chatbot'));
   const [allowed, setAllowed] = useState(false);
   const [me, setMe] = useState<string | null>(null);
-  const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
   // 처음 한 번 불러오기 전에는 알리지 않는다(열자마자 전부 「새로」로 뜨지 않게)
-  const [loaded, setLoaded] = useState(false);
   // 브랜드 이름·색 — 관제와 같은 순서·같은 색
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const seen = useRef<Set<string> | null>(null);
@@ -88,28 +86,8 @@ function useAiBotInbox(filter: InboxFilter, notify: boolean) {
     return () => window.removeEventListener('cb-aibot-settings', readAllowed);
   }, [readAllowed]);
 
-  const reload = useCallback(async () => {
-    const t = getToken();
-    if (!t || !allowed) return;
-    try {
-      const r = await fetchAiBotRooms(t);
-      setRooms(r.items);
-      setLoaded(true);
-    } catch {
-      /* 잠깐 못 불러오면 다음에 다시 — CRM 일을 방해하지 않게 조용히 */
-    }
-  }, [allowed]);
-  useEffect(() => {
-    void reload();
-    const id = window.setInterval(() => void reload(), 60_000);
-    return () => window.clearInterval(id);
-  }, [reload]);
-  const liveTimer = useRef(0);
-  useAiBotLive((what) => {
-    if (what !== 'rooms' || !allowed) return;
-    window.clearTimeout(liveTimer.current);
-    liveTimer.current = window.setTimeout(() => void reload(), 300);
-  });
+  // 바뀐 방만 다시 읽는다. 잠깐 못 불러오면 다음에 다시 — CRM 일을 방해하지 않게 조용히
+  const { rooms, loaded, reload } = useAiBotRooms(allowed);
 
   // 플랫폼·브랜드 필터(기억해 둔 것) — 숫자·알림·목록이 모두 이 필터를 따른다
   const mine = useMemo(() => rooms.filter((r) => (filter.channel === 'all' || r.channel === filter.channel) && (filter.brand === 'all' || r.operatingCompanyId === filter.brand)), [rooms, filter.channel, filter.brand]);

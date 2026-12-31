@@ -1,7 +1,8 @@
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { AI_CHATBOT_WORK_STAGE_SHORT, aiChatbotPlanForDate, type AiChatbotStage } from '@shared/aiChatbot';
 import { useEffect, useState, type ReactNode } from 'react';
-import { fetchAiBotRooms, fetchAiBotUsage, type AiBotRoomCard, type AiBotUsageRow, type AiChatbotDocSummary } from '../../../api/aiChatbot';
+import { useAiBotRooms } from './useAiBotRooms';
+import { fetchAiBotUsage, type AiBotRoomCard, type AiBotUsageRow, type AiChatbotDocSummary } from '../../../api/aiChatbot';
 import { getToken } from '../../../stores/auth';
 import { fmtChars } from './AiChatbotKnowledge';
 import { CARD, DOW, MonthGrid, StageLegend, todayYmdKst, type AiBotCtx } from './aiBotShared';
@@ -39,19 +40,9 @@ export function AiBotDashboard({
     { label: '켜진 규칙', value: `${rulesOn}`, sub: `전체 ${brand.rules.length}개`, go: 'rules', icon: <RuleIcon className="size-5" /> },
   ];
 
-  const [rooms, setRooms] = useState<AiBotRoomCard[] | null>(null);
-  useEffect(() => {
-    const t = getToken();
-    if (!t) return;
-    let alive = true;
-    const load = () => fetchAiBotRooms(t).then((r) => alive && setRooms(r.items)).catch(() => alive && setRooms([]));
-    void load();
-    const id = window.setInterval(load, 60_000);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
-  }, []);
+  const [failed, setFailed] = useState(false);
+  const list = useAiBotRooms(true, () => setFailed(true));
+  const rooms = list.loaded ? list.rooms : failed ? [] : null;
   const mine = (rooms ?? []).filter((r) => !r.operatingCompanyId || r.operatingCompanyId === ctx.brandId);
   const nState = (st: AiBotRoomCard['state']) => mine.filter((r) => r.state === st).length;
   const nowMin = (() => {

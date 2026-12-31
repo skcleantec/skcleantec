@@ -115,8 +115,8 @@ export function RoomEventLog({ chatId, channel }: { chatId: string; channel: str
       .catch(() => setItems([]));
   }, [chatId, channel]);
   useEffect(load, [load]);
-  useAiBotLive((what) => {
-    if (what === 'rooms' || what === 'outbox') load();
+  useAiBotLive((what, chats) => {
+    if ((what === 'rooms' || what === 'outbox') && (!chats || chats.includes(`${channel}:${chatId}`))) load();
   });
   return (
     <details className="flex flex-col gap-1.5">

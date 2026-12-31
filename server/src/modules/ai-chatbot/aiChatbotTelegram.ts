@@ -241,7 +241,9 @@ export async function telegramBotStopped(tenantId: string, title: string, body: 
   for (const to of await allRooms(tenantId)) await telegramSend(`🚨 ${title}\n${body}`, url ? [[{ text: '관제 열기', url }]] : undefined, to);
 }
 
-const notifyBot = (tenantId: string, what: 'rooms' | 'outbox') => broadcastJsonToStaff({ type: 'aibot:changed', what }, tenantId);
+/** 방을 주면 화면이 그 방만 다시 읽는다(aiChatbot.routes 의 notifyBot 과 같은 모양) */
+const notifyBot = (tenantId: string, what: 'rooms' | 'outbox', room?: { channel: string; chatId: string } | null) =>
+  broadcastJsonToStaff({ type: 'aibot:changed', what, ...(room ? { chats: [`${room.channel}:${room.chatId}`] } : {}) }, tenantId);
 
 /** 텔레그램에서 쓴 글을 그 방 고객에게 보내기로 한다 — 확인 기다리던 초안이 있으면 그 초안을 고쳐 보내는 것으로 친다 */
 async function sendFromTelegram(draftId: string, text: string, who = ''): Promise<string> {
@@ -253,7 +255,7 @@ async function sendFromTelegram(draftId: string, text: string, who = ''): Promis
   if (d.status === 'PENDING') {
     const r = await prisma.aiChatbotDraft.updateMany({ where: { id: d.id, status: 'PENDING' }, data: { status: 'APPROVED', finalText: text, decidedVia: 'telegram', decidedAt: new Date() } });
     if (r.count > 0) {
-      notifyBot(d.tenantId, 'outbox');
+      notifyBot(d.tenantId, 'outbox', d);
       return `보내기로 했어요 → ${d.customerLabel} 님`;
     }
   }
@@ -276,7 +278,7 @@ async function sendFromTelegram(draftId: string, text: string, who = ''): Promis
       decidedAt: new Date(),
     },
   });
-  notifyBot(d.tenantId, 'outbox');
+  notifyBot(d.tenantId, 'outbox', d);
   return `보내기로 했어요 → ${d.customerLabel} 님`;
 }
 
@@ -334,7 +336,7 @@ aiChatbotTelegramRouter.post('/webhook', async (req: Request, res: Response) => 
           if (r.count > 0) {
             const dd = await prisma.aiChatbotDraft.findUnique({ where: { id: d.id }, select: { channel: true, chatId: true, operatingCompanyId: true } });
             if (dd) await logRoomEvent(d.tenantId, { channel: dd.channel, chatId: dd.chatId, customerLabel: d.customerLabel, operatingCompanyId: dd.operatingCompanyId }, null, m[1] === 's' ? 'draft_send' : 'draft_dismiss', d.draftText.slice(0, 180), `텔레그램${cq.from?.first_name ? ` · ${cut(cq.from.first_name, 20)}` : ''}`);
-            notifyBot(d.tenantId, m[1] === 's' ? 'outbox' : 'rooms');
+            notifyBot(d.tenantId, m[1] === 's' ? 'outbox' : 'rooms', dd);
             note = m[1] === 's' ? `✅ 초안을 보내기로 했어요 → ${d.customerLabel} 님` : '🗑 초안을 버렸어요';
           } else note = '이미 처리한 건이에요.';
         }
