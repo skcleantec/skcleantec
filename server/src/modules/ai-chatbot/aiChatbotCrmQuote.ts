@@ -198,7 +198,8 @@ async function resolveArea(tenantId: string, brandId: string, f: AiChatbotRoomFa
   if (r.status === '확정' && r.pyeong != null && r.pyeong > 0) {
     const converted = r.customerValue != null && Math.round(r.customerValue) !== Math.round(r.pyeong);
     f.pyeong = r.pyeong;
-    if (converted || /형|타입/.test(raw)) f.areaNote = `고객이 적은 면적 「${raw}」은 우리 기준으로 공급 ${r.pyeong}평으로 계산했다(${r.reason}). 금액을 말하기 전에 「${raw} → ${r.pyeong}평 기준으로 계산했어요. 이 평수가 맞을까요?」라고 먼저 확인하고, 그 확인 메시지에는 금액을 넣지 않는다. 고객이 맞다고 하면 아래 금액을 안내한다. 이미 확인을 받았다면 다시 묻지 않는다.`;
+    // 치환이 확정이면 되묻지 않고 바로 금액 — 대신 근거 한 줄을 금액과 같이 적는다(표마왕 원칙: 바로 주고 고지)
+    if (converted || /형|타입/.test(raw)) f.areaNote = `고객이 적은 면적 「${raw}」은 우리 기준으로 공급 ${r.pyeong}평으로 계산했다(${r.reason}). 금액을 바로 안내하되, 같은 답장에 「${raw.replace(/\s+/g, ' ')}은 공급 ${r.pyeong}평 기준으로 계산했어요. 다르면 알려 주세요」처럼 근거를 한 줄 붙인다. 평수가 맞는지 따로 묻지 않는다.`;
     return;
   }
   if (r.candidates.length) {
@@ -209,7 +210,7 @@ async function resolveArea(tenantId: string, brandId: string, f: AiChatbotRoomFa
       return;
     }
     f.pyeong = null;
-    f.areaNote = `고객이 적은 면적 「${raw}」은 ${r.candidates.map((c) => `${c.label}`).join(' 또는 ')}일 수 있어 금액을 내지 않았다. 어느 쪽인지 먼저 여쭌다(그 메시지에는 금액을 넣지 않는다).`;
+    f.areaNote = `고객이 적은 면적 「${raw}」은 ${r.candidates.map((c) => `${c.label}`).join(' 또는 ')}일 수 있어 금액을 내지 않았다. 어느 쪽인지 한 번만 여쭌다 — 고르기 쉽게 「적어 주신 ${r.customerValue != null ? r.customerValue : raw}이(가) 공급 평수인지, 전용 면적인지만 알려 주시면 바로 금액 안내드릴게요」처럼 묻고, 그 메시지에는 금액을 넣지 않는다. 고객이 답하면 그 기준으로 바로 금액을 안내한다.`;
     return;
   }
   // 숫자를 못 읽은 글 — 단순 읽기 결과(있다면)도 믿지 않고 여쭙게 한다

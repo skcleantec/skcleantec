@@ -37,13 +37,24 @@ export type TelecrmAreaRuleSpec = {
 export type TelecrmAreaRuleDraft = { spec: TelecrmAreaRuleSpec; preview: string; examples: string[] };
 
 export const SQM_PER_PYEONG = 3.305785;
-const APT_EXCLUSIVE_RATIO = 0.76;
+/** 아파트 전용/공급 비율 — 우리 건축물대장 조회 2,130세대 실측 중앙값(2026-12-31). 표에 없는 크기에만 쓴다 */
+const APT_EXCLUSIVE_RATIO = 0.75;
 const MIXED_RATIO = 0.7;
 const OFFICETEL_RATIO = 0.53;
 
+/**
+ * 대표 전용㎡ → 공급평. 우리 건축물대장 조회 기록(세대 2,130쌍) 중앙값으로 맞춤(2026-12-31):
+ * 39→17.1 · 49→20.5 · 59→25.0 · 74→30.3 · 84→34.0 · 101→39.7 · 114→43.9 · 135→47.8
+ */
 const KNOWN_TYPES = [
+  { sqm: 39, supply: 17, name: '39형' },
+  { sqm: 49, supply: 21, name: '49형' },
   { sqm: 59, supply: 25, name: '59형' },
+  { sqm: 74, supply: 30, name: '74형' },
   { sqm: 84, supply: 34, name: '84형' },
+  { sqm: 101, supply: 40, name: '101형' },
+  { sqm: 114, supply: 44, name: '114형' },
+  { sqm: 135, supply: 48, name: '135형' },
 ] as const;
 
 /** 단위 없이 적힌 대표 전용 ㎡. 예전 상담 화면과 같은 숫자이고, ±1도 ㎡로 본다. */
@@ -104,7 +115,8 @@ export type AreaStructureJudgement =
     };
 
 /** 공급면적 질문에 ㎡로 다시 읽힌 아파트 숫자 중, 전용 평형으로도 쓰이는 크기. 73은 여기 없다. */
-const EXCLUSIVE_TYPE_SQM = [59, 74, 84, 101, 114, 135] as const;
+/** 대표 전용 크기(㎡) — KNOWN_TYPES 와 같은 표. 84.97㎡처럼 소수가 붙어도 ±1 안이면 같은 형으로 본다 */
+const EXCLUSIVE_TYPE_SQM = KNOWN_TYPES.map((row) => row.sqm);
 
 type Reading = {
   value: number;
@@ -149,25 +161,55 @@ function typeName(supply: number): string | null {
   return hit?.name ?? null;
 }
 
-function supplyFromExclusiveSqm(sqm: number): { pyeong: number; typeName: string | null } {
-  const hit = KNOWN_TYPES.find((row) => Math.abs(row.sqm - sqm) <= 1.5);
+function supplyFromExclusiveSqm(sqm: number, tolerance = 1): { pyeong: number; typeName: string | null } {
+  const hit = KNOWN_TYPES.find((row) => Math.abs(row.sqm - sqm) <= tolerance);
   if (hit) return { pyeong: hit.supply, typeName: hit.name };
   return { pyeong: roundPyeong(sqm / APT_EXCLUSIVE_RATIO / SQM_PER_PYEONG), typeName: null };
 }
 
+/** 전용을 평으로 말하면 반올림 폭(±1.65㎡)이 있어 대표형 판정을 조금 넓게 본다(전용 25평 = 84형) */
 function supplyFromExclusivePyeong(pyeong: number): { pyeong: number; typeName: string | null } {
-  return supplyFromExclusiveSqm(pyeong * SQM_PER_PYEONG);
+  return supplyFromExclusiveSqm(pyeong * SQM_PER_PYEONG, 1.8);
 }
 
 function exclusiveFromSupply(supplyPyeong: number, ratio: number): number {
   return roundPyeong(supplyPyeong * ratio);
 }
 
+/** 「19평(공급 62.36㎡, 전용 42.75㎡)」처럼 표시가 붙은 값이 여럿이면 공급㎡ > 공급평 > 전용㎡ > 전용평 순으로 하나 고른다 */
+function pickMarkedReading(text: string): Reading | null {
+  const re = /(공급|분양|전용|실평수)\s*(?:면적|평수)?\s*[:：]?\s*(?:약\s*)?(\d{1,4}(?:[.,]\d+)?)\s*[A-Za-z]?\s*(㎡|m²|m\^?2|제곱\s*미터|제곱m|평방\s*미터|평)?/gi;
+  const found: { mark: '공급' | '전용'; unit: 'pyeong' | 'sqm'; value: number }[] = [];
+  for (const m of text.matchAll(re)) {
+    const value = Number(m[2]!.replace(',', '.'));
+    if (!Number.isFinite(value) || value <= 0) continue;
+    const mark: '공급' | '전용' = /공급|분양/.test(m[1]!) ? '공급' : '전용';
+    const unit: 'pyeong' | 'sqm' = m[3] ? (m[3] === '평' ? 'pyeong' : 'sqm') : 'pyeong';
+    found.push({ mark, unit, value });
+  }
+  if (!found.length) return null;
+  // 표시가 하나뿐이면, 표시 없는 값이 ㎡일 때만 표시 쪽을 우선한다(「96B㎡ (전용48B)」). 「24평 (전용 59㎡)」처럼 평이 앞서면 기존대로 평을 쓴다
+  if (found.length === 1) {
+    const marked = found[0]!;
+    const stripped = text.replace(re, ' ');
+    const unmarkedSqm = /(\d{1,4}(?:[.,]\d+)?)\s*[A-Za-z]?\s*(?:㎡|m²|m\^?2|제곱\s*미터|제곱m|평방\s*미터)/i.test(stripped);
+    const unmarkedPyeong = /(\d{1,4}(?:\.\d+)?)\s*평/.test(stripped);
+    if (!unmarkedSqm || unmarkedPyeong) return null;
+    return { value: marked.value, unit: marked.unit, mark: marked.mark, bare: false, range: false, label: `${marked.mark} ${formatNum(marked.value)}${marked.unit === 'sqm' ? '㎡' : '평'}` };
+  }
+  const order = (r: { mark: string; unit: string }) => (r.mark === '공급' ? 0 : 2) + (r.unit === 'sqm' ? 0 : 1);
+  found.sort((a, b) => order(a) - order(b));
+  const best = found[0]!;
+  return { value: best.value, unit: best.unit, mark: best.mark, bare: false, range: false, label: `${best.mark} ${formatNum(best.value)}${best.unit === 'sqm' ? '㎡' : '평'}` };
+}
+
 export function parseAreaReading(raw: string): Reading | null {
   const text = raw.replace(/\s+/g, ' ').trim();
   if (!text) return null;
+  const marked = pickMarkedReading(text);
+  if (marked) return fixExclusivePyeong(marked);
   const range = text.match(/(\d+(?:\.\d+)?)\s*평\s*대/);
-  const sqm = text.match(/(\d{1,4}(?:[.,]\d+)?)\s*(?:㎡|m²|m\^?2|제곱\s*미터|제곱m|평방\s*미터)/i);
+  const sqm = text.match(/(\d{1,4}(?:[.,]\d+)?)\s*[A-Za-z]?\s*(?:㎡|m²|m\^?2|제곱\s*미터|제곱m|평방\s*미터)/i);
   const pyeong = text.match(/(\d{1,4}(?:\.\d+)?)\s*평(?!\s*대)/);
   const hits = [
     range?.index != null ? { kind: 'range' as const, index: range.index } : null,
@@ -197,7 +239,15 @@ export function parseAreaReading(raw: string): Reading | null {
   if (!Number.isFinite(value) || value <= 0 || value > 500) return null;
   const mark = markNear(text, picked.index ?? 0);
   const markLabel = mark ? `${mark} ` : '';
-  return { value, unit: 'pyeong', mark, bare: first?.kind !== 'pyeong', range: false, label: `${markLabel}${formatNum(value)}평` };
+  return fixExclusivePyeong({ value, unit: 'pyeong', mark, bare: first?.kind !== 'pyeong', range: false, label: `${markLabel}${formatNum(value)}평` });
+}
+
+/** 「전용 84.5평」처럼 전용에 평을 붙인 40 이상 숫자는 실제로는 ㎡(전용 84.5㎡)다 — 전용 40평(130㎡) 이상 집은 드물다 */
+function fixExclusivePyeong(r: Reading): Reading {
+  if (r.mark === '전용' && r.unit === 'pyeong' && r.value >= 40) {
+    return { ...r, unit: 'sqm', bare: false, label: `전용 ${formatNum(r.value)}㎡(평으로 적었지만 ㎡로 봄)` };
+  }
+  return r;
 }
 
 function looksLikeBareSqm(value: number): boolean {
@@ -303,9 +353,8 @@ function structureBand(input: {
   return null;
 }
 
-function isExclusiveTypeSqm(value: number): boolean {
-  const rounded = Math.round(value);
-  return EXCLUSIVE_TYPE_SQM.some((sqm) => sqm === rounded);
+function isExclusiveTypeSqm(value: number, tolerance = 0.5): boolean {
+  return EXCLUSIVE_TYPE_SQM.some((sqm) => Math.abs(value - sqm) <= tolerance);
 }
 
 /**
@@ -731,12 +780,33 @@ export function resolveTelecrmArea(input: AreaResolveInput): TelecrmAreaResolveR
   if (reading.unit === 'sqm' || reading.mark === '전용') {
     const sqm = reading.unit === 'sqm' ? reading.value : reading.value * SQM_PER_PYEONG;
     if (apartment) {
-      const converted = supplyFromExclusiveSqm(sqm);
+      const converted = reading.unit === 'sqm' ? supplyFromExclusiveSqm(sqm) : supplyFromExclusivePyeong(reading.value);
+      // 표시 없는 ㎡는 전용일 수도 공급일 수도 있다 — 대표 전용 크기(59·84…)면 전용으로, 아니면 방 구조로 가리고, 그래도 둘 다 말이 되면 여쭌다
+      if (!reading.mark && reading.unit === 'sqm' && !reinterpret && !isExclusiveTypeSqm(sqm, 1)) {
+        const asSupply = roundPyeong(sqm / SQM_PER_PYEONG);
+        if (!near(asSupply, converted.pyeong, 1.5)) {
+          const fromText = readRoomStructureFromText(input.roomText);
+          const rooms = input.roomCount ?? fromText.rooms;
+          const oneRoom = input.isOneRoom === true || fromText.oneRoom;
+          const band = structureBand({ rooms, baths: input.bathroomCount ?? null, oneRoom, label: fromText.label });
+          const exclusiveFits = band ? inStructureBand(converted.pyeong, band) : null;
+          const supplyFits = band ? inStructureBand(asSupply, band) : null;
+          const candidates: TelecrmAreaCandidate[] = [
+            { label: `전용 ${formatNum(sqm)}㎡ → 공급 ${formatNum(converted.pyeong)}평${converted.typeName ? `(${converted.typeName})` : ''}`, pyeong: converted.pyeong },
+            { label: `공급 ${formatNum(sqm)}㎡ → 공급 ${formatNum(asSupply)}평`, pyeong: asSupply },
+          ];
+          if (band && exclusiveFits !== supplyFits) {
+            const pick = exclusiveFits ? candidates[0]! : candidates[1]!;
+            return emit(pick.pyeong, '확정', [], `고객: ${reading.label} → ${place} 공급 ${formatNum(pick.pyeong)}평 (${band.speech} 구조에 맞는 쪽: ${pick.label})`, '기본 규칙', reading);
+          }
+          return emit(null, '확인 필요', candidates, `고객: ${reading.label}은 전용인지 공급인지 안 적혀 있어요. 어느 쪽인지 확인해 주세요.`, '기본 규칙', reading);
+        }
+      }
       return emit(
         converted.pyeong,
         '확정',
         [],
-        `고객: ${reading.label} → ${place} 공급 ${formatNum(converted.pyeong)}평 (기본 규칙)`,
+        `고객: ${reading.label} → ${place} 공급 ${formatNum(converted.pyeong)}평 (${converted.typeName ? `${converted.typeName} 기준` : '전용 ㎡를 공급평으로 환산'})`,
         '기본 규칙',
         reading,
       );
