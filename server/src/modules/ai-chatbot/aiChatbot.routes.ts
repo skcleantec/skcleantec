@@ -2481,7 +2481,8 @@ async function buildRoomListJson(tenantId: string): Promise<string> {
       lastOur: digest?.lastOurText?.slice(0, 160) ?? null,
       lastCustomerAt: r.lastCustomerAt,
       lastOurAt: r.lastOurAt,
-      draft,
+      // 목록에서 여는 초안 창은 앞 대화를 끝 6줄만 보여 준다 — 전체를 보내면 자료의 절반이 된다
+      draft: draft && Array.isArray(draft.context) ? { ...draft, context: draft.context.slice(-6) } : draft,
     };
   });
   return JSON.stringify(items);
