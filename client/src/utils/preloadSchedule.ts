@@ -10,7 +10,7 @@ import { preloadScheduleMonth, readScheduleMonthCache } from './scheduleMonthCac
  */
 const SCHEDULE_PATH = '/admin/schedule';
 const IDLE_FROM = ['/admin/dashboard', '/admin/inquiries', '/admin/messages', '/admin/db-marketplace', '/admin/advertising'];
-const IDLE_DELAY_MS = 6_000;
+const IDLE_DELAY_MS = 4_000;
 
 const loadScreen = () => import('../pages/admin/AdminSchedulePage').catch(() => undefined);
 
@@ -58,17 +58,22 @@ export function installSchedulePreload(): void {
 
   const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
   if (saveData || !IDLE_FROM.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return;
+  const run = () => {
+    const t = getToken();
+    if (!t || window.location.pathname === SCHEDULE_PATH) return;
+    // 안 보이는 탭이면 부르지 않고, 다시 보일 때 한 번 한다
+    if (document.visibilityState !== 'visible') {
+      document.addEventListener('visibilitychange', run, { once: true });
+      return;
+    }
+    // 좁은 화면(휴대폰)은 다른 미리 받기를 하지 않으므로 스케줄 화면 파일도 여기서 받아 둔다
+    void loadScreen();
+    const now = new Date();
+    const { start, end } = scheduleMonthRange(now.getFullYear(), now.getMonth() + 1);
+    if (!readScheduleMonthCache(t, start, end)) preloadThisMonth();
+  };
   window.setTimeout(() => {
-    const run = () => {
-      const t = getToken();
-      if (!t || document.visibilityState !== 'visible' || window.location.pathname === SCHEDULE_PATH) return;
-      // 좁은 화면(휴대폰)은 다른 미리 받기를 하지 않으므로 스케줄 화면 파일도 여기서 받아 둔다
-      void loadScreen();
-      const now = new Date();
-      const { start, end } = scheduleMonthRange(now.getFullYear(), now.getMonth() + 1);
-      if (!readScheduleMonthCache(t, start, end)) preloadThisMonth();
-    };
-    if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 10_000 });
+    if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 4_000 });
     else setTimeout(run, 1_000);
   }, IDLE_DELAY_MS);
 }
