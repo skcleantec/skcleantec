@@ -198,11 +198,11 @@ export function AiChatbotPage() {
       canEdit,
       canWork: canWork || canEdit,
       brandNames: Object.fromEntries(brands.map((b) => [b.operatingCompanyId, b.displayName || b.name])),
-      applyChanges: async (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }) => {
+      applyChanges: async (changes: AiChatbotChange[], doneMessage?: string, learn?: { source: string; instruction?: string }, moreBrandIds?: string[]) => {
         const t = getToken();
         if (!t) return false;
         try {
-          setSettings(await applyAiBotChanges(t, brandId, changes, learn));
+          setSettings(await applyAiBotChanges(t, brandId, changes, learn, moreBrandIds));
           toast.success(doneMessage ?? '적용했어요.');
           return true;
         } catch (e) {

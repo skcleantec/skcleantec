@@ -15,6 +15,15 @@ const HINTS = ['공급 35평 아파트는 38만 원으로 해 줘', '이번 주 
  * 「적용」을 눌러야 저장된다.
  */
 const TALK_KEY = 'cb_aibot_teach_';
+/** 「모든 브랜드에 함께 적용」 — 두 브랜드 설정은 멘트만 다르고 규칙은 같아서 기본으로 켜 둔다 */
+const ALL_KEY = 'cb_aibot_teach_all';
+function loadAll(): boolean {
+  try {
+    return localStorage.getItem(ALL_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
 function loadTalk(brandId: string): Msg[] {
   try {
     const raw = JSON.parse(localStorage.getItem(TALK_KEY + brandId) || '[]');
@@ -29,8 +38,23 @@ function placesOf(changes: AiChatbotChange[]): string {
   return [...new Set(changes.map((c) => where(c.op)))].join(', ');
 }
 export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
-  const { brand, brandId, brandName, applyChanges } = ctx;
+  const { brand, brandId, brandName, brandNames, applyChanges } = ctx;
   const [open, setOpen] = useState(false);
+  // 다른 브랜드들 — 함께 적용할 곳
+  const otherIds = Object.keys(brandNames ?? {}).filter((id) => id !== brandId);
+  const [all, setAll] = useState(loadAll);
+  const toggleAll = () => {
+    setAll((v) => {
+      try {
+        localStorage.setItem(ALL_KEY, v ? '0' : '1');
+      } catch {
+        /* 못 남겨도 그대로 쓴다 */
+      }
+      return !v;
+    });
+  };
+  const applyTo = all && otherIds.length ? otherIds : [];
+  const applyNames = applyTo.length ? [brandName, ...applyTo.map((id) => brandNames?.[id] ?? '')].filter(Boolean).join('·') : brandName;
   const [msgs, setMsgs] = useState<Msg[]>(() => loadTalk(brandId));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -92,7 +116,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
       setBusy(true);
       // 이 변경을 시킨 말(바로 앞의 내 말)을 학습 기록에 같이 남긴다
       const said = [...msgs.slice(0, i)].reverse().find((x) => x.role === 'user')?.text;
-      const ok = await applyChanges(m.changes, `${brandName} 설정에 적용했어요.`, { source: '말로 가르치기', instruction: said });
+      const ok = await applyChanges(m.changes, `${applyNames} 설정에 적용했어요.`, { source: '말로 가르치기', instruction: said }, applyTo);
       setBusy(false);
       if (!ok) return;
     }
@@ -116,8 +140,14 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
           <header className="flex items-center gap-2 bg-slate-900 px-4 py-3 text-white">
             <div className="flex min-w-0 flex-1 flex-col">
               <span className="text-fluid-sm font-bold">말로 가르치기</span>
-              <span className="truncate text-fluid-2xs text-slate-300">{brandName} 봇 · 적용을 눌러야 저장돼요{waiting ? ` · 아직 적용 안 한 것 ${waiting}개` : ''}</span>
+              <span className="truncate text-fluid-2xs text-slate-300">{applyNames} 봇 · 적용을 눌러야 저장돼요{waiting ? ` · 아직 적용 안 한 것 ${waiting}개` : ''}</span>
             </div>
+            {otherIds.length ? (
+              <label className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-fluid-2xs text-slate-200 hover:bg-slate-700" title="끄면 지금 고른 브랜드에만 저장돼요">
+                <input type="checkbox" checked={all} onChange={toggleAll} className="h-3.5 w-3.5 accent-emerald-400" />
+                모든 브랜드에
+              </label>
+            ) : null}
             <button type="button" aria-label="닫기" onClick={() => setOpen(false)} className="rounded-lg px-2 py-1 text-fluid-sm text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
               닫기
             </button>
@@ -126,6 +156,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
             {msgs.length === 0 ? (
               <div className="flex flex-col gap-2 py-2">
                 <p className="text-fluid-xs leading-relaxed text-slate-600">가르칠 것, 뺄 것, 금액, 마감 날짜를 평소 말로 적어 주세요. 무엇을 바꿀지 보여 드리고, 「적용」을 누르면 저장돼요.</p>
+                {otherIds.length ? <p className="text-fluid-2xs leading-relaxed text-slate-500">{all ? `「모든 브랜드에」가 켜져 있어 ${applyNames} 봇에 같이 들어가요. 한 브랜드만의 말투·장점은 위에서 끄고 가르치세요.` : `지금은 ${brandName} 봇에만 들어가요. 두 브랜드 공통 규칙이면 위 「모든 브랜드에」를 켜세요.`}</p> : null}
                 {HINTS.map((h) => (
                   <button key={h} type="button" disabled={busy} onClick={() => void send(h)} className="rounded-xl bg-white px-3 py-2 text-left text-fluid-xs text-slate-800 shadow-card hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400">
                     {h}
@@ -151,7 +182,7 @@ export function AiBotTeach({ ctx }: { ctx: AiBotCtx }) {
                     ) : (
                       <div className="flex gap-2">
                         <Button variant="primary" size="sm" disabled={busy} onClick={() => void decide(i, true)}>
-                          적용
+                          적용{applyTo.length ? ' (모든 브랜드)' : ''}
                         </Button>
                         <Button size="sm" disabled={busy} onClick={() => void decide(i, false)}>
                           적용 안 함
