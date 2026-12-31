@@ -36,6 +36,31 @@ export function brandOf(settings: AiChatbotSettings, brandId: string): AiChatbot
 
 export const CARD = 'rounded-2xl bg-white shadow-card';
 
+/** 상태 이름 — 긴 이름과 카드가 좁을 때 쓰는 짧은 이름 */
+export const AI_BOT_STATE_SHORT: Record<string, string> = { wait: '확인', turn: '답할 차례', human: '맡음', marketer: '마케터', bot: '봇', idle: '기다림' };
+
+/**
+ * 상태 칩 — 글자를 줄 바꾸지 않고, 카드가 좁아지면(카드 줄에 data-cb-chiprow) 짧은 이름으로 바뀐다.
+ * 카드 윗줄이 세로로 커지지 않게 하는 용도.
+ */
+export function StateChip({ cls, label, short, dot }: { cls: string; label: string; short?: string; dot?: string }) {
+  return (
+    <span data-cb-chip className={`inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-fluid-2xs font-bold ${cls}`}>
+      {dot ? <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${dot}`} /> : null}
+      {short && short !== label ? (
+        <>
+          <span data-cb-chip-long>{label}</span>
+          <span data-cb-chip-short aria-hidden>
+            {short}
+          </span>
+        </>
+      ) : (
+        label
+      )}
+    </span>
+  );
+}
+
 /**
  * 이 컴퓨터에 기억하는 화면 상태(필터 등) — 다른 방에 다녀오거나 창을 닫았다 열어도 바꿀 때까지 그대로.
  * 같은 열쇠를 쓰는 다른 창(CRM·새 창)과도 바로 맞춰진다.
