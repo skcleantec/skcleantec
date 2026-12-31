@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { notifyNewAssignmentForInquiry } from '../push/inquiryTeamWebPush.js';
 import {
   assertTeamLeadersMatchInquiryBrand,
@@ -26,7 +27,7 @@ export async function updateDraftProposal(
     include: { run: { select: { workDate: true } } },
   });
   if (!proposal) return { error: '수정할 제안이 없습니다.' as const };
-  const workDate = proposal.run.workDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  const workDate = kstText(proposal.run.workDate).slice(0, 10);
   const day = await loadDispatchDay(db, tenantId, workDate);
   const job = day?.jobs.find((item) => item.id === proposal.inquiryId);
   if (!day || !job) return { error: '이 날짜의 접수를 찾지 못했습니다.' as const };

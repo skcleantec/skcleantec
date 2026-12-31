@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 import type { AlimtalkTemplateCode } from '../../lib/alimtalkPolicy.js';
 import { maskAlimtalkPhone } from './alimtalkPhone.js';
 
@@ -39,7 +40,7 @@ function mapDeliveredChannel(value: string | null): AlimtalkSendLogListItem['del
 
 function formatPreferredDateYmd(preferredDate: Date | null): string | null {
   if (!preferredDate) return null;
-  return preferredDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(preferredDate).slice(0, 10);
 }
 
 export async function listAlimtalkSendLogsForTenantAdmin(params: {

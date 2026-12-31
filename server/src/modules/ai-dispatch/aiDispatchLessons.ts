@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { kstText } from '../../lib/kstText.js';
 import type { PrismaClient } from '@prisma/client';
 import { haversineKm, fixedSlot } from './aiDispatchRules.js';
 import type { DispatchLeader } from './aiDispatchContext.service.js';
@@ -26,7 +27,7 @@ function median(values: number[]): number | null {
 }
 
 function ymdKst(date: Date): string {
-  return date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(date).slice(0, 10);
 }
 
 async function upsertLesson(db: Db, tenantId: string, kind: 'CORRECTION' | 'HISTORY', fingerprint: string, text: string) {

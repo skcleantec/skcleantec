@@ -1,4 +1,5 @@
 import type { InquiryStatus, Prisma, TenantPartnerSettlementRole } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { prisma } from '../../lib/prisma.js';
 import { resolveExternalSettlementPaidAt } from '../../lib/externalSettlementPaidAt.js';
 import {
@@ -26,7 +27,7 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const YM = /^\d{4}-\d{2}$/;
 
 function kstYmd(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 function monthEndYmd(month: string): string {
@@ -693,7 +694,7 @@ function csvEscapeCell(v: string | number | null | undefined): string {
 
 function formatKstYmd(d: Date | null): string {
   if (!d) return '';
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /** 파트너별 정산 내역 CSV (UTF-8 BOM 포함) */

@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { sumExternalSettlementSignedFeeByCompany } from './externalSettlementOverview.service.js';
 
 const TTL_MS = 5 * 60_000;
@@ -11,7 +12,7 @@ type CacheEntry = {
 const payableCache = new Map<string, CacheEntry>();
 
 export function externalSettlementOverviewCacheKey(tenantId: string, operatingCompanyId: string): string {
-  const day = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  const day = kstText(new Date()).slice(0, 10);
   return `${tenantId}:${operatingCompanyId}:${day}`;
 }
 

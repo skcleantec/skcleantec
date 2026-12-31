@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { prisma } from '../../lib/prisma.js';
 import { isTeamPreviewAdminEmail } from '../auth/teamPreview.helpers.js';
 import { clampKstYmdRange, kstDayRangeYmd, kstMonthRangeYm, kstTodayYmd } from './inquiryListDateRange.js';
@@ -73,7 +74,7 @@ export type MarketerOverviewPeriod =
 
 /** KST yyyy-mm-dd — 접수 등록일(createdAt) */
 function inquiryCreatedAtYmdKst(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /** 접수 등록자(createdById) 기준. 과거 데이터는 orderForm.createdById로 보조. 미제출(링크만 발급)은 발주서 작성자도 동일 건으로 본다 */
@@ -358,7 +359,7 @@ async function countBookingsByMarketerInRanges(
 function kstYesterdayYmd(todayYmd: string): string {
   const d = new Date(`${todayYmd}T12:00:00+09:00`);
   d.setUTCDate(d.getUTCDate() - 1);
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /**

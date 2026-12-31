@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 import {
   computeFreeChangeDeadlineYmd,
   formatYmdWithWeekdayKo,
@@ -21,7 +22,7 @@ export function formatInquiryPreferredDateYmd(
 ): string | null {
   if (!preferredDate) return null;
   if (preferredDate instanceof Date && !Number.isNaN(preferredDate.getTime())) {
-    return preferredDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    return kstText(preferredDate).slice(0, 10);
   }
   const s = String(preferredDate).trim();
   return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;

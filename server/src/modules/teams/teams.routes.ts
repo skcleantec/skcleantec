@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { kstText } from '../../lib/kstText.js';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import { compareUserPasswordHash } from '../../lib/userPassword.js';
@@ -251,7 +252,7 @@ router.get('/leader-monthly-stats', async (req, res) => {
 
   const monthRaw = typeof req.query.month === 'string' ? req.query.month.trim() : '';
   const monthKey =
-    monthRaw || new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+    monthRaw || kstText(new Date()).slice(0, 7);
   const range = kstMonthRangeYm(monthKey);
   if (!range) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });

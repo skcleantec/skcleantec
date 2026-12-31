@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 import { kstMonthRangeYm } from '../inquiries/inquiryListDateRange.js';
 import { getTelecrmPolicyMeta } from './telecrmTenantPolicy.service.js';
 
@@ -11,7 +12,7 @@ export type TelecrmAiUsageSnapshot = {
 };
 
 function kstTodayYmd(): string {
-  return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(new Date()).slice(0, 10);
 }
 
 export async function countTelecrmAiUsageThisMonth(tenantId: string): Promise<number> {

@@ -1,4 +1,5 @@
 import { Prisma, type InquiryStatus, type OrderFollowupStatus } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { prisma } from '../../lib/prisma.js';
 import { normalizeKrPhoneDigits } from '../cs/matchInquiryForCs.js';
 import { addDaysToKstYmd, kstTodayYmd } from '../inquiries/inquiryListDateRange.js';
@@ -112,7 +113,7 @@ type LeadRow = {
 };
 
 function kstYmdOf(at: Date): string {
-  return at.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(at).slice(0, 10);
 }
 
 function inWindow(kind: string, ymd: string | null, fetchedAt: Date, today: string, until: string): boolean {

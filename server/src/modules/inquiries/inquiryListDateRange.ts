@@ -1,16 +1,18 @@
+import { kstText } from '../../lib/kstText.js';
+
 /** 접수 목록 — 접수일(createdAt) 기준, 한국 시간(Asia/Seoul) 하루·한 달 구간 */
 
 export type DatePreset = 'today' | 'all' | 'month' | 'day';
 
 /** 오늘 날짜 YYYY-MM-DD (KST) */
 export function kstTodayYmd(): string {
-  return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(new Date()).slice(0, 10);
 }
 
 /** KST 달력 YYYY-MM-DD에 일 수를 더함 */
 export function addDaysToKstYmd(ymd: string, deltaDays: number): string {
   const t = new Date(`${ymd}T12:00:00+09:00`).getTime() + deltaDays * 86400000;
-  return new Date(t).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(new Date(t)).slice(0, 10);
 }
 
 /** startYmd ~ endYmd 포함, KST 달력 키 나열 */

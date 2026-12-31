@@ -1,4 +1,5 @@
 import type { InquiryStatus, Prisma, PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import type { NormalizedAdSpendRow } from './advertising.sessionEndNormalize.js';
 
 export type BookingDenominatorBreakdown = {
@@ -39,7 +40,7 @@ function addBreakdown(a: BookingDenominatorBreakdown, b: BookingDenominatorBreak
 
 /** KST yyyy-mm-dd */
 export function submittedAtYmdKst(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 function classifySubmittedOrderForm(row: {

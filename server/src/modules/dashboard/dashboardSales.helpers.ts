@@ -1,3 +1,5 @@
+import { kstText } from '../../lib/kstText.js';
+
 /** 대시보드 매출·접수 분석 공통 — `/dashboard/stats` · `/dashboard/inquiry-breakdown` 단일 기준 */
 
 export const SALES_AMOUNT_STATUSES = [
@@ -46,18 +48,18 @@ export function resolveInquiryCompanyRevenueAmount(
 
 /** 매출·접수 집계 기준일(KST): 접수일(createdAt) */
 export function effectiveSalesDateYmd(inquiry: { createdAt: Date }): string {
-  return inquiry.createdAt.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(inquiry.createdAt).slice(0, 10);
 }
 
 /** 예약일(preferredDate) KST YYYY-MM-DD */
 export function preferredDateYmd(preferredDate: Date): string {
-  return preferredDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(preferredDate).slice(0, 10);
 }
 
 export function kstYmdAddDays(ymd: string, deltaDays: number): string {
   const d = new Date(`${ymd}T12:00:00+09:00`);
   d.setDate(d.getDate() + deltaDays);
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /** monthKey YYYY-MM 기준 delta개월 이동 (달력 월) */

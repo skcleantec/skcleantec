@@ -1,4 +1,5 @@
 import type { Inquiry, OrderForm, OperatingCompany, Tenant } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { parseOperatingCompanyConfig } from '../operating-companies/operatingCompany.schema.js';
 import { resolvePublicOrderFormCompanyTrust } from '../orderform/publicOrderFormCompanyTrust.js';
 import { prisma } from '../../lib/prisma.js';
@@ -95,7 +96,7 @@ function formatInquiryAddress(address: string | null | undefined, addressDetail:
 function formatPreferredDateYmd(preferredDate: Date | string | null | undefined): string {
   if (!preferredDate) return '—';
   if (preferredDate instanceof Date) {
-    return preferredDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    return kstText(preferredDate).slice(0, 10);
   }
   const s = String(preferredDate).trim();
   return s || '—';

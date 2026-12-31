@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient, TeamLeaderHouseholdWageMode as PrismaWageMode } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import {
   TEAM_LEADER_HOUSEHOLD_DAILY_PAY_BASIS,
   TEAM_LEADER_HOUSEHOLD_WAGE_MODES,
@@ -189,7 +190,7 @@ type WorkJob = { inquiryId: string; ymd: string; customerName: string | null };
 function ymdOfInquiry(inquiry: { preferredDate: Date | null; createdAt: Date }): string | null {
   const ymd = inquiry.preferredDate
     ? inquiry.preferredDate.toISOString().slice(0, 10)
-    : inquiry.createdAt.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    : kstText(inquiry.createdAt).slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : null;
 }
 
@@ -451,7 +452,7 @@ async function upsertMonthlyWageEntries(
 
   const workYmds = [...new Set((await listWorkJobs(db, opts)).map((job) => job.ymd))].sort();
   const months = new Set(workYmds.map((ymd) => ymd.slice(0, 7)));
-  const thisMonth = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+  const thisMonth = kstText(new Date()).slice(0, 7);
   months.add(thisMonth);
 
   const existing = await db.teamLeaderHouseholdLedgerEntry.findMany({

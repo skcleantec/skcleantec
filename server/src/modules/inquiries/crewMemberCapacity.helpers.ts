@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { parseYmdToDate } from '../team-crew-groups/crewGroupDayRoster.service.js';
 import { DEFAULT_CREW_UNITS_PER_INQUIRY } from '../schedule/crewCapacity.constants.js';
 import { kstYmdKeysInRange } from './inquiryListDateRange.js';
@@ -62,7 +63,7 @@ export function crewUnitsForInquiry(crewMemberCount: number | null): number {
 /** 접수 예약일의 달력 날짜(KST) — PATCH 시 같은 날 재저장 여부 비교용으로 export */
 export function preferredDateYmdKst(d: Date | null | undefined): string | null {
   if (d == null) return null;
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 function ymdKst(d: Date): string {

@@ -1,3 +1,4 @@
+import { createTrailingCoalescer } from '../../lib/coalesceTrailing.js';
 import { Router } from 'express';
 import { prisma } from '../../lib/prisma.js';
 import { authMiddleware } from '../auth/auth.middleware.js';
@@ -321,6 +322,9 @@ router.get('/stats', async (req, res) => {
   }
 });
 
+/** 같은 달을 여러 화면이 한꺼번에 열면 계산을 합친다 */
+const coalesceBreakdown = createTrailingCoalescer<Awaited<ReturnType<typeof buildDashboardInquiryBreakdown>>>();
+
 /** 접수·예약 분석 — 지역별·월별·예약일 (대시보드 우측 패널) */
 router.get('/inquiry-breakdown', async (req, res) => {
   try {
@@ -330,7 +334,7 @@ router.get('/inquiry-breakdown', async (req, res) => {
       return;
     }
     const monthRaw = typeof req.query.month === 'string' ? req.query.month.trim() : undefined;
-    const breakdown = await buildDashboardInquiryBreakdown(tenantId, monthRaw);
+    const breakdown = await coalesceBreakdown(`${tenantId}|${monthRaw ?? ''}`, () => buildDashboardInquiryBreakdown(tenantId, monthRaw));
     res.json(breakdown);
   } catch (err) {
     console.error('[dashboard/inquiry-breakdown]', err);
