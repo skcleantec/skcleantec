@@ -36,6 +36,11 @@ export function consumesAfternoonSlot(item: Pick<ScheduleItem, 'preferredTime' |
   return !isPlainMorningSlot(item.preferredTime);
 }
 
+/** 취소·보류가 아닌 접수 — 자리(TO)·건수는 이것만 센다. 목록에는 취소·보류도 보이므로 세는 곳마다 걸러야 한다 (서버 dayoffs 집계와 같은 기준) */
+export function isActiveScheduleItem(item: Pick<ScheduleItem, 'status'>): boolean {
+  return item.status !== 'CANCELLED' && item.status !== 'ON_HOLD';
+}
+
 function inquiryUsesInternalTeamLeaderSlot(item: ScheduleItem): boolean {  const list = item.assignments ?? [];
   if (list.length === 0) return true;
   return list.some((a) => a.teamLeader.role === 'TEAM_LEADER' || a.teamLeader.role === 'ADMIN');
@@ -67,6 +72,7 @@ export function buildSlotOccupiedLeaderIdsForDay(
   const afternoon = new Set<string>();
   for (const inv of items) {
     if (excludeInquiryId && inv.id === excludeInquiryId) continue;
+    if (!isActiveScheduleItem(inv)) continue;
     if (!inquiryCountsForInternalToSlot(inv)) continue;
     const ids = internalLeaderIds(inv);
     if (ids.length === 0) continue;

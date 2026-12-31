@@ -1,14 +1,10 @@
 import type { ScheduleItem } from '../api/schedule';
 import { formatPreferredDateInputYmd } from './dateFormat';
-import { inquiryCountsForInternalToSlot } from './scheduleSlotOccupancy';
+import { inquiryCountsForInternalToSlot, isActiveScheduleItem } from './scheduleSlotOccupancy';
 import { getScheduleTimeBucket } from './scheduleTimeBucket';
 
 function isInternalScheduleLeader(role: string | null | undefined): boolean {
   return role === 'TEAM_LEADER' || role === 'ADMIN';
-}
-
-function isActiveScheduleListItem(item: ScheduleItem): boolean {
-  return item.status !== 'CANCELLED' && item.status !== 'ON_HOLD';
 }
 
 function incrementLeaderCountsForItem(
@@ -26,7 +22,7 @@ function incrementLeaderCountsForItem(
 }
 
 function shouldCountItemForLeaderSlotBalance(item: ScheduleItem): boolean {
-  if (!isActiveScheduleListItem(item)) return false;
+  if (!isActiveScheduleItem(item)) return false;
   /** 파트너 연계(송신·ACTIVE)·정보공유 장바구니 등 — 자사 TO와 동일하게 슬롯 집계 제외 */
   if (!inquiryCountsForInternalToSlot(item)) return false;
   return true;

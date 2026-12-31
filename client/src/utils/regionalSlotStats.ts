@@ -2,7 +2,12 @@ import type { ScheduleStatsByDate } from '../api/dayoffs';
 import type { ScheduleItem } from '../api/schedule';
 import type { UserCustomCalendarItem } from '../api/userCustomCalendars';
 import { matchesCustomCalendarFilter } from './customCalendarMatch';
-import { consumesAfternoonSlot, consumesMorningSlot, inquiryCountsForInternalToSlot } from './scheduleSlotOccupancy';
+import {
+  consumesAfternoonSlot,
+  consumesMorningSlot,
+  inquiryCountsForInternalToSlot,
+  isActiveScheduleItem,
+} from './scheduleSlotOccupancy';
 
 export type RegionalDaySlotStats = {
   assignableMorning: number;
@@ -12,7 +17,7 @@ export type RegionalDaySlotStats = {
 };
 
 function inquiryUsesInternalTeamLeaderSlot(item: ScheduleItem): boolean {
-  return inquiryCountsForInternalToSlot(item);
+  return isActiveScheduleItem(item) && inquiryCountsForInternalToSlot(item);
 }
 
 function internalLeaderCount(item: ScheduleItem): number {
