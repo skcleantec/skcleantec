@@ -13,6 +13,7 @@ import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
 import { crmQuoteForRoom, roomFactsResolved } from './aiChatbotCrmQuote.js';
+import { scheduleCheckForRoom } from './aiChatbotSchedule.js';
 import { draftAreaTeaching, normalizeAreaRuleSpec } from '../telecrm/telecrmAreaResolve.js';
 import { createTelecrmAreaRule } from '../telecrm/telecrmAreaResolve.service.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
@@ -1332,12 +1333,15 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     : '';
   // 고객이 표에 있는 추가 요금 항목(대기료·곰팡이·가전 등)을 물으면 그 줄을 따로 뽑아 준다 — 표에 있는데 「기준이 없다」고 답하지 않게
   const extrasNote = extrasBlockForMessage(brand, customerMessage);
+  // 희망 날짜·시간대 — 청소비서 스케줄에서 그날 오전·오후 자리를 보고 가능·불가·물을 것을 정해 준다(사후관리 방은 제외)
+  const todayYmd = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  const scheduleNote = roomInfo?.hiredAt ? '' : (await scheduleCheckForRoom({ tenantId, requestInfo: roomInfo?.requestInfo ?? null, customerTexts: [...context.filter((t) => t.from === 'c').map((t) => t.text), customerMessage], todayYmd })).note;
   // 고용된 고객 — 꼬시기가 아니라 사후관리 채팅(지침 묶음을 가장 앞에)
   const aftercareNote = roomInfo?.hiredAt ? AFTERCARE_BLOCK : '';
   // 고객이 지금 숨고에 접속 중(최근 3분 안 확인) — 설정에서 켠 브랜드만 봇에게 알린다
   const online = brand.presence.tellBot && roomInfo?.customerOnline === true && roomInfo.customerCheckedAt && Date.now() - roomInfo.customerCheckedAt.getTime() < 3 * 60_000;
   const presenceNote = online ? '## 지금 상황\n- 고객이 지금 숨고 채팅에 접속해 있다(바로 읽을 가능성이 높다). 한 번에 끝내려 길게 쓰지 말고, 바로 답하기 쉬운 짧은 질문 하나로 대화를 이어 간다.' : '';
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [aftercareNote, requestNote, quoteNote, extrasNote, presenceNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [aftercareNote, requestNote, quoteNote, scheduleNote, extrasNote, presenceNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
   let { text, handoffReason } = out;
@@ -2500,10 +2504,14 @@ router.get('/rooms/:id', async (req, res) => {
   });
   const crm = (await matchRoomsToCrm(tenantId, [r]).catch(() => new Map())).get(r.id);
   // 봇이 견적에 쓰는 집 정보(요청서·고객 말 + CRM 면적 규칙으로 정한 평수·근거) — 관제 AI 견적 칸이 봇과 같은 조건으로 계산하게
-  const quoteFacts = await roomFactsResolved({ tenantId, brandId: r.operatingCompanyId, channel: r.channel, requestInfo: r.requestInfo, customerTexts: messages.filter((m) => m.from === 'c').map((m) => m.text) }).catch(() => null);
+  const customerTexts = messages.filter((m) => m.from === 'c').map((m) => m.text);
+  const quoteFacts = await roomFactsResolved({ tenantId, brandId: r.operatingCompanyId, channel: r.channel, requestInfo: r.requestInfo, customerTexts }).catch(() => null);
+  // 희망 날짜·시간대와 그날 자리 — 관제 대화창 한 줄(봇이 본 것과 같은 계산)
+  const sc = r.hiredAt ? null : await scheduleCheckForRoom({ tenantId, requestInfo: r.requestInfo, customerTexts, todayYmd: new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10) }).catch(() => null);
+  const schedule = sc ? { kind: sc.wanted.kind, ymd: sc.wanted.ymd, text: sc.wanted.text, slot: sc.wanted.slot, am: sc.to?.am ?? null, pm: sc.to?.pm ?? null, state: sc.state } : null;
   res.json({
     room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null,
-      quoteFacts, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
+      quoteFacts, schedule, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
     drafts,
   });
 });
