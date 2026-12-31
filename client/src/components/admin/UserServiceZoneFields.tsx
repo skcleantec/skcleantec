@@ -124,7 +124,7 @@ export function ServiceZoneBadges({
       {items.map((z) => (
         <span
           key={z.id}
-          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-fluid-2xs font-medium ${
+          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-fluid-2xs font-medium ${
             (colors.get(z.id) ?? SERVICE_ZONE_COLOR_NONE).badge
           }`}
           title={z.name}
