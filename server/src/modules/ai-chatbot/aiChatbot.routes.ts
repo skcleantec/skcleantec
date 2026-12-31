@@ -6,6 +6,8 @@ import { userHasStaffAdminAccess } from '../auth/staffAdminAccess.service.js';
 import { requireTelecrmActorPassword, requireTelecrmTenant } from '../telecrm/telecrm.helpers.js';
 import { requireFeature } from '../tenants/requireTenantFeature.js';
 import { crmMatchIsBooked, matchRoomsToCrm } from './aiChatbotCrmMatch.js';
+import { loadLastBys, loadRoomDigests, type LastBy } from './aiChatbotRoomDigest.js';
+import { createTrailingCoalescer } from '../../lib/coalesceTrailing.js';
 import { encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
@@ -1758,8 +1760,7 @@ async function appendOurMessages(tenantId: string, channel: string, chatId: stri
 }
 
 type RoomState = 'wait' | 'human' | 'turn' | 'bot' | 'marketer' | 'idle';
-/** 우리 쪽 마지막 답을 누가 보냈는지 — 봇(초안·서식) / 사람(직접 씀·내 문구·사진·CRM·숨고에서 직접) */
-type LastBy = { who: 'bot' | 'person'; name: string | null; how: string | null };
+/** LastBy: 우리 쪽 마지막 답을 누가 보냈는지 — 봇(초안·서식) / 사람(직접 씀·내 문구·사진·CRM·숨고에서 직접) */
 const BOT_KINDS = new Set(['bot', 'botEdit', 'form']);
 /**
  * 관제 카드 상태
@@ -2330,23 +2331,36 @@ async function catchUpDrafts(tenantId: string): Promise<number> {
   catchUpRunning = true;
   try {
     const since = new Date(Date.now() - 24 * 3600_000);
+    // 대화 전체는 실제로 초안을 쓸 방만 읽는다(목록을 부를 때마다 도는 일이라)
     const rooms = await prisma.aiChatbotRoom.findMany({
       where: { tenantId, endedAt: null, lastCustomerAt: { gte: since }, operatingCompanyId: { not: null } },
       orderBy: { lastCustomerAt: 'desc' },
       take: 60,
+      omit: { messages: true },
     });
+    const digestOf = await loadRoomDigests(rooms);
+    const waiting = rooms.filter(
+      (r) => digestOf.get(r.id)?.lastTalkFrom === 'c' && r.lastCustomerAt && Date.now() - (catchUpTried.get(`${tenantId}|${r.id}`) ?? 0) >= 10 * 60_000,
+    );
+    if (!waiting.length) return 0;
+    const written = await prisma.aiChatbotDraft.groupBy({
+      by: ['channel', 'chatId'],
+      where: { tenantId, chatId: { in: waiting.map((r) => r.chatId) } },
+      _max: { createdAt: true },
+    });
+    const lastDraftAt = new Map(written.map((w) => [`${w.channel}|${w.chatId}`, w._max.createdAt?.getTime() ?? 0]));
     let done = 0;
-    for (const room of rooms) {
+    for (const room of waiting) {
       if (done >= 3) break;
-      const msgs = Array.isArray(room.messages) ? (room.messages as { from?: string }[]) : [];
-      const talk = msgs.filter((m) => m.from === 'c' || m.from === 'p');
-      if (!talk.length || talk[talk.length - 1].from !== 'c' || !room.lastCustomerAt) continue;
-      const key = `${tenantId}|${room.id}`;
-      if (Date.now() - (catchUpTried.get(key) ?? 0) < 10 * 60_000) continue;
+      if (!room.lastCustomerAt) continue;
+      if ((lastDraftAt.get(`${room.channel}|${room.chatId}`) ?? 0) >= room.lastCustomerAt.getTime() - 1000) continue;
+      // 앞 방 초안을 쓰는 사이 생겼을 수 있어 쓰기 직전에 한 번 더 본다
       const after = await prisma.aiChatbotDraft.count({ where: { tenantId, channel: room.channel, chatId: room.chatId, createdAt: { gte: new Date(room.lastCustomerAt.getTime() - 1000) } } });
       if (after) continue;
-      catchUpTried.set(key, Date.now());
-      await draftInBackground({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, channel: room.channel, roomId: room.id, roomStep: room.step, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, human: true }); // 늦게 쓰는 초안은 자동으로 보내지 않는다
+      const full = await prisma.aiChatbotRoom.findUnique({ where: { id: room.id }, select: { messages: true } });
+      if (!full) continue;
+      catchUpTried.set(`${tenantId}|${room.id}`, Date.now());
+      await draftInBackground({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, channel: room.channel, roomId: room.id, roomStep: room.step, rawMessages: full.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, human: true }); // 늦게 쓰는 초안은 자동으로 보내지 않는다
       done += 1;
     }
     if (catchUpTried.size > 2000) catchUpTried.clear();
@@ -2414,46 +2428,28 @@ router.post('/rooms/tick', async (req, res) => {
   res.json({ ended, nudged });
 });
 
-router.get('/rooms', async (req, res) => {
-  const tenantId = requireTelecrmTenant(req, res);
-  if (!tenantId) return;
-  // 관제·CRM이 목록을 볼 때도 초안 없는 방을 미리 채운다(봇 근무 시간 밖이라 한 바퀴가 안 돌 때도)
-  void catchUpDrafts(tenantId).catch(() => 0);
-  const rooms = await prisma.aiChatbotRoom.findMany({ where: { tenantId, endedAt: null }, orderBy: { updatedAt: 'desc' }, take: 200 });
-  const drafts = await prisma.aiChatbotDraft.findMany({
-    where: { tenantId, status: { in: ['PENDING', 'APPROVED'] }, chatId: { in: rooms.map((r) => r.chatId) } },
-    orderBy: { createdAt: 'desc' },
-    select: DRAFT_SELECT,
-  });
-  // 우리 쪽 마지막 답을 누가 보냈는지 찾으려고 보낸 기록을 함께 읽는다
-  const logs = rooms.length
-    ? await prisma.chatSentLog.findMany({
-        where: { tenantId, chatId: { in: rooms.map((r) => r.chatId) } },
-        orderBy: { createdAt: 'desc' },
-        take: 3000,
-        select: { channel: true, chatId: true, userName: true, kind: true, text: true },
-      })
-    : [];
-  const lastByOf = (channel: string, chatId: string, text: string): LastBy => {
-    const t = squash(text);
-    const head = t.slice(0, 40);
-    const hit =
-      logs.find((l) => l.channel === channel && l.chatId === chatId && squash(l.text) === t) ??
-      (head.length >= 12 ? logs.find((l) => l.channel === channel && l.chatId === chatId && squash(l.text).startsWith(head)) : undefined);
-    // 기록이 없으면 숨고·미소 창에서 사람이 바로 보낸 글
-    if (!hit) return { who: 'person', name: null, how: null };
-    return { who: BOT_KINDS.has(hit.kind) ? 'bot' : 'person', name: hit.userName || null, how: hit.kind };
-  };
+/** 방 목록 — 실시간 알림 뒤 여러 화면이 한꺼번에 부르므로 업체마다 계산을 합치고, 글자로 만든 것까지 함께 쓴다 */
+const coalesceRoomList = createTrailingCoalescer<string>();
+async function buildRoomListJson(tenantId: string): Promise<string> {
+  const rooms = await prisma.aiChatbotRoom.findMany({ where: { tenantId, endedAt: null }, orderBy: { updatedAt: 'desc' }, take: 200, omit: { messages: true } });
+  const [drafts, digestOf] = await Promise.all([
+    prisma.aiChatbotDraft.findMany({
+      where: { tenantId, status: { in: ['PENDING', 'APPROVED'] }, chatId: { in: rooms.map((r) => r.chatId) } },
+      orderBy: { createdAt: 'desc' },
+      select: DRAFT_SELECT,
+    }),
+    loadRoomDigests(rooms),
+  ]);
+  // 우리 쪽 마지막 답을 누가 보냈는지
+  const lastByOf = await loadLastBys(tenantId, rooms, digestOf);
   // 서비스접수·부재보류에 같은 고객이 있으면 상태 이름표·진행 단계를 맞춘다
   const crmBy = await matchRoomsToCrm(tenantId, rooms).catch(() => new Map<string, Awaited<ReturnType<typeof matchRoomsToCrm>> extends Map<string, infer V> ? V : never>());
   const items = rooms.map((r) => {
     const crm = crmBy.get(r.id) ?? null;
-    const msgs = Array.isArray(r.messages) ? (r.messages as unknown as BotTurn[]) : [];
+    const digest = digestOf.get(r.id);
     const draft = drafts.find((d) => d.chatId === r.chatId && d.channel === r.channel && d.status === 'PENDING') ?? null;
     const sending = drafts.some((d) => d.chatId === r.chatId && d.channel === r.channel && d.status === 'APPROVED');
-    const lastC = [...msgs].reverse().find((m) => m.from === 'c');
-    const lastP = [...msgs].reverse().find((m) => m.from === 'p');
-    const lastBy = lastP ? lastByOf(r.channel, r.chatId, lastP.text) : null;
+    const lastBy = lastByOf.get(r.id) ?? null;
     return {
       id: r.id,
       operatingCompanyId: r.operatingCompanyId,
@@ -2462,12 +2458,12 @@ router.get('/rooms', async (req, res) => {
       customerLabel: r.customerLabel,
       meta: r.meta,
       // 「[사진 N장]」 글만 있고 사진 주소가 없는 말이 있음 — 수집 쪽이 한가할 때 방을 다시 읽어 사진을 채운다
-      photoGap: msgs.some((m) => /\[사진 \d+장\]|\(사진 \d+장\)/.test(m.text) && !(m.images && m.images.length)),
+      photoGap: digest?.photoGap ?? false,
       // 요청서(평수·지역 등)를 아직 못 읽은 숨고 방 — 수집 쪽이 한가할 때 요청서를 다시 열어 읽는다
       requestGap: r.channel === 'soomgo' && !(r.requestInfo && r.requestInfo.trim()),
       step: crm?.step != null ? Math.max(r.step, crm.step) : r.step,
       crm,
-      state: roomState(r, Boolean(draft), lastBy),
+      state: roomState({ ...r, messages: digest?.lastFrom ? [{ from: digest.lastFrom }] : [] }, Boolean(draft), lastBy),
       lastBy,
       takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null,
       takeoverById: r.humanTakeover ? (r.takeoverById ?? null) : null,
@@ -2481,14 +2477,27 @@ router.get('/rooms', async (req, res) => {
       onlineAt: r.customerOnlineAt,
       onlineCheckedAt: r.customerCheckedAt,
       sending,
-      lastCustomer: lastC?.text.slice(0, 160) ?? null,
-      lastOur: lastP?.text.slice(0, 160) ?? null,
+      lastCustomer: digest?.lastCustomer ?? null,
+      lastOur: digest?.lastOurText?.slice(0, 160) ?? null,
       lastCustomerAt: r.lastCustomerAt,
       lastOurAt: r.lastOurAt,
       draft,
     };
   });
-  res.json({ items, canEdit: await isAdmin(userOf(req)), canWork: await canWorkRoom(userOf(req)) });
+  return JSON.stringify(items);
+}
+
+router.get('/rooms', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  // 관제·CRM이 목록을 볼 때도 초안 없는 방을 미리 채운다(봇 근무 시간 밖이라 한 바퀴가 안 돌 때도)
+  void catchUpDrafts(tenantId).catch(() => 0);
+  const [items, canEdit, canWork] = await Promise.all([
+    coalesceRoomList(tenantId, () => buildRoomListJson(tenantId)),
+    isAdmin(userOf(req)),
+    canWorkRoom(userOf(req)),
+  ]);
+  res.type('application/json').send(`{"items":${items},"canEdit":${JSON.stringify(canEdit)},"canWork":${JSON.stringify(canWork)}}`);
 });
 
 router.get('/rooms/:id', async (req, res) => {

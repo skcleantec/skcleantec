@@ -3,6 +3,10 @@ import type { AuthPayload } from '../auth/auth.middleware.js';
 import { requireStaffPermission } from '../auth/marketerPermission.middleware.js';
 import { requireCrmWorkOperatingCompanyId, requireTelecrmTenant } from './telecrm.helpers.js';
 import { listQuickScheduleLeads, saveQuickScheduleLead } from './crmQuickSchedule.service.js';
+import { createTrailingCoalescer } from '../../lib/coalesceTrailing.js';
+
+/** 같은 브랜드를 여러 창이 한꺼번에 부르면 계산을 합친다 */
+const coalesceQuickSchedule = createTrailingCoalescer<Awaited<ReturnType<typeof listQuickScheduleLeads>>>();
 
 const router = Router();
 
@@ -12,7 +16,7 @@ router.get('/', requireStaffPermission('crm.view', 'crm.settings'), async (req, 
   const operatingCompanyId = await requireCrmWorkOperatingCompanyId(req, res);
   if (!operatingCompanyId) return;
   try {
-    const result = await listQuickScheduleLeads(tenantId, operatingCompanyId);
+    const result = await coalesceQuickSchedule(`${tenantId}|${operatingCompanyId}`, () => listQuickScheduleLeads(tenantId, operatingCompanyId));
     if (!result) {
       res.status(404).json({ error: '작업 브랜드를 찾지 못했습니다.' });
       return;

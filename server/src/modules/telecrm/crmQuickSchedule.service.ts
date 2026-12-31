@@ -1,4 +1,4 @@
-import type { InquiryStatus, OrderFollowupStatus } from '@prisma/client';
+import { Prisma, type InquiryStatus, type OrderFollowupStatus } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { normalizeKrPhoneDigits } from '../cs/matchInquiryForCs.js';
 import { addDaysToKstYmd, kstTodayYmd } from '../inquiries/inquiryListDateRange.js';
@@ -125,6 +125,15 @@ function digitsOf(raw: string | null | undefined): string {
   return normalizeKrPhoneDigits(raw ?? '');
 }
 
+async function idsByPhoneTail(table: Prisma.Sql, tenantId: string, operatingCompanyId: string, tails: string[]): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM ${table}
+    WHERE tenant_id = ${tenantId} AND operating_company_id = ${operatingCompanyId}
+      AND (right(regexp_replace(customer_phone, '[^0-9]', '', 'g'), 8) = ANY(${tails}::text[])
+        OR right(regexp_replace(customer_phone_2, '[^0-9]', '', 'g'), 8) = ANY(${tails}::text[]))`;
+  return rows.map((r) => r.id);
+}
+
 export async function listQuickScheduleLeads(tenantId: string, operatingCompanyId: string) {
   const brand = await prisma.operatingCompany.findFirst({
     where: { id: operatingCompanyId, tenantId },
@@ -154,9 +163,17 @@ export async function listQuickScheduleLeads(tenantId: string, operatingCompanyI
   if (phones.length > 0) {
     const inquirySince = new Date(`${addDaysToKstYmd(today, -365)}T00:00:00+09:00`);
     const leadFetchedAt = new Map(windowed.map((row) => [row.customerPhoneDigits, row.fetchedAt]));
+    // 1년치 접수·부재보류를 다 가져와 견주지 않고, 전화번호 끝 8자리가 같은 것만 데이터베이스에서 먼저 고른다.
+    // (번호 정리는 앞자리만 바꾸므로 끝 8자리는 늘 같다 — 정확히 같은지는 아래에서 전과 똑같이 다시 본다)
+    const tails = [...new Set(phones.map((d) => d.slice(-8)))];
+    const [inquiryIds, followupIds] = await Promise.all([
+      idsByPhoneTail(Prisma.sql`inquiries`, tenantId, brand.id, tails),
+      idsByPhoneTail(Prisma.sql`order_followups`, tenantId, brand.id, tails),
+    ]);
     const [inquiries, followups] = await Promise.all([
       prisma.inquiry.findMany({
         where: {
+          id: { in: inquiryIds },
           tenantId,
           operatingCompanyId: brand.id,
           deletedAt: null,
@@ -167,7 +184,7 @@ export async function listQuickScheduleLeads(tenantId: string, operatingCompanyI
         orderBy: { createdAt: 'desc' },
       }),
       prisma.orderFollowup.findMany({
-        where: { tenantId, operatingCompanyId: brand.id },
+        where: { id: { in: followupIds }, tenantId, operatingCompanyId: brand.id },
         select: {
           id: true,
           status: true,

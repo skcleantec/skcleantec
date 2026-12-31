@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useVisibilityInterval } from './useVisibilityInterval';
 import {
   fetchAdminActivePlatformPromos,
@@ -14,14 +14,22 @@ import {
   type PlatformPromoTeamMenu,
 } from '@shared/platformPromoTeamSurfaces';
 
+/** 창을 볼 때 focus·visibilitychange·pageshow·타이머가 한꺼번에 울린다 — 이 시간 안에는 한 번만 부른다 */
+const REFRESH_GAP_MS = 5_000;
+
 export function usePlatformPromos(surface: 'admin' | 'team', teamPreviewSearch = '') {
   const [items, setItems] = useState<PlatformPromoActiveItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  /** 마지막으로 부른 때 — 로그인·미리보기 대상이 바뀌면(key) 바로 다시 부른다 */
+  const last = useRef({ key: '', at: 0 });
+
   const refresh = useCallback(async () => {
-    const hasAuth =
-      surface === 'admin' ? Boolean(getToken()) : Boolean(getTeamToken());
-    if (!hasAuth) return;
+    const auth = surface === 'admin' ? getToken() : getTeamToken();
+    if (!auth) return;
+    const key = `${surface}|${teamPreviewSearch}|${auth}`;
+    if (last.current.key === key && Date.now() - last.current.at < REFRESH_GAP_MS) return;
+    last.current = { key, at: Date.now() };
 
     setLoading(true);
     try {
@@ -31,6 +39,7 @@ export function usePlatformPromos(surface: 'admin' | 'team', teamPreviewSearch =
           : await fetchTeamActivePlatformPromos(teamPreviewSearch);
       setItems(rows);
     } catch {
+      last.current.at = 0;
       setItems([]);
     } finally {
       setLoading(false);
@@ -91,7 +100,7 @@ export function usePlatformPromos(surface: 'admin' | 'team', teamPreviewSearch =
     };
   }, [refresh]);
 
-  const pollMs = isCbiseoStaffNativeApp() ? 8_000 : 45_000;
+  const pollMs = isCbiseoStaffNativeApp() ? 30_000 : 45_000;
   useVisibilityInterval(refresh, pollMs);
 
   return { items, loading, refresh };
