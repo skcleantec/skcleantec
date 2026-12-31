@@ -121,6 +121,8 @@ export type AiChatbotBrandSettings = {
   notify: { onDraft: boolean; onHandoff: boolean; onStop: boolean };
   /** 고객 「접속 중」 활용 — nudgeOnline: 답 없는 고객 재문의는 접속 중일 때만 · tellBot: 지침에 「지금 접속 중」 한 줄 */
   presence: { nudgeOnline: boolean; tellBot: boolean };
+  /** 마케터 통화 가능 시간(HH:MM) — 이 안이면 통화 요청을 바로 마케터에게 전달, 밖이면 연락처·편한 시간을 받아 둔다 */
+  callHours: { from: string; to: string };
   /** 견적 금액·페이백·추가 금액 */
   pricing: AiChatbotPricing;
   /** 날짜별 예약 받기 (YYYY-MM-DD) — 없는 날은 평소대로 받는다 */
@@ -161,6 +163,7 @@ export const DEFAULT_AI_CHATBOT_BRAND: AiChatbotBrandSettings = {
   afterHours: { on: true, text: AI_CHATBOT_DEFAULT_AFTER_HOURS },
   notify: { onDraft: true, onHandoff: true, onStop: true },
   presence: { nudgeOnline: false, tellBot: false },
+  callHours: { from: '09:00', to: '18:00' },
   pricing: { payback: 0, paybackWhen: '', rows: [], extras: [], memo: '' },
   booking: {},
   notes: [],
@@ -346,6 +349,8 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
   const ah = obj(o.afterHours);
   const nt = obj(o.notify);
   const pr = obj(o.presence);
+  const chh = obj(o.callHours);
+  const hm = (v: unknown, d: string) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
   return {
     stage,
     disclosure,
@@ -364,6 +369,7 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
     afterHours: { on: ah.on !== false, text: text(ah.text, 200, AI_CHATBOT_DEFAULT_AFTER_HOURS) },
     notify: { onDraft: nt.onDraft !== false, onHandoff: nt.onHandoff !== false, onStop: nt.onStop !== false },
     presence: { nudgeOnline: pr.nudgeOnline === true, tellBot: pr.tellBot === true },
+    callHours: { from: hm(chh.from, '09:00'), to: hm(chh.to, '18:00') },
     pricing: sanitizeAiChatbotPricing(o.pricing),
     booking: sanitizeBooking(o.booking),
     notes: sanitizeNotes(o.notes),

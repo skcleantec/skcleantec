@@ -273,6 +273,25 @@ export const AFTERCARE_BLOCK = [
   '- 모르는 것(팀장 배정·도착 시각·현장 상황)은 지어내지 않고 「확인해서 안내드릴게요」라고 한다.',
 ].join('\n');
 
+/** 지금(한국 시간)이 마케터 통화 가능 시간 안인지 */
+export function inCallHours(brand: AiChatbotBrandSettings, now: Date = new Date()): boolean {
+  const hm = new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(11, 16);
+  return hm >= brand.callHours.from && hm < brand.callHours.to;
+}
+
+/** 통화 요청 — 업무시간 안이면 마케터에게 바로 전달, 밖이면 연락처·편한 시간을 받아 둔다 (초안마다 지금 시각으로 다시 만든다) */
+export function callRequestBlock(brand: AiChatbotBrandSettings, now: Date = new Date()): string {
+  const open = inCallHours(brand, now);
+  return [
+    `## 통화 요청 (지금은 마케터 통화 가능 시간 ${brand.callHours.from}~${brand.callHours.to} ${open ? '안' : '밖'})`,
+    '- 고객이 전화 통화를 원하거나(「전화 주세요」「통화로 하고 싶어요」「전화로 설명 들을게요」), 우리가 전화드리겠다고 한 뒤 고객이 알겠다고 하면 아래대로 한다. 봇이 전화를 걸 수는 없으니 직접 전화드린다고 하지 않는다.',
+    open
+      ? '- 「빠른 상담을 위해 담당 마케터에게 바로 전달드릴게요. 곧 전화드릴 거예요」라고 안내한다. 연락처를 아직 못 받았으면 같은 답장에서 연락처를 여쭌다(이미 받았으면 묻지 않는다). 답장 첫 줄에 `[넘김: 통화 요청]` 을 쓴다.'
+      : `- 「지금은 상담 시간이 지나서, 연락처와 통화 가능한 편한 시간을 남겨 주시면 ${brand.callHours.from.replace(/^0/, '')} 이후에 담당 마케터가 전화드릴게요」라고 안내하고 연락처·편한 시간을 한 번에 여쭌다(이미 받은 것은 묻지 않는다). 답장 첫 줄에 \`[넘김: 통화 요청(시간 밖)]\` 을 쓴다.`,
+    '- 사이청소처럼 마케터 통화가 필요하다고 안내할 때도 같은 방식으로 한다.',
+  ].join('\n');
+}
+
 export function buildSystemPrompt(args: { brandName: string; brand: AiChatbotBrandSettings; knowledge: BotKnowledge[]; budgetChars?: number; now?: Date; examples?: BotExample[] }): string {
   const kstNow = new Date((args.now ?? new Date()).getTime() + 9 * 3600 * 1000);
   const todayYmd = kstNow.toISOString().slice(0, 10);

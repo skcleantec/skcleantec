@@ -51,7 +51,7 @@ const SLOT_HELP = '사이는 오전 팀이 끝나고 오후 팀이 오기 전 �
  * 방의 희망 날짜·시간대를 읽고 청소비서 스케줄에서 그날 자리를 본 뒤, 봇에게 줄 지침을 만든다.
  * 계산에 실패해도 초안은 써야 하므로 예외를 밖으로 내지 않는다.
  */
-export async function scheduleCheckForRoom(args: { tenantId: string; requestInfo: string | null | undefined; customerTexts: string[]; todayYmd: string }): Promise<ScheduleCheck> {
+export async function scheduleCheckForRoom(args: { tenantId: string; requestInfo: string | null | undefined; customerTexts: string[]; todayYmd: string; /** 지금이 마케터 통화 가능 시간 안인지(사이청소 안내 방식) */ inCallHours?: boolean }): Promise<ScheduleCheck> {
   const wanted = readWantedDate(args.requestInfo, args.customerTexts, args.todayYmd);
   const lines: string[] = ['## 날짜·시간대 (청소비서 스케줄로 확인한 것 — 날짜·자리는 이 항목이 먼저다)'];
   const result: ScheduleCheck = { wanted, to: null, state: null, note: '' };
@@ -102,7 +102,10 @@ export async function scheduleCheckForRoom(args: { tenantId: string; requestInfo
     }
     if (wanted.slot === '사이') {
       result.state = '사이 통화';
-      lines.push(`- 고객 희망: ${label} 사이 시간대. 사이청소는 추가 비용이 있어 담당 마케터가 전화로 안내해야 한다. 「사이 시간대는 추가 비용이 있어서 담당 마케터가 전화로 자세히 안내드릴게요. 연락 가능한 번호와 편한 시간 알려 주세요」라고 하고(번호를 이미 받았으면 번호는 묻지 않는다) 첫 줄에 \`[넘김: 사이청소 통화 ${ymd}]\` 을 쓴다. 금액·가능 여부를 봇이 말하지 않는다.`);
+      const how = args.inCallHours === false
+        ? '「사이 시간대는 추가 비용이 있어서 담당 마케터가 전화로 자세히 안내드릴게요. 지금은 상담 시간이 지나서, 연락처와 통화 가능한 편한 시간을 남겨 주시면 업무시간에 전화드릴게요」라고 하고 연락처·편한 시간을 한 번에 여쭌다(이미 받은 것은 묻지 않는다)'
+        : '「사이 시간대는 추가 비용이 있어서 빠른 상담을 위해 담당 마케터에게 바로 전달드릴게요. 곧 전화드릴 거예요」라고 하고 연락처를 아직 못 받았으면 여쭌다';
+      lines.push(`- 고객 희망: ${label} 사이 시간대. 사이청소는 추가 비용이 있어 담당 마케터가 전화로 안내해야 한다. ${how}. 첫 줄에 \`[넘김: 사이청소 통화 ${ymd}]\` 을 쓴다. 금액·가능 여부를 봇이 말하지 않는다.`);
       result.note = lines.join('\n');
       return result;
     }
