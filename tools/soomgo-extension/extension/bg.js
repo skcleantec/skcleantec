@@ -945,6 +945,51 @@ function listLoadMoreInPage() {
   }, 250);
   return links.length;
 }
+/**
+ * 목록 줄마다 숨고 화면이 들고 있는 자료(chatItem)에서 고객번호·즐겨찾기·고용 상태를 읽고,
+ * 실시간 신호로 받은 「접속 중」(window.__cbWsPresence, ws-hook.js)을 고객번호로 붙인다. 읽기만 한다.
+ * online: true 접속 중 · false 아님 · null 모름(신호를 아직 못 받음)
+ */
+function listMetaInPage() {
+  var out = [];
+  var P = window.__cbWsPresence || {};
+  var as = document.querySelectorAll('a[href*="/pro/chats/"]');
+  var seen = {};
+  for (var i = 0; i < as.length && out.length < 60; i++) {
+    var a = as[i];
+    var m = (a.getAttribute('href') || '').match(/\/pro\/chats\/(\d+)/);
+    if (!m || seen[m[1]]) continue;
+    seen[m[1]] = 1;
+    var item = null;
+    try {
+      var keys = Object.keys(a);
+      var fk = null;
+      for (var k = 0; k < keys.length; k++) if (keys[k].indexOf('__reactFiber') === 0) { fk = keys[k]; break; }
+      var f = fk ? a[fk] : null;
+      var d = 0;
+      while (f && d < 15) {
+        var pr = f.memoizedProps;
+        if (pr && pr.chatItem && pr.chatItem.id != null) { item = pr.chatItem; break; }
+        f = f.return;
+        d++;
+      }
+    } catch (e) { item = null; }
+    var userId = item && item.user && item.user.id != null ? String(item.user.id) : null;
+    var pres = userId && P[userId] ? P[userId] : null;
+    out.push({
+      chatId: m[1],
+      userId: userId,
+      online: pres ? pres.active === true : null,
+      onlineAt: pres ? pres.at : null,
+      favorite: item && typeof item.is_favorite === 'boolean' ? item.is_favorite : null,
+      hireStatus: item && item.hire_status != null ? String(item.hire_status) : null,
+      otherHire: item && item.other_provider_hire_status != null ? String(item.other_provider_hire_status) : null,
+      status: item && item.status ? String(item.status) : null,
+      leaved: item && item.user && typeof item.user.is_leaved === 'boolean' ? item.user.is_leaved : null,
+    });
+  }
+  return out;
+}
 /** 채팅 목록의 방들을 읽는다(알림 감시 도구와 따로 — 화면을 새로 열어도 항상 된다) */
 function learnRowsInPage(max) {
   var out = [];
@@ -1864,6 +1909,85 @@ async function openRoom(args) {
   return { ok: true, chatId };
 }
 
+/**
+ * 열린 방의 머리글에서 즐겨찾기(하트) 단추를 찾아 상태를 읽고, 원하면 누른다. 페이지 안(MAIN)에서 돈다.
+ * 돌려주는 것: { found, on, clicked } — on: 지금 하트가 켜져 있는지(눌렀다면 누른 뒤 값)
+ */
+function favoriteInPage(want) {
+  function visible(el) {
+    var r = el.getBoundingClientRect();
+    if (r.width < 8 || r.height < 8) return false;
+    var st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  }
+  function isHeart(el) {
+    var label = ((el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '') + ' ' + (el.className && el.className.baseVal != null ? el.className.baseVal : el.className || '')).toLowerCase();
+    if (/찜|즐겨|관심|하트|favorite|like|bookmark|scrap|heart/.test(label)) return true;
+    var svg = el.tagName === 'svg' ? el : el.querySelector('svg');
+    if (!svg) return false;
+    if (/21\.044|heart|favorite|like/i.test(svg.innerHTML + (svg.getAttribute('class') || ''))) return true;
+    return false;
+  }
+  // 하트가 켜졌는지 — 채워진(fill) 하트거나 붉은 계열 색
+  function isOn(el) {
+    var pressed = el.getAttribute('aria-pressed');
+    if (pressed === 'true') return true;
+    if (pressed === 'false') return false;
+    var svg = el.tagName === 'svg' ? el : el.querySelector('svg');
+    if (!svg) return false;
+    var paths = svg.querySelectorAll('path');
+    var filled = false;
+    for (var i = 0; i < paths.length; i++) {
+      var f = paths[i].getAttribute('fill') || '';
+      if (f && f !== 'none' && f !== 'currentColor' && f !== 'transparent') filled = true;
+    }
+    var cs = getComputedStyle(svg);
+    var col = cs.color || '';
+    var m = col.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    var red = m ? +m[1] > 180 && +m[2] < 140 : false;
+    var fillAttr = svg.getAttribute('fill') || '';
+    var fillIsColor = fillAttr && fillAttr !== 'none' && fillAttr !== 'currentColor';
+    return filled || red || fillIsColor;
+  }
+  var scopes = document.querySelectorAll('header, [class*="chat-header"], [class*="ChatHeader"], [class*="room-header"], main');
+  var best = null;
+  for (var s = 0; s < scopes.length && !best; s++) {
+    var nodes = scopes[s].querySelectorAll('button, [role="button"], a, span, div, svg');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var r = el.getBoundingClientRect();
+      if (r.top > 170 || r.top < 0 || !visible(el)) continue;
+      if (!isHeart(el)) continue;
+      // 누를 수 있는 가장 가까운 조상(button)으로 올라간다
+      var btn = el.closest('button, [role="button"], a') || el;
+      best = btn;
+      break;
+    }
+  }
+  if (!best) return { found: false, on: null, clicked: false };
+  var on = isOn(best);
+  if (typeof want !== 'boolean' || want === on) return { found: true, on: on, clicked: false };
+  best.click();
+  return { found: true, on: !on, clicked: true };
+}
+/** 관제에서 즐겨찾기 켜고 끄기 — 방을 열고 머리글 하트를 누른 뒤 다시 읽어 확인한다 */
+async function setFavorite(args) {
+  const chatId = String(args?.chatId || '').trim();
+  if (!/^\d+$/.test(chatId)) throw codeErr('BAD_ARGS', '채팅방 번호가 올바르지 않습니다.');
+  const want = args?.on === true ? true : args?.on === false ? false : null;
+  const opened = await openRoom({ chatId });
+  const tab = await requireTab();
+  await sleep(opened.already ? 200 : 700);
+  let r = await runSafe(tab.id, favoriteInPage, [want]);
+  if (!r || !r.found) throw codeErr('NO_FAVORITE', '이 방에서 즐겨찾기 단추를 찾지 못했습니다.');
+  if (r.clicked) {
+    await sleep(700);
+    const again = await runSafe(tab.id, favoriteInPage, [null]);
+    if (again && again.found) r = { found: true, on: again.on, clicked: true };
+  }
+  return { ok: true, chatId, favorite: r.on, clicked: r.clicked };
+}
+
 async function backToList() {
   const tab = await requireTab();
   if (pageMode(tab.url) !== 'chat_list') await navigate(tab.id, CHAT_LIST_URL, 900);
@@ -2101,6 +2225,8 @@ async function handle(msg) {
       return openByNickname(a);
     case 'backToList':
       return backToList();
+    case 'setFavorite':
+      return setFavorite(a);
     case 'extract':
       return extract(a);
     case 'hireRequest':
@@ -2643,7 +2769,7 @@ async function sendImages(args, opts) {
 
 // ───────────── 새 채팅 알림·안심번호 통화 감지 (ChatListWatcher · CallModalManager) ─────────────
 // 숨고 창 안에서 목록 글자만 읽는다(클릭·입력 없음). CRM 이 상태를 물을 때마다 모아 둔 것을 가져온다.
-const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null, room: null, ws: [] };
+const W = { loaded: false, pending: [], store: [], dedupe: {}, lastPreview: {}, watchIds: [], idsDirty: false, snapshot: [], call: null, ackedCallAt: 0, fb: null, room: null, ws: [], meta: null };
 let emitSeq = 0; // 새 말이 잡힐 때마다 오른다
 async function wLoad() {
   if (W.loaded) return;
@@ -2711,6 +2837,8 @@ async function watchState() {
     openRoom: W.room || null,
     chatEvents: Array.isArray(W.ws) ? W.ws : [],
     chatListSnapshot: W.snapshot,
+    chatMeta: W.meta && Array.isArray(W.meta.rows) ? W.meta.rows : [],
+    chatMetaAt: W.meta ? W.meta.at : null,
     watchedChatIds: W.watchIds,
     pendingCallPhone: W.call ? W.call.phone : null,
     pendingCallAt: W.call ? W.call.at : null,
@@ -2886,6 +3014,11 @@ async function pollWatchers(tab) {
       }
     }
     if (mode === 'chat_list' || mode === 'chat_room') await runSafe(tab.id, watchListChangesInPage);
+    // 목록 줄의 고객번호·접속 중·즐겨찾기·고용 상태 — 화면 자료와 실시간 신호에서 읽는다(목록이 보일 때만)
+    if (mode === 'chat_list' || mode === 'chat_room') {
+      const meta = await runSafe(tab.id, listMetaInPage);
+      if (Array.isArray(meta) && meta.length) W.meta = { at: Date.now(), rows: meta };
+    }
     if (mode === 'chat_list' || mode === 'chat_room') {
       const installed = await runSafe(tab.id, function () {
         return !!(window.__soomgoBridgeChatListWatch && window.__soomgoBridgeChatListWatch.installed);

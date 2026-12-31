@@ -7188,6 +7188,18 @@ model AiChatbotRoom {
   endedAt            DateTime? @map("ended_at")
   /// hired_me · hired_other · no_reply · customer · staff
   endedReason        String?   @map("ended_reason") @db.VarChar(20)
+  /// 고객이 우리를 고용한 때 — 이때부터 꼬시기 대신 사후관리 채팅(방은 닫지 않는다)
+  hiredAt            DateTime? @map("hired_at")
+  /// 숨고 고객번호(접속 중 신호를 방에 잇는 열쇠)
+  customerUserId     String?   @map("customer_user_id") @db.VarChar(30)
+  /// 고객이 지금 숨고에 접속 중인지(마지막으로 본 값) — null 이면 모름
+  customerOnline     Boolean?  @map("customer_online")
+  /// 접속 중으로 마지막 확인된 때(「○분 전 접속」)
+  customerOnlineAt   DateTime? @map("customer_online_at")
+  /// 접속 여부를 마지막으로 확인한 때
+  customerCheckedAt  DateTime? @map("customer_checked_at")
+  /// 숨고 즐겨찾기(하트) — null 이면 모름
+  favorite           Boolean?
   createdAt          DateTime  @default(now()) @map("created_at")
   updatedAt          DateTime  @updatedAt @map("updated_at")
 

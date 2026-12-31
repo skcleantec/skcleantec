@@ -7,7 +7,7 @@ import { botEvery, botSleep } from './botTimers';
 import { holdBotSeat, releaseBotSeat, otherPcNote, readBotRunner } from './botSeat';
 import { reloadIfExtensionReloaded } from './useAiBotMisoRunner';
 import { soomgoExtRequest } from '../../../api/soomgoExtension';
-import { checkAiBotRooms, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
+import { checkAiBotRooms, reportAiBotRoomFavorite, type AiBotListMeta, pushAiBotLive, callAiBotHuman, markAiBotRoomLeft, claimAiBotDraft, fetchAiBotOutbox, fetchAiBotRooms, reportAiBotDraftResult, syncAiBotRoom, tickAiBotRooms, type AiBotTurn } from '../../../api/aiChatbot';
 import { aiChatbotActiveStage, splitAiChatbotFormBody, type AiChatbotSettings } from '@shared/aiChatbot';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -168,6 +168,25 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
   const againRef = useRef(false);
   const runningRef = useRef(running);
   runningRef.current = running;
+  // 관제가 시키는 일 — 봇을 돌리는 이 창이 숨고 창으로 처리한다(즐겨찾기 켜고 끄기)
+  useEffect(() => {
+    const onCmd = (e: Event) => {
+      const d = (e as CustomEvent<{ cmd?: string; roomId?: string; chatId?: string; channel?: string; on?: boolean }>).detail;
+      if (!runningRef.current || !d || d.cmd !== 'setFavorite' || d.channel !== 'soomgo' || !d.roomId || !d.chatId) return;
+      const t = getToken();
+      if (!t) return;
+      void (async () => {
+        try {
+          const r = (await soomgoExtRequest('setFavorite', { chatId: d.chatId, on: d.on === true }, 40000)) as { ok?: boolean; favorite?: boolean | null };
+          await reportAiBotRoomFavorite(t, d.roomId as string, { favorite: typeof r?.favorite === 'boolean' ? r.favorite : null, ...(r?.ok ? {} : { error: '숨고 창이 처리하지 못했어요.' }) });
+        } catch (err) {
+          await reportAiBotRoomFavorite(t, d.roomId as string, { favorite: null, error: err instanceof Error ? err.message : '숨고 창이 처리하지 못했어요.' }).catch(() => undefined);
+        }
+      })();
+    };
+    window.addEventListener('cb-aibot-cmd', onCmd);
+    return () => window.removeEventListener('cb-aibot-cmd', onCmd);
+  }, []);
 
   const setRunning = useCallback(
     (on: boolean) => {
@@ -243,7 +262,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
     tickingRef.current = true;
     againRef.current = false;
     try {
-      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; page?: string | null; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[]; chatListSnapshot?: InboxRow[]; chatEvents?: ChatEvent[]; chatId?: string | null; openRoom?: { chatId?: string; at?: number } | null };
+      const st = (await soomgoExtRequest('status', null, 15000)) as { window?: boolean; loggedIn?: boolean; page?: string | null; brand?: { key?: string; name?: string | null }; chatInbox?: InboxRow[]; chatListSnapshot?: InboxRow[]; chatMeta?: AiBotListMeta[]; chatEvents?: ChatEvent[]; chatId?: string | null; openRoom?: { chatId?: string; at?: number } | null };
       // 연동 프로그램이 새로 깔리면 이 화면과의 연결이 끊긴다 — 화면을 새로 열어 다시 붙는다
       if ((st as { code?: string }).code === 'EXT_RELOADED') {
         if (reloadIfExtensionReloaded('EXT_RELOADED')) return setRunLog('숨고 연동 프로그램이 새로 깔려 화면을 다시 여는 중…');
@@ -543,15 +562,17 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
         readAtRef.current.set(row.chatId, Date.now());
         report(onList ? 'ok' : 'room');
         againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
-        return setRunLog(r.ended ? '고용이 정해진 방을 끝냈어요.' : r.draft === 'writing' ? '대화를 올렸어요. 초안은 쓰는 중이에요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
+        return setRunLog(r.ended === 'hired_me' ? '우리를 고용한 방이에요 — 사후관리로 이어 가요.' : r.ended ? '다른 고수를 고용한 방을 끝냈어요.' : r.draft === 'writing' ? '대화를 올렸어요. 초안은 쓰는 중이에요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
       }
 
       // 2.5) 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말을 견줘, 다른 방은 다시 읽어 맞춘다
       //      (상담사가 먼저 읽어 「안 읽음」이 사라진 방, 우리가 답한 뒤 올라오지 않은 방)
       if (onList) {
         const list = (st.chatListSnapshot ?? []).filter((r) => r.chatId).slice(0, 40);
-        if (list.length) {
-          const chk = await checkAiBotRooms(t, list.map((r) => ({ chatId: String(r.chatId), preview: String(r.previewText ?? r.messagePreview ?? '') }))).catch(() => null);
+        // 목록 줄의 접속 중·즐겨찾기·고용 상태도 같이 올린다(확장이 화면 자료·실시간 신호에서 읽은 것)
+        const meta = (st.chatMeta ?? []).filter((m) => m && m.chatId).slice(0, 80);
+        if (list.length || meta.length) {
+          const chk = await checkAiBotRooms(t, list.map((r) => ({ chatId: String(r.chatId), preview: String(r.previewText ?? r.messagePreview ?? '') })), meta).catch(() => null);
           if (chk) {
             statsRef.current.listCount = chk.checked;
             statsRef.current.known = chk.known;

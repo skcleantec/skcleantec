@@ -33,12 +33,14 @@ export function useAiBotLive(onEvent: (what: 'rooms' | 'outbox' | 'chat') => voi
       };
       ws.onmessage = (ev) => {
         try {
-          const d = JSON.parse(String(ev.data)) as { type?: string; what?: string; title?: string; body?: string };
+          const d = JSON.parse(String(ev.data)) as { type?: string; what?: string; title?: string; body?: string; cmd?: string; roomId?: string; chatId?: string; channel?: string; on?: boolean };
           // 봇이 사람을 부를 때 — 관제를 보고 있는 화면에 바로 띄운다
           if (d.type === 'aibot:telegram') window.dispatchEvent(new Event('cb-aibot-telegram'));
           if (d.type === 'aibot:settings') window.dispatchEvent(new Event('cb-aibot-settings'));
           if (d.type === 'aibot:runner') window.dispatchEvent(new Event('cb-aibot-runner'));
           if (d.type === 'aibot:alert') window.dispatchEvent(new CustomEvent('cb-aibot-alert', { detail: { title: d.title ?? '', body: d.body ?? '' } }));
+          // 관제가 수집 컴퓨터에 시키는 일(즐겨찾기 켜고 끄기 등) — 봇을 돌리는 창만 받아 처리한다
+          if (d.type === 'aibot:cmd') window.dispatchEvent(new CustomEvent('cb-aibot-cmd', { detail: d }));
           if (d.type === 'aibot:changed' && (d.what === 'rooms' || d.what === 'outbox')) cb.current(d.what);
         } catch {
           /* 다른 알림은 넘어간다 */

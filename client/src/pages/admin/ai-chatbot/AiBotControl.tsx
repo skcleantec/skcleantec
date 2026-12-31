@@ -8,6 +8,7 @@ import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebSendSteps, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
 import {
+  setAiBotRoomFavorite,
   decideAiBotDraft,
   fetchAiBotRoom,
   fetchAiBotRooms,
@@ -27,7 +28,7 @@ import {
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
-import { AI_BOT_STATE_SHORT, CARD, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
+import { AI_BOT_STATE_SHORT, CARD, FavoriteHeart, HiredTag, PresenceDot, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
@@ -149,11 +150,11 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   }, [ctx.brandId]);
   const [loading, setLoading] = useState(true);
   // 상태·플랫폼·브랜드 필터 — 이 컴퓨터에 기억해서 다른 방·메뉴에 다녀와도 바꿀 때까지 그대로
-  const [saved, setSaved] = usePersistentState<{ state: AiBotRoomState | 'all'; channel: string; brand: string }>('cb_aibot_f_control', { state: 'all', channel: 'all', brand: 'all' });
+  const [saved, setSaved] = usePersistentState<{ state: AiBotRoomState | 'all' | 'hired'; channel: string; brand: string }>('cb_aibot_f_control', { state: 'all', channel: 'all', brand: 'all' });
   const filter = saved.state;
   const channel = saved.channel;
   const brandFilter = saved.brand !== 'all' && !brands.some((b) => b.id === saved.brand) ? 'all' : saved.brand;
-  const setFilter = (v: AiBotRoomState | 'all') => setSaved({ ...saved, state: v });
+  const setFilter = (v: AiBotRoomState | 'all' | 'hired') => setSaved({ ...saved, state: v });
   const setChannel = (v: string) => setSaved({ ...saved, channel: v });
   const setBrandFilter = (v: string) => setSaved({ ...saved, brand: v });
   const [openId, setOpenId] = useState<string | null>(null);
@@ -215,11 +216,12 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   // 사람이 손볼 방(확인 기다림·답할 차례)이 맨 위, 그 안에서는 새 고객 글 순
   const urgent = (r: (typeof rooms)[number]) => (r.state === 'wait' || r.state === 'turn' ? 0 : 1);
   const shown = scoped
-    .filter((r) => filter === 'all' || r.state === filter)
+    .filter((r) => filter === 'all' || (filter === 'hired' ? Boolean(r.hiredAt) : r.state === filter))
     .sort((a, b) => urgent(a) - urgent(b) || newest(b).localeCompare(newest(a)));
-  const counts: [AiBotRoomState | 'all', string, string][] = [
+  const counts: [AiBotRoomState | 'all' | 'hired', string, string][] = [
     ['all', '전체', 'bg-slate-900'],
     ...order.map((k) => [k, STATE[k].label, STATE[k].dot] as [AiBotRoomState, string, string]),
+    ['hired', '내 고용(사후관리)', 'bg-emerald-600'],
   ];
   const ext = soomgoExtensionVersion();
   // 수집 상태 한 줄(점 + 글자)
@@ -297,7 +299,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
       {running && health ? <HealthBar health={health} onBackToList={() => void soomgoExtRequest('backToList', null, 30000)} /> : null}
 
-      <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
+      <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
         {counts.map(([k, label, dot]) => (
           <button
             key={k}
@@ -310,7 +312,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
               <span aria-hidden className={`size-2 rounded-full ${dot}`} />
               {label}
             </span>
-            <span className="text-fluid-2xl font-bold tabular-nums text-slate-900">{k === 'all' ? scoped.length : scoped.filter((r) => r.state === k).length}</span>
+            <span className="text-fluid-2xl font-bold tabular-nums text-slate-900">{k === 'all' ? scoped.length : k === 'hired' ? scoped.filter((r) => r.hiredAt).length : scoped.filter((r) => r.state === k).length}</span>
           </button>
         ))}
       </section>
@@ -350,13 +352,16 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                     </span>
                   ) : null}
                   <span className="min-w-2 flex-1" />
+                  <HiredTag hiredAt={r.hiredAt} />
                   <Tag cls={ch.cls}>{ch.label}</Tag>
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
                   {ctx.canWork ?? canEdit ? <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={() => void reload()} /> : null}
                 </span>
-                <span className="flex min-w-0 items-baseline gap-2">
+                <span className="flex min-w-0 items-center gap-2">
                   <span className="text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
-                  <span className="truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
+                  <FavoriteHeart favorite={r.favorite} />
+                  <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} />
+                  <span className="min-w-0 truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
                   <span className="flex-1" />
                   <CrmMatchTag crm={r.crm} size="xs" />
                 </span>
@@ -568,6 +573,35 @@ export function RoomModal({
     }
   };
   /** 숨고 「고용 요청」 — 고객에게 실제로 간다 */
+  // 숨고 즐겨찾기(하트) — 수집 컴퓨터의 숨고 창이 방을 열고 하트를 누른다. 결과는 방 목록이 새로 읽히며 반영된다
+  const [favBusy, setFavBusy] = useState(false);
+  const toggleFavorite = async () => {
+    const t = getToken();
+    if (!t || !room) return;
+    const on = !(room.favorite === true);
+    setFavBusy(true);
+    try {
+      await setAiBotRoomFavorite(t, room.id, on);
+      toast.success(on ? '즐겨찾기를 켜 달라고 숨고 창에 부탁했어요.' : '즐겨찾기를 꺼 달라고 숨고 창에 부탁했어요.');
+      // 결과가 오면 방 목록 알림으로 다시 읽힌다 — 20초 안에 안 오면 알려 준다
+      const before = room.favorite;
+      window.setTimeout(() => {
+        void (async () => {
+          const tk = getToken();
+          const r = tk ? await fetchAiBotRoom(tk, room.id).catch(() => null) : null;
+          if (r) {
+            setRoom(r.room);
+            setDrafts(r.drafts);
+          }
+          setFavBusy(false);
+          if (!r || r.room.favorite === before) toast.error('숨고 창이 아직 처리하지 못했어요. 봇을 돌리는 컴퓨터가 켜져 있는지 봐 주세요.');
+        })();
+      }, 20_000);
+    } catch (e) {
+      setFavBusy(false);
+      toast.error(e instanceof Error ? e.message : '즐겨찾기를 바꾸지 못했어요.');
+    }
+  };
   const hireRequest = async () => {
     const t = getToken();
     if (!room || !t || busy) return;
@@ -796,9 +830,24 @@ export function RoomModal({
             <div className="flex flex-wrap items-center gap-1.5">
               {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
               {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
+              <HiredTag hiredAt={room.hiredAt} />
+              <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} />
               <span className="text-fluid-xs text-slate-500">{room.meta ?? ''}</span>
               <CrmMatchTag crm={room.crm} />
               <span className="flex-1" />
+              {room.channel === 'soomgo' && (ctx.canWork ?? canEdit) ? (
+                <button
+                  type="button"
+                  disabled={favBusy}
+                  aria-pressed={room.favorite === true}
+                  title={room.favorite === true ? '숨고 즐겨찾기 끄기' : room.favorite === false ? '숨고 즐겨찾기 켜기' : '숨고 즐겨찾기(아직 모름) — 누르면 켜요'}
+                  onClick={() => void toggleFavorite()}
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-fluid-xs font-bold ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 ${room.favorite ? 'bg-rose-50 text-rose-600 ring-rose-200' : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'}`}
+                >
+                  <span aria-hidden>{room.favorite ? '♥' : '♡'}</span>
+                  {favBusy ? '바꾸는 중…' : '즐겨찾기'}
+                </button>
+              ) : null}
               {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
                 <>
                   {canEdit ? (

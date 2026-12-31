@@ -7,7 +7,7 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { fetchAiBotRooms, fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiChatbot';
 import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
-import { AI_BOT_STATE_SHORT, StateChip } from '../../../pages/admin/ai-chatbot/aiBotShared';
+import { AI_BOT_STATE_SHORT, FavoriteHeart, HiredTag, PresenceDot, StateChip } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import { BRAND_TONES, CHANNEL as CHANNEL_TAG, CrmMatchTag, RoomModal, Tag } from '../../../pages/admin/ai-chatbot/AiBotControl';
 import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
 import { RemoveRoomButton } from '../../../pages/admin/ai-chatbot/AiBotEvents';
@@ -291,8 +291,11 @@ function InboxList({
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                     <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />
                   </span>
-                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="flex min-w-0 items-center gap-x-2">
                     <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
+                    <FavoriteHeart favorite={r.favorite} />
+                    <HiredTag hiredAt={r.hiredAt} compact />
+                    <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
                     <span className="min-w-0 truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
                     <span className="flex-1" />
                     <CrmMatchTag crm={r.crm} size="xs" />
@@ -324,6 +327,8 @@ function InboxList({
                   <span data-cb-chiprow className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden">
                     {tags(r)}
                     <StateChip cls={s.chip} label={s.label} short={AI_BOT_STATE_SHORT[r.state]} />
+                    <HiredTag hiredAt={r.hiredAt} compact />
+                    <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
                     <span className="truncate text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
                     <CrmMatchTag crm={r.crm} size="xs" />
                     <span className="flex-1" />

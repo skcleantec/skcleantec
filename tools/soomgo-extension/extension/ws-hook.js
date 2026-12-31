@@ -8,10 +8,22 @@
   window.__cbWsHook = 1;
   var Q = (window.__cbWsMsgs = window.__cbWsMsgs || []);
   var seen = {};
+  // 숨고 목록 화면이 보이는 방마다 「이 고객이 지금 접속 중인가」를 묻고 받는 답(isActiveChannel) — 고객번호별로 마지막 답만 둔다(읽기만, 우리가 묻지는 않는다)
+  var P = (window.__cbWsPresence = window.__cbWsPresence || {});
   function onMsg(ev) {
     try {
       var raw = ev && ev.data;
-      if (typeof raw !== 'string' || raw.length > 200000 || raw.indexOf('chatData') < 0) return;
+      if (typeof raw !== 'string' || raw.length > 200000) return;
+      if (raw.indexOf('isActiveChannel') >= 0) {
+        var pj = JSON.parse(raw);
+        var pd = pj && pj.data;
+        if (pd && pd.type === 'isActiveChannel' && typeof pd.channel === 'string') {
+          var um = pd.channel.match(/userid-(\d+)/);
+          if (um) P[um[1]] = { active: pd.isActive === true, at: Date.now() };
+        }
+        return;
+      }
+      if (raw.indexOf('chatData') < 0) return;
       var j = JSON.parse(raw);
       if (!j || !j.data || j.data.type !== 'chatMessage') return;
       var c = j.data.chatData;
