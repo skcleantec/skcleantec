@@ -118,7 +118,7 @@ function OverReason({ remain, amount, value, onChange }: { remain: number | null
   return (
     <div>
       <p className="pb-1.5 text-fluid-xs text-easy-warn">{remain > 0 ? `이 예약에서 끊을 수 있는 돈은 ${won(remain)}이에요.` : '이 예약은 이미 다 끊었어요.'} 더 끊는 이유를 적어 주세요.</p>
-      <input aria-label="더 끊는 이유" className={FIELD} value={value} onChange={(e) => onChange(e.target.value.slice(0, 100))} placeholder="베란다 추가" />
+      <input aria-label="더 끊는 이유" className={FIELD} value={value} onChange={(e) => onChange(e.target.value.slice(0, 100))} />
     </div>
   );
 }
@@ -392,12 +392,12 @@ function TaxForm({ brand, member, balance }: FormProps) {
         <div className="flex gap-2.5">
           <div className="min-w-0 flex-1">
             <Labeled label="상호">
-              <input className={FIELD} value={buyer.corpName} onChange={(e) => put({ corpName: e.target.value })} placeholder="하늘부동산" />
+              <input className={FIELD} value={buyer.corpName} onChange={(e) => put({ corpName: e.target.value })} />
             </Labeled>
           </div>
           <div className="min-w-0 flex-1">
             <Labeled label="대표자">
-              <input className={FIELD} value={buyer.ceoName} onChange={(e) => put({ ceoName: e.target.value })} placeholder="김대표" />
+              <input className={FIELD} value={buyer.ceoName} onChange={(e) => put({ ceoName: e.target.value })} />
             </Labeled>
           </div>
         </div>
@@ -405,7 +405,7 @@ function TaxForm({ brand, member, balance }: FormProps) {
           <input className={FIELD} value={buyer.addr} onChange={(e) => put({ addr: e.target.value })} placeholder="사업자등록증에 적힌 주소" />
         </Labeled>
         <Labeled label="이메일" hint="여기로 계산서가 가요">
-          <input className={FIELD} type="email" value={buyer.email} onChange={(e) => put({ email: e.target.value })} placeholder="sky@example.com" />
+          <input className={FIELD} type="email" value={buyer.email} onChange={(e) => put({ email: e.target.value })} />
         </Labeled>
         <Group label={exempt ? '받는 금액' : '받는 금액 (부가세 포함)'}>
           <Money label="받는 금액" value={amount} onChange={setAmount} />
