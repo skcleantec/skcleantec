@@ -221,7 +221,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   const counts: [AiBotRoomState | 'all' | 'hired', string, string][] = [
     ['all', '전체', 'bg-slate-900'],
     ...order.map((k) => [k, STATE[k].label, STATE[k].dot] as [AiBotRoomState, string, string]),
-    ['hired', '내 고용(사후관리)', 'bg-emerald-600'],
+    ['hired', '사후관리(내 고용)', 'bg-emerald-600'],
   ];
   const ext = soomgoExtensionVersion();
   // 수집 상태 한 줄(점 + 글자)

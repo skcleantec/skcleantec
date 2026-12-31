@@ -562,7 +562,7 @@ export function useAiBotRunner(brandId: string, settings: AiChatbotSettings, bra
         readAtRef.current.set(row.chatId, Date.now());
         report(onList ? 'ok' : 'room');
         againRef.current = true; // 새 말이 온 방이 더 있을 수 있다
-        return setRunLog(r.ended === 'hired_me' ? '우리를 고용한 방이에요 — 사후관리로 이어 가요.' : r.ended ? '다른 고수를 고용한 방을 끝냈어요.' : r.draft === 'writing' ? '대화를 올렸어요. 초안은 쓰는 중이에요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
+        return setRunLog(r.ended === 'hired_me' ? '우리를 고용한 방을 닫았어요 — 고객이 다시 말하면 사후관리로 살아나요.' : r.ended ? '다른 고수를 고용한 방을 끝냈어요.' : r.draft === 'writing' ? '대화를 올렸어요. 초안은 쓰는 중이에요.' : r.draft === 'created' ? '초안 하나를 썼어요.' : r.draft === 'not_customer' ? '고객 말이 없는 방이라 넘어갔어요.' : r.draft === 'off' ? '근무 시간 밖이라 초안은 쓰지 않았어요.' : '대화를 올렸어요.');
       }
 
       // 2.5) 수집 점검 — 숨고 목록의 마지막 말과 관제에 저장된 말을 견줘, 다른 방은 다시 읽어 맞춘다

@@ -1687,8 +1687,6 @@ router.post('/drafts/:id/review', async (req, res) => {
 // ───────────── 관제: 진행 중인 대화 ─────────────
 const NUDGE_EVERY_MS = 60 * 60 * 1000;
 const END_AFTER_MS = 3 * 60 * 60 * 1000;
-/** 사후관리(고용된 고객) 방이 조용히 끝나는 기준 — 2주 */
-const AFTERCARE_END_MS = 14 * 24 * 60 * 60 * 1000;
 const brandPresence = (b: AiChatbotBrandSettings | null) => b?.presence ?? { nudgeOnline: false, tellBot: false };
 /** 한 바퀴 안에서 브랜드 설정을 여러 번 읽지 않게 — 짧게 기억 */
 const brandCache = new Map<string, { at: number; v: AiChatbotBrandSettings }>();
@@ -1815,7 +1813,11 @@ router.post('/rooms/check', async (req, res) => {
         if (m.online) data.customerOnlineAt = m.onlineAt ?? now;
       }
       if (m.favorite !== null && m.favorite !== r.favorite) data.favorite = m.favorite;
-      if (m.hiredMe && !r.hiredAt) data.hiredAt = now;
+      if (m.hiredMe && !r.hiredAt) {
+        data.hiredAt = now;
+        data.endedAt = now;
+        data.endedReason = 'hired_me';
+      }
       if (Object.keys(data).length) await prisma.aiChatbotRoom.update({ where: { id: r.id }, data });
     }
     if (changedPresence) notifyBot(tenantId, 'rooms');
@@ -1910,9 +1912,10 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   }
   const prevCount = existing && Array.isArray(existing.messages) ? (existing.messages as unknown[]).length : 0;
   const newCustomer = lastFrom === 'c' && (!existing || masked.length !== prevCount);
-  // 「내 고용」은 끝이 아니라 사후관리의 시작 — 방을 닫지 않고 hiredAt 만 적는다. 다른 고수를 고용한 방만 닫는다
+  // 「내 고용」: 처음 보이면 방을 닫고(hiredAt 기록), 그 뒤 고객이 다시 말을 걸면 되살려 사후관리 지침으로 답한다
   const hiredMe = req.body?.hiredMe === true;
-  const ended = !hiredMe && req.body?.hiredOther === true ? 'hired_other' : null;
+  const firstHire = hiredMe && !existing?.hiredAt;
+  const ended = firstHire ? 'hired_me' : !hiredMe && req.body?.hiredOther === true ? 'hired_other' : null;
   // 고객이 말한 적 없는 방(우리 견적·자동 안내만 있는 방)은 관제에 올리지 않는다
   if (!existing && lastFrom !== 'c') {
     res.json({ roomId: null, ended, draft: 'not_customer' });
@@ -1927,9 +1930,9 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
     ...(newCustomer ? { lastCustomerAt: now, nudges: 0 } : {}),
     // 우리 말(봇·마케터가 숨고에서 바로 보낸 것 포함)이 새로 붙으면 그때를 「우리가 마지막으로 답한 때」로 적는다
     ...(lastFrom === 'p' && (!existing?.lastOurAt || masked.length !== prevCount) ? { lastOurAt: now } : {}),
-    // 다른 고수 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다
+    // 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다(내 고용 방은 사후관리로)
     ...(ended ? { endedAt: existing?.endedAt ?? now, endedReason: ended } : newCustomer ? { endedAt: null, endedReason: null } : {}),
-    ...(hiredMe && !existing?.hiredAt ? { hiredAt: now } : {}),
+    ...(firstHire ? { hiredAt: now } : {}),
   };
   const room = existing ? await prisma.aiChatbotRoom.update({ where: { id: existing.id }, data }) : await prisma.aiChatbotRoom.create({ data: { tenantId, channel, chatId, ...data } });
   // 사람이 이미 직접 답한 고객 말의 초안은 「기록만」으로 넘긴다(확인 기다림에 쌓이지 않게) — 실제로 보낸 답도 같이 적어 둔다
@@ -1939,7 +1942,7 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   const wantDraft = !ended && lastFrom === 'c';
   // 대화를 올린 쪽(숨고·미소 창)은 초안을 기다리지 않고 바로 다음 방으로 간다 — 초안은 뒤에서 쓰고, 다 쓰면 관제에 알린다.
   // (같은 방의 다음 올리기는 이 초안이 끝난 뒤에 처리된다 — 방마다 차례는 그대로)
-  res.json({ roomId: room.id, ended: ended ?? (room.hiredAt ? 'hired_me' : null), draft: wantDraft ? 'writing' : null });
+  res.json({ roomId: room.id, ended, draft: wantDraft ? 'writing' : null });
   if (wantDraft) await draftInBackground({ tenantId, brandId, chatId, channel, roomId: room.id, roomStep: room.step, rawMessages: req.body?.messages, customerName: rawName || null, human: room.humanTakeover });
 }
 
@@ -2339,10 +2342,10 @@ router.post('/rooms/tick', async (req, res) => {
     // 고객이 마지막으로 말한 뒤(없으면 우리가 처음 답한 뒤) 얼마나 조용했는지
     const quietSince = cus || our;
     const quiet = now - quietSince;
-    // 고용된 고객(사후관리) 방은 「답 없으세요?」를 묻지 않고, 2주 조용하면 조용히 끝낸다(고객이 다시 말하면 되살아난다)
+    // 고용된 고객(사후관리) 방은 「답 없으세요?」를 묻지 않고, 조용해지면 다시 닫는다(고객이 또 말하면 되살아난다)
     if (room.hiredAt) {
-      if (quiet >= AFTERCARE_END_MS) {
-        await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { endedAt: new Date(), endedReason: 'no_reply' } });
+      if (quiet >= END_AFTER_MS) {
+        await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { endedAt: new Date(), endedReason: 'hired_me' } });
         ended += 1;
       }
       continue;
