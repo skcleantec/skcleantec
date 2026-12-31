@@ -75,9 +75,11 @@ export async function deleteTelecrmAreaRule(tenantId: string, id: string) {
   return result.count > 0;
 }
 
-async function ledgerFor(tenantId: string, address: string) {
+async function ledgerFor(tenantId: string, address: string, mustMention?: string | null) {
   const page = await searchQuickQuoteAddress(tenantId, address);
-  const hit = page.items[0];
+  // 단지 이름으로 찾았을 때는 그 이름이 들어간 건물만(동 이름만으로 아무 건물이나 집지 않게)
+  const needle = (mustMention ?? '').replace(/\s+/g, '');
+  const hit = needle ? page.items.find((item) => `${item.jibun ?? ''}${item.road ?? ''}`.replace(/\s+/g, '').includes(needle)) : page.items[0];
   if (!hit) return null;
   const areas = await lookupQuickQuoteAreas(
     tenantId,
@@ -132,8 +134,13 @@ export async function resolveTelecrmAreaForTenant(input: {
   bathroomCount?: number | null;
   isOneRoom?: boolean | null;
   roomText?: string | null;
+  /** 건축물대장을 찾을 주소(번지·길이 있거나 「동 + 단지 이름」) — 없으면 address 로 찾는다. 빈 글이면 대장을 찾지 않는다 */
+  ledgerAddress?: string | null;
+  /** 건축물대장 검색 결과 중 이 글(단지 이름)이 들어간 건물만 쓴다 */
+  ledgerMustMention?: string | null;
 }): Promise<TelecrmAreaResolveResult> {
   const address = (input.address ?? '').trim();
+  const ledgerAddress = (input.ledgerAddress === undefined ? address : input.ledgerAddress ?? '').trim();
   const [rules, cases, ledger] = await Promise.all([
     prisma.telecrmAreaRule.findMany({
       where: { tenantId: input.tenantId, isActive: true, ...brandWhere(input.operatingCompanyId) },
@@ -146,7 +153,7 @@ export async function resolveTelecrmAreaForTenant(input: {
           take: 40,
         })
       : Promise.resolve([]),
-    address.length >= 4 ? withTimeout(ledgerFor(input.tenantId, address), 6000) : Promise.resolve(null),
+    ledgerAddress.length >= 4 ? withTimeout(ledgerFor(input.tenantId, ledgerAddress, input.ledgerMustMention), 6000) : Promise.resolve(null),
   ]);
   return resolveTelecrmArea({
     raw: input.raw,
@@ -189,4 +196,25 @@ export async function recordTelecrmAreaCase(input: {
     },
   });
   return { saved: true as const };
+}
+
+/**
+ * 상담봇이 고객 답(「전용이에요」)으로 확정한 평수를 사례로 남긴다 — 같은 방에서 초안을 다시 쓸 때마다 겹쳐 쌓이지 않게
+ * 같은 동네·같은 값·같은 평수가 최근 6시간 안에 있으면 건너뛴다. (다른 고객이 나중에 같은 답을 하면 2건째가 되어 그때부터 확정에 쓰인다)
+ */
+export async function recordTelecrmAreaCaseOnce(input: Parameters<typeof recordTelecrmAreaCase>[0]) {
+  const addressKey = areaComplexKey(input.address).slice(0, 80);
+  if (!addressKey || !(input.customerValue > 0) || !(input.supplyPyeong > 0)) return { saved: false as const };
+  const dup = await prisma.telecrmAreaCase.findFirst({
+    where: {
+      tenantId: input.tenantId,
+      addressKey,
+      customerValue: { gte: input.customerValue - 0.2, lte: input.customerValue + 0.2 },
+      supplyPyeong: { gte: input.supplyPyeong - 0.2, lte: input.supplyPyeong + 0.2 },
+      createdAt: { gte: new Date(Date.now() - 6 * 60 * 60_000) },
+    },
+    select: { id: true },
+  });
+  if (dup) return { saved: false as const };
+  return recordTelecrmAreaCase(input);
 }

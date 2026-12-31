@@ -292,7 +292,7 @@ export type AiBotRoomDetail = {
   /** 우리가 보낸 글에는 보낸 사람(by)·방법(how)이 붙는다 — 기록이 없으면 숨고에서 직접 보낸 것 */
   messages: (AiBotTurn & { by?: string | null; how?: string; at?: string })[];
   /** 봇이 견적에 쓰는 집 정보 — 요청서·고객 말에서 읽은 것 */
-  quoteFacts?: { pyeong: number | null; propertyType: string | null; isOneRoom: boolean; roomCount: number | null; bathroomCount: number | null; balconyCount: number | null; loft: boolean | null; region: string | null } | null;
+  quoteFacts?: { pyeong: number | null; propertyType: string | null; isOneRoom: boolean; roomCount: number | null; bathroomCount: number | null; balconyCount: number | null; loft: boolean | null; region: string | null; /** 면적을 바꿔 읽었거나 확인 중일 때의 근거 한 줄 */ areaReason?: string | null } | null;
   lastCustomerAt: string | null;
   lastOurAt: string | null;
   nudges: number;
