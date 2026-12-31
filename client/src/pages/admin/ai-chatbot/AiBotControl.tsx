@@ -12,13 +12,11 @@ import {
   setAiBotRoomFavorite,
   decideAiBotDraft,
   fetchAiBotRoom,
-  fetchAiBotRooms,
   patchAiBotRoom,
   AiBotRoomTakenError,
   reportAiBotRoomSent,
   sayInAiBotRoom,
   type AiBotDraft,
-  type AiBotRoomCard,
   type AiBotRoomDetail,
   type AiBotRoomState,
   type AiBotLastBy,
@@ -31,6 +29,7 @@ import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
 import { AI_BOT_STATE_SHORT, CARD, CallWantedTag, FavoriteHeart, HiredTag, PresenceDot, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
+import { useAiBotRooms } from './useAiBotRooms';
 import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
 import type { AiBotRunnerView } from '../../../api/aiChatbot';
@@ -118,6 +117,8 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
   );
 }
 
+const showListError = (message: string) => void toast.error(message);
+
 /**
  * 관제 — 진행 중인 모든 대화를 카드로 보고, 눌러서 바로 개입한다.
  * 「이 PC에서 봇 돌리기」를 켠 PC 가 숨고 창에서 새 고객 말을 읽어 올리고, 보내기로 한 글을 대신 보낸다.
@@ -125,7 +126,12 @@ export function Tag({ cls, children }: { cls: string; children: React.ReactNode 
 export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx; brands: { id: string; name: string }[]; runner: AiBotRunner; onPending?: (n: number) => void }) {
   const { brandName, canEdit } = ctx;
   const { running, runLog, health, misoLog } = runner;
-  const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
+  const { rooms, loaded, reload } = useAiBotRooms(true, showListError);
+  const loading = !loaded;
+  const pendingCount = loaded ? rooms.filter((x) => x.state === 'wait').length : null;
+  useEffect(() => {
+    if (pendingCount != null) onPending?.(pendingCount);
+  }, [pendingCount, onPending]);
   // 수집하는 컴퓨터(한 대) — 20초마다 다시 본다
   const [pc, setPc] = useState<AiBotRunnerView | null>(null);
   const [, setParams] = useSearchParams();
@@ -149,7 +155,6 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
       window.removeEventListener('cb-aibot-runner', read);
     };
   }, [ctx.brandId]);
-  const [loading, setLoading] = useState(true);
   // 상태·플랫폼·브랜드 필터 — 이 컴퓨터에 기억해서 다른 방·메뉴에 다녀와도 바꿀 때까지 그대로
   const [saved, setSaved] = usePersistentState<{ state: AiBotRoomState | 'all' | 'hired'; channel: string; brand: string }>('cb_aibot_f_control', { state: 'all', channel: 'all', brand: 'all' });
   const filter = saved.state;
@@ -167,34 +172,6 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     },
     [brands],
   );
-
-  const reload = useCallback(async () => {
-    const t = getToken();
-    if (!t) return;
-    try {
-      const r = await fetchAiBotRooms(t);
-      setRooms(r.items);
-      onPending?.(r.items.filter((x) => x.state === 'wait').length);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : '대화 목록을 불러오지 못했어요.');
-    } finally {
-      setLoading(false);
-    }
-  }, [onPending]);
-
-  useEffect(() => {
-    void reload();
-    const id = window.setInterval(() => void reload(), 30_000);
-    return () => window.clearInterval(id);
-  }, [reload]);
-
-  // 실시간: 서버가 바뀌었다고 알리면 바로 다시 그린다
-  const liveTimer = useRef(0);
-  useAiBotLive((what) => {
-    if (what === 'chat') return;
-    window.clearTimeout(liveTimer.current);
-    liveTimer.current = window.setTimeout(() => void reload(), 150);
-  });
 
   const openSoomgo = async () => {
     const st = (await soomgoExtRequest('status', null, 10000)) as { window?: boolean };
@@ -482,8 +459,10 @@ export function RoomModal({
     const i = window.setInterval(() => void load(), 30_000);
     return () => window.clearInterval(i);
   }, [load]);
-  useAiBotLive((what) => {
-    if (what !== 'chat') void load();
+  // 이 방이 바뀌었을 때만 다시 읽는다(어느 방인지 모르는 알림이면 읽는다)
+  const myKey = room ? `${room.channel}:${room.chatId}` : null;
+  useAiBotLive((what, chats) => {
+    if (what !== 'chat' && (!chats || !myKey || chats.includes(myKey))) void load();
   });
 
   const pending = drafts.find((d) => d.status === 'PENDING') ?? null;

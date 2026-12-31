@@ -309,8 +309,9 @@ export type AiBotRoomDetail = {
   onlineAt?: string | null;
   onlineCheckedAt?: string | null;
 };
-export async function fetchAiBotRooms(token: string): Promise<{ items: AiBotRoomCard[]; canEdit: boolean; canWork?: boolean }> {
-  return jsonOrThrow(await fetch(`${API}/rooms`, { headers: auth(token) }), '대화 목록을 불러오지 못했어요.');
+/** chats 를 주면 그 방들만(「soomgo:123」), 없으면 진행 중인 방 전체 */
+export async function fetchAiBotRooms(token: string, chats?: readonly string[]): Promise<{ items: AiBotRoomCard[]; canEdit: boolean; canWork?: boolean }> {
+  return jsonOrThrow(await fetch(`${API}/rooms${chats?.length ? `?chats=${encodeURIComponent(chats.join(','))}` : ''}`, { headers: auth(token) }), '대화 목록을 불러오지 못했어요.');
 }
 export async function fetchAiBotRoom(token: string, id: string): Promise<{ room: AiBotRoomDetail; drafts: AiBotDraft[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/${id}`, { headers: auth(token) }), '대화를 불러오지 못했어요.');
