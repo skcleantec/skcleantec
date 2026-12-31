@@ -292,6 +292,8 @@ export type AiBotRoomDetail = {
   /** 우리가 보낸 글에는 보낸 사람(by)·방법(how)이 붙는다 — 기록이 없으면 숨고에서 직접 보낸 것 */
   messages: (AiBotTurn & { by?: string | null; how?: string; at?: string })[];
   /** 봇이 견적에 쓰는 집 정보 — 요청서·고객 말에서 읽은 것 */
+  /** 희망 날짜·시간대와 그날 자리(청소비서 스케줄) — 봇이 본 것과 같은 계산 */
+  schedule?: { kind: 'date' | 'period' | 'none'; ymd: string | null; text: string | null; slot: '오전' | '오후' | '사이' | 'any' | null; am: number | null; pm: number | null; state: '가능' | '불가' | '확인 필요' | '묻는 중' | '사이 통화' | null } | null;
   quoteFacts?: { pyeong: number | null; propertyType: string | null; isOneRoom: boolean; roomCount: number | null; bathroomCount: number | null; balconyCount: number | null; loft: boolean | null; region: string | null; /** 면적을 바꿔 읽었거나 확인 중일 때의 근거 한 줄 */ areaReason?: string | null } | null;
   lastCustomerAt: string | null;
   lastOurAt: string | null;

@@ -344,7 +344,14 @@ router.get('/schedule-stats', authMiddleware, requireStaffPermission('schedule.e
     res.json(statsCached);
     return;
   }
+  const payload = await buildScheduleStats(tenantId, { startYmd, endYmd, startDate, endDate });
+  scheduleStatsCache.set(statsCacheKey, payload);
+  res.json(payload);
+});
 
+/** 날짜별 자리(TO)·팀원 가용 통계 — 스케줄 화면과 AI 상담봇이 같은 숫자를 쓴다 */
+export async function buildScheduleStats(tenantId: string, range: { startYmd: string; endYmd: string; startDate: Date; endDate: Date }): Promise<ScheduleStatsPayload> {
+  const { startYmd, endYmd, startDate, endDate } = range;
   const [
     teamLeaders,
     dayOffs,
@@ -800,9 +807,29 @@ router.get('/schedule-stats', authMiddleware, requireStaffPermission('schedule.e
   }
 
   const payload: ScheduleStatsPayload = { byDate, asCsByDate };
-  scheduleStatsCache.set(statsCacheKey, payload);
-  res.json(payload);
-});
+  return payload;
+}
+
+/** 하루 자리(TO) — 상담봇이 「그날 오전·오후 자리」를 볼 때 */
+export type ScheduleDayTo = {
+  assignableMorning: number;
+  assignableAfternoonSlot: number;
+  morningWorkingCount: number;
+  afternoonWorkingCount: number;
+  morningOccupied: number;
+  afternoonOccupied: number;
+  closureScope?: 'FULL' | 'MORNING' | 'AFTERNOON' | null;
+};
+export async function scheduleDayTo(tenantId: string, ymd: string): Promise<ScheduleDayTo | null> {
+  if (!YMD.test(ymd)) return null;
+  const bounds = kstDayRangeYmd(ymd);
+  if (!bounds) return null;
+  const key = `ss:${tenantId}:${ymd}:${ymd}`;
+  const payload = scheduleStatsCache.get(key) ?? (await buildScheduleStats(tenantId, { startYmd: ymd, endYmd: ymd, startDate: bounds.gte, endDate: bounds.lte }));
+  scheduleStatsCache.set(key, payload);
+  const row = payload.byDate[ymd] as ScheduleDayTo | undefined;
+  return row ?? null;
+}
 
 const SLOT_ADJ_LIMIT = 300;
 

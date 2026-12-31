@@ -1028,6 +1028,21 @@ export function RoomModal({
                 <p className="text-fluid-xs leading-relaxed text-slate-500">{room.channel === 'miso' ? '아직 읽어 온 주문 정보가 없어요. 미소 방을 읽을 때 평수·서비스·주소를 자동으로 가져와요.' : '아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.'}</p>
               )}
             </div>
+            {room.schedule && room.schedule.kind !== 'none' ? (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fluid-xs text-slate-700" aria-label="희망 날짜와 자리">
+                <span className="font-semibold text-slate-900">희망</span>
+                <span>
+                  {room.schedule.ymd ? `${Number(room.schedule.ymd.slice(5, 7))}/${Number(room.schedule.ymd.slice(8, 10))}` : `「${room.schedule.text ?? ''}」`}
+                  {room.schedule.slot ? ` ${room.schedule.slot === 'any' ? '아무 때나' : room.schedule.slot}` : ''}
+                </span>
+                {room.schedule.am != null && room.schedule.pm != null ? (
+                  <span className="text-slate-500">자리 오전 {room.schedule.am} · 오후 {room.schedule.pm}</span>
+                ) : null}
+                {room.schedule.state ? (
+                  <span className={`rounded-md px-1.5 py-0.5 text-fluid-2xs font-semibold ${room.schedule.state === '가능' ? 'bg-emerald-50 text-emerald-700' : room.schedule.state === '불가' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>{room.schedule.state}</span>
+                ) : null}
+              </p>
+            ) : null}
             {canEdit && ((hasExt && room.channel === 'soomgo') || (room.channel === 'miso' && isMisoWebExtensionReady())) ? (
               <AiBotRoomQuote
                 channelLabel={room.channel === 'miso' ? '미소' : '숨고'}
