@@ -33,6 +33,7 @@ import { ModalCloseButton } from './ModalCloseButton';
 import { InquiryCustomerCallButton } from './InquiryCustomerCallButton';
 import { InquiryEditFooterTools } from './card-payment/InquiryEditFooterTools';
 import { InquiryPaybackLinkButton } from './inquiry-edit/InquiryPaybackLinkButton';
+import { movedCalendarOfInquiry } from '../../utils/customCalendarMatch';
 import { ScheduleCustomCalendarPinSection } from './ScheduleCustomCalendarPinSection';
 import type { UserCustomCalendarItem } from '../../api/userCustomCalendars';
 import type { ServiceZoneItem } from '../../api/serviceZones';
@@ -1402,9 +1403,19 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
     item?.assignments,
   ]);
 
+  /** 「옮기기」로 옮겨 둔 지역별 캘린더 — 있으면 주소 대신 이 캘린더 그룹이 기준 */
+  const movedCalendar = useMemo(
+    () => movedCalendarOfInquiry(item?.id, customCalendars ?? []),
+    [item?.id, customCalendars],
+  );
   const matchingServiceZones = useMemo(
-    () => matchingServiceZonesForAddress(editForm.address, serviceZones),
-    [editForm.address, serviceZones],
+    () =>
+      movedCalendar
+        ? serviceZones
+            .filter((z) => z.id === movedCalendar.serviceZoneId)
+            .map((z) => ({ id: z.id, name: z.name }))
+        : matchingServiceZonesForAddress(editForm.address, serviceZones),
+    [movedCalendar, editForm.address, serviceZones],
   );
   const pinnedServiceZoneId = useMemo(
     () => pinnedServiceZoneIdForInquiry(item?.id, customCalendars ?? []),
@@ -1412,12 +1423,14 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
   );
   const effectiveAssignmentZoneId = useMemo(
     () =>
-      resolveEffectiveAssignmentServiceZoneId({
-        activeServiceZoneId,
-        manualAssignmentZoneId,
-        pinnedServiceZoneId,
-      }),
-    [activeServiceZoneId, manualAssignmentZoneId, pinnedServiceZoneId],
+      movedCalendar
+        ? movedCalendar.serviceZoneId?.trim() || ''
+        : resolveEffectiveAssignmentServiceZoneId({
+            activeServiceZoneId,
+            manualAssignmentZoneId,
+            pinnedServiceZoneId,
+          }),
+    [movedCalendar, activeServiceZoneId, manualAssignmentZoneId, pinnedServiceZoneId],
   );
   /** 담당 팀장 캘린더에서 담당 밖 팀장을 고른 경우 — 이름 목록(경고용) */
   const outsideCalendarLeaderNames = useMemo(() => {

@@ -464,6 +464,10 @@ function ScheduleHelpCustomTab() {
             <strong className="text-slate-800">전체에서 숨기고 이 캘린더에서만</strong> — 집중 뷰 (다른 접수는 전체 달력에서 숨김)
           </li>
           <li>
+            <strong className="text-slate-800">옮기기</strong> — 접수를 눌러 「내 추가 캘린더」에서 옮길 지역 캘린더를 고르면 원래
+            캘린더에서는 빠지고 옮긴 곳에만 보입니다. 「되돌리기」로 돌아옵니다. 내 화면에만 적용됩니다.
+          </li>
+          <li>
             <strong className="text-slate-800">순서 바꾸기</strong> — 캘린더 이름을 끌거나 화살표를 눌러 원하는 순서로 놓고
             「저장」을 누릅니다. 내 화면에만 적용됩니다.
           </li>

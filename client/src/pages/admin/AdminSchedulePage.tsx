@@ -20,7 +20,8 @@ import {
   type UserCustomCalendarItem,
 } from '../../api/userCustomCalendars';
 import { listServiceZones, type ServiceZoneItem } from '../../api/serviceZones';
-import { matchesCustomCalendarFilter } from '../../utils/customCalendarMatch';
+import { Tag } from '../../components/ui/StatusChip';
+import { matchesCustomCalendarFilter, movedCalendarOfInquiry } from '../../utils/customCalendarMatch';
 import {
   customCalendarTabRow,
   filterItemsByCustomCalendars,
@@ -624,6 +625,9 @@ function ScheduleDayListItem({
             ) : null}
             {item.tenantShare ? (
               <TenantInquiryShareBadge share={item.tenantShare} compact className="shrink-0" />
+            ) : null}
+            {item.movedToCalendarName ? (
+              <Tag title={`「${item.movedToCalendarName}」 캘린더로 옮긴 접수`}>옮김</Tag>
             ) : null}
             {isExternalIntake && (
               <span className="inline-flex items-center rounded border border-fuchsia-300 bg-fuchsia-50 px-1 py-px text-[9px] font-semibold text-fuchsia-800">
@@ -1376,17 +1380,30 @@ export function AdminSchedulePage() {
   }, [serviceZones, activeServiceZoneId]);
 
   /** 캘린더에 직접 고른 담당 팀장(있으면 권역보다 우선) */
-  const activeCalendarLeaderIds = useMemo(() => {
-    const ids = new Set(activeRegionCalendar?.leaderIds ?? []);
-    // 담당 그룹 — 그룹 팀장을 자동으로 넣는다(팀장 수정에서 그룹 인원이 바뀌면 따라감)
-    const zoneIds = new Set(activeRegionCalendar?.leaderZoneIds ?? []);
-    if (zoneIds.size > 0) {
-      for (const t of teamLeadersWithZones) {
-        if (t.serviceZones?.some((z) => zoneIds.has(z.id))) ids.add(t.id);
+  const calendarLeaderIdsOf = useCallback(
+    (cal: UserCustomCalendarItem | null) => {
+      const ids = new Set(cal?.leaderIds ?? []);
+      // 담당 그룹 — 그룹 팀장을 자동으로 넣는다(팀장 수정에서 그룹 인원이 바뀌면 따라감)
+      const zoneIds = new Set(cal?.leaderZoneIds ?? []);
+      if (zoneIds.size > 0) {
+        for (const t of teamLeadersWithZones) {
+          if (t.serviceZones?.some((z) => zoneIds.has(z.id))) ids.add(t.id);
+        }
       }
-    }
-    return ids;
-  }, [activeRegionCalendar, teamLeadersWithZones]);
+      return ids;
+    },
+    [teamLeadersWithZones],
+  );
+  const activeCalendarLeaderIds = useMemo(
+    () => calendarLeaderIdsOf(activeRegionCalendar),
+    [activeRegionCalendar, calendarLeaderIdsOf],
+  );
+  /** 열어 둔 접수의 팀장 경고 기준 캘린더 — 「옮기기」 한 접수는 옮긴 캘린더, 아니면 지금 보는 캘린더 */
+  const detailRegionCalendar = movedCalendarOfInquiry(detailItem?.id, customCalendars) ?? activeRegionCalendar;
+  const detailCalendarLeaderIds = useMemo(
+    () => calendarLeaderIdsOf(detailRegionCalendar),
+    [detailRegionCalendar, calendarLeaderIdsOf],
+  );
 
   /** 자리·마감 계산 기준 팀장 — 담당 팀장 지정 > 권역 팀장 */
   const zoneLeaderIds = useMemo(() => {
@@ -1524,7 +1541,12 @@ export function AdminSchedulePage() {
 
   const itemsByDate = useMemo(() => groupScheduleItemsByKstDate(items), [items]);
 
-  const byDate = groupScheduleItemsByKstDate(filteredItems);
+  const byDate = groupScheduleItemsByKstDate(
+    filteredItems.map((it) => {
+      const moved = movedCalendarOfInquiry(it.id, customCalendars);
+      return moved ? { ...it, movedToCalendarName: moved.name } : it;
+    }),
+  );
 
   const regionalSlotStatsByDate = useMemo(() => {
     if (!activeRegionCalendar || zoneLeaderIds.size === 0) return null;
@@ -3906,11 +3928,11 @@ export function AdminSchedulePage() {
           onCustomCalendarsChange={setCustomCalendars}
           serviceZones={serviceZones}
           teamLeaderAssignmentSurface={
-            activeServiceZoneId ? 'regional-schedule' : 'global-schedule'
+            detailRegionCalendar?.serviceZoneId ? 'regional-schedule' : 'global-schedule'
           }
-          activeServiceZoneId={activeServiceZoneId}
-          calendarLeaderIds={activeCalendarLeaderIds.size > 0 ? Array.from(activeCalendarLeaderIds) : undefined}
-          calendarName={activeCalendarLeaderIds.size > 0 ? activeRegionCalendar?.name ?? null : null}
+          activeServiceZoneId={detailRegionCalendar?.serviceZoneId ?? null}
+          calendarLeaderIds={detailCalendarLeaderIds.size > 0 ? Array.from(detailCalendarLeaderIds) : undefined}
+          calendarName={detailCalendarLeaderIds.size > 0 ? detailRegionCalendar?.name ?? null : null}
           onClose={() => setDetailItem(null)}
           onSaved={() => fetchMonthData(false)}
           onInquiryRefresh={async () => {

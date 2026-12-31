@@ -1,4 +1,5 @@
 import { API } from './apiPrefix';
+import { linkMovedInquiries } from '../utils/customCalendarMatch';
 
 export interface UserCustomCalendarItem {
   id: string;
@@ -20,6 +21,10 @@ export interface UserCustomCalendarItem {
   sortOrder: number;
   /** 수동 포함된 접수 id */
   pinnedInquiryIds: string[];
+  /** 「옮기기」로 이 캘린더에 온 접수 id (pinnedInquiryIds 에도 들어 있음) */
+  movedInquiryIds: string[];
+  /** 다른 지역별 캘린더로 옮겨져 여기서는 숨기는 접수 id — 화면에서 계산(linkMovedInquiries) */
+  movedAwayInquiryIds: string[];
   /** 담당 팀장 id — 있으면 이 캘린더 자리 = 휴무 아닌 담당 팀장 수 × 오전·오후(권역보다 우선) */
   leaderIds: string[];
   /** 담당 그룹(권역) id — 그 그룹 팀장이 자동으로 담당 팀장에 들어감 */
@@ -116,6 +121,7 @@ function normalize(raw: unknown): UserCustomCalendarItem {
   const r = raw as Partial<UserCustomCalendarItem> & {
     regions?: unknown;
     pinnedInquiryIds?: unknown;
+    movedInquiryIds?: unknown;
     leaderIds?: unknown;
     leaderZoneIds?: unknown;
   };
@@ -139,6 +145,10 @@ function normalize(raw: unknown): UserCustomCalendarItem {
     colorKey: String(r.colorKey ?? 'teal'),
     sortOrder: Number(r.sortOrder ?? 0),
     pinnedInquiryIds: Array.from(new Set(pinnedInquiryIds)),
+    movedInquiryIds: Array.isArray(r.movedInquiryIds)
+      ? r.movedInquiryIds.filter((x): x is string => typeof x === 'string' && x.length > 0)
+      : [],
+    movedAwayInquiryIds: [],
     leaderIds: Array.isArray(r.leaderIds)
       ? Array.from(new Set(r.leaderIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)))
       : [],
@@ -154,7 +164,7 @@ export async function getUserCustomCalendars(token: string): Promise<UserCustomC
   const res = await fetch(`${API}/user-custom-calendars`, { headers: headers(token) });
   if (!res.ok) throw new Error('캘린더 목록을 불러오지 못했습니다.');
   const body = (await res.json()) as { items?: unknown[] };
-  return (body.items ?? []).map(normalize);
+  return linkMovedInquiries((body.items ?? []).map(normalize));
 }
 
 /** 실패 응답에서 서버가 내려준 원문을 최대한 복원 */
@@ -265,7 +275,7 @@ export async function saveUserCustomCalendarOrder(
   if (!res.ok) throw new Error(await readError(res, '캘린더 순서를 저장하지 못했습니다.'));
   const body = (await res.json().catch(() => ({}))) as { items?: unknown };
   if (!Array.isArray(body.items)) throw new Error('캘린더 순서를 저장하지 못했습니다.');
-  return body.items.map(normalize);
+  return linkMovedInquiries(body.items.map(normalize));
 }
 
 /** 삭제 — 본인 비밀번호 확인 필수 */
@@ -315,4 +325,34 @@ export async function unpinInquiryFromCustomCalendar(
   if (!res.ok) throw new Error(await readError(res, '캘린더 포함을 해제하지 못했습니다.'));
   const body = (await res.json().catch(() => ({}))) as { item?: unknown };
   return normalize(body.item);
+}
+
+async function readMovedList(res: Response, fallback: string): Promise<UserCustomCalendarItem[]> {
+  if (!res.ok) throw new Error(await readError(res, fallback));
+  const body = (await res.json().catch(() => ({}))) as { items?: unknown };
+  if (!Array.isArray(body.items)) throw new Error(fallback);
+  return linkMovedInquiries(body.items.map(normalize));
+}
+
+/** 지역별 캘린더로 옮기기 — 다른 지역별 캘린더에서는 빠진다. 바뀐 전체 목록을 돌려준다 */
+export async function moveInquiryToCustomCalendar(
+  token: string,
+  calendarId: string,
+  inquiryId: string,
+): Promise<UserCustomCalendarItem[]> {
+  const res = await fetch(`${API}/user-custom-calendars/${encodeURIComponent(calendarId)}/move`, {
+    method: 'POST',
+    headers: headers(token, true),
+    body: JSON.stringify({ inquiryId }),
+  });
+  return readMovedList(res, '캘린더를 옮기지 못했습니다.');
+}
+
+/** 옮기기 되돌리기 — 주소 기준 캘린더로 */
+export async function undoMoveInquiry(token: string, inquiryId: string): Promise<UserCustomCalendarItem[]> {
+  const res = await fetch(`${API}/user-custom-calendars/moves/${encodeURIComponent(inquiryId)}`, {
+    method: 'DELETE',
+    headers: headers(token),
+  });
+  return readMovedList(res, '되돌리지 못했습니다.');
 }

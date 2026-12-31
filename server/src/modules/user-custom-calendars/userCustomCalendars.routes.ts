@@ -15,7 +15,7 @@ import {
 } from '../tenants/tenantPlanLimits.service.js';
 
 const calendarListInclude = {
-  inquiryPins: { select: { inquiryId: true } },
+  inquiryPins: { select: { inquiryId: true, moved: true } },
 } as const;
 
 function serializeCalendar(
@@ -31,7 +31,7 @@ function serializeCalendar(
     sortOrder: number;
     createdAt: Date;
     updatedAt: Date;
-    inquiryPins?: Array<{ inquiryId: string }>;
+    inquiryPins?: Array<{ inquiryId: string; moved: boolean }>;
   },
 ) {
   const { inquiryPins, ...rest } = row;
@@ -45,6 +45,8 @@ function serializeCalendar(
       ? (rest.leaderZoneIds as unknown[]).filter((x): x is string => typeof x === 'string' && x.length > 0)
       : [],
     pinnedInquiryIds: (inquiryPins ?? []).map((p) => p.inquiryId),
+    /** 「옮기기」로 이 캘린더에 온 접수 — 다른 지역별 캘린더에서는 숨긴다 */
+    movedInquiryIds: (inquiryPins ?? []).filter((p) => p.moved).map((p) => p.inquiryId),
   };
 }
 
@@ -476,6 +478,96 @@ router.patch(
     });
     res.json({ item: serializeCalendar(updated) });
   })
+);
+
+async function listCalendars(tenantId: string, userId: string) {
+  const list = await prisma.userCustomCalendar.findMany({
+    where: { tenantId, userId },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    include: calendarListInclude,
+  });
+  return list.map(serializeCalendar);
+}
+
+/** 지역별 캘린더인지 — 타업체·파트너 조건이 없고 지역(또는 권역)이 있는 것. 클라 isPureRegionCalendar 와 같은 기준 */
+function isRegionCalendar(row: { regions: unknown; serviceZoneId: string | null }): boolean {
+  const regions = Array.isArray(row.regions) ? row.regions.filter((r): r is string => typeof r === 'string') : [];
+  if (regions.some((r) => r.startsWith(EXT_COMPANY_PREFIX) || r.startsWith(PARTNER_TENANT_PREFIX))) return false;
+  return Boolean(row.serviceZoneId) || regions.some((r) => !r.startsWith('@'));
+}
+
+/** 접수를 이 지역별 캘린더로 옮김 — 내 다른 지역별 캘린더에서는 빠진다 */
+router.post(
+  '/:id/move',
+  asyncHandler(async (req, res) => {
+    const { userId } = authUser(req);
+    const tenantId = (req as unknown as TenantScopedRequest).tenantId;
+    const { id: calendarId } = req.params;
+    const rawId = (req.body as { inquiryId?: unknown } | undefined)?.inquiryId;
+    const inquiryId = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!inquiryId) {
+      res.status(400).json({ error: '옮길 접수를 찾을 수 없습니다.' });
+      return;
+    }
+    const mine = await prisma.userCustomCalendar.findMany({
+      where: { tenantId, userId },
+      select: { id: true, regions: true, serviceZoneId: true },
+    });
+    const target = mine.find((c) => c.id === calendarId);
+    if (!target) {
+      res.status(404).json({ error: '캘린더를 찾을 수 없습니다.' });
+      return;
+    }
+    if (!isRegionCalendar(target)) {
+      res.status(400).json({ error: '지역별 캘린더로만 옮길 수 있습니다.' });
+      return;
+    }
+    const inquiry = await prisma.inquiry.findFirst({
+      where: { id: inquiryId, tenantId },
+      select: { status: true },
+    });
+    if (!inquiry) {
+      res.status(404).json({ error: '접수를 찾을 수 없습니다.' });
+      return;
+    }
+    if (inquiry.status === 'CANCELLED') {
+      res.status(400).json({ error: '취소된 접수는 옮길 수 없습니다.' });
+      return;
+    }
+
+    const otherRegionIds = mine.filter((c) => c.id !== calendarId && isRegionCalendar(c)).map((c) => c.id);
+    await prisma.$transaction([
+      // 다른 캘린더의 「옮김」은 종류가 바뀐 캘린더에 남은 것까지 모두 지운다(한 접수는 한 곳으로만)
+      prisma.userCustomCalendarInquiryPin.deleteMany({
+        where: {
+          tenantId,
+          userId,
+          inquiryId,
+          calendarId: { not: calendarId },
+          OR: [{ calendarId: { in: otherRegionIds } }, { moved: true }],
+        },
+      }),
+      prisma.userCustomCalendarInquiryPin.upsert({
+        where: { calendarId_inquiryId: { calendarId, inquiryId } },
+        create: { tenantId, userId, calendarId, inquiryId, moved: true },
+        update: { moved: true },
+      }),
+    ]);
+    res.json({ items: await listCalendars(tenantId, userId) });
+  }),
+);
+
+/** 옮기기 되돌리기 — 주소 기준 캘린더로 */
+router.delete(
+  '/moves/:inquiryId',
+  asyncHandler(async (req, res) => {
+    const { userId } = authUser(req);
+    const tenantId = (req as unknown as TenantScopedRequest).tenantId;
+    await prisma.userCustomCalendarInquiryPin.deleteMany({
+      where: { tenantId, userId, inquiryId: req.params.inquiryId, moved: true },
+    });
+    res.json({ items: await listCalendars(tenantId, userId) });
+  }),
 );
 
 /** 접수를 캘린더에 수동 포함 */
