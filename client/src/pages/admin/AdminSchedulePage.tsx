@@ -878,8 +878,20 @@ export function AdminSchedulePage() {
   const [loading, setLoading] = useState(true);
   /** 스케줄 본문(items)은 먼저 그리고, 통계 API가 느릴 때 상단 배너만 표시 */
   const [statsLoading, setStatsLoading] = useState(false);
-  /** 들고 있던 달을 먼저 보여 주고 서버에서 다시 읽는 중 */
-  const [refreshingCached, setRefreshingCached] = useState(false);
+  /** 들고 있던 달을 먼저 보여 주는 중 — 서버에서 다시 읽은 목록이 들어와야 꺼진다 */
+  const [showingCached, setShowingCachedState] = useState(false);
+  const showingCachedRef = useRef(false);
+  const setShowingCached = useCallback((on: boolean) => {
+    showingCachedRef.current = on;
+    setShowingCachedState(on);
+  }, []);
+  /** 최신 목록이 들어오면 열 접수 */
+  const [waitingPick, setWaitingPickState] = useState<{ kind: 'detail' | 'memo'; id: string } | null>(null);
+  const waitingPickRef = useRef<{ kind: 'detail' | 'memo'; id: string } | null>(null);
+  const setWaitingPick = useCallback((next: { kind: 'detail' | 'memo'; id: string } | null) => {
+    waitingPickRef.current = next;
+    setWaitingPickState(next);
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [detailItem, setDetailItem] = useState<ScheduleItem | null>(null);
@@ -960,6 +972,45 @@ export function AdminSchedulePage() {
     return () => setScheduleDetailInquiryIdForOrderFab(null);
   }, [detailItem?.id]);
 
+  /**
+   * 목록에서 접수 열기. 저장할 때 모든 칸을 보내므로, 먼저 보여 준 옛 내용으로는 열지 않는다
+   * (그사이 다른 직원이 고친 날짜·팀장을 되돌리지 않게) — 최신 목록이 들어오는 즉시 그 내용으로 연다.
+   */
+  const pickListItem = useCallback(
+    (kind: 'detail' | 'memo', item: ScheduleItem) => {
+      if (showingCachedRef.current) {
+        setWaitingPick({ kind, id: item.id });
+        return;
+      }
+      if (kind === 'detail') setDetailItem(item);
+      else setMemoModalItem(item);
+    },
+    [setWaitingPick],
+  );
+  /** 서버에서 방금 읽은 목록을 화면에 넣고, 기다리던 접수가 있으면 연다 */
+  const applyFreshItems = useCallback(
+    (fresh: ScheduleItem[]) => {
+      setItems(fresh);
+      setShowingCached(false);
+      const pick = waitingPickRef.current;
+      if (!pick) return;
+      setWaitingPick(null);
+      const item = fresh.find((x) => x.id === pick.id);
+      if (!item) {
+        alert('방금 날짜가 바뀌었거나 삭제된 접수입니다. 최신 일정으로 바꿨어요.');
+        return;
+      }
+      if (pick.kind === 'detail') setDetailItem(item);
+      else setMemoModalItem(item);
+    },
+    [setShowingCached, setWaitingPick],
+  );
+  const clearItemsOnError = useCallback(() => {
+    setItems([]);
+    setShowingCached(false);
+    setWaitingPick(null);
+  }, [setShowingCached, setWaitingPick]);
+
   /** `/admin/schedule?openInquiry=` — 정보공유·타 화면에서 스케줄 접수 상세 복원 */
   const openScheduleInquiryById = useCallback(
     async (inquiryId: string) => {
@@ -1014,13 +1065,13 @@ export function AdminSchedulePage() {
       if (showLoading) {
         loadingFetchGenRef.current = rid;
         if (!cached) setLoading(true);
-        setRefreshingCached(cached != null);
+        setShowingCached(cached != null);
+        setWaitingPick(null);
       }
 
       const finishInitialLoading = () => {
         if (showLoading && loadingFetchGenRef.current === rid) {
           setLoading(false);
-          setRefreshingCached(false);
         }
       };
 
@@ -1050,7 +1101,7 @@ export function AdminSchedulePage() {
           if (rid !== fetchGenRef.current) return;
 
           if (scheduleOutcome.status === 'fulfilled') {
-            setItems(scheduleOutcome.value.items);
+            applyFreshItems(scheduleOutcome.value.items);
             writeScheduleMonthCache(token, start, end, scheduleOutcome.value.items);
             const grouped = groupScheduleItemsByKstDate(scheduleOutcome.value.items);
             setSelectedDate((prev) => {
@@ -1058,7 +1109,7 @@ export function AdminSchedulePage() {
               return pickDefaultSelectedDate(year, month, grouped);
             });
           } else {
-            setItems([]);
+            clearItemsOnError();
             scheduleErr =
               scheduleOutcome.reason instanceof Error
                 ? scheduleOutcome.reason.message
@@ -1104,7 +1155,7 @@ export function AdminSchedulePage() {
         if (rid !== fetchGenRef.current) return;
 
         if (scheduleOutcome.status === 'fulfilled') {
-          setItems(scheduleOutcome.value.items);
+          applyFreshItems(scheduleOutcome.value.items);
           writeScheduleMonthCache(token, start, end, scheduleOutcome.value.items);
           const grouped = groupScheduleItemsByKstDate(scheduleOutcome.value.items);
           setSelectedDate((prev) => {
@@ -1112,7 +1163,7 @@ export function AdminSchedulePage() {
             return pickDefaultSelectedDate(year, month, grouped);
           });
         } else {
-          setItems([]);
+          clearItemsOnError();
           scheduleErr =
             scheduleOutcome.reason instanceof Error
               ? scheduleOutcome.reason.message
@@ -1152,7 +1203,7 @@ export function AdminSchedulePage() {
         finishInitialLoading();
       }
     },
-    [token, year, month, preserveScroll],
+    [token, year, month, preserveScroll, applyFreshItems, clearItemsOnError, setShowingCached, setWaitingPick],
   );
 
   const silentRefreshSchedule = useCallback(() => {
@@ -2190,11 +2241,15 @@ export function AdminSchedulePage() {
               >
                 <span className="text-fluid-sm text-slate-500">일정 불러오는 중…</span>
               </div>
-            ) : refreshingCached || statsLoading ? (
+            ) : showingCached || statsLoading ? (
               /* 떠 있는 작은 표시 — 달력이 아래로 밀렸다 올라오지 않게 */
               <div className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-center" aria-live="polite">
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 shadow-sm">
-                  {refreshingCached ? '최신 일정 확인 중…' : '남은 자리 확인 중…'}
+                  {waitingPick
+                    ? '최신 내용으로 여는 중…'
+                    : showingCached
+                      ? '최신 일정 확인 중…'
+                      : '남은 자리 확인 중…'}
                 </span>
               </div>
             ) : null}
@@ -2840,7 +2895,7 @@ export function AdminSchedulePage() {
                       <ScheduleSlotLeaderBoard
                         stats={stats[selectedDate]}
                         items={(byDate[selectedDate] ?? []).filter((i) => i.status !== 'CANCELLED' && i.status !== 'ON_HOLD' && inquiryCountsAsOwnTeamAssignment(i))}
-                        onOpen={(it) => setDetailItem(it)}
+                        onOpen={(it) => pickListItem('detail', it)}
                       />
                     </div>
                   </div>
@@ -2975,11 +3030,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3007,11 +3062,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3039,11 +3094,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3074,11 +3129,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3120,11 +3175,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3152,11 +3207,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3184,11 +3239,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3216,11 +3271,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3250,11 +3305,11 @@ export function AdminSchedulePage() {
                               leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                               onPick={() => {
                                 setMemoModalItem(null);
-                                setDetailItem(item);
+                                pickListItem('detail', item);
                               }}
                               onOpenMemo={() => {
                                 setDetailItem(null);
-                                setMemoModalItem(item);
+                                pickListItem('memo', item);
                               }}
                             />
                           ))}
@@ -3281,11 +3336,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                               onPick={() => {
                                 setMemoModalItem(null);
-                                setDetailItem(item);
+                                pickListItem('detail', item);
                               }}
                               onOpenMemo={() => {
                                 setDetailItem(null);
-                                setMemoModalItem(item);
+                                pickListItem('memo', item);
                               }}
                             />
                           ))}
@@ -3312,11 +3367,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                               onPick={() => {
                                 setMemoModalItem(null);
-                                setDetailItem(item);
+                                pickListItem('detail', item);
                               }}
                               onOpenMemo={() => {
                                 setDetailItem(null);
-                                setMemoModalItem(item);
+                                pickListItem('memo', item);
                               }}
                             />
                           ))}
@@ -3346,11 +3401,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                               onPick={() => {
                                 setMemoModalItem(null);
-                                setDetailItem(item);
+                                pickListItem('detail', item);
                               }}
                               onOpenMemo={() => {
                                 setDetailItem(null);
-                                setMemoModalItem(item);
+                                pickListItem('memo', item);
                               }}
                             />
                           ))}
@@ -3392,11 +3447,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3424,11 +3479,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3456,11 +3511,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3488,11 +3543,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                     onPick={() => {
                                       setMemoModalItem(null);
-                                      setDetailItem(item);
+                                      pickListItem('detail', item);
                                     }}
                                     onOpenMemo={() => {
                                       setDetailItem(null);
-                                      setMemoModalItem(item);
+                                      pickListItem('memo', item);
                                     }}
                                   />
                                 ))}
@@ -3544,11 +3599,11 @@ export function AdminSchedulePage() {
                                           leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                           onPick={() => {
                                             setMemoModalItem(null);
-                                            setDetailItem(item);
+                                            pickListItem('detail', item);
                                           }}
                                           onOpenMemo={() => {
                                             setDetailItem(null);
-                                            setMemoModalItem(item);
+                                            pickListItem('memo', item);
                                           }}
                                         />
                                       ))}
@@ -3576,11 +3631,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                           onPick={() => {
                                             setMemoModalItem(null);
-                                            setDetailItem(item);
+                                            pickListItem('detail', item);
                                           }}
                                           onOpenMemo={() => {
                                             setDetailItem(null);
-                                            setMemoModalItem(item);
+                                            pickListItem('memo', item);
                                           }}
                                         />
                                       ))}
@@ -3608,11 +3663,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                           onPick={() => {
                                             setMemoModalItem(null);
-                                            setDetailItem(item);
+                                            pickListItem('detail', item);
                                           }}
                                           onOpenMemo={() => {
                                             setDetailItem(null);
-                                            setMemoModalItem(item);
+                                            pickListItem('memo', item);
                                           }}
                                         />
                                       ))}
@@ -3640,11 +3695,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                           onPick={() => {
                                             setMemoModalItem(null);
-                                            setDetailItem(item);
+                                            pickListItem('detail', item);
                                           }}
                                           onOpenMemo={() => {
                                             setDetailItem(null);
-                                            setMemoModalItem(item);
+                                            pickListItem('memo', item);
                                           }}
                                         />
                                       ))}
@@ -3698,11 +3753,11 @@ export function AdminSchedulePage() {
                                             leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                             onPick={() => {
                                               setMemoModalItem(null);
-                                              setDetailItem(item);
+                                              pickListItem('detail', item);
                                             }}
                                             onOpenMemo={() => {
                                               setDetailItem(null);
-                                              setMemoModalItem(item);
+                                              pickListItem('memo', item);
                                             }}
                                           />
                                         ))}
@@ -3730,11 +3785,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                             onPick={() => {
                                               setMemoModalItem(null);
-                                              setDetailItem(item);
+                                              pickListItem('detail', item);
                                             }}
                                             onOpenMemo={() => {
                                               setDetailItem(null);
-                                              setMemoModalItem(item);
+                                              pickListItem('memo', item);
                                             }}
                                           />
                                         ))}
@@ -3762,11 +3817,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                             onPick={() => {
                                               setMemoModalItem(null);
-                                              setDetailItem(item);
+                                              pickListItem('detail', item);
                                             }}
                                             onOpenMemo={() => {
                                               setDetailItem(null);
-                                              setMemoModalItem(item);
+                                              pickListItem('memo', item);
                                             }}
                                           />
                                         ))}
@@ -3794,11 +3849,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                                             onPick={() => {
                                               setMemoModalItem(null);
-                                              setDetailItem(item);
+                                              pickListItem('detail', item);
                                             }}
                                             onOpenMemo={() => {
                                               setDetailItem(null);
-                                              setMemoModalItem(item);
+                                              pickListItem('memo', item);
                                             }}
                                           />
                                         ))}
@@ -3834,11 +3889,11 @@ export function AdminSchedulePage() {
                                     leaderAfternoonAssignmentCountsForDay={leaderAfternoonAssignmentCountsForSelectedDate}
                               onPick={() => {
                                 setMemoModalItem(null);
-                                setDetailItem(item);
+                                pickListItem('detail', item);
                               }}
                               onOpenMemo={() => {
                                 setDetailItem(null);
-                                setMemoModalItem(item);
+                                pickListItem('memo', item);
                               }}
                             />
                           ))}

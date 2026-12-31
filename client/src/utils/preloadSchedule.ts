@@ -1,4 +1,4 @@
-import { loadScheduleScreen } from '../routes/scheduleScreen';
+import { loadScheduleScreen } from '../routes/scheduleScreenLoader';
 import { getToken } from '../stores/auth';
 import { rememberedScheduleMonth, scheduleMonthRange } from './scheduleMonthRange';
 import { preloadScheduleMonth, readScheduleMonthCache } from './scheduleMonthCache';
@@ -23,12 +23,12 @@ function readSession(key: string): string | null {
   }
 }
 
-function preloadThisMonth(): void {
+function preloadThisMonth(reuse: boolean): void {
   const token = getToken();
   if (!token) return;
   const now = new Date();
   const { start, end } = scheduleMonthRange(now.getFullYear(), now.getMonth() + 1);
-  preloadScheduleMonth(token, start, end);
+  preloadScheduleMonth(token, start, end, reuse);
 }
 
 export function installSchedulePreload(): void {
@@ -40,7 +40,7 @@ export function installSchedulePreload(): void {
     if (!qs.has('date') && !qs.has('openInquiry')) {
       const { year, month } = rememberedScheduleMonth(readSession, new Date());
       const { start, end } = scheduleMonthRange(year, month);
-      preloadScheduleMonth(token, start, end);
+      preloadScheduleMonth(token, start, end, true);
     }
   }
 
@@ -52,7 +52,7 @@ export function installSchedulePreload(): void {
       if (!(a instanceof HTMLAnchorElement) || a.origin !== window.location.origin) return;
       if (a.pathname !== SCHEDULE_PATH || a.search || window.location.pathname === SCHEDULE_PATH) return;
       void loadScreen();
-      preloadThisMonth();
+      preloadThisMonth(true);
     },
     { capture: true, passive: true },
   );
@@ -71,7 +71,7 @@ export function installSchedulePreload(): void {
     void loadScreen();
     const now = new Date();
     const { start, end } = scheduleMonthRange(now.getFullYear(), now.getMonth() + 1);
-    if (!readScheduleMonthCache(t, start, end)) preloadThisMonth();
+    if (!readScheduleMonthCache(t, start, end)) preloadThisMonth(false);
   };
   window.setTimeout(() => {
     if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 4_000 });

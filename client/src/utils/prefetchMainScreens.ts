@@ -1,4 +1,4 @@
-import { loadScheduleScreen } from '../routes/scheduleScreen';
+import { loadScheduleScreen } from '../routes/scheduleScreenLoader';
 
 /**
  * 관리자 화면을 PC에서 열었을 때, 한가해지면 자주 쓰는 화면 파일을 미리 받아 둔다.

@@ -7,7 +7,7 @@ import { getSchedule, type ScheduleItem } from '../api/schedule';
  */
 type CacheEntry = { items: ScheduleItem[]; at: number };
 type MonthResult = { items: ScheduleItem[] };
-type Pending = { key: string; startedAt: number; settledAt: number | null; promise: Promise<MonthResult> };
+type Pending = { key: string; reuse: boolean; startedAt: number; settledAt: number | null; promise: Promise<MonthResult> };
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const CACHE_MAX_MONTHS = 6;
@@ -42,12 +42,16 @@ export function writeScheduleMonthCache(token: string, start: string, end: strin
   while (cache.size > CACHE_MAX_MONTHS) cache.delete(cache.keys().next().value as string);
 }
 
-/** 화면이 열리기 전에 미리 읽기 시작한다. 이미 읽는 중이면 아무것도 하지 않는다. */
-export function preloadScheduleMonth(token: string, start: string, end: string): void {
+/**
+ * 화면이 열리기 전에 미리 읽기 시작한다. 이미 읽는 중이면 아무것도 하지 않는다.
+ * @param reuse 화면이 이 결과를 「방금 읽은 최신」으로 써도 되는지. 바로 열릴 때(주소로 열기·메뉴 누름)만 true.
+ *   한가할 때 읽어 둔 것은 그사이 저장한 접수가 빠져 있을 수 있어, 먼저 보여 주는 데만 쓴다.
+ */
+export function preloadScheduleMonth(token: string, start: string, end: string, reuse: boolean): void {
   const key = keyOf(token, start, end);
-  if (pending?.key === key && canUse(pending)) return;
+  if (pending?.key === key && canUse(pending) && (pending.reuse || !reuse)) return;
   const promise = getSchedule(token, start, end);
-  const mine: Pending = { key, startedAt: Date.now(), settledAt: null, promise };
+  const mine: Pending = { key, reuse, startedAt: Date.now(), settledAt: null, promise };
   pending = mine;
   promise.then(
     (r) => {
@@ -68,7 +72,7 @@ function canUse(p: Pending): boolean {
 /** 화면을 처음 열 때 — 미리 읽던 것이 있으면 이어받고(한 번만), 없으면 새로 읽는다 */
 export function openScheduleMonth(token: string, start: string, end: string): Promise<MonthResult> {
   const p = pending;
-  if (p && p.key === keyOf(token, start, end) && canUse(p)) {
+  if (p && p.reuse && p.key === keyOf(token, start, end) && canUse(p)) {
     pending = null;
     return p.promise.catch(() => getSchedule(token, start, end));
   }
