@@ -144,14 +144,14 @@ describe('면적 해석', () => {
     assert.equal(result.source, '기본 규칙');
   });
 
-  it('아파트 22평을 전용으로 배우면 공급 29평', () => {
+  it('아파트 22평을 전용으로 배우면 공급 30평 (전용 22평 ≈ 74㎡ = 74형, 실측 30평)', () => {
     const taught = draftAreaTeaching('아파트 고객이 22평이라고 하면 전용이야');
     assert.ok(taught);
     const result = resolveTelecrmArea({ raw: '22평', buildingType: '아파트', rules: taught.rules.map((row) => row.spec) });
     assert.equal(result.status, '확정');
-    assert.equal(result.pyeong, 29);
+    assert.equal(result.pyeong, 30);
     assert.equal(result.source, '사장님 기준');
-    assert.match(taught.reply, /29평/);
+    assert.match(taught.reply, /30평/);
   });
 
   it('같은 단지 사례 2건이면 확정', () => {
@@ -325,5 +325,96 @@ describe('방 구조로 평·㎡ 가리기', () => {
   it('방3 84는 평과 ㎡가 둘 다 범위 안이라 구조를 적용하지 않는다', () => {
     const judged = judgeBareAreaUnit({ value: 84, unitExplicit: false, buildingType: '아파트', roomCount: 3 });
     assert.equal(judged.applied, false);
+  });
+});
+
+describe('면적 해석 — 공급㎡·전용㎡·전용평·표시 없는 ㎡ (2026-12-31, 건축물대장 2,130세대 실측 표)', () => {
+  const apt3 = { buildingType: '아파트', roomCount: 3, bathroomCount: 2 };
+
+  it('전용 84㎡는 공급 34평, 전용 59㎡는 25평, 74→30, 101→40, 114→44 (실측 표)', () => {
+    for (const [sqm, pyeong] of [
+      [84, 34],
+      [59, 25],
+      [74, 30],
+      [101, 40],
+      [114, 44],
+      [49, 21],
+      [39, 17],
+    ] as const) {
+      const r = resolveTelecrmArea({ raw: `전용 ${sqm}㎡`, ...apt3 });
+      assert.equal(r.status, '확정', `${sqm}㎡`);
+      assert.equal(r.pyeong, pyeong, `${sqm}㎡`);
+    }
+  });
+
+  it('「전용 84.5평」은 ㎡로 보고 공급 34평', () => {
+    const r = resolveTelecrmArea({ raw: '전용 84.5평', ...apt3 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 34);
+    assert.match(r.reason, /㎡로 봄|㎡/);
+  });
+
+  it('「전용 25평」(40 미만)은 그대로 전용평 → 공급 34평', () => {
+    const r = resolveTelecrmArea({ raw: '전용 25평', ...apt3 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 34);
+  });
+
+  it('값이 여럿이면 공급㎡를 먼저 쓴다: 19평(공급 62.36㎡, 전용 42.75㎡) → 19평', () => {
+    const r = resolveTelecrmArea({ raw: '19평(공급면적 62.36㎡, 전용면적 42.75㎡)', buildingType: '아파트' });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 19);
+  });
+
+  it('「공급 29평 . 전용 22평」 → 공급 29평', () => {
+    const r = resolveTelecrmArea({ raw: '공급 29평 . 전용 22평', buildingType: '아파트' });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 29);
+  });
+
+  it('표시 없는 ㎡가 대표 전용 크기면 전용으로 확정: 84.97㎡ → 34평, 59m2 → 25평', () => {
+    assert.equal(resolveTelecrmArea({ raw: '84.97㎡', ...apt3 }).pyeong, 34);
+    const r = resolveTelecrmArea({ raw: '59m2', buildingType: '아파트', roomCount: 2, bathroomCount: 1 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 25);
+  });
+
+  it('표시 없는 ㎡가 대표 크기가 아니고 구조로도 못 가리면 전용·공급 두 후보로 묻는다: 147m2 방4', () => {
+    const r = resolveTelecrmArea({ raw: '147m2', buildingType: '아파트', roomCount: 4, bathroomCount: 2 });
+    assert.equal(r.status, '확인 필요');
+    assert.equal(r.candidates.length, 2);
+    assert.ok(r.candidates.some((c) => /전용/.test(c.label)) && r.candidates.some((c) => /공급/.test(c.label)));
+  });
+
+  it('표시 없는 ㎡를 방 구조로 가린다: 투룸 아파트 110m2 → 공급 33평(전용으로 보면 44평이라 투룸 범위 밖)', () => {
+    const r = resolveTelecrmArea({ raw: '110m2', buildingType: '아파트', roomCount: 2, bathroomCount: 1 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 33);
+    assert.match(r.reason, /방2 구조에 맞는 쪽/);
+  });
+
+  it('표시 없는 ㎡가 구조로도 둘 다 되면 묻는다: 투룸 아파트 63m2 → 전용(25평)·공급(19평) 후보', () => {
+    const r = resolveTelecrmArea({ raw: '63m2', buildingType: '아파트', roomCount: 2, bathroomCount: 1 });
+    assert.equal(r.status, '확인 필요');
+    assert.deepEqual(r.candidates.map((c) => c.pyeong).sort((x, y) => x - y), [19, 25]);
+  });
+
+  it('공급 112㎡ → 34평', () => {
+    const r = resolveTelecrmArea({ raw: '공급 112㎡', ...apt3 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 34);
+  });
+
+  it('숫자 뒤 타입 글자가 붙은 ㎡도 읽는다: 「96B㎡ (전용48B)」 오피스텔 → 전용 48㎡ → 15평, 「84A㎡」 아파트 → 34평', () => {
+    const r = resolveTelecrmArea({ raw: '96B㎡ (전용48B)', buildingType: '오피스텔', roomCount: 2 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 15);
+    assert.equal(resolveTelecrmArea({ raw: '84A㎡', buildingType: '아파트', roomCount: 3, bathroomCount: 2 }).pyeong, 34);
+  });
+
+  it('표에 없는 전용 크기는 실측 비율(0.75)로: 전용 70㎡ → 28평', () => {
+    const r = resolveTelecrmArea({ raw: '전용 70㎡', ...apt3 });
+    assert.equal(r.status, '확정');
+    assert.equal(r.pyeong, 28);
   });
 });
