@@ -114,6 +114,8 @@ function useAiBotInbox(filter: InboxFilter, notify: boolean) {
   // 플랫폼·브랜드 필터(기억해 둔 것) — 숫자·알림·목록이 모두 이 필터를 따른다
   const mine = useMemo(() => rooms.filter((r) => (filter.channel === 'all' || r.channel === filter.channel) && (filter.brand === 'all' || r.operatingCompanyId === filter.brand)), [rooms, filter.channel, filter.brand]);
   const needs = useMemo(() => mine.filter((r) => NEEDS.includes(r.state)), [mine]);
+  // 통화를 원하는 방(마케터가 전화해야 함) — 단추에 빨간 전화 표시
+  const calls = useMemo(() => mine.filter((r) => Boolean(r.callWantedAt)), [mine]);
   // 내가 맡은 방(내 접촉 중)
   const myContacts = useMemo(() => mine.filter((r) => Boolean(me) && r.takeoverById === me), [mine, me]);
 
@@ -133,7 +135,7 @@ function useAiBotInbox(filter: InboxFilter, notify: boolean) {
     seen.current = new Set(needs.map(key));
   }, [needs, allowed, notify, loaded]);
 
-  return { enabled, allowed, me, brands, mine, needs, myContacts, reload, notice, clearNotice: () => setNotice(null) };
+  return { enabled, allowed, me, brands, mine, needs, calls, myContacts, reload, notice, clearNotice: () => setNotice(null) };
 }
 
 function useWorkCtx(brandId: string | null, brandName: string | null): AiBotCtx {
@@ -420,7 +422,7 @@ function openAiBotWindow(brandId: string | null, brandName: string | null) {
 export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; brandName: string | null }) {
   const [personalOn, setPersonalOn] = useState(true);
   const [filter, setFilter] = usePersistentState<InboxFilter>(FILTER_KEY, FILTER_ALL);
-  const { enabled, allowed, me, brands, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(filter, personalOn);
+  const { enabled, allowed, me, brands, mine, needs, calls, myContacts, reload, notice, clearNotice } = useAiBotInbox(filter, personalOn);
   const [open, setOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const ctx = useWorkCtx(brandId, brandName);
@@ -444,7 +446,7 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
     <>
       <span
         className={`inline-flex h-8 shrink-0 items-center gap-2 rounded-xl border pl-2 pr-1 text-fluid-xs whitespace-nowrap ${
-          !personalOn ? 'border-slate-500/50 bg-white/5 text-slate-300' : needs.length ? 'border-amber-300/70 bg-amber-500/25 text-amber-50' : 'border-slate-400/40 bg-white/10 text-slate-100'
+          !personalOn ? 'border-slate-500/50 bg-white/5 text-slate-300' : calls.length ? 'border-rose-300/80 bg-rose-600/40 text-rose-50' : needs.length ? 'border-amber-300/70 bg-amber-500/25 text-amber-50' : 'border-slate-400/40 bg-white/10 text-slate-100'
         }`}
       >
         <span className="inline-flex items-center gap-1.5">
@@ -471,6 +473,12 @@ export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; 
           className="inline-flex h-7 items-center gap-1.5 rounded-lg px-1.5 font-semibold hover:bg-white/10"
         >
           상담봇
+          {personalOn && calls.length ? (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-500 px-1.5 text-fluid-2xs font-bold tabular-nums text-white" title={`통화를 원하는 고객 ${calls.length}명 — 전화해 주세요`}>
+              <svg aria-hidden viewBox="0 0 24 24" className="size-3 fill-current"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1L6.6 10.8z" /></svg>
+              {calls.length}
+            </span>
+          ) : null}
           {personalOn && needs.length ? <span className="rounded-full bg-amber-300 px-1.5 text-fluid-2xs font-bold tabular-nums text-slate-900">{needs.length}</span> : null}
         </button>
       </span>
@@ -593,14 +601,14 @@ export function CrmAiBotWindowPage() {
   const brandName = params.get('name');
   const [personalOn, setPersonalOn] = useState(true);
   const [filter, setFilter] = usePersistentState<InboxFilter>(FILTER_KEY, FILTER_ALL);
-  const { enabled, allowed, me, brands, mine, needs, myContacts, reload, notice, clearNotice } = useAiBotInbox(filter, personalOn);
+  const { enabled, allowed, me, brands, mine, needs, calls, myContacts, reload, notice, clearNotice } = useAiBotInbox(filter, personalOn);
   useEffect(() => setPersonalOn(readPersonalOn(me)), [me]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [view, setView] = useState<WindowView>(readWindowView);
   const ctx = useWorkCtx(brandId, brandName);
   useEffect(() => {
-    document.title = `상담봇 대화 (${needs.length})`;
-  }, [needs.length]);
+    document.title = `${calls.length ? `📞${calls.length} ` : ''}상담봇 대화 (${needs.length})`;
+  }, [needs.length, calls.length]);
   const changeView = (v: WindowView) => {
     setView(v);
     try {
