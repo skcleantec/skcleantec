@@ -1,5 +1,6 @@
 import type { ServiceZoneItem, UserServiceZoneSummary } from '../api/serviceZones';
 import type { UserCustomCalendarItem } from '../api/userCustomCalendars';
+import { movedCalendarOfInquiry } from './customCalendarMatch';
 import { addressMatchesRegions } from './regionMatch';
 
 export type TeamLeaderAssignmentSurface = 'global-schedule' | 'regional-schedule' | 'inquiry-list';
@@ -15,9 +16,12 @@ export function matchingServiceZonesForAddress(
 
 export function pinnedServiceZoneIdForInquiry(
   inquiryId: string | undefined,
-  calendars: readonly Pick<UserCustomCalendarItem, 'serviceZoneId' | 'pinnedInquiryIds'>[],
+  calendars: readonly UserCustomCalendarItem[],
 ): string | null {
   if (!inquiryId?.trim()) return null;
+  // 「옮기기」 한 접수는 옮긴 캘린더의 그룹만 기준으로 본다
+  const moved = movedCalendarOfInquiry(inquiryId, calendars);
+  if (moved) return moved.serviceZoneId?.trim() || null;
   for (const cal of calendars) {
     const zid = cal.serviceZoneId?.trim();
     if (!zid) continue;

@@ -1,6 +1,6 @@
 import type { UserCustomCalendarItem } from '../api/userCustomCalendars';
 import type { ScheduleItem } from '../api/schedule';
-import { isInquiryManuallyPinnedToCalendar, matchesCustomCalendarFilter } from './customCalendarMatch';
+import { isInquiryManuallyPinnedToCalendar, isPureRegionCalendar, matchesCustomCalendarFilter } from './customCalendarMatch';
 import { allKoreanSidoRegionValues, isAllKoreanRegionsSelected } from '../constants/koreanCities';
 import { inquiryBelongsOnRegionalCalendar } from './scheduleSlotOccupancy';
 
@@ -11,11 +11,7 @@ type CalendarShape = Pick<
   'regions' | 'externalCompanyIds' | 'partnerTenantIds' | 'serviceZoneId'
 >;
 
-/** 순수 지역(타업체·파트너 없음) — 지역 탭 줄 */
-export function isPureRegionCalendar(cal: CalendarShape): boolean {
-  const hasRegion = cal.regions.length > 0 || Boolean(cal.serviceZoneId);
-  return hasRegion && cal.externalCompanyIds.length === 0 && cal.partnerTenantIds.length === 0;
-}
+export { isPureRegionCalendar };
 
 /** 타업체 전용 — 업체 탭 줄 */
 export function isCompanyTabCalendar(cal: CalendarShape): boolean {

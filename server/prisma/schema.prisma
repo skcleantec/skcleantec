@@ -5141,6 +5141,8 @@ model UserCustomCalendarInquiryPin {
   calendar   UserCustomCalendar @relation(fields: [calendarId], references: [id], onDelete: Cascade)
   inquiryId  String   @map("inquiry_id")
   inquiry    Inquiry  @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  /// true = 「옮기기」 — 이 접수는 같은 사람의 다른 지역별 캘린더(주소 자동)에서는 보이지 않는다
+  moved      Boolean  @default(false)
   createdAt  DateTime @default(now()) @map("created_at")
 
   @@unique([calendarId, inquiryId])

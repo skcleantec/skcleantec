@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import type { ServiceZoneItem } from '../../api/serviceZones';
+import { SERVICE_ZONE_COLOR_NONE, type ServiceZoneColor } from '../../utils/serviceZoneColors';
 import { HelpTooltip } from '../ui/HelpTooltip';
 
 const SERVICE_ZONE_HELP = `【담당 서비스 권역이란?】
@@ -109,20 +110,26 @@ export function userServiceZoneFormFromUser(
 
 export function ServiceZoneBadges({
   items,
+  colors,
 }: {
   items?: Array<{ id: string; name: string }>;
+  /** 그룹(권역)별 색 — buildServiceZoneColorMap */
+  colors: ReadonlyMap<string, ServiceZoneColor>;
 }) {
   if (!items?.length) {
-    return <span className="text-fluid-2xs text-gray-400">권역 —</span>;
+    return <span className="text-fluid-2xs text-slate-400">그룹 없음</span>;
   }
   return (
-    <span className="flex flex-wrap gap-1 justify-center">
+    <span className="flex flex-wrap gap-1 lg:justify-center">
       {items.map((z) => (
         <span
           key={z.id}
-          className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-fluid-2xs font-medium text-violet-900"
+          className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-fluid-2xs font-medium ${
+            (colors.get(z.id) ?? SERVICE_ZONE_COLOR_NONE).badge
+          }`}
           title={z.name}
         >
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${(colors.get(z.id) ?? SERVICE_ZONE_COLOR_NONE).dot}`} aria-hidden />
           {z.name}
         </span>
       ))}

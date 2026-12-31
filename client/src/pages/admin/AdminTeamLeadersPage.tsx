@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { Fragment, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { PageTitleWithFavorite } from '../../components/layout/NavFavoritePageTitle';
 import { AdminTeamLeadersMobileInlineMenuButton } from '../../components/layout/AdminTeamLeadersMobileSubNav';
 import { createPortal } from 'react-dom';
@@ -26,6 +26,7 @@ import { LoginCredentialsCopySheet } from '../../components/admin/LoginCredentia
 import type { LoginCredentialsCopyInput } from '../../utils/userLoginCopyText';
 import { resolveLoginCopyPassword } from '../../utils/userLoginCopyText';
 import { listOperatingCompanies, type OperatingCompanyItem } from '../../api/operatingCompanies';
+import { buildServiceZoneColorMap, SERVICE_ZONE_COLOR_NONE } from '../../utils/serviceZoneColors';
 import { listServiceZones, type ServiceZoneItem } from '../../api/serviceZones';
 import { OperatingCompanyBadge } from '../../components/admin/OperatingCompanyBadge';
 import {
@@ -340,6 +341,32 @@ export function AdminTeamLeadersPage() {
       return name.includes(q) || email.includes(q) || (qDigits.length >= 3 && phone.includes(qDigits));
     });
   }, [teamLeaders, leaderGroupFilter, leaderSearch]);
+  const zoneColors = useMemo(() => buildServiceZoneColorMap(serviceZones), [serviceZones]);
+  /** 그룹(권역)별로 모은 목록 — 여러 그룹에 속한 팀장은 속한 그룹마다 나온다. 그룹 없는 팀장은 맨 아래 */
+  const leaderGroups = useMemo(() => {
+    const known = new Set(serviceZones.map((z) => z.id));
+    const zonesOf = (t: UserItem) => (t.serviceZones ?? []).filter((z) => known.has(z.id));
+    const picked = leaderGroupFilter && leaderGroupFilter !== 'none' ? leaderGroupFilter : null;
+    const groups = serviceZones
+      .filter((z) => !picked || z.id === picked)
+      .map((z) => ({
+        id: z.id,
+        name: z.name,
+        regions: z.regions.join('·'),
+        color: zoneColors.get(z.id) ?? SERVICE_ZONE_COLOR_NONE,
+        items: filteredTeamLeaders.filter((t) => zonesOf(t).some((m) => m.id === z.id)),
+      }));
+    if (!picked) {
+      groups.push({
+        id: 'none',
+        name: '그룹 없음',
+        regions: '',
+        color: SERVICE_ZONE_COLOR_NONE,
+        items: filteredTeamLeaders.filter((t) => zonesOf(t).length === 0),
+      });
+    }
+    return groups.filter((g) => g.items.length > 0);
+  }, [serviceZones, zoneColors, filteredTeamLeaders, leaderGroupFilter]);
   const leaderGroupCounts = useMemo(() => {
     const m = new Map<string, number>();
     let none = 0;
@@ -1065,10 +1092,24 @@ export function AdminTeamLeadersPage() {
                 ) : null}
               </div>
               <div className="flex flex-col gap-3 p-3 text-left lg:hidden">
-                {filteredTeamLeaders.map((item) => {
+                {leaderGroups.map((group) => (
+                  <section key={group.id} className="flex flex-col gap-2" aria-label={`${group.name} ${group.items.length}명`}>
+                    {serviceZones.length > 0 ? (
+                      <div className={`flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 ${group.color.header}`}>
+                        <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${group.color.dot}`} aria-hidden />
+                        <span className="shrink-0 text-fluid-sm font-bold">{group.name}</span>
+                        <span className="shrink-0 text-fluid-xs font-medium tabular-nums">{group.items.length}명</span>
+                        {group.regions ? (
+                          <span className="min-w-0 truncate text-fluid-2xs opacity-80" title={group.regions}>
+                            {group.regions}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                {group.items.map((item) => {
                   const on = item.allowSelfDayOffEdit !== false;
                   return (
-                    <div key={item.id} className={userMobileCardShell}>
+                    <div key={item.id} className={`${userMobileCardShell} border-l-4 ${group.color.edge}`}>
                       <div
                         role="button"
                         tabIndex={0}
@@ -1092,7 +1133,7 @@ export function AdminTeamLeadersPage() {
                           </p>
                           <div className="mt-1.5 space-y-1">
                             <OperatingCompanyBadges items={item.operatingCompanies} />
-                            <ServiceZoneBadges items={item.serviceZones} />
+                            <ServiceZoneBadges items={item.serviceZones} colors={zoneColors} />
                           </div>
                         </div>
                       </div>
@@ -1159,6 +1200,8 @@ export function AdminTeamLeadersPage() {
                     </div>
                   );
                 })}
+                  </section>
+                ))}
               </div>
 
               <div className="hidden lg:block">
@@ -1169,7 +1212,7 @@ export function AdminTeamLeadersPage() {
                         <th className="px-4 py-3 text-center font-medium text-gray-700 whitespace-nowrap">아이디</th>
                         <th className="px-4 py-3 text-center font-medium text-gray-700 whitespace-nowrap">이름</th>
                         <th className="px-4 py-3 text-center font-medium text-gray-700 whitespace-nowrap">브랜드</th>
-                        <th className="px-4 py-3 text-center font-medium text-gray-700 whitespace-nowrap">권역</th>
+                        <th className="px-4 py-3 text-center font-medium text-gray-700 whitespace-nowrap">그룹(권역)</th>
                         <th className="px-4 py-3 text-center font-medium text-gray-700 whitespace-nowrap">연락처</th>
                         <th className="px-2 py-3 text-center font-medium text-gray-700 w-[7.5rem] whitespace-nowrap">
                           본인 휴무
@@ -1183,15 +1226,33 @@ export function AdminTeamLeadersPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredTeamLeaders.map((item) => (
+                      {leaderGroups.map((group) => (
+                        <Fragment key={group.id}>
+                          {serviceZones.length > 0 ? (
+                            <tr>
+                              <th colSpan={8} scope="rowgroup" className={`px-4 py-2 text-left font-normal ${group.color.header}`}>
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${group.color.dot}`} aria-hidden />
+                                  <span className="shrink-0 text-fluid-sm font-bold">{group.name}</span>
+                                  <span className="shrink-0 text-fluid-xs font-medium tabular-nums">{group.items.length}명</span>
+                                  {group.regions ? (
+                                    <span className="min-w-0 truncate text-fluid-2xs opacity-80" title={group.regions}>
+                                      {group.regions}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </th>
+                            </tr>
+                          ) : null}
+                      {group.items.map((item) => (
                         <tr key={item.id} className="border-b border-gray-100">
-                          <td className="px-4 py-3 text-center text-gray-800 whitespace-nowrap">{item.email}</td>
+                          <td className={`border-l-4 px-4 py-3 text-center text-gray-800 whitespace-nowrap ${group.color.edge}`}>{item.email}</td>
                           <td className="px-4 py-3 text-center text-gray-800 whitespace-nowrap">{item.name}</td>
                           <td className="px-4 py-3 text-center">
                             <OperatingCompanyBadges items={item.operatingCompanies} />
                           </td>
                           <td className="px-4 py-3 text-center">
-                            <ServiceZoneBadges items={item.serviceZones} />
+                            <ServiceZoneBadges items={item.serviceZones} colors={zoneColors} />
                           </td>
                           <td className="px-4 py-3 text-center text-gray-600 whitespace-nowrap tabular-nums">
                             {item.phone || '-'}
@@ -1261,6 +1322,8 @@ export function AdminTeamLeadersPage() {
                             </button>
                           </td>
                         </tr>
+                      ))}
+                        </Fragment>
                       ))}
                     </tbody>
                   </table>

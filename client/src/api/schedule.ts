@@ -21,6 +21,8 @@ export interface InquiryChangeLogEntry {
 
 export interface ScheduleItem {
   id: string;
+  /** 화면 전용 — 「옮기기」로 옮겨 둔 맞춤 캘린더 이름(스케줄 목록 표시) */
+  movedToCalendarName?: string | null;
   inquiryNumber?: string | null;
   customerName: string;
   nickname?: string | null;
