@@ -1,3 +1,4 @@
+import { kstText } from './kstText.js';
 import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma.js';
 import {
@@ -21,7 +22,7 @@ export function resolveExternalSettlementEffectiveDate(
 }
 
 export function kstYmdFromDate(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /** KST 오늘 23:59:59.999 — 누적 미수금 집계 상한 */

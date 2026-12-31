@@ -1,4 +1,5 @@
 import { addDaysToKstYmd } from '../inquiries/inquiryListDateRange.js';
+import { kstText } from '../../lib/kstText.js';
 
 export type PreferredKind = 'ASAP' | 'DATE' | 'WITHIN_WEEK' | 'FLEXIBLE' | 'UNKNOWN';
 
@@ -8,7 +9,7 @@ export type PreferredClassification = {
 };
 
 function kstYmd(at: Date): string {
-  return at.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(at).slice(0, 10);
 }
 
 function validYmd(year: number, month: number, day: number): string | null {

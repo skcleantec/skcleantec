@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { kstText } from '../../lib/kstText.js';
 import { Prisma, UserRole } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import bcrypt from 'bcryptjs';
@@ -2163,7 +2164,7 @@ router.get('/external-settlement', async (req, res) => {
   const remainingAmount = payableAmount - periodPaidAmount;
 
   /** 이후 UI: 올해(KST) 기준 요약 / 최근 1회 정산 */
-  const kstYmd = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  const kstYmd = (d: Date) => kstText(d).slice(0, 10);
   const summaryYear = kstYmd(new Date()).slice(0, 4);
   const yFromYmd = `${summaryYear}-01-01`;
   const yToYmd = `${summaryYear}-12-31`;

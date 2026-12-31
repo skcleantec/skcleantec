@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { kstText } from '../../lib/kstText.js';
 import bcrypt from 'bcryptjs';
 import multer from 'multer';
 import { prisma } from '../../lib/prisma.js';
@@ -485,7 +486,7 @@ router.get('/day-offs', async (req, res) => {
   });
   const byMember: Record<string, string[]> = {};
   for (const row of rows) {
-    const k = row.date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const k = kstText(row.date).slice(0, 10);
     if (!byMember[row.teamMemberId]) byMember[row.teamMemberId] = [];
     byMember[row.teamMemberId].push(k);
   }
@@ -567,7 +568,7 @@ router.get('/settlement/payroll-sheet', crewSettlementPayrollSheetAccess, async 
   const gid = crewGroupId(req as unknown as { user: AuthPayload });
   const monthRaw = typeof req.query.month === 'string' ? req.query.month.trim() : '';
   const monthKey =
-    monthRaw || new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+    monthRaw || kstText(new Date()).slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
     return;
@@ -628,7 +629,7 @@ router.get('/settlement/pool-member/:teamMemberId/detail', crewSettlementPayroll
   const monthKey =
     raw && SETTLEMENT_MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -724,7 +725,7 @@ router.get('/expenses', async (req, res) => {
   const gid = crewGroupId(req as unknown as { user: AuthPayload });
   const monthRaw = typeof req.query.month === 'string' ? req.query.month.trim() : '';
   const monthKey =
-    monthRaw || new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+    monthRaw || kstText(new Date()).slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
     return;
@@ -766,7 +767,7 @@ router.post('/expenses', crewGroupLeaderFromDb, crewLeaderJwtOnly, expenseUpload
   const monthKey =
     typeof body.monthKey === 'string' && body.monthKey.trim()
       ? body.monthKey.trim()
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(monthKey)) {
     res.status(400).json({ error: 'monthKey는 YYYY-MM 형식이어야 합니다.' });
     return;

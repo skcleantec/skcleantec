@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { kstText } from '../../lib/kstText.js';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../lib/prisma.js';
 import { authMiddleware, type AuthPayload } from '../auth/auth.middleware.js';
@@ -91,7 +92,7 @@ async function requireActiveExternalCompanyInTenant(
 }
 
 function kstYmd(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /** 타업체 목록 + 소속 로그인 계정 수 */

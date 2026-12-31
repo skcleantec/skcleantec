@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { addDaysToKstYmd, kstDayRangeYmd } from '../inquiries/inquiryListDateRange.js';
 import type { AiDispatchFatigueBand, AiDispatchSlot } from './aiDispatch.constants.js';
 import { fixedSlot, haversineKm } from './aiDispatchRules.js';
@@ -169,7 +170,7 @@ export async function loadLeaderFatigue(
   for (const row of rows) {
     const date = row.inquiry.preferredDate;
     if (!date) continue;
-    const ymd = date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const ymd = kstText(date).slice(0, 10);
     const list = byLeader.get(row.teamLeaderId) ?? [];
     list.push({
       ymd,
@@ -193,7 +194,7 @@ export async function loadLeaderFatigue(
   });
   const restByLeader = new Map<string, string[]>();
   for (const off of offs) {
-    const ymd = off.date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const ymd = kstText(off.date).slice(0, 10);
     const list = restByLeader.get(off.teamLeaderId) ?? [];
     list.push(ymd);
     restByLeader.set(off.teamLeaderId, list);

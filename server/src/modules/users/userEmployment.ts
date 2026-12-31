@@ -1,10 +1,11 @@
 import { kstTodayYmd } from '../inquiries/inquiryListDateRange.js';
+import { kstText } from '../../lib/kstText.js';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Date → KST 달력 yyyy-mm-dd */
 export function dateToYmdKst(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 export { kstTodayYmd };

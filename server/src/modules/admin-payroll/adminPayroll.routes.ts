@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { kstText } from '../../lib/kstText.js';
 import bcrypt from 'bcryptjs';
 import { compareUserPasswordHash } from '../../lib/userPassword.js';
 import { InquiryStatus, PayrollAccountLedgerManualDirection, PayrollLedgerManualPayrollLinkKind, Prisma, TeamLeaderPayrollPaymentBucket, TeamLeaderGeneralSettlementMode } from '@prisma/client';
@@ -515,7 +516,7 @@ router.delete('/account-ledger/manual/:entryId', async (req: Request, res: Respo
 });
 
 function todayYmdKst(): string {
-  return new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(new Date()).slice(0, 10);
 }
 
 /** @db.Date 로 저장된 값을 표시용 YYYY-MM-DD로 */
@@ -636,7 +637,7 @@ router.get('/sheet', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   const scopeRaw = typeof req.query.scope === 'string' ? req.query.scope.trim() : '';
   const scope: 'pool' | 'staff' | 'leader' | 'full' =
@@ -654,7 +655,7 @@ router.get('/sheet', async (req, res) => {
   try {
   const monthStartYmd = dateToYmdKst(range.gte);
   const monthEndYmd = dateToYmdKst(range.lte);
-  const todayYmd = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  const todayYmd = kstText(new Date()).slice(0, 10);
   const [yStr, mStr] = monthKey.split('-');
   const calYear = parseInt(yStr, 10);
   const calMonthNum = parseInt(mStr, 10);
@@ -1170,7 +1171,7 @@ router.get('/pool-member/:teamMemberId/detail', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1272,7 +1273,7 @@ router.post('/pool-member/:teamMemberId/settle', async (req: Request, res: Respo
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1335,7 +1336,7 @@ router.get('/team-leader/:userId/payments', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1431,7 +1432,7 @@ router.post('/team-leader/:userId/payments', async (req: Request, res: Response)
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1575,7 +1576,7 @@ router.get('/marketer/:userId/detail', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1707,7 +1708,7 @@ router.post('/marketer/:userId/settle', async (req: Request, res: Response) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1829,7 +1830,7 @@ router.patch('/pool-member/:teamMemberId/month-adjust', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1887,7 +1888,7 @@ router.get('/crew-expenses', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1951,7 +1952,7 @@ router.get('/admin-personal-expenses', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -1984,7 +1985,7 @@ router.post('/admin-personal-expenses', async (req: Request, res: Response) => {
   const monthKey =
     monthRaw && MONTH_KEY.test(monthRaw)
       ? monthRaw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -2081,7 +2082,7 @@ router.get('/admin-shared-expenses', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -2114,7 +2115,7 @@ router.post('/admin-shared-expenses', async (req: Request, res: Response) => {
   const monthKey =
     monthRaw && MONTH_KEY.test(monthRaw)
       ? monthRaw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -2211,7 +2212,7 @@ router.get('/income-deposits', async (req, res) => {
   const monthKey =
     raw && MONTH_KEY.test(raw)
       ? raw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });
@@ -2245,7 +2246,7 @@ router.post('/income-deposits', async (req: Request, res: Response) => {
   const monthKey =
     monthRaw && MONTH_KEY.test(monthRaw)
       ? monthRaw
-      : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+      : kstText(new Date()).slice(0, 7);
 
   if (!kstMonthRangeYm(monthKey)) {
     res.status(400).json({ error: 'month는 YYYY-MM 형식이어야 합니다.' });

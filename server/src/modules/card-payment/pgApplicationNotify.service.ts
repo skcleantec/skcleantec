@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 import { sendPlatformMail } from '../../lib/platformSmtp.service.js';
 import { withOperationNotifyEmails } from '../../lib/operationNotifyEmails.js';
 import { platformInboxAbsoluteUrl } from '../platform/platformInboxNotify.service.js';
@@ -82,8 +83,8 @@ export async function notifyPgApplicationSubmitted(input: {
   });
   const company = input.businessName?.trim() || tenant?.name?.trim() || '업체';
   const when = input.submittedAt
-    ? new Date(input.submittedAt).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' })
-    : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' });
+    ? kstText(new Date(input.submittedAt))
+    : kstText(new Date());
   const lines = [
     ['청소비서 업체', tenant?.name?.trim() || '—'],
     ['상호', company],
@@ -136,8 +137,8 @@ export async function notifyPgContractSubmitted(input: {
   ]);
   const company = row?.businessName?.trim() || tenant?.name?.trim() || '업체';
   const when = input.signedAt
-    ? new Date(input.signedAt).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' })
-    : new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' });
+    ? kstText(new Date(input.signedAt))
+    : kstText(new Date());
   const kind = row?.merchantKind === 'corp' || row?.businessKind === 'CORPORATE'
     ? '법인사업자'
     : row?.merchantKind === 'solo' || row?.businessKind === 'SOLE_PROPRIETOR'

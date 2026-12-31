@@ -1,4 +1,5 @@
 import type { Prisma, TaxInvoiceIssue } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { findInquiryIdsByReceiptName, receiptCustomerLabel, receiptRealName } from '../receipts/receiptNameSearch.js';
 import { prisma } from '../../lib/prisma.js';
 import { BarobillCallError, formatBarobillCallError } from '../../lib/barobill/soap.js';
@@ -336,7 +337,7 @@ async function mapTaxSearch(tenantId: string, found: TaxSearchRow[]) {
       displayName: receiptCustomerLabel(realName, inquiry.nickname),
       customerPhone: inquiry.customerPhone,
       preferredDate: inquiry.preferredDate
-        ? inquiry.preferredDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10)
+        ? kstText(inquiry.preferredDate).slice(0, 10)
         : null,
       brandId: inquiry.operatingCompanyId,
       brandName: inquiry.operatingCompany.name,

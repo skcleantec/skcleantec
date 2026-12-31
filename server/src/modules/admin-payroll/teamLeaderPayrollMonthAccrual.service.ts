@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import type { TeamLeaderGeneralSettlementMode } from '@prisma/client';
 import { kstMonthRangeYm } from '../inquiries/inquiryListDateRange.js';
 import { compareMonthKey, nextMonthKey } from './marketerPayrollLedger.js';
@@ -75,12 +76,12 @@ export type LeaderProfile = {
 export type LeaderProfileWithHire = LeaderProfile & { hireDate: Date | null };
 
 function formatYmKst(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+  return kstText(d).slice(0, 7);
 }
 
 function hireMonthKeyOrDefault(hire: Date | null): string {
   if (!hire) return '2020-01';
-  return hire.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 7);
+  return kstText(hire).slice(0, 7);
 }
 
 function settlementDueTotalFromParts(general: number | null, additional: number): number | null {

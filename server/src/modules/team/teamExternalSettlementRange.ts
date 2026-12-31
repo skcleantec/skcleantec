@@ -4,6 +4,7 @@ import {
   kstTodayYmd,
   type DatePreset,
 } from '../inquiries/inquiryListDateRange.js';
+import { kstText } from '../../lib/kstText.js';
 
 const SETTLEMENT_ALL_FROM_YMD = '2020-01-01';
 
@@ -64,8 +65,8 @@ export function settlementPreferredRangeFromQuery(query: {
     };
   }
 
-  const loYmd = range.gte.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
-  const hiYmd = range.lte.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  const loYmd = kstText(range.gte).slice(0, 10);
+  const hiYmd = kstText(range.lte).slice(0, 10);
   return { from: range.gte, to: range.lte, loYmd, hiYmd };
 }
 

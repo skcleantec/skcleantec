@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 import { isCrewGroupRosterMode } from '../../lib/crewGroupSettings.js';
 import { preferredDateYmdKst } from '../inquiries/crewMemberCapacity.helpers.js';
 import { kstMonthRangeYm } from '../inquiries/inquiryListDateRange.js';
@@ -28,7 +29,7 @@ export function* eachYmdInRange(startYmd: string, endYmd: string): Generator<str
   const endT = new Date(`${endYmd}T12:00:00+09:00`).getTime();
   const dayMs = 86400000;
   for (; t <= endT; t += dayMs) {
-    yield new Date(t).toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    yield kstText(new Date(t)).slice(0, 10);
   }
 }
 

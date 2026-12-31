@@ -1,3 +1,5 @@
+import { kstText } from '../../lib/kstText.js';
+
 /**
  * 접수 변경 이력 줄 → 고객 알림톡 #{변경내용}.
  * 청소일·시간·주소·금액·평수·구조·추가 청소만 남긴다.
@@ -84,7 +86,7 @@ function formatScheduleDate(value: string | Date | null | undefined): string {
   if (value == null || value === '') return '';
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return '';
-    const ymd = value.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const ymd = kstText(value).slice(0, 10);
     return formatYmdLabel(ymd);
   }
   const formatted = formatCustomerDate(String(value));

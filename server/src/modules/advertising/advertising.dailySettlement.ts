@@ -1,9 +1,10 @@
 import type { PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import { kstMonthRangeYm } from '../inquiries/inquiryListDateRange.js';
 import { submittedAtYmdKst, sumConfirmedReservationCountsInPeriod } from './advertising.bookingDenominator.js';
 
 function endedAtToYmdKst(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 function kstMonthDayYmds(monthKey: string): string[] | null {

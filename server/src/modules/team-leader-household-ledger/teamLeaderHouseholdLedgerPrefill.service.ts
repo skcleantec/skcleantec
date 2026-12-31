@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { kstText } from '../../lib/kstText.js';
 import type { TeamLeaderHouseholdPrefillKind } from './teamLeaderHouseholdLedger.constants.js';
 import { getHouseholdWageSetting } from './teamLeaderHouseholdWage.service.js';
 import {
@@ -49,7 +50,7 @@ export function inquiryDefaultOccurredOn(inquiry: {
     const ymd = inquiry.preferredDate.toISOString().slice(0, 10);
     return new Date(`${ymd}T12:00:00+09:00`);
   }
-  const ymd = inquiry.createdAt.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  const ymd = kstText(inquiry.createdAt).slice(0, 10);
   return new Date(`${ymd}T12:00:00+09:00`);
 }
 

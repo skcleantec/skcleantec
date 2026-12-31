@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { kstText } from '../../lib/kstText.js';
 import { prisma } from '../../lib/prisma.js';
 import { ShortTtlCache } from '../../lib/shortTtlCache.js';
 import { authMiddleware, adminOnly, type AuthPayload } from '../auth/auth.middleware.js';
@@ -56,14 +57,14 @@ const scheduleStatsCache = new ShortTtlCache<ScheduleStatsPayload>(25_000);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 function kstNowCalendar(): { y: number; m: number } {
-  const s = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' });
+  const s = kstText(new Date());
   const [ymd] = s.split(' ');
   const [y, m] = ymd.split('-').map((x) => parseInt(x, 10));
   return { y, m };
 }
 
 function ymdFromDateKst(d: Date): string {
-  return d.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+  return kstText(d).slice(0, 10);
 }
 
 /** 팀장: 내 휴무일 목록 */
@@ -791,7 +792,7 @@ export async function buildScheduleStats(tenantId: string, range: { startYmd: st
   > = {};
   for (const row of asCsRows) {
     if (!row.asServiceDate) continue;
-    const key = row.asServiceDate.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const key = kstText(row.asServiceDate).slice(0, 10);
     if (!asCsByDate[key]) asCsByDate[key] = [];
     const preview =
       row.content.length > 120 ? `${row.content.slice(0, 118)}…` : row.content;

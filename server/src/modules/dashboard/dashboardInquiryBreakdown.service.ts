@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 import { kstMonthRangeYm, kstTodayYmd, kstYmdKeysInRange } from '../inquiries/inquiryListDateRange.js';
 import {
   parseDashboardRegionFromAddress,
@@ -249,9 +250,7 @@ export async function buildDashboardInquiryBreakdown(
     throw new Error('집계 월 구간을 계산할 수 없습니다.');
   }
 
-  const monthLastDay = kstThisMonth.lte
-    .toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' })
-    .slice(0, 10);
+  const monthLastDay = kstText(kstThisMonth.lte).slice(0, 10);
 
   const [estimateConfig, inquiries, preferredInquiries] = await Promise.all([
     prisma.estimateConfig.findUnique({ where: { tenantId } }).then((c) => c?.pricePerPyeong ?? 5000),

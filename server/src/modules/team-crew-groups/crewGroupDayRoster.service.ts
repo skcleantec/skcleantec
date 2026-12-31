@@ -1,4 +1,5 @@
 import { prisma } from '../../lib/prisma.js';
+import { kstText } from '../../lib/kstText.js';
 
 export const ROSTER_YMD = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -99,7 +100,7 @@ export async function getDayRosterInRange(
   ]);
   const byDate = new Map<string, DayRosterMemberOut[]>();
   for (const r of rows) {
-    const k = r.date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const k = kstText(r.date).slice(0, 10);
     const arr = byDate.get(k) ?? [];
     arr.push({ teamMemberId: r.teamMemberId, isStandby: r.isStandby });
     byDate.set(k, arr);
@@ -107,7 +108,7 @@ export async function getDayRosterInRange(
   const offByDate = new Map<string, string[]>();
   for (const r of offRows) {
     if (!allowed.has(r.teamMemberId)) continue;
-    const k = r.date.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 10);
+    const k = kstText(r.date).slice(0, 10);
     const arr = offByDate.get(k) ?? [];
     arr.push(r.teamMemberId);
     offByDate.set(k, arr);

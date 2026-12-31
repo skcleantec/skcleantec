@@ -1,6 +1,13 @@
+import { canCheckAppVersion, checkAppVersion, installAppVersionCheck, isAppVersionStale } from './appVersionCheck';
 import { isCbiseoStaffNativeApp } from './cbiseoNativeApp';
+import { canSoftNavigate } from './softNavRules';
+import { scrollStaffAppToTop } from './staffAppScrollRestore';
 
-/** 메뉴·다른 화면으로 갈 때 최신 index.html을 받도록 경로가 바뀌면 풀 이동한다. */
+/**
+ * 메뉴·다른 화면으로 갈 때
+ * - 자주 쓰는 업무 메뉴끼리는 화면만 바꾼다(앱 전체를 다시 열면 메뉴마다 몇 초씩 걸린다).
+ * - 새 버전이 올라왔거나 그 밖의 화면이면, 최신 index.html 을 받도록 전체를 새로 연다.
+ */
 
 function isModifiedClick(event: MouseEvent): boolean {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
@@ -39,10 +46,20 @@ function onDocumentClick(event: MouseEvent) {
   const anchor = target.closest('a[href]');
   if (!(anchor instanceof HTMLAnchorElement)) return;
   if (!shouldHardNavigateOnMenuClick(anchor, event)) return;
+  const from = window.location.pathname;
+  if (canCheckAppVersion() && !isAppVersionStale() && canSoftNavigate(from, anchor.pathname)) {
+    void checkAppVersion();
+    // 화면만 바뀌면 앞 화면에서 내려 둔 위치가 남는다 — 새 화면은 맨 위부터
+    window.setTimeout(() => {
+      if (window.location.pathname !== from) scrollStaffAppToTop();
+    }, 0);
+    return;
+  }
   event.preventDefault();
   window.location.assign(`${anchor.pathname}${anchor.search}${anchor.hash}`);
 }
 
 export function installHardNavigateOnMenuChange(): void {
   document.addEventListener('click', onDocumentClick, true);
+  installAppVersionCheck();
 }
