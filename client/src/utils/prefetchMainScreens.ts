@@ -1,10 +1,12 @@
+import { loadScheduleScreen } from '../routes/scheduleScreen';
+
 /**
  * 관리자 화면을 PC에서 열었을 때, 한가해지면 자주 쓰는 화면 파일을 미리 받아 둔다.
  * (배포 뒤 처음 누르는 메뉴도 바로 열리게) 휴대폰·데이터 절약 모드에서는 하지 않는다.
  */
 const START_DELAY_MS = 5_000;
 const SCREENS: readonly { path: string; load: () => Promise<unknown> }[] = [
-  { path: '/admin/schedule', load: () => import('../pages/admin/AdminSchedulePage') },
+  { path: '/admin/schedule', load: loadScheduleScreen },
   { path: '/admin/inquiries', load: () => import('../pages/admin/AdminInquiriesPage') },
   { path: '/admin/dashboard', load: () => import('../pages/admin/AdminDashboardPage') },
   { path: '/admin/schedule', load: () => import('../components/admin/ScheduleInquiryDetailModal') },

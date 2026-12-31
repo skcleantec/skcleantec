@@ -1,3 +1,4 @@
+import { loadScheduleScreen } from '../routes/scheduleScreen';
 import { getToken } from '../stores/auth';
 import { rememberedScheduleMonth, scheduleMonthRange } from './scheduleMonthRange';
 import { preloadScheduleMonth, readScheduleMonthCache } from './scheduleMonthCache';
@@ -12,7 +13,7 @@ const SCHEDULE_PATH = '/admin/schedule';
 const IDLE_FROM = ['/admin/dashboard', '/admin/inquiries', '/admin/messages', '/admin/db-marketplace', '/admin/advertising'];
 const IDLE_DELAY_MS = 4_000;
 
-const loadScreen = () => import('../pages/admin/AdminSchedulePage').catch(() => undefined);
+const loadScreen = () => loadScheduleScreen().catch(() => undefined);
 
 function readSession(key: string): string | null {
   try {
