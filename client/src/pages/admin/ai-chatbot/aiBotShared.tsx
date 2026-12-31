@@ -36,6 +36,55 @@ export function brandOf(settings: AiChatbotSettings, brandId: string): AiChatbot
 
 export const CARD = 'rounded-2xl bg-white shadow-card';
 
+/** 「○분 전」 — 접속 표시용 짧은 시간 */
+function agoShort(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return '방금';
+  if (m < 60) return `${m}분 전`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}시간 전`;
+  return `${Math.floor(h / 24)}일 전`;
+}
+/**
+ * 고객 접속 표시 — 숨고 목록의 초록 점과 같은 뜻. 접속 중이면 초록 점 + 「접속 중」, 아니면 회색 「○분 전 접속」, 모르면 아무것도 없음.
+ * 확인한 지 10분이 지난 「접속 중」은 믿지 않고 회색으로 보인다.
+ */
+export function PresenceDot({ online, onlineAt, checkedAt, compact }: { online?: boolean | null; onlineAt?: string | null; checkedAt?: string | null; compact?: boolean }) {
+  if (online == null && !onlineAt) return null;
+  const fresh = checkedAt ? Date.now() - new Date(checkedAt).getTime() < 10 * 60_000 : false;
+  const on = online === true && fresh;
+  const since = agoShort(onlineAt);
+  const label = on ? '접속 중' : since ? `${since} 접속` : '';
+  if (!label) return null;
+  return (
+    <span data-cb-chip className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-fluid-2xs font-bold ${on ? 'text-emerald-700' : 'text-slate-400'}`} title={on ? '고객이 지금 숨고에 접속해 있어요' : `마지막 접속 ${since || '모름'}`}>
+      <span aria-hidden className={`size-2 rounded-full ${on ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-slate-300'}`} />
+      {compact ? (on ? '접속' : null) : label}
+    </span>
+  );
+}
+/** 우리를 고용한 고객(사후관리) 태그 */
+export function HiredTag({ hiredAt, compact }: { hiredAt?: string | null; compact?: boolean }) {
+  if (!hiredAt) return null;
+  return (
+    <span data-cb-chip className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-lg bg-emerald-600 px-1.5 text-fluid-2xs font-bold text-white" title="고객이 우리를 고용했어요 — 봇은 사후관리 채팅만 해요">
+      {compact ? '고용' : '내 고용'}
+    </span>
+  );
+}
+/** 숨고 즐겨찾기 하트(보기만) */
+export function FavoriteHeart({ favorite }: { favorite?: boolean | null }) {
+  if (!favorite) return null;
+  return (
+    <span aria-label="즐겨찾기" title="숨고 즐겨찾기" className="inline-flex shrink-0 text-rose-500">
+      ♥
+    </span>
+  );
+}
+
 /** 상태 이름 — 긴 이름과 카드가 좁을 때 쓰는 짧은 이름 */
 export const AI_BOT_STATE_SHORT: Record<string, string> = { wait: '확인', turn: '답할 차례', human: '맡음', marketer: '마케터', bot: '봇', idle: '기다림' };
 

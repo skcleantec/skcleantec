@@ -19,6 +19,7 @@ export const EVENT_LABEL: Record<string, string> = {
   quote: '견적보내기',
   action: '고용요청·일정',
   redraft: '초안 다시 쓰기',
+  favorite: '즐겨찾기',
 };
 const EVENT_TONE: Record<string, string> = {
   remove: 'bg-rose-100 text-rose-900',

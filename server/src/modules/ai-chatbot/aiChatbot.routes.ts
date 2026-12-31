@@ -16,7 +16,7 @@ import { crmQuoteForRoom, roomFactsFromText } from './aiChatbotCrmQuote.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, autoExamplesBlock,
-  pickKnowledgeBlock, buildSystemPrompt, extrasBlockForMessage, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+  AFTERCARE_BLOCK, pickKnowledgeBlock, buildSystemPrompt, extrasBlockForMessage, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
@@ -1283,7 +1283,7 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     }
   }
   // 고객이 요청서에 적은 내용 — 이미 적힌 것(평수 등)을 다시 묻지 않게 알려 준다(이름·연락처는 가린다)
-  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { id: true, requestInfo: true, customerLabel: true, meta: true, operatingCompanyId: true, createdAt: true } });
+  const roomInfo = await prisma.aiChatbotRoom.findFirst({ where: { tenantId, channel, chatId }, select: { id: true, requestInfo: true, customerLabel: true, meta: true, operatingCompanyId: true, createdAt: true, hiredAt: true, customerOnline: true, customerCheckedAt: true } });
   // 서비스접수·부재보류에 같은 고객이 있으면 봇에게 알려 준다(예약된 고객에게 견적을 처음부터 다시 안내하지 않게)
   const crm = roomInfo ? (await matchRoomsToCrm(tenantId, [{ id: roomInfo.id, operatingCompanyId: roomInfo.operatingCompanyId ?? brandId, customerLabel: roomInfo.customerLabel || nameToHide || '고객', meta: roomInfo.meta, createdAt: roomInfo.createdAt }]).catch(() => new Map())).get(roomInfo.id) : undefined;
   const crmNote = crm && !crm.weak ? `\n\n## 우리 업체 기록 (서비스접수·부재보류)\n- ${crm.botNote}\n- 이 기록은 고객에게 「기록을 봤다」고 말하지 않는다. 자연스럽게 그 상황에 맞춰 답한다.` : '';
@@ -1309,7 +1309,12 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
     : '';
   // 고객이 표에 있는 추가 요금 항목(대기료·곰팡이·가전 등)을 물으면 그 줄을 따로 뽑아 준다 — 표에 있는데 「기준이 없다」고 답하지 않게
   const extrasNote = extrasBlockForMessage(brand, customerMessage);
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [requestNote, quoteNote, extrasNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
+  // 고용된 고객 — 꼬시기가 아니라 사후관리 채팅(지침 묶음을 가장 앞에)
+  const aftercareNote = roomInfo?.hiredAt ? AFTERCARE_BLOCK : '';
+  // 고객이 지금 숨고에 접속 중(최근 3분 안 확인) — 설정에서 켠 브랜드만 봇에게 알린다
+  const online = brand.presence.tellBot && roomInfo?.customerOnline === true && roomInfo.customerCheckedAt && Date.now() - roomInfo.customerCheckedAt.getTime() < 3 * 60_000;
+  const presenceNote = online ? '## 지금 상황\n- 고객이 지금 숨고 채팅에 접속해 있다(바로 읽을 가능성이 높다). 한 번에 끝내려 길게 쓰지 말고, 바로 답하기 쉬운 짧은 질문 하나로 대화를 이어 간다.' : '';
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [aftercareNote, requestNote, quoteNote, extrasNote, presenceNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
   let { text, handoffReason } = out;
@@ -1682,6 +1687,21 @@ router.post('/drafts/:id/review', async (req, res) => {
 // ───────────── 관제: 진행 중인 대화 ─────────────
 const NUDGE_EVERY_MS = 60 * 60 * 1000;
 const END_AFTER_MS = 3 * 60 * 60 * 1000;
+/** 사후관리(고용된 고객) 방이 조용히 끝나는 기준 — 2주 */
+const AFTERCARE_END_MS = 14 * 24 * 60 * 60 * 1000;
+const brandPresence = (b: AiChatbotBrandSettings | null) => b?.presence ?? { nudgeOnline: false, tellBot: false };
+/** 한 바퀴 안에서 브랜드 설정을 여러 번 읽지 않게 — 짧게 기억 */
+const brandCache = new Map<string, { at: number; v: AiChatbotBrandSettings }>();
+async function loadBrandSettingsCached(tenantId: string, brandId: string): Promise<AiChatbotBrandSettings | null> {
+  const key = `${tenantId}|${brandId}`;
+  const hit = brandCache.get(key);
+  if (hit && Date.now() - hit.at < 30_000) return hit.v;
+  const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+  const settings = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
+  const v = aiChatbotBrandFor(settings, brandId);
+  brandCache.set(key, { at: Date.now(), v });
+  return v;
+}
 
 type SentKind = 'bot' | 'botEdit' | 'manual' | 'form' | 'phrase' | 'photo' | 'crm' | 'action';
 const squash = (t: string) => t.replace(/\s+/g, ' ').trim();
@@ -1752,12 +1772,60 @@ router.post('/rooms/check', async (req, res) => {
       return { chatId: String(o.chatId ?? '').trim(), preview: typeof o.preview === 'string' ? o.preview : '' };
     })
     .filter((r) => /^\d{1,30}$/.test(r.chatId));
+  // 숨고 목록 줄의 고객번호·접속 중·즐겨찾기·고용 상태(확장이 화면 자료·실시간 신호에서 읽은 것) — 방에 적어 둔다
+  const metaRaw = Array.isArray(req.body?.meta) ? (req.body.meta as unknown[]).slice(0, 80) : [];
+  const meta = metaRaw
+    .map((x) => {
+      const o = (x ?? {}) as { chatId?: unknown; userId?: unknown; online?: unknown; onlineAt?: unknown; favorite?: unknown; hireStatus?: unknown; otherHire?: unknown };
+      return {
+        chatId: String(o.chatId ?? '').trim(),
+        userId: typeof o.userId === 'string' && /^\d{1,30}$/.test(o.userId) ? o.userId : null,
+        online: typeof o.online === 'boolean' ? o.online : null,
+        onlineAt: Number.isFinite(Number(o.onlineAt)) && Number(o.onlineAt) > 0 ? new Date(Number(o.onlineAt)) : null,
+        favorite: typeof o.favorite === 'boolean' ? o.favorite : null,
+        hiredMe: typeof o.hireStatus === 'string' && /hired|complete|done|accepted/i.test(o.hireStatus),
+      };
+    })
+    .filter((m) => /^\d{1,30}$/.test(m.chatId));
+  if (!rows.length && !meta.length) {
+    res.json({ checked: 0, known: 0, stale: [] });
+    return;
+  }
+  const channel = req.body?.channel === 'miso' ? 'miso' : 'soomgo';
+  if (meta.length) {
+    const metaRooms = await prisma.aiChatbotRoom.findMany({
+      where: { tenantId, channel, chatId: { in: meta.map((m) => m.chatId) }, endedAt: null },
+      select: { id: true, chatId: true, customerUserId: true, customerOnline: true, customerOnlineAt: true, favorite: true, hiredAt: true },
+    });
+    const metaOf = new Map(meta.map((m) => [m.chatId, m]));
+    const now = new Date();
+    let changedPresence = false;
+    for (const r of metaRooms) {
+      const m = metaOf.get(r.chatId);
+      if (!m) continue;
+      const data: Prisma.AiChatbotRoomUpdateInput = {};
+      if (m.userId && m.userId !== r.customerUserId) data.customerUserId = m.userId;
+      if (m.online !== null) {
+        // 접속 중 신호는 받은 때(onlineAt)가 있을 때만 새 값으로 본다 — 같은 값이면 확인 시각만 갱신
+        if (m.online !== r.customerOnline) {
+          data.customerOnline = m.online;
+          changedPresence = true;
+        }
+        data.customerCheckedAt = m.onlineAt ?? now;
+        if (m.online) data.customerOnlineAt = m.onlineAt ?? now;
+      }
+      if (m.favorite !== null && m.favorite !== r.favorite) data.favorite = m.favorite;
+      if (m.hiredMe && !r.hiredAt) data.hiredAt = now;
+      if (Object.keys(data).length) await prisma.aiChatbotRoom.update({ where: { id: r.id }, data });
+    }
+    if (changedPresence) notifyBot(tenantId, 'rooms');
+  }
   if (!rows.length) {
     res.json({ checked: 0, known: 0, stale: [] });
     return;
   }
   const rooms = await prisma.aiChatbotRoom.findMany({
-    where: { tenantId, channel: req.body?.channel === 'miso' ? 'miso' : 'soomgo', chatId: { in: rows.map((r) => r.chatId) }, endedAt: null },
+    where: { tenantId, channel, chatId: { in: rows.map((r) => r.chatId) }, endedAt: null },
     select: { chatId: true, messages: true },
   });
   const byId = new Map(rooms.map((r) => [r.chatId, r]));
@@ -1842,7 +1910,9 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   }
   const prevCount = existing && Array.isArray(existing.messages) ? (existing.messages as unknown[]).length : 0;
   const newCustomer = lastFrom === 'c' && (!existing || masked.length !== prevCount);
-  const ended = req.body?.hiredMe === true ? 'hired_me' : req.body?.hiredOther === true ? 'hired_other' : null;
+  // 「내 고용」은 끝이 아니라 사후관리의 시작 — 방을 닫지 않고 hiredAt 만 적는다. 다른 고수를 고용한 방만 닫는다
+  const hiredMe = req.body?.hiredMe === true;
+  const ended = !hiredMe && req.body?.hiredOther === true ? 'hired_other' : null;
   // 고객이 말한 적 없는 방(우리 견적·자동 안내만 있는 방)은 관제에 올리지 않는다
   if (!existing && lastFrom !== 'c') {
     res.json({ roomId: null, ended, draft: 'not_customer' });
@@ -1857,8 +1927,9 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
     ...(newCustomer ? { lastCustomerAt: now, nudges: 0 } : {}),
     // 우리 말(봇·마케터가 숨고에서 바로 보낸 것 포함)이 새로 붙으면 그때를 「우리가 마지막으로 답한 때」로 적는다
     ...(lastFrom === 'p' && (!existing?.lastOurAt || masked.length !== prevCount) ? { lastOurAt: now } : {}),
-    // 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다
+    // 다른 고수 고용으로 끝난 방은 끝난 채로, 고객이 다시 말을 걸면 끝난 방을 되살린다
     ...(ended ? { endedAt: existing?.endedAt ?? now, endedReason: ended } : newCustomer ? { endedAt: null, endedReason: null } : {}),
+    ...(hiredMe && !existing?.hiredAt ? { hiredAt: now } : {}),
   };
   const room = existing ? await prisma.aiChatbotRoom.update({ where: { id: existing.id }, data }) : await prisma.aiChatbotRoom.create({ data: { tenantId, channel, chatId, ...data } });
   // 사람이 이미 직접 답한 고객 말의 초안은 「기록만」으로 넘긴다(확인 기다림에 쌓이지 않게) — 실제로 보낸 답도 같이 적어 둔다
@@ -1868,7 +1939,7 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   const wantDraft = !ended && lastFrom === 'c';
   // 대화를 올린 쪽(숨고·미소 창)은 초안을 기다리지 않고 바로 다음 방으로 간다 — 초안은 뒤에서 쓰고, 다 쓰면 관제에 알린다.
   // (같은 방의 다음 올리기는 이 초안이 끝난 뒤에 처리된다 — 방마다 차례는 그대로)
-  res.json({ roomId: room.id, ended, draft: wantDraft ? 'writing' : null });
+  res.json({ roomId: room.id, ended: ended ?? (room.hiredAt ? 'hired_me' : null), draft: wantDraft ? 'writing' : null });
   if (wantDraft) await draftInBackground({ tenantId, brandId, chatId, channel, roomId: room.id, roomStep: room.step, rawMessages: req.body?.messages, customerName: rawName || null, human: room.humanTakeover });
 }
 
@@ -2268,6 +2339,14 @@ router.post('/rooms/tick', async (req, res) => {
     // 고객이 마지막으로 말한 뒤(없으면 우리가 처음 답한 뒤) 얼마나 조용했는지
     const quietSince = cus || our;
     const quiet = now - quietSince;
+    // 고용된 고객(사후관리) 방은 「답 없으세요?」를 묻지 않고, 2주 조용하면 조용히 끝낸다(고객이 다시 말하면 되살아난다)
+    if (room.hiredAt) {
+      if (quiet >= AFTERCARE_END_MS) {
+        await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { endedAt: new Date(), endedReason: 'no_reply' } });
+        ended += 1;
+      }
+      continue;
+    }
     if (quiet >= END_AFTER_MS) {
       await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { endedAt: new Date(), endedReason: 'no_reply' } });
       await prisma.aiChatbotDraft.updateMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'auto', decidedAt: new Date() } });
@@ -2276,6 +2355,8 @@ router.post('/rooms/tick', async (req, res) => {
     }
     const due = Math.min(2, Math.floor(quiet / NUDGE_EVERY_MS));
     if (due > room.nudges && nudged < 2 && room.operatingCompanyId) {
+      // 설정 「접속 중일 때만 재문의」 — 접속 아님이 확인된 방은 접속 중으로 바뀔 때까지 미룬다(모르면 그냥 보낸다)
+      if (brandPresence(await loadBrandSettingsCached(tenantId, room.operatingCompanyId)).nudgeOnline && room.customerOnline === false) continue;
       // 이미 예약된(또는 취소한) 고객에게는 「답이 없으세요?」를 묻지 않는다
       const crm = (await matchRoomsToCrm(tenantId, [room]).catch(() => new Map())).get(room.id);
       if (crmMatchIsBooked(crm)) continue;
@@ -2356,6 +2437,12 @@ router.get('/rooms', async (req, res) => {
       takeoverById: r.humanTakeover ? (r.takeoverById ?? null) : null,
       takeoverAt: r.humanTakeover ? r.takeoverAt : null,
       humanTakeover: r.humanTakeover,
+      // 고객이 우리를 고용한 방(사후관리) · 숨고 즐겨찾기 · 접속 중(null 모름)
+      hiredAt: r.hiredAt,
+      favorite: r.favorite,
+      online: r.customerOnline,
+      onlineAt: r.customerOnlineAt,
+      onlineCheckedAt: r.customerCheckedAt,
       sending,
       lastCustomer: lastC?.text.slice(0, 160) ?? null,
       lastOur: lastP?.text.slice(0, 160) ?? null,
@@ -2389,7 +2476,7 @@ router.get('/rooms/:id', async (req, res) => {
   res.json({
     room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null,
       // 봇이 견적에 쓰는 집 정보(요청서·고객 말에서 읽은 것) — 관제 AI 견적 칸이 봇과 같은 조건으로 계산하게
-      quoteFacts: roomFactsFromText(r.channel, r.requestInfo, messages.filter((m) => m.from === 'c').map((m) => m.text)), step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt },
+      quoteFacts: roomFactsFromText(r.channel, r.requestInfo, messages.filter((m) => m.from === 'c').map((m) => m.text)), step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
     drafts,
   });
 });
@@ -2489,6 +2576,46 @@ router.patch('/rooms/:id', async (req, res) => {
  * 초안 다시 쓰기 — 방금 가르친 것·바꾼 규칙이 반영됐는지 보려고, 같은 고객 말에 지금 설정으로 초안을 새로 쓴다.
  * 기다리던 초안은 버린 것으로 두고(기록에는 남는다) 새 초안을 만든다. 고객에게는 아무것도 나가지 않는다.
  */
+/** 관제에서 숨고 즐겨찾기(하트) 켜고 끄기 — 수집 컴퓨터의 숨고 창에 부탁한다(실시간 신호). 결과는 /rooms/:id/favorite/result 로 돌아온다 */
+router.post('/rooms/:id/favorite', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await canWorkRoom(userOf(req)))) {
+    res.status(403).json({ error: '이 방을 다룰 권한이 없어요.' });
+    return;
+  }
+  const on = req.body?.on === true;
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId }, select: { id: true, channel: true, chatId: true, favorite: true } });
+  if (!room) {
+    res.status(404).json({ error: '방을 찾지 못했어요.' });
+    return;
+  }
+  if (room.channel !== 'soomgo') {
+    res.status(400).json({ error: '즐겨찾기는 숨고 방에만 있어요.' });
+    return;
+  }
+  broadcastJsonToStaff({ type: 'aibot:cmd', cmd: 'setFavorite', roomId: room.id, chatId: room.chatId, channel: room.channel, on }, tenantId);
+  res.json({ queued: true, favorite: room.favorite });
+});
+router.post('/rooms/:id/favorite/result', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId }, select: { id: true, channel: true, chatId: true, customerLabel: true, operatingCompanyId: true } });
+  if (!room) {
+    res.status(404).json({ error: '방을 찾지 못했어요.' });
+    return;
+  }
+  const favorite = typeof req.body?.favorite === 'boolean' ? req.body.favorite : null;
+  const error = typeof req.body?.error === 'string' ? req.body.error.slice(0, 200) : null;
+  if (favorite !== null) {
+    await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { favorite } });
+    await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, userOf(req).userId, 'favorite', favorite ? '즐겨찾기 켬' : '즐겨찾기 끔');
+  }
+  notifyBot(tenantId, 'rooms');
+  if (error) broadcastJsonToStaff({ type: 'aibot:alert', title: '즐겨찾기를 바꾸지 못했어요', body: error }, tenantId);
+  res.json({ ok: favorite !== null, favorite, error });
+});
+
 router.post('/rooms/:id/redraft', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;

@@ -21,7 +21,7 @@ import { getToken } from '../../../stores/auth';
 import { fetchAiBotLearnLog, type AiBotLearnLog } from '../../../api/aiChatbot';
 import { AiBotExtrasEditor } from './AiBotExtras';
 
-type Key = 'pricing' | 'extras' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'afterHours';
+type Key = 'pricing' | 'extras' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'presence' | 'afterHours';
 const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
 /** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
@@ -130,6 +130,13 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
       line1: [brand.notify.onDraft ? '초안이 생기면' : '', brand.notify.onHandoff ? '사람에게 넘길 때' : '', brand.notify.onStop ? '봇이 멈췄을 때' : ''].filter(Boolean).join(' · ') || '알림 없음',
       line2: '텔레그램 연결은 봇 엔진과 함께 붙여요',
     },
+    {
+      key: 'presence',
+      title: '고객 접속 중 활용',
+      chip: <Chip tone={brand.presence.nudgeOnline || brand.presence.tellBot ? 'on' : 'lock'}>{[brand.presence.nudgeOnline, brand.presence.tellBot].filter(Boolean).length ? `${[brand.presence.nudgeOnline, brand.presence.tellBot].filter(Boolean).length}가지` : '꺼짐'}</Chip>,
+      line1: [brand.presence.nudgeOnline ? '접속 중일 때만 재문의' : '', brand.presence.tellBot ? '봇에게 접속 중 알리기' : ''].filter(Boolean).join(' · ') || '숨고 초록 점(접속 중)을 봇이 쓰지 않아요',
+      line2: '관제에는 켜고 끄기와 상관없이 접속 중이 보여요',
+    },
     { key: 'afterHours', title: '근무 시간 밖 안내', chip: <Chip tone={brand.afterHours.on ? 'on' : 'lock'}>{brand.afterHours.on ? '켜짐' : '꺼짐'}</Chip>, line1: brand.afterHours.on ? `「${brand.afterHours.text}」` : '시간 밖에는 답하지 않아요', line2: '근무 시간은 「근무 일정」에서 정해요' },
   ];
 
@@ -169,6 +176,7 @@ const TITLE: Record<Key, string> = {
   regions: '받는 지역',
   channels: '채널',
   notify: '텔레그램 알림',
+  presence: '고객 접속 중 활용',
   afterHours: '근무 시간 밖 안내',
 };
 
@@ -673,6 +681,26 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
           </div>
         ))}
         <p className="text-fluid-2xs text-slate-500">텔레그램 연결은 봇 엔진과 함께 붙여요. 지금은 받을 알림 종류만 정해 둬요.</p>
+      </div>
+    );
+  } else if (what === 'presence') {
+    body = (
+      <div className="flex flex-col gap-2.5">
+        {(
+          [
+            ['nudgeOnline', '접속 중일 때만 재문의', '답 없는 고객에게 「업체는 정하셨나요?」를 물을 때, 숨고에 접속 중인 고객에게만 보내요(모르면 그냥 보내요)'],
+            ['tellBot', '봇에게 접속 중 알리기', '고객이 지금 접속해 있으면 봇이 길게 늘어놓지 않고 짧은 질문 하나로 대화를 이어 가요'],
+          ] as const
+        ).map(([k, label, hint]) => (
+          <div key={k} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3">
+            <span className="flex flex-col">
+              <span className="text-fluid-sm font-bold text-slate-900">{label}</span>
+              <span className="text-fluid-2xs text-slate-500">{hint}</span>
+            </span>
+            <OnOffSwitch checked={d.presence[k]} disabled={!canEdit} onChange={(v) => setD((p) => ({ ...p, presence: { ...p.presence, [k]: v } }))} />
+          </div>
+        ))}
+        <p className="text-fluid-2xs text-slate-500">접속 중은 숨고 목록 화면에 불러온 방만 알 수 있어요(처음 20개와 스크롤해 더 불러온 방). 관제에는 늘 보여요.</p>
       </div>
     );
   } else {

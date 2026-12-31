@@ -118,6 +118,8 @@ export type AiChatbotBrandSettings = {
   afterHours: { on: boolean; text: string };
   /** 텔레그램 알림 */
   notify: { onDraft: boolean; onHandoff: boolean; onStop: boolean };
+  /** 고객 「접속 중」 활용 — nudgeOnline: 답 없는 고객 재문의는 접속 중일 때만 · tellBot: 지침에 「지금 접속 중」 한 줄 */
+  presence: { nudgeOnline: boolean; tellBot: boolean };
   /** 견적 금액·페이백·추가 금액 */
   pricing: AiChatbotPricing;
   /** 날짜별 예약 받기 (YYYY-MM-DD) — 없는 날은 평소대로 받는다 */
@@ -157,6 +159,7 @@ export const DEFAULT_AI_CHATBOT_BRAND: AiChatbotBrandSettings = {
   rules: AI_CHATBOT_DEFAULT_RULES,
   afterHours: { on: true, text: AI_CHATBOT_DEFAULT_AFTER_HOURS },
   notify: { onDraft: true, onHandoff: true, onStop: true },
+  presence: { nudgeOnline: false, tellBot: false },
   pricing: { payback: 0, paybackWhen: '', rows: [], extras: [], memo: '' },
   booking: {},
   notes: [],
@@ -341,6 +344,7 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
   const deny = Array.isArray(rg.deny) ? [...new Set((rg.deny as unknown[]).map((x) => text(x, 20)).filter(Boolean))].slice(0, 60) : [];
   const ah = obj(o.afterHours);
   const nt = obj(o.notify);
+  const pr = obj(o.presence);
   return {
     stage,
     disclosure,
@@ -358,6 +362,7 @@ export function sanitizeAiChatbotBrand(raw: unknown): AiChatbotBrandSettings {
     ...rulesWithNewDefaults(sanitizeRules(o.rules), Array.isArray(o.rules) ? clampInt(o.rulesVer, 1, 99, 1) : AI_CHATBOT_RULES_VER),
     afterHours: { on: ah.on !== false, text: text(ah.text, 200, AI_CHATBOT_DEFAULT_AFTER_HOURS) },
     notify: { onDraft: nt.onDraft !== false, onHandoff: nt.onHandoff !== false, onStop: nt.onStop !== false },
+    presence: { nudgeOnline: pr.nudgeOnline === true, tellBot: pr.tellBot === true },
     pricing: sanitizeAiChatbotPricing(o.pricing),
     booking: sanitizeBooking(o.booking),
     notes: sanitizeNotes(o.notes),
