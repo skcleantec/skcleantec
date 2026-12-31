@@ -62,6 +62,8 @@ export function installSchedulePreload(): void {
     const run = () => {
       const t = getToken();
       if (!t || document.visibilityState !== 'visible' || window.location.pathname === SCHEDULE_PATH) return;
+      // 좁은 화면(휴대폰)은 다른 미리 받기를 하지 않으므로 스케줄 화면 파일도 여기서 받아 둔다
+      void loadScreen();
       const now = new Date();
       const { start, end } = scheduleMonthRange(now.getFullYear(), now.getMonth() + 1);
       if (!readScheduleMonthCache(t, start, end)) preloadThisMonth();
