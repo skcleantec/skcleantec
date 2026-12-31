@@ -36,7 +36,7 @@ import { NoDepositIcon } from '../../components/ui/NoDepositIcon';
 import { ExtraWorkAmountIcon } from '../../components/ui/ExtraWorkAmountIcon';
 import type { CustomCalendarCreateFocus } from '../../components/admin/CustomCalendarCreateModal';
 import { computeRegionalDaySlotStats } from '../../utils/regionalSlotStats';
-import { inquiryBelongsOnRegionalCalendar } from '../../utils/scheduleSlotOccupancy';
+import { isActiveScheduleItem, inquiryBelongsOnRegionalCalendar } from '../../utils/scheduleSlotOccupancy';
 import { customCalendarColorTokens } from '../../constants/customCalendarColors';
 import { ConfirmPasswordModal } from '../../components/admin/ConfirmPasswordModal';
 import { ScheduleDayStaffMemoPanel } from '../../components/admin/ScheduleDayStaffMemoPanel';
@@ -1615,7 +1615,7 @@ export function AdminSchedulePage() {
     if (customCalendars.length === 0) return map;
 
     for (const it of items) {
-      if (!it.preferredDate) continue;
+      if (!it.preferredDate || !isActiveScheduleItem(it)) continue;
       const key = formatPreferredDateInputYmd(it.preferredDate);
       if (!key) continue;
       for (const cal of customCalendars) {
@@ -2318,7 +2318,7 @@ export function AdminSchedulePage() {
                 );
                 const customCalChips = (() => {
                   if (activeCustomCalendars.length > 0) {
-                    const total = dayItems.length;
+                    const total = activeScheduleItems.length;
                     if (total <= 0) return null;
                     return activeCustomCalendars.map((cal) => {
                       const t = customCalendarColorTokens(cal.colorKey);
@@ -2570,7 +2570,7 @@ export function AdminSchedulePage() {
               <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3 mb-3">
                 <h3 className="text-fluid-xs sm:text-fluid-sm font-medium text-slate-800 tabular-nums min-w-0">
                   {formatDateCompactWithWeekday(selectedDate)}{' '}
-                  <span className="text-slate-600 font-normal">({(byDate[selectedDate]?.length ?? 0)}건)</span>
+                  <span className="text-slate-600 font-normal">({(byDate[selectedDate] ?? []).filter(isActiveScheduleItem).length}건)</span>
                 </h3>
                 <div className="flex flex-wrap items-center justify-end gap-1 sm:justify-start sm:gap-1.5 md:gap-2 shrink-0 min-w-0 w-full sm:w-auto">
                   {token &&
