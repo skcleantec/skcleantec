@@ -156,6 +156,11 @@ router.post('/teach/apply', async (req, res) => {
     return;
   }
   const brandId = typeof req.body?.operatingCompanyId === 'string' ? req.body.operatingCompanyId.trim() : '';
+  // 「모든 브랜드에 함께 적용」 — 같은 변경을 넣을 다른 브랜드들(두 브랜드 설정은 멘트만 다르고 규칙은 같다)
+  const moreIds = (Array.isArray(req.body?.operatingCompanyIds) ? (req.body.operatingCompanyIds as unknown[]) : [])
+    .filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{8,40}$/i.test(x.trim()))
+    .map((x) => x.trim())
+    .slice(0, 20);
   const changes = sanitizeAiChatbotChanges(req.body?.changes);
   if (!brandId || !changes.length) {
     res.status(400).json({ error: '바꿀 것이 없어요.' });
@@ -166,10 +171,24 @@ router.post('/teach/apply', async (req, res) => {
   await prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
     before = sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]);
-    // 다른 브랜드 설정을 따라가는 브랜드면 공통 설정(따라가는 브랜드)에 넣는다
-    const target = aiChatbotSharedBrandId(before, brandId);
-    const cur = before.brands[target] ?? DEFAULT_AI_CHATBOT_BRAND;
-    settings = sanitizeAiChatbotSettings({ ...before, brands: { ...before.brands, [target]: applyAiChatbotChanges(cur, changes) } });
+    // 다른 브랜드 설정을 따라가는 브랜드면 공통 설정(따라가는 브랜드)에 넣는다. 같은 곳을 두 번 고치지 않는다
+    const targets = [...new Set([brandId, ...moreIds].map((id) => aiChatbotSharedBrandId(before as AiChatbotSettings, id)))];
+    const primary = before.brands[targets[0]] ?? DEFAULT_AI_CHATBOT_BRAND;
+    const brands = { ...before.brands };
+    for (const target of targets) {
+      const cur = brands[target] ?? DEFAULT_AI_CHATBOT_BRAND;
+      // 다른 브랜드에는 그 규칙이 없을 수 있다 — 고치라는 규칙이 없으면 내용(제목·본문)을 같은 id 로 새로 넣는다
+      const fitted = changes.map((c) => {
+        if (c.op !== 'rule_update' || cur.rules.some((r) => r.id === c.id)) return c;
+        const src = primary.rules.find((r) => r.id === c.id);
+        const body = c.body ?? src?.body;
+        const title = c.title ?? src?.title;
+        if (!body || !title) return c;
+        return { op: 'rule_add' as const, kind: src?.kind ?? ('quote' as const), title, body, id: c.id, on: c.on ?? src?.on ?? true };
+      });
+      brands[target] = applyAiChatbotChanges(cur, fitted);
+    }
+    settings = sanitizeAiChatbotSettings({ ...before, brands });
     await tx.tenant.update({ where: { id: tenantId }, data: { config: { ...((t?.config ?? {}) as Record<string, unknown>), [KEY]: settings } as Prisma.InputJsonValue } });
   });
   if (!settings) {

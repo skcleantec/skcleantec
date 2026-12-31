@@ -434,7 +434,7 @@ export function aiChatbotActiveStage(settings: AiChatbotSettings, brandId: strin
 
 /** 말로 가르치기 — AI 가 내놓는 「이렇게 바꿀게요」 한 건 */
 export type AiChatbotChange =
-  | { op: 'rule_add'; kind: AiChatbotRuleKind; title: string; body: string }
+  | { op: 'rule_add'; kind: AiChatbotRuleKind; title: string; body: string; /** 다른 브랜드와 같은 id 로 넣을 때(함께 적용) */ id?: string; on?: boolean }
   | { op: 'rule_update'; id: string; title?: string; body?: string; on?: boolean }
   | { op: 'rule_remove'; id: string }
   | { op: 'payback_set'; amount: number; when?: string }
@@ -538,7 +538,7 @@ export function applyAiChatbotChanges(brand: AiChatbotBrandSettings, changes: Ai
   const newId = (p: string) => `${p}${Date.now().toString(36)}${(n++).toString(36)}`;
   const isLocked = (id: string) => Boolean(AI_CHATBOT_DEFAULT_RULES.find((r) => r.id === id)?.locked);
   for (const c of changes) {
-    if (c.op === 'rule_add') b.rules.push({ id: newId('u'), kind: c.kind, title: c.title, body: c.body, on: true });
+    if (c.op === 'rule_add') b.rules.push({ id: c.id && !b.rules.some((r) => r.id === c.id) ? c.id : newId('u'), kind: c.kind, title: c.title, body: c.body, on: c.on ?? true });
     else if (c.op === 'rule_update' && !isLocked(c.id)) b.rules = b.rules.map((r) => (r.id === c.id ? { ...r, ...(c.title ? { title: c.title } : {}), ...(c.body ? { body: c.body } : {}), ...(typeof c.on === 'boolean' ? { on: c.on } : {}) } : r));
     else if (c.op === 'rule_remove' && !isLocked(c.id)) b.rules = b.rules.filter((r) => r.id !== c.id);
     else if (c.op === 'payback_set') b.pricing = { ...b.pricing, payback: c.amount, ...(c.when !== undefined ? { paybackWhen: c.when } : {}) };

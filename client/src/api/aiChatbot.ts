@@ -52,8 +52,8 @@ export async function saveAiChatbotSettings(token: string, settings: AiChatbotSe
 }
 
 /** 말로 가르친 것 적용 — 서버의 지금 설정에 바뀔 것만 얹는다(이 화면이 들고 있던 옛 설정으로 덮어쓰지 않는다) */
-export async function applyAiBotChanges(token: string, operatingCompanyId: string, changes: unknown[], learn?: AiBotLearnMeta): Promise<AiChatbotSettings> {
-  const res = await fetch(`${API}/teach/apply`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ operatingCompanyId, changes, ...(learn ? { learn } : {}) }) });
+export async function applyAiBotChanges(token: string, operatingCompanyId: string, changes: unknown[], learn?: AiBotLearnMeta, moreBrandIds?: string[]): Promise<AiChatbotSettings> {
+  const res = await fetch(`${API}/teach/apply`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ operatingCompanyId, ...(moreBrandIds?.length ? { operatingCompanyIds: moreBrandIds } : {}), changes, ...(learn ? { learn } : {}) }) });
   if (!res.ok) await fail(res, '적용하지 못했어요.');
   return sanitizeAiChatbotSettings(((await res.json()) as { settings?: unknown }).settings);
 }
