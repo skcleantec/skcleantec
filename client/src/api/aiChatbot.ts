@@ -261,6 +261,8 @@ export type AiBotRoomCard = {
   takeoverAt: string | null;
   /** 고객이 우리를 고용한 때 — 있으면 사후관리 방 */
   hiredAt?: string | null;
+  /** 고객이 통화를 원해 마케터에게 넘긴 때 — 관제 맨 위 전화 표시(「통화 완료」로 비움) */
+  callWantedAt?: string | null;
   /** 숨고 즐겨찾기(하트) — null 모름 */
   favorite?: boolean | null;
   /** 고객이 지금 숨고에 접속 중인지 — null 모름 */
@@ -300,6 +302,8 @@ export type AiBotRoomDetail = {
   nudges: number;
   endedAt: string | null;
   hiredAt?: string | null;
+  /** 고객이 통화를 원해 마케터에게 넘긴 때 — 관제 맨 위 전화 표시(「통화 완료」로 비움) */
+  callWantedAt?: string | null;
   favorite?: boolean | null;
   online?: boolean | null;
   onlineAt?: string | null;
@@ -521,6 +525,9 @@ export async function checkAiBotRooms(token: string, rows: { chatId: string; pre
 }
 
 /** 숨고 즐겨찾기(하트) 켜고 끄기 — 수집 컴퓨터의 숨고 창이 처리하고 결과는 방 목록에 반영된다 */
+export async function markAiBotRoomCallDone(token: string, id: string): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}/call-done`, { method: 'POST', headers: auth(token) }), '통화 완료로 바꾸지 못했어요.');
+}
 export async function setAiBotRoomFavorite(token: string, id: string, on: boolean): Promise<{ queued: boolean; favorite: boolean | null }> {
   return jsonOrThrow(await fetch(`${API}/rooms/${id}/favorite`, { method: 'POST', headers: auth(token), body: JSON.stringify({ on }) }), '즐겨찾기를 바꾸지 못했어요.');
 }

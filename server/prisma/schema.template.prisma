@@ -7190,6 +7190,8 @@ model AiChatbotRoom {
   endedReason        String?   @map("ended_reason") @db.VarChar(20)
   /// 고객이 우리를 고용한 때 — 이때부터 꼬시기 대신 사후관리 채팅(방은 닫지 않는다)
   hiredAt            DateTime? @map("hired_at")
+  /// 고객이 통화를 원해 마케터에게 넘긴 때 — 관제 맨 위에 전화 표시, 「통화 완료」로 비운다
+  callWantedAt       DateTime? @map("call_wanted_at")
   /// 숨고 고객번호(접속 중 신호를 방에 잇는 열쇠)
   customerUserId     String?   @map("customer_user_id") @db.VarChar(30)
   /// 고객이 지금 숨고에 접속 중인지(마지막으로 본 값) — null 이면 모름

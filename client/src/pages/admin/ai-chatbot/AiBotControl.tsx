@@ -8,6 +8,7 @@ import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebSendSteps, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
 import {
+  markAiBotRoomCallDone,
   setAiBotRoomFavorite,
   decideAiBotDraft,
   fetchAiBotRoom,
@@ -28,7 +29,7 @@ import {
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
-import { AI_BOT_STATE_SHORT, CARD, FavoriteHeart, HiredTag, PresenceDot, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
+import { AI_BOT_STATE_SHORT, CARD, CallWantedTag, FavoriteHeart, HiredTag, PresenceDot, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
@@ -213,8 +214,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   const order: AiBotRoomState[] = ['wait', 'turn', 'human', 'marketer', 'bot', 'idle'];
   // 같은 무리 안에서는 새 고객 글이 온 방이 위 — CRM 상담봇 목록과 같은 기준(고객 글 시각, 없으면 우리 글 시각)
   const newest = (r: (typeof rooms)[number]) => r.lastCustomerAt ?? r.lastOurAt ?? '';
-  // 사람이 손볼 방(확인 기다림·답할 차례)이 맨 위, 그 안에서는 새 고객 글 순
-  const urgent = (r: (typeof rooms)[number]) => (r.state === 'wait' || r.state === 'turn' ? 0 : 1);
+  // 통화를 원하는 방이 가장 위, 그다음 사람이 손볼 방(확인 기다림·답할 차례), 그 안에서는 새 고객 글 순
+  const urgent = (r: (typeof rooms)[number]) => (r.callWantedAt ? 0 : r.state === 'wait' || r.state === 'turn' ? 1 : 2);
   const shown = scoped
     .filter((r) => filter === 'all' || (filter === 'hired' ? Boolean(r.hiredAt) : r.state === filter))
     .sort((a, b) => urgent(a) - urgent(b) || newest(b).localeCompare(newest(a)));
@@ -352,6 +353,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                     </span>
                   ) : null}
                   <span className="min-w-2 flex-1" />
+                  <CallWantedTag callWantedAt={r.callWantedAt} />
                   <HiredTag hiredAt={r.hiredAt} />
                   <Tag cls={ch.cls}>{ch.label}</Tag>
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
@@ -574,6 +576,20 @@ export function RoomModal({
   };
   /** 숨고 「고용 요청」 — 고객에게 실제로 간다 */
   // 숨고 즐겨찾기(하트) — 수집 컴퓨터의 숨고 창이 방을 열고 하트를 누른다. 결과는 방 목록이 새로 읽히며 반영된다
+  /** 통화 완료 — 마케터가 전화한 뒤 전화 표시를 내린다 */
+  const callDone = async () => {
+    const t = getToken();
+    if (!t || !room) return;
+    try {
+      await markAiBotRoomCallDone(t, room.id);
+      const r = await fetchAiBotRoom(t, room.id);
+      setRoom(r.room);
+      setDrafts(r.drafts);
+      toast.success('통화 완료로 바꿨어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '통화 완료로 바꾸지 못했어요.');
+    }
+  };
   const [favBusy, setFavBusy] = useState(false);
   const toggleFavorite = async () => {
     const t = getToken();
@@ -830,6 +846,18 @@ export function RoomModal({
             <div className="flex flex-wrap items-center gap-1.5">
               {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
               {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
+              <CallWantedTag callWantedAt={room.callWantedAt} />
+              {room.callWantedAt && (ctx.canWork ?? canEdit) ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void callDone()}
+                  className="inline-flex h-6 items-center rounded-lg bg-rose-50 px-2 text-fluid-2xs font-bold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 disabled:opacity-50"
+                  title="마케터가 전화한 뒤 누르면 전화 표시가 내려가요"
+                >
+                  통화 완료
+                </button>
+              ) : null}
               <HiredTag hiredAt={room.hiredAt} />
               <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} />
               <span className="text-fluid-xs text-slate-500">{room.meta ?? ''}</span>
