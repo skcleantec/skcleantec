@@ -81,3 +81,24 @@ test('원룸 — 오피스텔 원룸은 isOneRoom', () => {
   assert.equal(f.isOneRoom, true);
   assert.equal(f.pyeong, 8);
 });
+
+test('고객이 대화에서 「전용이에요」라고만 답하면 요청서 값에 붙여 다시 읽는다', () => {
+  const f = roomFactsFromText('soomgo', SOOMGO.replaceAll('84m^2', '147m2'), ['네 안녕하세요', '전용이에요']);
+  assert.equal(f.areaMark, '전용');
+  assert.equal(f.areaRaw, '전용 147m2');
+});
+
+test('고객이 대화에서 「공급 44평이에요」처럼 표시를 붙여 말하면 요청서 값보다 그 말이 먼저다', () => {
+  const f = roomFactsFromText('soomgo', SOOMGO.replaceAll('84m^2', '147m2'), ['공급 44평이에요']);
+  assert.equal(f.pyeongFrom, 'chat');
+  assert.equal(f.areaRaw, '공급 44평이에요');
+  assert.equal(f.pyeong, 44);
+});
+
+test('「전용 주차」「공급 안 돼요」는 면적 답이 아니다 · 요청서·대화의 단지 이름을 읽는다', () => {
+  const f = roomFactsFromText('soomgo', `${SOOMGO}\n청라 호반베르디움 2차예요`, ['전용 주차 있어요', '공급 안 돼요?']);
+  assert.equal(f.areaMark, null);
+  assert.equal(f.complexName, '호반베르디움 2차');
+  assert.equal(roomFactsFromText('soomgo', SOOMGO, ['아파트 방 3개예요']).complexName, null);
+  assert.equal(roomFactsFromText('soomgo', SOOMGO, ['공작부영아파트 102동이에요']).complexName, '공작부영아파트');
+});

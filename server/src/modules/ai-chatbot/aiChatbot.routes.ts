@@ -12,12 +12,14 @@ import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
-import { crmQuoteForRoom, roomFactsFromText } from './aiChatbotCrmQuote.js';
+import { crmQuoteForRoom, roomFactsResolved } from './aiChatbotCrmQuote.js';
+import { draftAreaTeaching, normalizeAreaRuleSpec } from '../telecrm/telecrmAreaResolve.js';
+import { createTelecrmAreaRule } from '../telecrm/telecrmAreaResolve.service.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, autoExamplesBlock,
   AFTERCARE_BLOCK, pickKnowledgeBlock, buildSystemPrompt, extrasBlockForMessage, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
-import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotExtra } from '../../lib/aiChatbot.js';
+import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotChange, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
   maskPhonesInText,
@@ -161,9 +163,22 @@ router.post('/teach/apply', async (req, res) => {
     .filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{8,40}$/i.test(x.trim()))
     .map((x) => x.trim())
     .slice(0, 20);
-  const changes = sanitizeAiChatbotChanges(req.body?.changes);
-  if (!brandId || !changes.length) {
+  const allChanges = sanitizeAiChatbotChanges(req.body?.changes);
+  // 면적 해석 규칙은 봇 설정이 아니라 CRM 면적 규칙에 저장한다 — 「모든 브랜드에」면 브랜드 없이(공통)
+  const areaRules = allChanges.filter((c): c is Extract<AiChatbotChange, { op: 'area_rule' }> => c.op === 'area_rule');
+  const changes = allChanges.filter((c) => c.op !== 'area_rule');
+  if (!brandId || !allChanges.length) {
     res.status(400).json({ error: '바꿀 것이 없어요.' });
+    return;
+  }
+  for (const rule of areaRules) {
+    const spec = normalizeAreaRuleSpec(rule.spec);
+    if (!spec) continue;
+    await createTelecrmAreaRule(tenantId, moreIds.length ? null : brandId, spec);
+  }
+  if (!changes.length) {
+    const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { config: true } });
+    res.json({ settings: sanitizeAiChatbotSettings(((t?.config ?? {}) as Record<string, unknown>)[KEY]), canEdit: true });
     return;
   }
   let before: AiChatbotSettings | null = null;
@@ -1064,7 +1079,15 @@ router.post('/teach', async (req, res) => {
       }
     }
   }
-  res.json({ reply: (cut >= 0 ? ans.text.slice(0, cut) : ans.text).trim(), changes: sanitizeAiChatbotChanges(changes) });
+  let reply = (cut >= 0 ? ans.text.slice(0, cut) : ans.text).trim();
+  const sanitized = sanitizeAiChatbotChanges(changes);
+  // 면적(전용·공급) 가르침은 봇 메모가 아니라 CRM 면적 규칙으로 — 「아파트 25평이라고 하면 전용으로 봐」 「23~26평은 확인해」 「○○아파트에서 25평은 84형」
+  const area = draftAreaTeaching(msgs[msgs.length - 1]?.content ?? '');
+  if (area) {
+    for (const rule of area.rules) sanitized.push({ op: 'area_rule', text: rule.spec.summary || rule.preview, spec: rule.spec as unknown as Record<string, unknown> });
+    reply = `${reply}\n\n면적 해석 규칙으로도 저장할게요(CRM 「AI 견적 규칙」에 들어가요):\n${area.rules.map((r) => `- ${r.preview}`).join('\n')}`.trim();
+  }
+  res.json({ reply, changes: sanitized });
 });
 
 /**
@@ -2476,10 +2499,11 @@ router.get('/rooms/:id', async (req, res) => {
     return hit ? { ...m, by: hit.userName || null, how: hit.kind, at: hit.at } : m;
   });
   const crm = (await matchRoomsToCrm(tenantId, [r]).catch(() => new Map())).get(r.id);
+  // 봇이 견적에 쓰는 집 정보(요청서·고객 말 + CRM 면적 규칙으로 정한 평수·근거) — 관제 AI 견적 칸이 봇과 같은 조건으로 계산하게
+  const quoteFacts = await roomFactsResolved({ tenantId, brandId: r.operatingCompanyId, channel: r.channel, requestInfo: r.requestInfo, customerTexts: messages.filter((m) => m.from === 'c').map((m) => m.text) }).catch(() => null);
   res.json({
     room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null,
-      // 봇이 견적에 쓰는 집 정보(요청서·고객 말에서 읽은 것) — 관제 AI 견적 칸이 봇과 같은 조건으로 계산하게
-      quoteFacts: roomFactsFromText(r.channel, r.requestInfo, messages.filter((m) => m.from === 'c').map((m) => m.text)), step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
+      quoteFacts, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
     drafts,
   });
 });

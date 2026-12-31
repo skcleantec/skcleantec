@@ -453,7 +453,9 @@ export type AiChatbotChange =
   | { op: 'pricing_memo'; text: string }
   | { op: 'booking_set'; ymd: string; state: 'open' | 'closed' | 'limited'; condition?: string }
   | { op: 'note_add'; text: string }
-  | { op: 'note_remove'; id: string };
+  | { op: 'note_remove'; id: string }
+  /** 면적(전용·공급) 해석 규칙 — 봇 설정이 아니라 CRM 면적 규칙(AI 견적 규칙)에 저장된다. text 는 사람이 읽는 요약, spec 은 서버가 만든 규칙 내용 */
+  | { op: 'area_rule'; text: string; spec: Record<string, unknown> };
 
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
 
@@ -524,6 +526,10 @@ export function sanitizeAiChatbotChanges(raw: unknown): AiChatbotChange[] {
     } else if (op === 'note_add') {
       const t = typeof o.text === 'string' ? o.text.trim().slice(0, 600) : '';
       if (t) out.push({ op, text: t });
+    } else if (op === 'area_rule') {
+      const t = typeof o.text === 'string' ? o.text.trim().slice(0, 300) : '';
+      const spec = o.spec && typeof o.spec === 'object' && !Array.isArray(o.spec) ? (o.spec as Record<string, unknown>) : null;
+      if (t && spec && typeof spec.kind === 'string') out.push({ op, text: t, spec });
     }
   }
   return out;
@@ -567,6 +573,8 @@ export function describeAiChatbotChange(c: AiChatbotChange, b: AiChatbotBrandSet
       return `${c.ymd} 예약: ${c.state === 'closed' ? '마감' : c.state === 'limited' ? `조건부 — ${c.condition}` : '다시 받기'}`;
     case 'note_add':
       return `기억하기: ${c.text}`;
+    case 'area_rule':
+      return `면적 해석 규칙(CRM AI 견적 규칙에 저장): ${c.text}`;
     case 'note_remove':
       return `기억에서 빼기: ${b.notes.find((n) => n.id === c.id)?.text ?? '(없는 항목)'}`;
   }

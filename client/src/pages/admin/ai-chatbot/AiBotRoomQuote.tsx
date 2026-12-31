@@ -37,7 +37,7 @@ export function AiBotRoomQuote({
   requestInfo: string | null;
   meta: string | null;
   /** 봇이 견적에 쓰는 집 정보(방·화장실·건물) — 있으면 AI 견적을 봇과 같은 조건으로 계산한다 */
-  facts?: { pyeong: number | null; propertyType: string | null; isOneRoom: boolean; roomCount: number | null; bathroomCount: number | null; balconyCount: number | null; loft: boolean | null; region: string | null } | null;
+  facts?: { pyeong: number | null; propertyType: string | null; isOneRoom: boolean; roomCount: number | null; bathroomCount: number | null; balconyCount: number | null; loft: boolean | null; region: string | null; areaReason?: string | null } | null;
   busy: boolean;
   onSend: (steps: SoomgoMessageStep[], done: string, label?: string) => Promise<void>;
 }) {
@@ -121,6 +121,12 @@ export function AiBotRoomQuote({
           <input value={pyeong} onChange={(e) => setPyeong(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} inputMode="decimal" className={`${FIELD_INPUT} w-16`} aria-label="평수" />
         </label>
       </div>
+      {/* 면적을 바꿔 읽었거나(84㎡→34평) 고객에게 공급·전용을 확인 중이면 그 근거 — 봇 초안과 같은 해석 */}
+      {facts?.areaReason ? (
+        <p className="text-fluid-2xs leading-snug text-amber-800" aria-label="면적 해석 근거">
+          {facts.areaReason}
+        </p>
+      ) : null}
       {/* CRM 「AI 견적」 칸 그대로 — 「AI 견적 넣기」를 누르면 아래 금액칸에 들어간다 */}
       <div className="rounded-xl bg-amber-50/60 px-2 py-1.5 ring-1 ring-inset ring-amber-100">
         <CrmQuoteLearningHintBanner context={context} onApplyRecommended={({ amountWon }) => setAmount(String(amountWon))} fixedAmountWon={total > 0 ? total : null} />
