@@ -103,7 +103,7 @@ export function EasyNewBookingPage() {
         }}
       >
         <Field label="고객 이름">
-          <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="김하늘" />
+          <input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         </Field>
         <Field label="전화번호" hint="몰라도 돼요">
           <input className={FIELD} type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(formatPhone(e.target.value))} autoComplete="off" placeholder="010-0000-0000" />
@@ -135,7 +135,7 @@ export function EasyNewBookingPage() {
         </Group>
         <Field label="평수" hint="몰라도 돼요. 고객이 적어요">
           <span className="relative block">
-            <input className={`${FIELD} pr-12`} inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} placeholder="24" />
+            <input className={`${FIELD} pr-12`} inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value.replace(/[^\d.]/g, '').slice(0, 5))} />
             <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-fluid-xs text-easy-sub">평</span>
           </span>
         </Field>

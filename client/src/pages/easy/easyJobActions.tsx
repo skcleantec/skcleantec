@@ -150,7 +150,6 @@ function AddressDialog({ job, onClose, onSave }: { job: EasyJob; onClose: () => 
         <input
           value={detail}
           onChange={(e) => setDetail(e.target.value)}
-          placeholder="101동 502호"
           className="mt-1.5 h-12 w-full rounded-xl border-2 border-easy-navy px-3.5 text-fluid-sm font-medium outline-none focus:ring-2 focus:ring-easy-blue"
         />
       </label>
