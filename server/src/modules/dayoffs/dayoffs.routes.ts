@@ -433,15 +433,14 @@ export async function buildScheduleStats(tenantId: string, range: { startYmd: st
     }),
   ]);
 
-  const shareMetaByInquiryId = await loadShareMetaMapForInquiries(
-    tenantId,
-    inquiries.map((inv) => inv.id),
-  );
-  const dbListingByInquiryId = new Map(
-    (await attachDbListingMetaToInquiries(tenantId, inquiries.map((inv) => ({ id: inv.id })))).map(
-      (row) => [row.id, row.dbListing] as const,
+  const [shareMetaByInquiryId, dbListingRows] = await Promise.all([
+    loadShareMetaMapForInquiries(
+      tenantId,
+      inquiries.map((inv) => inv.id),
     ),
-  );
+    attachDbListingMetaToInquiries(tenantId, inquiries.map((inv) => ({ id: inv.id }))),
+  ]);
+  const dbListingByInquiryId = new Map(dbListingRows.map((row) => [row.id, row.dbListing] as const));
   const inquiryCountsForTo = (inv: (typeof inquiries)[number]) =>
     inquiryCountsForInternalToSlot({
       assignments: inv.assignments,

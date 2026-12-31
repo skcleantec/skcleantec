@@ -31,7 +31,7 @@ import {
   clampScheduleSearchLimit,
   searchScheduleInquiriesForTenant,
 } from './scheduleSearch.service.js';
-import { scheduleListSelectLite } from './scheduleListSelect.js';
+import { loadScheduleListLite } from './scheduleListLoad.js';
 
 const router = Router();
 
@@ -321,10 +321,7 @@ router.get('/', async (req, res) => {
       };
 
       const itemsRaw = useLite
-        ? await prisma.inquiry.findMany({
-            ...baseArgs,
-            select: scheduleListSelectLite,
-          })
+        ? await loadScheduleListLite(baseArgs.where, baseArgs.orderBy)
         : await prisma.inquiry.findMany({
             ...baseArgs,
             include: {
@@ -381,9 +378,14 @@ router.get('/', async (req, res) => {
 
       const itemsWithDistance = items.map((row) => attachDistanceFromJuanForInquiry(row));
       /** lite여도 파트너 연계·정보공유 장바구니 배지에 tenantShare·dbListing 필요 */
-      const itemsWithShare = await attachTenantShareMetaToInquiries(tenantId, itemsWithDistance);
-      const itemsWithHandoff = await attachMarketplaceHandoffBuyerMetaToInquiries(tenantId, itemsWithShare);
-      const itemsWithDbListing = await attachDbListingMetaToInquiries(tenantId, itemsWithHandoff);
+      const [itemsWithHandoff, listingRows] = await Promise.all([
+        attachTenantShareMetaToInquiries(tenantId, itemsWithDistance).then((rows) =>
+          attachMarketplaceHandoffBuyerMetaToInquiries(tenantId, rows),
+        ),
+        attachDbListingMetaToInquiries(tenantId, itemsWithDistance.map((row) => ({ id: row.id }))),
+      ]);
+      const listingById = new Map(listingRows.map((row) => [row.id, row.dbListing]));
+      const itemsWithDbListing = itemsWithHandoff.map((row) => ({ ...row, dbListing: listingById.get(row.id) ?? null }));
       if (useLite) {
         return JSON.stringify({
           items: attachHasExtraWork(mapInquiriesInternalToneForRole(itemsWithDbListing, user.role)),

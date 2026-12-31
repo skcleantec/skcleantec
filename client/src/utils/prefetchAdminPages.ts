@@ -1,3 +1,5 @@
+import { loadScheduleScreen } from '../routes/scheduleScreenLoader';
+
 /** GNB hover/focus 시 lazy 페이지 청크 선로드 */
 export type PrefetchAdminNavId = 'inquiries' | 'schedule' | 'advertising' | 'messages';
 
@@ -15,7 +17,7 @@ export function prefetchAdminNavPage(id: PrefetchAdminNavId): void {
       void import('../pages/admin/AdminInquiriesPage');
       break;
     case 'schedule':
-      void import('../pages/admin/AdminSchedulePage');
+      void loadScheduleScreen();
       break;
     case 'advertising':
       void import('../pages/admin/AdminAdvertisingPage');

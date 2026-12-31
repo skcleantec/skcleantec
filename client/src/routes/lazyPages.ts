@@ -6,9 +6,7 @@ export const AdminDashboardPage = lazyWithRetry(() =>
 export const AdminInquiriesPage = lazyWithRetry(() =>
   import('../pages/admin/AdminInquiriesPage').then((m) => ({ default: m.AdminInquiriesPage }))
 );
-export const AdminSchedulePage = lazyWithRetry(() =>
-  import('../pages/admin/AdminSchedulePage').then((m) => ({ default: m.AdminSchedulePage }))
-);
+export { AdminSchedulePage } from './scheduleScreen';
 export const AdminAiDispatchPage = lazyWithRetry(() =>
   import('../pages/admin/AdminAiDispatchPage').then((m) => ({ default: m.AdminAiDispatchPage }))
 );
