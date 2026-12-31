@@ -1434,3 +1434,29 @@ button:active > .staff-mobile-fab-glass-emerald {
 [data-crm-app-header][data-dense='3'] [data-crm-header-brand] h1 {
   font-size: 0.75rem;
 }
+
+/* AI 상담봇 목록 카드 — 상태 칩 줄. 카드가 좁아지면 글자를 줄 바꾸지 않고 짧은 이름으로 바꾼다(단추가 세로로 커지지 않게) */
+[data-cb-chiprow] {
+  container-type: inline-size;
+}
+[data-cb-chiprow] [data-cb-chip] {
+  white-space: nowrap;
+  line-height: 1;
+  flex-shrink: 0;
+}
+[data-cb-chiprow] [data-cb-chip-short] {
+  display: none;
+}
+@container (max-width: 330px) {
+  [data-cb-chiprow] [data-cb-chip-long] {
+    display: none;
+  }
+  [data-cb-chiprow] [data-cb-chip-short] {
+    display: inline;
+  }
+  [data-cb-chiprow] [data-cb-chip] {
+    font-size: 0.625rem;
+    padding-left: 0.375rem;
+    padding-right: 0.375rem;
+  }
+}

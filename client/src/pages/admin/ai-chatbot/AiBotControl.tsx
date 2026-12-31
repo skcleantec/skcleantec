@@ -27,7 +27,7 @@ import {
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
-import { CARD, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
+import { AI_BOT_STATE_SHORT, CARD, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
@@ -109,7 +109,11 @@ function ago(iso: string | null): string {
 }
 
 export function Tag({ cls, children }: { cls: string; children: React.ReactNode }) {
-  return <span className={`inline-flex shrink-0 items-center rounded-lg px-1.5 py-0.5 text-fluid-2xs font-bold ${cls}`}>{children}</span>;
+  return (
+    <span data-cb-chip className={`inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-lg px-1.5 text-fluid-2xs font-bold ${cls}`}>
+      {children}
+    </span>
+  );
 }
 
 /**
@@ -335,13 +339,17 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                 onClick={() => setOpenId(r.id)}
                 className={`${CARD} flex flex-col gap-3 p-4 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${r.state === 'wait' ? 'ring-2 ring-inset ring-amber-500' : ''}`}
               >
-                <span className="flex items-center gap-1.5">
-                  <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-fluid-2xs font-bold ${s.chip}`}>
-                    <span aria-hidden className={`size-1.5 rounded-full ${s.dot}`} />
-                    {s.label}
-                  </span>
-                  {r.takeoverBy ? <span className="truncate text-fluid-2xs font-bold text-violet-800">{r.takeoverBy} 접촉 중</span> : null}
-                  <span className="flex-1" />
+                <span data-cb-chiprow className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden">
+                  <StateChip cls={s.chip} dot={s.dot} label={s.label} short={AI_BOT_STATE_SHORT[r.state]} />
+                  {r.takeoverBy ? (
+                    <span className="min-w-0 truncate text-fluid-2xs font-bold leading-none text-violet-800" title={`${r.takeoverBy} 접촉 중`}>
+                      <span data-cb-chip-long>{r.takeoverBy} 접촉 중</span>
+                      <span data-cb-chip-short aria-hidden>
+                        {r.takeoverBy}
+                      </span>
+                    </span>
+                  ) : null}
+                  <span className="min-w-2 flex-1" />
                   <Tag cls={ch.cls}>{ch.label}</Tag>
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
                   {ctx.canWork ?? canEdit ? <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={() => void reload()} /> : null}

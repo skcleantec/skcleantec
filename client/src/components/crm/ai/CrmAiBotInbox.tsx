@@ -7,6 +7,7 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { fetchAiBotRooms, fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiChatbot';
 import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
+import { AI_BOT_STATE_SHORT, StateChip } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import { BRAND_TONES, CHANNEL as CHANNEL_TAG, CrmMatchTag, RoomModal, Tag } from '../../../pages/admin/ai-chatbot/AiBotControl';
 import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
 import { RemoveRoomButton } from '../../../pages/admin/ai-chatbot/AiBotEvents';
@@ -283,10 +284,10 @@ function InboxList({
                   onClick={() => onOpen(r.id)}
                   className={`flex h-full w-full flex-col gap-2 rounded-2xl bg-white p-3.5 text-left shadow-card hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${r.state === 'wait' ? 'ring-2 ring-inset ring-amber-500' : ''}`}
                 >
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-fluid-2xs font-bold ${s.chip}`}>{s.label}</span>
+                  <span data-cb-chiprow className="flex h-5 min-w-0 items-center gap-x-1.5 overflow-hidden">
+                    <StateChip cls={s.chip} label={s.label} short={AI_BOT_STATE_SHORT[r.state]} />
                     {tags(r)}
-                    <span className="flex-1" />
+                    <span className="min-w-2 flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                     <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />
                   </span>
@@ -320,9 +321,9 @@ function InboxList({
                   title={[r.lastCustomer, who].filter(Boolean).join('\n')}
                   className="flex w-full flex-col gap-0.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  <span data-cb-chiprow className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden">
                     {tags(r)}
-                    <span className={`shrink-0 rounded px-1.5 text-fluid-2xs font-bold leading-5 ${s.chip}`}>{s.label}</span>
+                    <StateChip cls={s.chip} label={s.label} short={AI_BOT_STATE_SHORT[r.state]} />
                     <span className="truncate text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
                     <CrmMatchTag crm={r.crm} size="xs" />
                     <span className="flex-1" />
