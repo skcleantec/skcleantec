@@ -224,9 +224,9 @@ export function ScheduleCustomCalendarPinSection({
           </p>
         </div>
       ) : null}
-      <details className="group" open={moveOptions.length === 0 || undefined}>
+      <details className="group/pin" open={moveOptions.length === 0 || undefined}>
         <summary className="flex min-h-[36px] cursor-pointer list-none items-center gap-1.5 text-fluid-xs font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
-          <ChevronDownIcon className="h-4 w-4 shrink-0 -rotate-90 text-slate-500 transition-transform group-open:rotate-0" />
+          <ChevronDownIcon className="h-4 w-4 shrink-0 -rotate-90 text-slate-500 transition-transform group-open/pin:rotate-0" />
           다른 캘린더에도 함께 보이기
         </summary>
         <div className="space-y-2 pt-1">
