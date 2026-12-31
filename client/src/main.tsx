@@ -6,6 +6,7 @@ import { RoutePageFallback } from './components/ui/RoutePageFallback'
 import { installCbiseoHardwareBack } from './utils/cbiseoNativeApp'
 import { installHardNavigateOnMenuChange } from './utils/hardNavigateOnMenuChange'
 import { installMainScreenPrefetch } from './utils/prefetchMainScreens'
+import { installSchedulePreload } from './utils/preloadSchedule'
 import { installServerUpdateNotice } from './utils/serverUpdateNotice'
 import {
   isChunkLoadError,
@@ -15,6 +16,7 @@ import {
 
 installServerUpdateNotice()
 installHardNavigateOnMenuChange()
+installSchedulePreload()
 installMainScreenPrefetch()
 installCbiseoHardwareBack()
 
