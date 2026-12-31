@@ -26,6 +26,7 @@ import { LoginCredentialsCopySheet } from '../../components/admin/LoginCredentia
 import type { LoginCredentialsCopyInput } from '../../utils/userLoginCopyText';
 import { resolveLoginCopyPassword } from '../../utils/userLoginCopyText';
 import { listOperatingCompanies, type OperatingCompanyItem } from '../../api/operatingCompanies';
+import { SelectWithChevron } from '../../components/ui/SelectWithChevron';
 import { buildServiceZoneColorMap, SERVICE_ZONE_COLOR_NONE } from '../../utils/serviceZoneColors';
 import { listServiceZones, type ServiceZoneItem } from '../../api/serviceZones';
 import { OperatingCompanyBadge } from '../../components/admin/OperatingCompanyBadge';
@@ -916,7 +917,7 @@ export function AdminTeamLeadersPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 min-w-0 text-center">
+    <div className="mx-auto w-full max-w-4xl space-y-3 min-w-0 text-center">
       <div className="w-full text-left">
         <div className="flex min-w-0 items-center gap-1.5">
           <AdminTeamLeadersMobileInlineMenuButton />
@@ -924,13 +925,12 @@ export function AdminTeamLeadersPage() {
             <h1 className="text-xl font-semibold text-gray-800">사용자 등록</h1>
           </PageTitleWithFavorite>
         </div>
-        <p className="mt-1 text-sm text-gray-500">
-          탭으로 팀장·마케터·사무직을 구분해 등록·수정합니다. 「상세·수정」에서 사원증 사진을 넣을 수 있습니다. 사무직은
-          정산·월급 관리용이며 업무 로그인은 하지 않습니다. 현장 팀원은{' '}
+        <p className="mt-0.5 text-fluid-2xs text-slate-500">
+          사무직은 정산·월급용이라 로그인하지 않아요. 현장 팀원은{' '}
           <Link to="/admin/team-leaders/team-members" className="text-blue-700 underline underline-offset-2">
             팀원 등록
           </Link>
-          메뉴에서 관리합니다.
+          에서
         </p>
       </div>
 
@@ -978,37 +978,74 @@ export function AdminTeamLeadersPage() {
 
         {userTab === 'leader' ? (
         <div className="min-w-0 text-left">
-          <div className="flex flex-row flex-wrap items-center justify-between gap-2 px-4 py-3 bg-gray-50/80 border-b border-gray-100 text-left">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <h3 className="shrink-0 font-medium text-gray-800">팀장 ({teamLeaders.length}명)</h3>
-              {!loading && teamLeaders.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={bulkDayOffLoading}
-                    onClick={() => void handleBulkDayOffSelfEdit(true)}
-                    className="px-3 py-1.5 text-fluid-xs font-medium rounded border border-emerald-300 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50"
+          {/* 한 줄 도구줄 — PC: 그룹·검색·일괄 단추·+ 한 줄 / 모바일: 그룹·검색·+ 한 줄, 작은 단추 한 줄 (인원은 위 탭에 표시) */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 text-left">
+            <h3 className="sr-only">팀장 ({teamLeaders.length}명)</h3>
+            <div className="order-1 flex min-w-0 flex-1 items-center gap-1.5">
+              {!loading && teamLeaders.length > 0 ? (
+                <>
+                  <SelectWithChevron
+                    id="leader-group-filter"
+                    aria-label="그룹으로 보기"
+                    value={leaderGroupFilter}
+                    onChange={(e) => setLeaderGroupFilter(e.target.value)}
+                    wrapperClassName="w-[7.5rem] shrink-0 lg:w-36"
+                    className="h-9 rounded-lg border border-slate-200 bg-white pl-2.5 text-fluid-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 lg:h-8"
                   >
-                    휴무 일괄 허용
-                  </button>
-                  <button
-                    type="button"
-                    disabled={bulkDayOffLoading}
-                    onClick={() => void handleBulkDayOffSelfEdit(false)}
-                    className="px-3 py-1.5 text-fluid-xs font-medium rounded border border-gray-300 text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
-                  >
-                    일괄 금지
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDepositPolicyOpen(true)}
-                    className="px-3 py-1.5 text-fluid-xs font-medium rounded border border-sky-200 text-sky-800 bg-sky-50 hover:bg-sky-100"
-                  >
-                    가계부 예약금
-                  </button>
-                </div>
-              )}
+                    <option value="">전체 그룹 ({teamLeaders.length})</option>
+                    {serviceZones
+                      .filter((z) => z.isActive)
+                      .map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.name} ({leaderGroupCounts.byZone.get(z.id) ?? 0})
+                        </option>
+                      ))}
+                    <option value="none">그룹 없음 ({leaderGroupCounts.none})</option>
+                  </SelectWithChevron>
+                  <input
+                    type="search"
+                    value={leaderSearch}
+                    onChange={(e) => setLeaderSearch(e.target.value)}
+                    placeholder="이름·아이디·전화"
+                    aria-label="팀장 이름·아이디·전화번호 검색"
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-fluid-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 lg:h-8 lg:max-w-[220px]"
+                  />
+                </>
+              ) : null}
             </div>
+            {!loading && teamLeaders.length > 0 ? (
+              <div className="order-3 flex w-full items-center gap-1.5 overflow-x-auto [scrollbar-width:none] lg:order-2 lg:w-auto [&::-webkit-scrollbar]:hidden">
+                <Link
+                  to="/admin/service-zones"
+                  className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-fluid-2xs font-medium disabled:opacity-50 lg:h-7 border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                >
+                  그룹 관리
+                </Link>
+                <button
+                  type="button"
+                  disabled={bulkDayOffLoading}
+                  onClick={() => void handleBulkDayOffSelfEdit(true)}
+                  className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-fluid-2xs font-medium disabled:opacity-50 lg:h-7 border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                >
+                  휴무 일괄 허용
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkDayOffLoading}
+                  onClick={() => void handleBulkDayOffSelfEdit(false)}
+                  className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-fluid-2xs font-medium disabled:opacity-50 lg:h-7 border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                >
+                  일괄 금지
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDepositPolicyOpen(true)}
+                  className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border px-2.5 text-fluid-2xs font-medium disabled:opacity-50 lg:h-7 border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100"
+                >
+                  가계부 예약금
+                </button>
+              </div>
+            ) : null}
             <button
               type="button"
               disabled={teamLeaderAddBlocked}
@@ -1022,7 +1059,7 @@ export function AdminTeamLeadersPage() {
                   setShowForm('team');
                 }
               }}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xl font-light leading-none text-white shadow-sm hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50"
+              className="order-2 inline-flex h-9 w-9 shrink-0 lg:order-3 lg:h-8 lg:w-8 items-center justify-center rounded-full bg-blue-600 text-xl font-light leading-none text-white shadow-sm hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50"
               aria-label={
                 teamLeaderAddBlocked
                   ? '팀장은 스탠다드부터 등록할 수 있습니다'
@@ -1053,49 +1090,14 @@ export function AdminTeamLeadersPage() {
             </div>
           ) : (
             <>
-              {/* 그룹(권역) 필터 — 팀장 등록·수정의 「권역」으로 묶인 팀장만 보기 */}
-              <div className="flex flex-col gap-2 border-b border-gray-100 px-3 py-3 sm:px-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label htmlFor="leader-group-filter" className="text-fluid-xs font-semibold text-gray-700">
-                    그룹
-                  </label>
-                  <select
-                    id="leader-group-filter"
-                    value={leaderGroupFilter}
-                    onChange={(e) => setLeaderGroupFilter(e.target.value)}
-                    className="min-w-[12rem] rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-fluid-sm"
-                  >
-                    <option value="">전체 ({teamLeaders.length})</option>
-                    {serviceZones
-                      .filter((z) => z.isActive)
-                      .map((z) => (
-                        <option key={z.id} value={z.id}>
-                          {z.name} ({leaderGroupCounts.byZone.get(z.id) ?? 0})
-                        </option>
-                      ))}
-                    <option value="none">그룹 없음 ({leaderGroupCounts.none})</option>
-                  </select>
-                  <Link to="/admin/service-zones" className="text-fluid-xs text-sky-700 hover:underline">
-                    그룹 만들기·고치기
-                  </Link>
-                </div>
-                <input
-                  type="search"
-                  value={leaderSearch}
-                  onChange={(e) => setLeaderSearch(e.target.value)}
-                  placeholder="이름·아이디·전화번호 검색"
-                  aria-label="팀장 검색"
-                  className="w-full max-w-sm rounded-lg border border-gray-300 px-3 py-1.5 text-fluid-sm"
-                />
-                {filteredTeamLeaders.length === 0 ? (
-                  <p className="text-fluid-xs text-gray-500">조건에 맞는 팀장이 없어요.</p>
-                ) : null}
-              </div>
-              <div className="flex flex-col gap-3 p-3 text-left lg:hidden">
+              {filteredTeamLeaders.length === 0 ? (
+                <p className="px-3 py-4 text-fluid-xs text-slate-500">조건에 맞는 팀장이 없어요.</p>
+              ) : null}
+              <div className="flex flex-col gap-2.5 p-2 text-left lg:hidden">
                 {leaderGroups.map((group) => (
-                  <section key={group.id} className="flex flex-col gap-2" aria-label={`${group.name} ${group.items.length}명`}>
+                  <section key={group.id} className="flex flex-col gap-1.5" aria-label={`${group.name} ${group.items.length}명`}>
                     {serviceZones.length > 0 ? (
-                      <div className={`flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 ${group.color.header}`}>
+                      <div className={`flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1 ${group.color.header}`}>
                         <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${group.color.dot}`} aria-hidden />
                         <span className="shrink-0 text-fluid-sm font-bold">{group.name}</span>
                         <span className="shrink-0 text-fluid-xs font-medium tabular-nums">{group.items.length}명</span>
@@ -1121,7 +1123,7 @@ export function AdminTeamLeadersPage() {
                             openEdit(item);
                           }
                         }}
-                        className="cursor-pointer px-3 pt-3 pb-2 text-left"
+                        className="cursor-pointer px-2.5 pt-2 pb-1.5 text-left"
                       >
                         <div className="min-w-0">
                           <p className="truncate text-left text-fluid-xs text-gray-600" title={`${item.name} · ${item.email} · ${item.phone || '연락처 없음'}`}>
@@ -1131,14 +1133,14 @@ export function AdminTeamLeadersPage() {
                             <span className="mx-1 text-gray-400">·</span>
                             <span className="tabular-nums">{item.phone || '연락처 없음'}</span>
                           </p>
-                          <div className="mt-1.5 space-y-1">
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
                             <OperatingCompanyBadges items={item.operatingCompanies} />
                             <ServiceZoneBadges items={item.serviceZones} colors={zoneColors} />
                           </div>
                         </div>
                       </div>
                       <div
-                        className="border-t border-gray-200/80 bg-gray-50/80 px-3 py-2 text-left"
+                        className="border-t border-gray-200/80 bg-gray-50/80 px-2.5 py-1 text-left"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex flex-nowrap items-center justify-start gap-2 overflow-x-auto whitespace-nowrap">
@@ -1230,7 +1232,7 @@ export function AdminTeamLeadersPage() {
                         <Fragment key={group.id}>
                           {serviceZones.length > 0 ? (
                             <tr>
-                              <th colSpan={8} scope="rowgroup" className={`px-4 py-2 text-left font-normal ${group.color.header}`}>
+                              <th colSpan={8} scope="rowgroup" className={`px-4 py-1 text-left font-normal ${group.color.header}`}>
                                 <span className="flex min-w-0 items-center gap-2">
                                   <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${group.color.dot}`} aria-hidden />
                                   <span className="shrink-0 text-fluid-sm font-bold">{group.name}</span>
@@ -1246,18 +1248,18 @@ export function AdminTeamLeadersPage() {
                           ) : null}
                       {group.items.map((item) => (
                         <tr key={item.id} className="border-b border-gray-100">
-                          <td className={`border-l-4 px-4 py-3 text-center text-gray-800 whitespace-nowrap ${group.color.edge}`}>{item.email}</td>
-                          <td className="px-4 py-3 text-center text-gray-800 whitespace-nowrap">{item.name}</td>
-                          <td className="px-4 py-3 text-center">
+                          <td className={`border-l-4 px-4 py-1.5 text-center text-gray-800 whitespace-nowrap ${group.color.edge}`}>{item.email}</td>
+                          <td className="px-4 py-1.5 text-center text-gray-800 whitespace-nowrap">{item.name}</td>
+                          <td className="px-4 py-1.5 text-center">
                             <OperatingCompanyBadges items={item.operatingCompanies} />
                           </td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-4 py-1.5 text-center">
                             <ServiceZoneBadges items={item.serviceZones} colors={zoneColors} />
                           </td>
-                          <td className="px-4 py-3 text-center text-gray-600 whitespace-nowrap tabular-nums">
+                          <td className="px-4 py-1.5 text-center text-gray-600 whitespace-nowrap tabular-nums">
                             {item.phone || '-'}
                           </td>
-                          <td className="px-2 py-3 text-center whitespace-nowrap">
+                          <td className="px-2 py-1.5 text-center whitespace-nowrap">
                             {(() => {
                               const on = item.allowSelfDayOffEdit !== false;
                               return (
@@ -1280,7 +1282,7 @@ export function AdminTeamLeadersPage() {
                               );
                             })()}
                           </td>
-                          <td className="px-2 py-3 text-center whitespace-nowrap">
+                          <td className="px-2 py-1.5 text-center whitespace-nowrap">
                             {(() => {
                               const on = item.cashbillIssueEnabled !== false;
                               return (
@@ -1304,7 +1306,7 @@ export function AdminTeamLeadersPage() {
                               );
                             })()}
                           </td>
-                          <td className="px-4 py-3 text-center whitespace-nowrap">
+                          <td className="px-4 py-1.5 text-center whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openEdit(item)}
