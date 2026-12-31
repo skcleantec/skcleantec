@@ -19,7 +19,7 @@ import { createTelecrmAreaRule } from '../telecrm/telecrmAreaResolve.service.js'
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
 import { PAYBACK_NO_LINK_REASON, telegramBotStopped, telegramHandoff, telegramHasToken, telegramLinkCode, telegramRemindHandoffs, telegramSetOn, telegramSetup, telegramStatus, telegramTest, telegramUnlink } from './aiChatbotTelegram.js';
 import { anthropicKey, autoExamplesBlock,
-  AFTERCARE_BLOCK, pickKnowledgeBlock, buildSystemPrompt, extrasBlockForMessage, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
+  AFTERCARE_BLOCK, callRequestBlock, inCallHours, pickKnowledgeBlock, buildSystemPrompt, extrasBlockForMessage, setBotUsageSink, type BotExample, callBotModel, listBotModels, parseChatLog, pickTestScene, parseBotReply, sceneFromLiveChat, splitHandoff, toChatMessages, type BotAnswer, type BotTurn } from './aiChatbotEngine.js';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND, aiChatbotActiveStage, aiChatbotBrandFor, aiChatbotSharedBrandId, aiChatbotExtraAmountText, applyAiChatbotChanges, maskPhonesInText as maskPhones, sanitizeAiChatbotChanges, type AiChatbotChange, type AiChatbotExtra } from '../../lib/aiChatbot.js';
 import {
   AI_CHATBOT_DOC_KINDS,
@@ -1335,13 +1335,15 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   const extrasNote = extrasBlockForMessage(brand, customerMessage);
   // 희망 날짜·시간대 — 청소비서 스케줄에서 그날 오전·오후 자리를 보고 가능·불가·물을 것을 정해 준다(사후관리 방은 제외)
   const todayYmd = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-  const scheduleNote = roomInfo?.hiredAt ? '' : (await scheduleCheckForRoom({ tenantId, requestInfo: roomInfo?.requestInfo ?? null, customerTexts: [...context.filter((t) => t.from === 'c').map((t) => t.text), customerMessage], todayYmd })).note;
+  const scheduleNote = roomInfo?.hiredAt ? '' : (await scheduleCheckForRoom({ tenantId, requestInfo: roomInfo?.requestInfo ?? null, customerTexts: [...context.filter((t) => t.from === 'c').map((t) => t.text), customerMessage], todayYmd, inCallHours: inCallHours(brand) })).note;
+  // 통화 요청 — 업무시간 안이면 마케터에게 바로 전달(텔레그램), 밖이면 연락처·편한 시간을 받아 둔다
+  const callNote = callRequestBlock(brand);
   // 고용된 고객 — 꼬시기가 아니라 사후관리 채팅(지침 묶음을 가장 앞에)
   const aftercareNote = roomInfo?.hiredAt ? AFTERCARE_BLOCK : '';
   // 고객이 지금 숨고에 접속 중(최근 3분 안 확인) — 설정에서 켠 브랜드만 봇에게 알린다
   const online = brand.presence.tellBot && roomInfo?.customerOnline === true && roomInfo.customerCheckedAt && Date.now() - roomInfo.customerCheckedAt.getTime() < 3 * 60_000;
   const presenceNote = online ? '## 지금 상황\n- 고객이 지금 숨고 채팅에 접속해 있다(바로 읽을 가능성이 높다). 한 번에 끝내려 길게 쓰지 말고, 바로 답하기 쉬운 짧은 질문 하나로 대화를 이어 간다.' : '';
-  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [aftercareNote, requestNote, quoteNote, scheduleNote, extrasNote, presenceNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
+  const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [aftercareNote, requestNote, quoteNote, scheduleNote, callNote, extrasNote, presenceNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
   let { text, handoffReason } = out;

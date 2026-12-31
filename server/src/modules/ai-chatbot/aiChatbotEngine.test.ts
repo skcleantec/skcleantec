@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSystemPrompt, extrasBlockForMessage, parseChatLog, pickExtrasForMessage, pickTestScene, toChatMessages } from './aiChatbotEngine.js';
+import { buildSystemPrompt, callRequestBlock, inCallHours, extrasBlockForMessage, parseChatLog, pickExtrasForMessage, pickTestScene, toChatMessages } from './aiChatbotEngine.js';
 import { DEFAULT_AI_CHATBOT_BRAND } from '../../lib/aiChatbot.js';
 
 const LOG = `[채널] 숨고
@@ -119,4 +119,15 @@ test('고객이 대기료를 물으면 「입실 대기」 추가 요금 줄을 
   assert.deepEqual(pickExtrasForMessage(brand, '화장실에 곰팡이가 좀 있어요').map((x) => x.id), ['b']);
   assert.equal(pickExtrasForMessage(brand, '내일 12시 가능할까요').length, 0);
   assert.equal(extrasBlockForMessage({ ...brand, quoteAllowed: false }, '대기료 얼마예요'), '');
+});
+
+test('통화 요청 — 통화 시간 안이면 마케터에게 바로 전달, 밖이면 연락처·편한 시간 받기', () => {
+  const brand = { ...DEFAULT_AI_CHATBOT_BRAND, callHours: { from: '09:00', to: '18:00' } };
+  const at = (h: number) => new Date(Date.UTC(2026, 11, 31, h - 9, 0, 0)); // 한국 시각 h시
+  assert.equal(inCallHours(brand, at(10)), true);
+  assert.equal(inCallHours(brand, at(18)), false);
+  assert.match(callRequestBlock(brand, at(10)), /담당 마케터에게 바로 전달/);
+  assert.match(callRequestBlock(brand, at(10)), /\[넘김: 통화 요청\]/);
+  assert.match(callRequestBlock(brand, at(20)), /연락처와 통화 가능한 편한 시간/);
+  assert.match(callRequestBlock(brand, at(20)), /9:00 이후/);
 });

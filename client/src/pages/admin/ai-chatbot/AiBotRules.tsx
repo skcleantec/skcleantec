@@ -21,7 +21,7 @@ import { getToken } from '../../../stores/auth';
 import { fetchAiBotLearnLog, type AiBotLearnLog } from '../../../api/aiChatbot';
 import { AiBotExtrasEditor } from './AiBotExtras';
 
-type Key = 'pricing' | 'extras' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'presence' | 'afterHours';
+type Key = 'pricing' | 'extras' | 'notes' | 'forms' | 'hello' | 'tone' | AiChatbotRuleKind | 'regions' | 'channels' | 'notify' | 'presence' | 'callHours' | 'afterHours';
 const TEXTAREA = 'w-full resize-none rounded-lg bg-field px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60';
 
 /** 응대 규칙 — 카드에는 지금 값 요약과 「설정」 버튼만. 고치는 건 팝업에서 */
@@ -137,6 +137,7 @@ export function AiBotRules({ ctx }: { ctx: AiBotCtx }) {
       line1: [brand.presence.nudgeOnline ? '접속 중일 때만 재문의' : '', brand.presence.tellBot ? '봇에게 접속 중 알리기' : ''].filter(Boolean).join(' · ') || '숨고 초록 점(접속 중)을 봇이 쓰지 않아요',
       line2: '관제에는 켜고 끄기와 상관없이 접속 중이 보여요',
     },
+    { key: 'callHours', title: '마케터 통화 시간', chip: <Chip tone="on">{`${brand.callHours.from}~${brand.callHours.to}`}</Chip>, line1: '이 시간 안의 통화 요청은 바로 마케터에게 전달(텔레그램)', line2: '밖이면 연락처와 통화 가능한 편한 시간을 받아 둬요' },
     { key: 'afterHours', title: '근무 시간 밖 안내', chip: <Chip tone={brand.afterHours.on ? 'on' : 'lock'}>{brand.afterHours.on ? '켜짐' : '꺼짐'}</Chip>, line1: brand.afterHours.on ? `「${brand.afterHours.text}」` : '시간 밖에는 답하지 않아요', line2: '근무 시간은 「근무 일정」에서 정해요' },
   ];
 
@@ -177,6 +178,7 @@ const TITLE: Record<Key, string> = {
   channels: '채널',
   notify: '텔레그램 알림',
   presence: '고객 접속 중 활용',
+  callHours: '마케터 통화 시간',
   afterHours: '근무 시간 밖 안내',
 };
 
@@ -681,6 +683,18 @@ function SettingModal({ what, ctx, taught, onClose }: { what: Key; ctx: AiBotCtx
           </div>
         ))}
         <p className="text-fluid-2xs text-slate-500">텔레그램 연결은 봇 엔진과 함께 붙여요. 지금은 받을 알림 종류만 정해 둬요.</p>
+      </div>
+    );
+  } else if (what === 'callHours') {
+    body = (
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-4 py-3">
+          <span className="text-fluid-sm font-bold text-slate-900">통화 가능</span>
+          <input type="time" aria-label="통화 시작" disabled={!canEdit} value={d.callHours.from} onChange={(e) => setD((p) => ({ ...p, callHours: { ...p.callHours, from: e.target.value || p.callHours.from } }))} className={`${FIELD_INPUT} w-[112px]`} />
+          <span className="text-fluid-xs text-slate-500">~</span>
+          <input type="time" aria-label="통화 끝" disabled={!canEdit} value={d.callHours.to} onChange={(e) => setD((p) => ({ ...p, callHours: { ...p.callHours, to: e.target.value || p.callHours.to } }))} className={`${FIELD_INPUT} w-[112px]`} />
+        </div>
+        <p className="text-fluid-2xs text-slate-500">고객이 통화를 원하거나 우리가 전화드리겠다고 한 뒤 알겠다고 하면 — 이 시간 안에는 「빠른 상담을 위해 담당 마케터에게 전달드릴게요」라고 하고 텔레그램으로 넘겨요. 밖에는 연락처와 통화 가능한 편한 시간을 받아 두고 넘겨요. 사이청소 안내도 같아요.</p>
       </div>
     );
   } else if (what === 'presence') {
