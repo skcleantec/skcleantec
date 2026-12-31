@@ -66,6 +66,16 @@ export function PresenceDot({ online, onlineAt, checkedAt, compact }: { online?:
     </span>
   );
 }
+/** 고객이 통화를 원하는 방 — 전화 표시(마케터가 전화한 뒤 「통화 완료」로 내린다) */
+export function CallWantedTag({ callWantedAt, compact }: { callWantedAt?: string | null; compact?: boolean }) {
+  if (!callWantedAt) return null;
+  return (
+    <span data-cb-chip className="inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-rose-600 px-1.5 text-fluid-2xs font-bold text-white" title="고객이 통화를 원해요 — 마케터가 전화해 주세요. 전화한 뒤 「통화 완료」를 누르면 내려가요">
+      <svg aria-hidden viewBox="0 0 24 24" className="size-3 fill-current"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1L6.6 10.8z" /></svg>
+      {compact ? '' : '통화 원함'}
+    </span>
+  );
+}
 /** 우리를 고용한 고객(사후관리) 태그 */
 export function HiredTag({ hiredAt, compact }: { hiredAt?: string | null; compact?: boolean }) {
   if (!hiredAt) return null;

@@ -128,6 +128,7 @@ test('통화 요청 — 통화 시간 안이면 마케터에게 바로 전달, �
   assert.equal(inCallHours(brand, at(18)), false);
   assert.match(callRequestBlock(brand, at(10)), /담당 마케터에게 바로 전달/);
   assert.match(callRequestBlock(brand, at(10)), /\[넘김: 통화 요청\]/);
-  assert.match(callRequestBlock(brand, at(20)), /연락처와 통화 가능한 편한 시간/);
+  assert.match(callRequestBlock(brand, at(20)), /휴대폰 번호와 통화 가능한 편한 시간/);
+  assert.match(callRequestBlock(brand, at(10)), /0504/);
   assert.match(callRequestBlock(brand, at(20)), /9:00 이후/);
 });

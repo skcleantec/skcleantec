@@ -7,7 +7,7 @@ import { useTenantCapabilities } from '../../../hooks/useTenantCapabilities';
 import { fetchAiBotRooms, fetchAiBotStaffView, type AiBotRoomCard, type AiBotRoomState } from '../../../api/aiChatbot';
 import { AI_CHATBOT_DEFAULT_MODEL, DEFAULT_AI_CHATBOT_BRAND } from '@shared/aiChatbot';
 import { useAiBotLive } from '../../../pages/admin/ai-chatbot/useAiBotLive';
-import { AI_BOT_STATE_SHORT, FavoriteHeart, HiredTag, PresenceDot, StateChip } from '../../../pages/admin/ai-chatbot/aiBotShared';
+import { AI_BOT_STATE_SHORT, CallWantedTag, FavoriteHeart, HiredTag, PresenceDot, StateChip } from '../../../pages/admin/ai-chatbot/aiBotShared';
 import { BRAND_TONES, CHANNEL as CHANNEL_TAG, CrmMatchTag, RoomModal, Tag } from '../../../pages/admin/ai-chatbot/AiBotControl';
 import { fetchMyOperatingCompanies } from '../../../api/operatingCompanies';
 import { RemoveRoomButton } from '../../../pages/admin/ai-chatbot/AiBotEvents';
@@ -227,7 +227,8 @@ function InboxList({
   };
   const [tab, setTab] = useState<Tab>('needs');
   const src = tab === 'needs' ? needs : tab === 'mine' ? myContacts : mine;
-  const list = src.slice().sort(byNewest);
+  // 통화를 원하는 방이 가장 위, 그다음 새 글 순
+  const list = src.slice().sort((a, b) => Number(Boolean(b.callWantedAt)) - Number(Boolean(a.callWantedAt)) || byNewest(a, b));
   const tabs: [Tab, string][] = [
     ['needs', `사람이 볼 것 ${needs.length}`],
     ['mine', `내 접촉 중 ${myContacts.length}`],
@@ -294,6 +295,7 @@ function InboxList({
                   <span className="flex min-w-0 items-center gap-x-2">
                     <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
                     <FavoriteHeart favorite={r.favorite} />
+                    <CallWantedTag callWantedAt={r.callWantedAt} compact />
                     <HiredTag hiredAt={r.hiredAt} compact />
                     <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
                     <span className="min-w-0 truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
@@ -327,6 +329,7 @@ function InboxList({
                   <span data-cb-chiprow className="flex h-5 min-w-0 items-center gap-1.5 overflow-hidden">
                     {tags(r)}
                     <StateChip cls={s.chip} label={s.label} short={AI_BOT_STATE_SHORT[r.state]} />
+                    <CallWantedTag callWantedAt={r.callWantedAt} compact />
                     <HiredTag hiredAt={r.hiredAt} compact />
                     <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
                     <span className="truncate text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>

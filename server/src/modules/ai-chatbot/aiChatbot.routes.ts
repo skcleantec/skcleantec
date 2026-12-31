@@ -1392,6 +1392,10 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
       select: DRAFT_SELECT,
     });
     if (autoSend) setTimeout(() => notifyBot(tenantId, 'outbox'), waitSec * 1000 + 300);
+    // 고객이 통화를 원해 넘긴 방 — 관제 맨 위에 전화 표시(「통화 완료」로 비움)
+    if (handoffReason && /통화/.test(handoffReason) && roomInfo?.id) {
+      void prisma.aiChatbotRoom.updateMany({ where: { id: roomInfo.id, callWantedAt: null }, data: { callWantedAt: new Date() } }).catch(() => undefined);
+    }
     // 사람에게 넘긴 방은 텔레그램으로 알린다(브랜드 설정 「사람에게 넘길 때」)
     if (handoffReason && brand.notify.onHandoff && (!quiet || (paybackAsk && !args.human))) {
       void telegramHandoff({ id: (item as { id: string }).id, tenantId, operatingCompanyId: brandId, channel, chatId, customerLabel: rawName || '고객', customerMessage: args.nudgeHours ? `(고객 답 없음 ${args.nudgeHours}시간)` : customerMessage, draftText: text, handoffReason });
@@ -2469,8 +2473,9 @@ router.get('/rooms', async (req, res) => {
       takeoverById: r.humanTakeover ? (r.takeoverById ?? null) : null,
       takeoverAt: r.humanTakeover ? r.takeoverAt : null,
       humanTakeover: r.humanTakeover,
-      // 고객이 우리를 고용한 방(사후관리) · 숨고 즐겨찾기 · 접속 중(null 모름)
+      // 고객이 우리를 고용한 방(사후관리) · 숨고 즐겨찾기 · 접속 중(null 모름) · 통화 원함
       hiredAt: r.hiredAt,
+      callWantedAt: r.callWantedAt,
       favorite: r.favorite,
       online: r.customerOnline,
       onlineAt: r.customerOnlineAt,
@@ -2513,7 +2518,7 @@ router.get('/rooms/:id', async (req, res) => {
   const schedule = sc ? { kind: sc.wanted.kind, ymd: sc.wanted.ymd, text: sc.wanted.text, slot: sc.wanted.slot, am: sc.to?.am ?? null, pm: sc.to?.pm ?? null, state: sc.state } : null;
   res.json({
     room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null,
-      quoteFacts, schedule, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
+      quoteFacts, schedule, callWantedAt: r.callWantedAt, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
     drafts,
   });
 });
@@ -2614,6 +2619,26 @@ router.patch('/rooms/:id', async (req, res) => {
  * 기다리던 초안은 버린 것으로 두고(기록에는 남는다) 새 초안을 만든다. 고객에게는 아무것도 나가지 않는다.
  */
 /** 관제에서 숨고 즐겨찾기(하트) 켜고 끄기 — 수집 컴퓨터의 숨고 창에 부탁한다(실시간 신호). 결과는 /rooms/:id/favorite/result 로 돌아온다 */
+/** 통화 완료 — 관제 전화 표시를 내린다(마케터가 전화한 뒤) */
+router.post('/rooms/:id/call-done', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  if (!(await canWorkRoom(userOf(req)))) {
+    res.status(403).json({ error: '이 방을 다룰 권한이 없어요.' });
+    return;
+  }
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId }, select: { id: true, channel: true, chatId: true, customerLabel: true, operatingCompanyId: true, callWantedAt: true } });
+  if (!room) {
+    res.status(404).json({ error: '방을 찾지 못했어요.' });
+    return;
+  }
+  if (room.callWantedAt) {
+    await prisma.aiChatbotRoom.update({ where: { id: room.id }, data: { callWantedAt: null } });
+    await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, userOf(req).userId, 'call_done', '통화 완료 — 전화 표시 내림');
+    notifyBot(tenantId, 'rooms');
+  }
+  res.json({ ok: true });
+});
 router.post('/rooms/:id/favorite', async (req, res) => {
   const tenantId = requireTelecrmTenant(req, res);
   if (!tenantId) return;
