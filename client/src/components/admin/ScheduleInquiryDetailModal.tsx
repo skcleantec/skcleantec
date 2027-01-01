@@ -2872,7 +2872,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
               phone={editForm.customerPhone || item?.customerPhone}
               customerName={editForm.customerName || item?.customerName}
               ariaLabel="연락처로 전화"
-              className="mb-px inline-flex size-[34px] shrink-0 items-center justify-center rounded-md border border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800 focus-visible:ring-indigo-400"
+              className="mb-px inline-flex size-[34px] shrink-0 items-center justify-center rounded-md border border-slate-900 bg-slate-900 text-white hover:bg-slate-800 active:bg-slate-950 focus-visible:ring-slate-400"
             />
           </div>
           {showPhone2 ? (
@@ -2891,7 +2891,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
               phone={editForm.customerPhone2 || item?.customerPhone2}
               customerName={editForm.customerName || item?.customerName}
               ariaLabel="보조 연락처로 전화"
-              className="mb-px inline-flex size-[34px] shrink-0 items-center justify-center rounded-md border border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800 focus-visible:ring-indigo-400"
+              className="mb-px inline-flex size-[34px] shrink-0 items-center justify-center rounded-md border border-slate-900 bg-slate-900 text-white hover:bg-slate-800 active:bg-slate-950 focus-visible:ring-slate-400"
             />
           </div>
           ) : null}

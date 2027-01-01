@@ -727,7 +727,7 @@ export function AdminMessagesPage({ supportOnly = false }: AdminMessagesPageProp
                   flexDirection: 'column',
                   gap: 8,
                   borderRadius: 12,
-                  outline: dropOver === 'broadcast' ? '2px dashed #7c3aed' : 'none',
+                  outline: dropOver === 'broadcast' ? '2px dashed #058CF9' : 'none',
                   outlineOffset: 4,
                 }}
               >
@@ -792,7 +792,7 @@ export function AdminMessagesPage({ supportOnly = false }: AdminMessagesPageProp
                       height: 28,
                       padding: '0 12px',
                       borderRadius: 8,
-                      background: '#6d28d9',
+                      background: '#04194A',
                       color: '#fff',
                       fontWeight: 700,
                       fontSize: 12.5,

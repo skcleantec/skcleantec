@@ -107,7 +107,7 @@ export function InquiryStatusChipPreview({ status }: { status: keyof typeof INQU
 }
 
 export const inquiryMobileCallButtonClass =
-  'inline-flex shrink-0 items-center justify-center rounded-xl bg-indigo-600 px-3.5 py-2 text-fluid-xs font-semibold text-white shadow-sm shadow-indigo-600/10';
+  'inline-flex shrink-0 items-center justify-center rounded-xl bg-slate-900 px-3.5 py-2 text-fluid-xs font-semibold text-white';
 
 export function InquiryMobileCallButton(props: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>) {
   return (
