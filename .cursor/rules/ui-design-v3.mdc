@@ -6,6 +6,8 @@ alwaysApply: false
 
 # 디자인 규칙 v3 (필수) — 전문: `docs/design/ui-rules.md`
 
+> **메인(관리자) 화면은 브랜드 기준 v4가 우선** — `docs/design/brand-v4.md` (표마왕 2027-01-01). 「간판은 크게, 장부는 촘촘하게」: 입체 파란 주 버튼은 한 화면에 하나(`Button variant="primary"`), 표 안 버튼은 입체 금지, 줄 전체 색칠 금지(상태는 칩 4색), 필터는 `FilterBar` 한 줄·「조회」 버튼 없음. 색을 새로 만들지 말고 `slate-*`·`easy-*`만 쓴다.
+
 이 규칙이 `client-ui-tailwind.mdc`·`responsive-ui.mdc`·`docs/UI_DESIGN_GUIDE.md`와 다르면 **이 규칙이 우선**한다.
 
 - **디자인은 Claude가 한다(개발자 결정).** 화면 모양이 바뀌는 일은 Claude 디자인 캔버스 시안이 확정된 뒤에만 코딩한다. 코딩 에이전트는 시안 없이 새 모양을 만들지 않고, 시안의 폭·간격·배치·문구를 그대로 옮긴다. 시안에 없는 장식 금지.

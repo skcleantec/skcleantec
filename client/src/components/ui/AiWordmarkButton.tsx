@@ -53,20 +53,20 @@ export function AiWordmarkButton({
       disabled={disabled}
       onClick={onClick}
       aria-label={ariaLabel}
-      className={`inline-flex items-center justify-center border font-semibold touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ${
+      className={`${tone === 'dark' ? 'cb-ai-dark' : 'cb-ai-light'} inline-flex items-center justify-center border font-semibold touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ${
         tone === 'dark'
           ? 'border-black bg-black shadow-[0_8px_18px_-8px_rgba(15,23,42,0.55)] hover:bg-slate-900 focus-visible:ring-slate-400'
           : 'border-slate-200/90 bg-white shadow-[0_8px_18px_-10px_rgba(15,23,42,0.45)] hover:bg-slate-50 hover:shadow-[0_10px_22px_-10px_rgba(15,23,42,0.5)] focus-visible:ring-sky-400'
       } ${sizeClass} ${className}`}
     >
       {mark ? (
-        <span className={`relative inline-flex shrink-0 items-center pr-2 leading-none ${aiClass}`}>
+        <span className={`cb-ai-mark relative inline-flex shrink-0 items-center pr-2 leading-none ${aiClass}`}>
           <span className={`font-semibold tracking-tight ${word}`}>Ai</span>
           <Spark className="right-0.5 top-0 size-1.5 bg-cyan-400" />
           <Spark className="right-0 top-2 size-1 bg-violet-500" />
         </span>
       ) : null}
-      <span className={`min-w-0 truncate font-medium leading-none ${word} ${labelClass}`}>{label}</span>
+      <span className={`cb-ai-label min-w-0 truncate font-medium leading-none ${word} ${labelClass}`}>{label}</span>
     </button>
   );
 }

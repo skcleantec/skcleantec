@@ -5,12 +5,13 @@ export type WorkflowGuideSurface = 'inquiry' | 'schedule';
 export const WORKFLOW_GUIDE_CHANGE_EVENT = 'cbiseo:workflow-guide-change';
 export const WORKFLOW_GUIDE_SCROLL_EVENT = 'cbiseo:workflow-guide-scroll';
 
-const STORAGE_KEY = 'cbiseo.workflowGuide.v1';
+const STORAGE_KEY = 'cbiseo.workflowGuide.v2';
 
 type SurfaceState = { hidden: boolean; collapsed: boolean };
 type Store = Record<WorkflowGuideSurface, SurfaceState>;
 
-const DEFAULT_SURFACE: SurfaceState = { hidden: false, collapsed: false };
+/** 기본은 숨김 — 위아래 폭을 아끼려고 뺐다(디자인 기준 v4). 페이지 설정에서 켠 사람만 보인다. */
+const DEFAULT_SURFACE: SurfaceState = { hidden: true, collapsed: false };
 
 function emptyStore(): Store {
   return { inquiry: { ...DEFAULT_SURFACE }, schedule: { ...DEFAULT_SURFACE } };

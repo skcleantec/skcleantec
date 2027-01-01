@@ -8,7 +8,7 @@ import { Button } from './Button';
  * - 모바일(<lg): 기간·검색만 보이고, 나머지(children·more)는 「필터 · N」 버튼 → 아래 시트
  */
 
-const BOX = 'h-9 rounded-lg border bg-white text-fluid-xs';
+const BOX = 'cb-filter-box h-9 rounded-lg border bg-white text-fluid-xs';
 
 export function FilterBar({
   period,
@@ -34,7 +34,7 @@ export function FilterBar({
   const [moreOpen, setMoreOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   return (
-    <section className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3">
+    <section className="cb-filterbar flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3">
       <div className="flex flex-wrap items-center gap-2">
         {period}
         <div className="hidden lg:contents">
@@ -45,7 +45,7 @@ export function FilterBar({
             </Button>
           ) : null}
         </div>
-        {search ? <div className="min-w-[12rem] flex-1">{search}</div> : null}
+        {search ? <div className="cb-filter-search min-w-[12rem] flex-1">{search}</div> : null}
         {children || more ? (
           <Button size="md" variant="secondary" className="lg:hidden" onClick={() => setSheetOpen(true)}>
             필터{activeCount > 0 ? ` · ${activeCount}` : ''}
@@ -95,7 +95,7 @@ export function FilterSegment<T extends string>({
   label?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+    <div role="group" aria-label={label} className="cb-filter-segment inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
       {options.map(([id, text]) => (
         <button
           key={id}
@@ -127,7 +127,7 @@ export function FilterSelect({
 }) {
   const active = value !== defaultValue;
   return (
-    <label className={`relative inline-flex min-w-0 max-w-[12rem] items-center gap-1.5 pl-3 pr-7 ${BOX} ${active ? 'border-[#93b4f5] bg-[#eff4ff]' : 'border-slate-200'}`}>
+    <label data-active={active} className={`relative inline-flex min-w-0 max-w-[12rem] items-center gap-1.5 pl-3 pr-7 ${BOX} ${active ? 'border-[#93b4f5] bg-[#eff4ff]' : 'border-slate-200'}`}>
       <span className="shrink-0 text-slate-500">{label}</span>
       <select
         value={value}

@@ -69,8 +69,8 @@ function topLinkClass(isActive: boolean): string {
     'group relative flex min-w-0 items-center gap-2 rounded-xl px-2.5 py-1.5',
     'text-[clamp(0.625rem,0.55rem+0.28vw,0.8125rem)] leading-snug transition-colors',
     isActive
-      ? 'bg-white/10 font-medium text-white shadow-sm ring-1 ring-inset ring-white/15'
-      : 'text-slate-200 hover:bg-white/10 hover:text-white',
+      ? 'bg-easy-pick font-bold text-easy-navy'
+      : 'font-semibold text-easy-navy hover:bg-easy-tint',
   ].join(' ');
 }
 
@@ -79,8 +79,8 @@ function childLinkClass(isActive: boolean): string {
     'group relative flex min-w-0 items-center gap-1.5 rounded-lg py-1 pl-1 pr-1.5',
     'text-[clamp(0.6rem,0.5rem+0.24vw,0.75rem)] leading-snug transition-colors',
     isActive
-      ? 'font-medium text-white'
-      : 'text-slate-300 hover:text-slate-50',
+      ? 'bg-easy-pick font-bold text-easy-navy'
+      : 'font-medium text-easy-navy hover:bg-easy-tint',
   ].join(' ');
 }
 
@@ -88,8 +88,8 @@ function collapsedLinkClass(isActive: boolean): string {
   return [
     'relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-colors',
     isActive
-      ? 'bg-white/10 text-white ring-1 ring-inset ring-white/15'
-      : 'text-slate-300 hover:bg-white/10 hover:text-white',
+      ? 'bg-easy-pick text-easy-navy'
+      : 'text-easy-navy hover:bg-easy-tint',
   ].join(' ');
 }
 
@@ -99,24 +99,15 @@ function NavBadge({ count, collapsed }: { count: number; collapsed: boolean }) {
   if (collapsed) {
     return (
       <span
-        className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-slate-900"
+        className="absolute right-1 top-1 h-2 w-2 rounded-full bg-easy-warn ring-2 ring-white"
         aria-label={`미확인 ${label}건`}
       />
     );
   }
   return (
-    <span className="ml-auto shrink-0 rounded-full bg-red-500 px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-white">
+    <span className="ml-auto shrink-0 rounded-full bg-easy-warn px-1.5 py-0.5 text-[9px] font-semibold tabular-nums text-white">
       {label}
     </span>
-  );
-}
-
-function ActiveBar() {
-  return (
-    <span
-      className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-full bg-blue-400"
-      aria-hidden
-    />
   );
 }
 
@@ -144,12 +135,11 @@ function HierarchicalNavList({
                   title={linkTitle(item.label, item.title, item.badge)}
                   className={({ isActive }) => topLinkClass(isActive)}
                 >
-                  {({ isActive }) => (
+                  {() => (
                     <>
-                      {isActive ? <ActiveBar /> : null}
                       <AdminSideNavIcon id={icon} className="h-4 w-4 shrink-0 opacity-90" />
                       <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                      {item.lockedPlanLabel ? <PlanLockBadge label={item.lockedPlanLabel} tone="dark" /> : null}
+                      {item.lockedPlanLabel ? <PlanLockBadge label={item.lockedPlanLabel} tone="light" /> : null}
                       <NavBadge count={item.badge ?? 0} collapsed={false} />
                     </>
                   )}
@@ -158,19 +148,23 @@ function HierarchicalNavList({
             );
           }
 
-          const groupActive = item.children.some((c) => isPathActive(pathname, c.to, c.end));
+          // 주소가 겹치는 메뉴(견적 목록 · 견적 작성)는 더 정확한 하나만 고른 것으로 보인다
+          const activeChildTo = item.children
+            .filter((c) => isPathActive(pathname, c.to, c.end))
+            .sort((a, b) => b.to.length - a.to.length)[0]?.to;
+          const groupActive = Boolean(activeChildTo);
           return (
             <li key={item.label} className="pt-1">
               <div
                 className={[
                   'truncate px-2.5 pb-1 text-[clamp(0.58rem,0.5rem+0.2vw,0.6875rem)] font-semibold tracking-tight',
-                  groupActive ? 'text-white' : 'text-slate-300',
+                  groupActive ? 'text-easy-navy' : 'text-easy-sub',
                 ].join(' ')}
                 title={item.label}
               >
                 {item.label}
               </div>
-              <ul className="ml-2 space-y-0.5 border-l border-slate-700/80 pl-2">
+              <ul className="ml-2 space-y-0.5 border-l border-easy-line pl-2">
                 {item.children.map((child) => {
                   const icon = child.icon ?? resolveAdminSideNavIcon(child.to);
                   return (
@@ -179,20 +173,20 @@ function HierarchicalNavList({
                         to={child.to}
                         end={child.end}
                         title={linkTitle(child.label, child.title)}
-                        className={({ isActive }) => childLinkClass(isActive)}
+                        className={() => childLinkClass(child.to === activeChildTo)}
                       >
-                        {({ isActive }) => (
+                        {() => (
                           <>
                             <AdminSideNavIcon
                               id={icon}
                               className={[
                                 'h-3.5 w-3.5 shrink-0',
-                                isActive ? 'text-blue-300 opacity-100' : 'text-slate-500 opacity-80',
+                                child.to === activeChildTo ? 'text-easy-navy' : 'text-easy-sub',
                               ].join(' ')}
                             />
                             <span className="min-w-0 flex-1 truncate">{child.label}</span>
                             {child.lockedPlanLabel ? (
-                              <PlanLockBadge label={child.lockedPlanLabel} tone="dark" />
+                              <PlanLockBadge label={child.lockedPlanLabel} tone="light" />
                             ) : null}
                           </>
                         )}
@@ -253,7 +247,6 @@ type CollapsibleProps = {
 
 /** PC(lg+) 네이비 접이식 섹션 사이드 — 펼침: 계층 메뉴 / 접힘: 아이콘 레일 */
 export function AdminCollapsibleSectionSideNav({
-  title,
   items,
   'aria-label': ariaLabel,
   collapseStorageKey,
@@ -285,7 +278,7 @@ export function AdminCollapsibleSectionSideNav({
   return (
     <aside
       className={[
-        'hidden lg:flex shrink-0 self-start sticky top-6 z-[5] min-w-0 flex-col',
+        'hidden lg:flex shrink-0 self-start sticky top-0 z-[5] min-w-0 flex-col',
         'transition-[width] duration-300 ease-in-out motion-reduce:transition-none',
       ].join(' ')}
       style={{ width: widthPx }}
@@ -294,23 +287,15 @@ export function AdminCollapsibleSectionSideNav({
       <div
         className={[
           'flex max-h-[calc(100dvh-6.5rem)] min-h-[12rem] flex-col overflow-hidden',
-          'rounded-2xl border border-slate-800 bg-slate-900 shadow-lg shadow-slate-900/20',
+          'rounded-2xl border-2 border-easy-navy bg-white',
         ].join(' ')}
       >
-        {!collapsed ? (
-          <div className="border-b border-slate-800 px-3 py-2.5">
-            <p
-              className="truncate text-[12px] font-semibold uppercase tracking-wide text-slate-200"
-              title={title}
-            >
-              {title}
-            </p>
+        {/* 펼친 상태의 제목은 화면 제목·위 메뉴와 겹쳐 두지 않는다 */}
+        {collapsed ? (
+          <div className="flex h-10 items-center justify-center border-b border-easy-line" aria-hidden>
+            <span className="h-1.5 w-1.5 rounded-full bg-easy-sub" />
           </div>
-        ) : (
-          <div className="flex h-10 items-center justify-center border-b border-slate-800" aria-hidden>
-            <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
-          </div>
-        )}
+        ) : null}
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain py-2 [-webkit-overflow-scrolling:touch]">
           {collapsed ? (
@@ -320,13 +305,13 @@ export function AdminCollapsibleSectionSideNav({
           )}
         </div>
 
-        <div className="border-t border-slate-800 p-1.5">
+        <div className="border-t border-easy-line p-1.5">
           <button
             type="button"
             onClick={() => setCollapsedPersisted(!collapsed)}
             className={[
-              'flex w-full items-center rounded-xl text-slate-300 transition-colors',
-              'hover:bg-white/10 hover:text-white active:bg-white/10',
+              'flex w-full items-center rounded-xl text-easy-sub transition-colors',
+              'hover:bg-easy-tint hover:text-easy-navy',
               collapsed ? 'justify-center py-2.5' : 'gap-2 px-2.5 py-2',
             ].join(' ')}
             aria-label={collapsed ? '사이드 메뉴 펼치기' : '사이드 메뉴 접기'}
@@ -334,7 +319,7 @@ export function AdminCollapsibleSectionSideNav({
           >
             <PanelCollapseIcon className="h-[18px] w-[18px] shrink-0" />
             {!collapsed ? (
-              <span className="text-[12px] font-medium text-slate-200">메뉴 접기</span>
+              <span className="text-[12px] font-medium">메뉴 접기</span>
             ) : null}
           </button>
         </div>

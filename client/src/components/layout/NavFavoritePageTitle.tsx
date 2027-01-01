@@ -14,7 +14,7 @@ import { AdminOnlyHelpButton } from '../admin/admin-only-help/AdminOnlyHelpButto
 
 /** staff/admin 페이지 h1 — 모바일 컴팩트 fluid + 한 줄 말줄임 */
 export const STAFF_PAGE_TITLE_CLASS =
-  'min-w-0 max-w-full truncate whitespace-nowrap text-fluid-base font-semibold leading-tight sm:text-fluid-lg lg:text-fluid-xl';
+  'brand-page-title min-w-0 max-w-full truncate whitespace-nowrap text-fluid-base font-semibold leading-tight sm:text-fluid-lg lg:text-fluid-xl';
 
 /** 팀장(/team) 페이지 h1 — 모바일 더 컴팩트 fluid */
 export const TEAM_PAGE_TITLE_CLASS =
