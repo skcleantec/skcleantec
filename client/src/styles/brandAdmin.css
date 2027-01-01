@@ -183,3 +183,54 @@ html.brand-admin header.theme-dark-header .brand-nav-fade-l { background: linear
 html.brand-admin header.theme-dark-header .brand-nav-fade-r { background: linear-gradient(to left, #058cf9 40%, rgba(5, 140, 249, 0)); }
 html.brand-admin header.theme-dark-header .admin-preview-links > span { color: #04194a !important; }
 html.brand-admin header.theme-dark-header .brand-head-chip { color: #04194a !important; border-color: rgba(4, 25, 74, 0.45) !important; background-color: rgba(255, 255, 255, 0.3) !important; }
+
+/* ── 보라·남보라 기본값(= Tailwind 그대로) — 팀장·크루·스케줄 등은 이 색 그대로 ── */
+:root {
+  --c-violet-50: 245 243 255;
+  --c-violet-100: 237 233 254;
+  --c-violet-200: 221 214 254;
+  --c-violet-300: 196 181 253;
+  --c-violet-400: 167 139 250;
+  --c-violet-500: 139 92 246;
+  --c-violet-600: 124 58 237;
+  --c-violet-700: 109 40 217;
+  --c-violet-800: 91 33 182;
+  --c-violet-900: 76 29 149;
+  --c-violet-950: 46 16 101;
+  --c-indigo-50: 238 242 255;
+  --c-indigo-100: 224 231 255;
+  --c-indigo-200: 199 210 254;
+  --c-indigo-300: 165 180 252;
+  --c-indigo-400: 129 140 248;
+  --c-indigo-500: 99 102 241;
+  --c-indigo-600: 79 70 229;
+  --c-indigo-700: 67 56 202;
+  --c-indigo-800: 55 48 163;
+  --c-indigo-900: 49 46 129;
+  --c-indigo-950: 30 27 75;
+}
+/* 메시지·부재보류·발주서·C/S 등 안쪽 화면 — 보라색을 브랜드 파랑·남색으로. 접수 목록·스케줄은 보라색에 뜻이 있어(업체가 고른 지역 색, 사이청소) 제외 */
+html.brand-admin[data-brand-calm] {
+  --c-violet-50: 243 248 253;
+  --c-violet-100: 227 241 255;
+  --c-violet-200: 191 224 255;
+  --c-violet-300: 169 196 226;
+  --c-violet-400: 95 169 234;
+  --c-violet-500: 5 140 249;
+  --c-violet-600: 5 99 193;
+  --c-violet-700: 4 25 74;
+  --c-violet-800: 20 41 92;
+  --c-violet-900: 4 25 74;
+  --c-violet-950: 2 13 43;
+  --c-indigo-50: 243 248 253;
+  --c-indigo-100: 227 241 255;
+  --c-indigo-200: 191 224 255;
+  --c-indigo-300: 169 196 226;
+  --c-indigo-400: 95 169 234;
+  --c-indigo-500: 5 140 249;
+  --c-indigo-600: 5 99 193;
+  --c-indigo-700: 4 25 74;
+  --c-indigo-800: 20 41 92;
+  --c-indigo-900: 4 25 74;
+  --c-indigo-950: 2 13 43;
+}

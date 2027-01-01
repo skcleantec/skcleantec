@@ -3220,7 +3220,7 @@ export function AdminInquiriesPage() {
             <InquiryHelpTrigger className="shrink-0" onClick={() => setInquiryHelpOpen(true)} />
             <HelpTooltip
               className="shrink-0 max-lg:hidden"
-              text={`목록 상단 고정(날짜·상태 필터와 무관): ${INQUIRY_LIST_PIN_TIER_LABELS[0]}(분홍) · ${INQUIRY_LIST_PIN_TIER_LABELS[1]}(초록) · ${INQUIRY_LIST_PIN_TIER_LABELS[2]}(하늘) · ${INQUIRY_LIST_PIN_TIER_LABELS[3]}(노랑) 건은 첫 칸(접수일) 색으로 구분해 맨 위에 둡니다.`}
+              text={`목록 상단 고정(날짜·상태 필터와 무관): ${INQUIRY_LIST_PIN_TIER_LABELS[0]}(분홍) · ${INQUIRY_LIST_PIN_TIER_LABELS[1]}(초록) · ${INQUIRY_LIST_PIN_TIER_LABELS[2]}(하늘) · ${INQUIRY_LIST_PIN_TIER_LABELS[3]}(노랑) 건은 줄 색으로 구분해 맨 위에 둡니다.`}
             />
             {marketerOverview ? (
               <button
@@ -3995,7 +3995,7 @@ export function AdminInquiriesPage() {
                         phone={item.customerPhone}
                         customerName={item.customerName}
                         disabled={Boolean(editItem)}
-                        className="shrink-0 self-start rounded-lg bg-indigo-600 px-2 py-1 text-center text-fluid-2xs font-semibold text-white shadow-sm shadow-indigo-600/10 hover:bg-indigo-700 active:scale-[0.97] sm:rounded-xl sm:px-3.5 sm:py-2 sm:text-fluid-xs lg:hover:scale-[1.03] transition-all duration-200"
+                        className="shrink-0 self-start rounded-lg bg-slate-900 px-2 py-1 text-center text-fluid-2xs font-semibold text-white hover:bg-slate-800 active:scale-[0.97] sm:rounded-xl sm:px-3.5 sm:py-2 sm:text-fluid-xs lg:hover:scale-[1.03] transition-all duration-200"
                       />
                     </div>
                     <div
@@ -4373,25 +4373,33 @@ export function AdminInquiriesPage() {
                       : ('none' as const);
                   const rowBg = pinStyle.isPinned
                     ? pinStyle.rowBg
-                    : '';
+                    : hcTone === 'overdue'
+                      ? 'bg-red-50/60'
+                      : hcTone === 'pending'
+                        ? 'bg-amber-50/50'
+                        : '';
                   const stickyBg = pinStyle.isPinned
                     ? pinStyle.stickyBg
                     : hcTone === 'overdue'
-                      ? 'bg-red-50'
+                      ? 'bg-red-50/60'
                       : hcTone === 'pending'
-                        ? 'bg-amber-50'
+                        ? 'bg-amber-50/50'
                         : pinStyle.stickyBg;
                   const stickyHover = pinStyle.isPinned
                     ? pinStyle.stickyHover
                     : hcTone === 'overdue'
-                      ? 'group-hover:bg-red-100'
+                      ? 'group-hover:bg-red-100/40'
                       : hcTone === 'pending'
-                        ? 'group-hover:bg-amber-100'
+                        ? 'group-hover:bg-amber-100/45'
                         : pinStyle.stickyHover;
                   const stickyR = pinStyle.stickyR;
                   const rowHover = pinStyle.isPinned
                     ? pinStyle.rowHover
-                    : pinStyle.rowHover;
+                    : hcTone === 'overdue'
+                      ? 'hover:bg-red-100/50'
+                      : hcTone === 'pending'
+                        ? 'hover:bg-amber-100/40'
+                        : pinStyle.rowHover;
                   const phoneLine = phoneListOneLine(item.customerPhone);
                   const regionRule = matchInquiryRegionRule(item.address, listDisplay.regionRules);
                   const regionRowCls = !pinStyle.isPinned && hcTone === 'none' ? regionRowBg(regionRule) : '';
@@ -4662,7 +4670,7 @@ export function AdminInquiriesPage() {
                         notes: (
                           <Fragment key="notes">
                             <td
-                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-50' : ''} ${pBorder}`}
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-100' : ''} ${pBorder}`}
                               title={
                                 inquiryListHasCustomerSpecialNotes(item)
                                   ? '고객 발주 특이사항 있음'
@@ -4705,7 +4713,7 @@ export function AdminInquiriesPage() {
                         leader: (
                           <Fragment key="leader">
                             <td
-                              className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-50' : ''} ${pBorder}`}
+                              className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-100' : ''} ${pBorder}`}
                               onClick={(e) => e.stopPropagation()}
                               title={leaderMissing ? '접수됐는데 팀장이 아직 없어요' : undefined}
                             >

@@ -102,8 +102,8 @@ import {
   MOBILE_STAFF_DOCK_BTN_CLASS,
   MOBILE_STAFF_DOCK_FACE_CLASS,
   MOBILE_STAFF_DOCK_BTN_PX,
-  MOBILE_STAFF_DOCK_GAP_PX,
   MOBILE_STAFF_DOCK_ICON_CLASS,
+  STAFF_MOBILE_FAB_BADGE_CLASS,
   STAFF_MOBILE_FAB_GLASS_AMBER,
   STAFF_MOBILE_FAB_GLASS_BLUE,
 } from './mobileStaffDockStyles';
@@ -128,11 +128,7 @@ function CalendarCuteIcon({ className }: { className?: string }) {
   );
 }
 
-/** 모바일 관리자 FAB — 발주서(위) bottom ↔ 스케줄(아래) top 사이 = GAP 만큼 */
 const ADMIN_MOBILE_FAB_PX = MOBILE_STAFF_DOCK_BTN_PX;
-const ADMIN_MOBILE_FAB_GAP = MOBILE_STAFF_DOCK_GAP_PX;
-/** 스케줄 버튼 top − 이 값 = 발주서 버튼 top (한 줄로 붙음) */
-const ADMIN_MOBILE_FAB_ISSUE_TOP_OFFSET = ADMIN_MOBILE_FAB_PX + ADMIN_MOBILE_FAB_GAP;
 
 /** 발주서 발급 FAB 아이콘 */
 function OrderIssueFabIcon({ className }: { className?: string }) {
@@ -383,8 +379,9 @@ export function AdminLayout() {
   const openMobileFavoritesRef = useRef<(() => void) | null>(null);
   const fabStackRef = useRef<HTMLDivElement | null>(null);
   const [fabBellMount, setFabBellMount] = useState<HTMLDivElement | null>(null);
-  const fabStackCountRef = useRef(1);
-  const fabStorageKey = 'admin_schedule_fab_pos_v1';
+  const [fabOpen, setFabOpen] = useState(false);
+  const [changeUnseen, setChangeUnseen] = useState(0);
+  const fabStorageKey = 'admin_mobile_fab_pos_v3';
   const [celebration, setCelebration] = useState<InquiryCelebratePayload | null>(null);
   const [celebrationOpen, setCelebrationOpen] = useState(false);
   const celebAnimRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -826,20 +823,26 @@ export function AdminLayout() {
   const fabStackHidden = modalOverlayOpen;
   const fabSafeRight = 'max(12px, env(safe-area-inset-right, 0px))';
 
+  /** 바로가기 — 평소엔 단추 하나로 접어 카드의 「전화」 등을 가리지 않는다 */
   useEffect(() => {
-    fabStackCountRef.current =
-      1 + (showOrderIssueFab ? 1 : 0) + (showScheduleFab ? 1 : 0) + 1;
-  }, [showOrderIssueFab, showScheduleFab]);
+    setFabOpen(false);
+  }, [location.pathname, modalOverlayOpen]);
+  useEffect(() => {
+    if (!fabOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!fabStackRef.current?.contains(e.target as Node)) setFabOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [fabOpen]);
 
   /** FAB 스택 top — 저장·드래그는 컨테이너 세로 위치만 사용 */
   const clampFabTop = useCallback((stackTop: number) => {
     if (typeof window === 'undefined') return stackTop;
-    const count = fabStackCountRef.current;
-    const stackHeight =
-      count * ADMIN_MOBILE_FAB_PX + Math.max(0, count - 1) * ADMIN_MOBILE_FAB_GAP;
-    const margin = 12;
+    /** 아래 메뉴줄·메시지 입력줄·휴대폰 내비게이션 바와 겹치지 않게 남기는 높이 */
+    const bottomReserve = 88;
     const minY = 72;
-    const maxY = Math.max(minY, window.innerHeight - margin - stackHeight);
+    const maxY = Math.max(minY, window.innerHeight - bottomReserve - ADMIN_MOBILE_FAB_PX);
     return Math.min(maxY, Math.max(minY, stackTop));
   }, []);
 
@@ -855,8 +858,8 @@ export function AdminLayout() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    /** 기본 위치: 화면 중하단보다 조금 위(엄지 영역·3버튼 스택 여유) */
-    const fallbackY = clampFabTop(Math.round(window.innerHeight * 0.38));
+    /** 기본 위치: 오른쪽 아래(엄지 닿는 곳) */
+    const fallbackY = clampFabTop(window.innerHeight);
     try {
       const raw = window.localStorage.getItem(fabStorageKey);
       if (!raw) {
@@ -864,14 +867,9 @@ export function AdminLayout() {
         fabTopRef.current = fallbackY;
         return;
       }
-      const parsed = JSON.parse(raw) as { v?: number; x?: number; y?: number };
+      const parsed = JSON.parse(raw) as { y?: number };
       const y = typeof parsed?.y === 'number' ? parsed.y : undefined;
-      let stackTop = y;
-      if (stackTop != null && parsed?.v !== 2) {
-        /** v1: 스케줄 버튼 top 기준 → 스택 top(맨 위 버튼)으로 이전 */
-        stackTop = stackTop - ADMIN_MOBILE_FAB_ISSUE_TOP_OFFSET;
-      }
-      const clamped = stackTop != null ? clampFabTop(stackTop) : fallbackY;
+      const clamped = y != null ? clampFabTop(y) : fallbackY;
       setFabTop(clamped);
       fabTopRef.current = clamped;
     } catch {
@@ -896,7 +894,7 @@ export function AdminLayout() {
   const persistAdminFabTop = useCallback(
     (y: number) => {
       try {
-        window.localStorage.setItem(fabStorageKey, JSON.stringify({ v: 2, y }));
+        window.localStorage.setItem(fabStorageKey, JSON.stringify({ y }));
       } catch {
         /* localStorage 사용 불가 환경 무시 */
       }
@@ -913,6 +911,11 @@ export function AdminLayout() {
     persistTop: persistAdminFabTop,
     setDraggingState: setFabDragging,
     onTap: (anchor) => {
+      if (anchor === 'toggle') {
+        setFabOpen((v) => !v);
+        return;
+      }
+      if (anchor !== 'bell') setFabOpen(false);
       if (anchor === 'issue') {
         const pid = getScheduleDetailInquiryIdForOrderFab();
         if (pid) {
@@ -1591,7 +1594,7 @@ export function AdminLayout() {
         <div
           ref={fabStackRef}
           aria-hidden={fabStackHidden || undefined}
-          className={`fixed z-[120] lg:hidden flex flex-col items-end gap-1 ${
+          className={`fixed z-[120] lg:hidden flex items-center gap-1.5 ${
             fabStackHidden ? MOBILE_STAFF_FAB_STACK_HIDDEN_CLASS : ''
           } ${fabDragging ? 'touch-none select-none' : ''}`}
           style={{
@@ -1599,6 +1602,7 @@ export function AdminLayout() {
             right: fabSafeRight,
           }}
         >
+          <div className={fabOpen ? 'brand-fab-tray flex items-center gap-1.5 rounded-full border-2 border-easy-navy bg-white p-1' : 'hidden'}>
           <AdminMobileNavFavoritesAccess
             navCtx={navCtx}
             role={meRole}
@@ -1637,6 +1641,31 @@ export function AdminLayout() {
             </button>
           )}
           <div ref={setFabBellMount} className="contents" aria-hidden={!adminToken} />
+          </div>
+          <button
+            type="button"
+            aria-label={`바로가기 ${fabOpen ? '접기' : '펼치기'}${changeUnseen > 0 ? ` (미확인 변경 ${changeUnseen}건)` : ''}`}
+            aria-expanded={fabOpen}
+            title="바로가기 (길게 눌러 세로 위치 이동)"
+            onPointerDown={(evt) => beginFabPointer('toggle', evt)}
+            onKeyDown={(evt) => {
+              if (evt.key === 'Enter' || evt.key === ' ') {
+                evt.preventDefault();
+                setFabOpen((v) => !v);
+              }
+            }}
+            className={`${MOBILE_STAFF_DOCK_BTN_CLASS} text-easy-navy ${fabDragging ? 'cursor-grabbing' : 'cursor-pointer'}`}
+          >
+            <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full border-2 border-easy-navy bg-white shadow-md" />
+            <svg viewBox="0 0 24 24" aria-hidden className={MOBILE_STAFF_DOCK_ICON_CLASS} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              {fabOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" strokeLinejoin="round" />}
+            </svg>
+            {!fabOpen && changeUnseen > 0 ? (
+              <span aria-hidden className={`${STAFF_MOBILE_FAB_BADGE_CLASS} bg-[#B93A06] text-white`}>
+                {changeUnseen > 99 ? '99+' : changeUnseen}
+              </span>
+            ) : null}
+          </button>
         </div>
       ) : null}
       <AdminStagingDbImportModal
@@ -1683,6 +1712,7 @@ export function AdminLayout() {
           fetchUnseen={getUnseenChangeCount}
           fetchList={(t, opts) => getChangeHistoryList(t, opts)}
           markSeen={markChangeSeen}
+          onUnseenChange={setChangeUnseen}
           archivePageHref={meRole === 'ADMIN' ? '/admin/team-leaders/change-history' : undefined}
           onOpenInquiry={(inquiryId) =>
             navigate(`/admin/inquiries?openInquiry=${encodeURIComponent(inquiryId)}`)

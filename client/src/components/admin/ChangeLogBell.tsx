@@ -102,6 +102,8 @@ type Props = {
   desktopFixed?: boolean;
   /** 관리자 전용 전체 이력 페이지 (ADMIN만) */
   archivePageHref?: string;
+  /** 미확인 건수 — 종이 접혀 있을 때 바깥 단추 배지용 */
+  onUnseenChange?: (count: number) => void;
 };
 
 /**
@@ -120,8 +122,12 @@ export function ChangeLogBell({
   desktopDock = null,
   desktopFixed = true,
   archivePageHref,
+  onUnseenChange,
 }: Props) {
   const [unseen, setUnseen] = useState(0);
+  useEffect(() => {
+    onUnseenChange?.(unseen);
+  }, [unseen, onUnseenChange]);
   const [blink, setBlink] = useState(false);
   const [toast, setToast] = useState<ChangeLogRtPayload | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
