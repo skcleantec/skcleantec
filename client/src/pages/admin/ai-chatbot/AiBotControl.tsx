@@ -95,7 +95,7 @@ export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | 
       onClick={open}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && open(e)}
       title={crm.ambiguous ? `이름이 같은 다른 고객이 ${crm.ambiguous}명 있어요 — 봇은 이 기록을 쓰지 않아요. ${where}에서 누구인지 확인해 보세요` : crm.weak ? `이름은 같지만 지역이 달라요 — ${where}에서 확인해 보세요` : `${where}에서 찾은 같은 고객 — 눌러서 열기`}
-      className={`inline-flex shrink-0 cursor-pointer items-center rounded-lg px-1.5 py-0.5 font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${size === 'xs' ? 'text-fluid-2xs' : 'text-fluid-xs'} ${tone}`}
+      className={`inline-block cursor-pointer truncate whitespace-nowrap rounded-lg px-1.5 py-0.5 font-bold leading-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${size === 'xs' ? 'max-w-[55%] shrink text-fluid-2xs' : 'shrink-0 text-fluid-xs'} ${tone}`}
     >
       {text}
     </span>
@@ -337,12 +337,12 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
                   {ctx.canWork ?? canEdit ? <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={() => void reload()} /> : null}
                 </span>
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
+                {/* 이름 줄 — 한 줄 고정: 이름은 줄바꿈 없이, 집 정보는 남는 폭만큼 줄이고, CRM 표시는 길면 … 으로 */}
+                <span data-cb-chiprow className="flex h-6 min-w-0 items-center gap-1.5 overflow-hidden">
+                  <span className="max-w-[60%] shrink-0 truncate whitespace-nowrap text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
                   <FavoriteHeart favorite={r.favorite} />
-                  <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} />
-                  <span className="min-w-0 truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
-                  <span className="flex-1" />
+                  <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
+                  <span className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-500">{r.meta ?? ''}</span>
                   <CrmMatchTag crm={r.crm} size="xs" />
                 </span>
                 <span className="flex min-h-[84px] flex-col gap-1.5">
