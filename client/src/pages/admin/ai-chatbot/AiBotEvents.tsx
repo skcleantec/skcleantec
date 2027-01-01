@@ -21,6 +21,7 @@ export const EVENT_LABEL: Record<string, string> = {
   redraft: '초안 다시 쓰기',
   favorite: '즐겨찾기',
   call_done: '통화 완료',
+  revise: '고쳐 쓰기',
 };
 const EVENT_TONE: Record<string, string> = {
   remove: 'bg-rose-100 text-rose-900',
