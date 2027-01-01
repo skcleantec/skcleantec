@@ -62,7 +62,7 @@ export function PresenceDot({ online, onlineAt, checkedAt, compact }: { online?:
   return (
     <span data-cb-chip className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-fluid-2xs font-bold ${on ? 'text-emerald-700' : 'text-slate-400'}`} title={on ? '고객이 지금 숨고에 접속해 있어요' : `마지막 접속 ${since || '모름'}`}>
       <span aria-hidden className={`size-2 rounded-full ${on ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-slate-300'}`} />
-      {compact ? (on ? '접속' : null) : label}
+      {compact ? (on ? '접속' : since ? `${since}` : null) : label}
     </span>
   );
 }

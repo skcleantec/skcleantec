@@ -272,8 +272,8 @@ function InboxList({
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                     <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />
                   </span>
-                  <span className="flex min-w-0 items-center gap-x-2">
-                    <span className="shrink-0 text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
+                  <span className="flex h-6 min-w-0 items-center gap-x-1.5 overflow-hidden">
+                    <span className="max-w-[60%] shrink-0 truncate whitespace-nowrap text-fluid-sm font-bold text-slate-900">{r.customerLabel}</span>
                     <FavoriteHeart favorite={r.favorite} />
                     <CallWantedTag callWantedAt={r.callWantedAt} compact />
                     <HiredTag hiredAt={r.hiredAt} compact />
@@ -312,9 +312,9 @@ function InboxList({
                     <CallWantedTag callWantedAt={r.callWantedAt} compact />
                     <HiredTag hiredAt={r.hiredAt} compact />
                     <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
-                    <span className="truncate text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
+                    <span className="min-w-[3.5em] shrink-0 truncate whitespace-nowrap text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
                     <CrmMatchTag crm={r.crm} size="xs" />
-                    <span className="flex-1" />
+                    <span className="min-w-1 flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                     <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />
                   </span>
