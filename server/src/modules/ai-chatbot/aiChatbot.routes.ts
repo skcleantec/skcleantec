@@ -994,6 +994,19 @@ router.post('/teach', async (req, res) => {
     res.status(400).json({ error: '시킬 말을 적어 주세요.' });
     return;
   }
+  // 대화방에서 「앞으로도 이렇게」로 넘어온 것 — 고객 말·고치기 전/후 초안을 같이 줘서 규칙이 너무 넓게 잡히지 않게
+  const rc = req.body?.roomContext && typeof req.body.roomContext === 'object' ? (req.body.roomContext as Record<string, unknown>) : null;
+  const rcText = (k: string) => (rc && typeof rc[k] === 'string' ? maskPhones(String(rc[k])).trim().slice(0, 1500) : '');
+  if (rc && rcText('instruction')) {
+    const ctx = [
+      '[대화방에서 가르침] 관리자가 한 고객 방에서 초안을 보고 고친 뒤 「앞으로도 이렇게」를 눌렀다. 아래 상황에서 나온 가르침이니, 규칙은 이 상황(같은 종류의 답)에 맞게 좁혀서 잡고 모든 답에 적용되는 넓은 규칙으로 만들지 않는다.',
+      rcText('customerMessage') ? `- 고객 마지막 말: 「${rcText('customerMessage')}」` : '',
+      `- 관리자 지시: 「${rcText('instruction')}」`,
+      rcText('before') ? `- 고치기 전 초안:\n${rcText('before')}` : '',
+      rcText('after') ? `- 고친 뒤 초안(관리자가 원하는 모양):\n${rcText('after')}` : '',
+    ].filter(Boolean).join('\n');
+    msgs[msgs.length - 1].content = `${ctx}\n\n${msgs[msgs.length - 1].content}`;
+  }
   const { settings, brand, knowledge } = await loadBotSetup(tenantId, brandId);
   const kst = new Date(Date.now() + 9 * 3600 * 1000);
   // 학습 자료 — 제목은 늘 보여 주고, 관리자가 제목을 말한 자료는 내용까지 넣는다(「교본에 ○○ 확인해 봐」)
@@ -1245,7 +1258,7 @@ type MakeDraftResult = { item: unknown; step: number; end: boolean } | { skipped
  * 방의 대화로 초안을 쓴다. 같은 고객 말에는 한 번만.
  * nudgeHours 가 있으면 「고객이 답이 없다」는 시스템 알림으로 한마디 여쭙는 초안을 쓴다(마지막 말이 우리일 때).
  */
-async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean; /** soomgo(기본) · miso */ channel?: string; /** 사람이 맡아 응대 중인 방 — 직접 답하기 칸에 넣을 추천 답만 쓴다(자동 보내기·텔레그램 알림 없음) */ human?: boolean }): Promise<MakeDraftResult> {
+async function makeDraft(args: { tenantId: string; brandId: string; chatId: string; rawMessages: unknown; customerName: string | null; nudgeHours?: number; /** 사람이 「초안 다시 쓰기」를 누른 것 — 근무 시간 밖이어도, 같은 고객 말에도 새로 쓴다 */ force?: boolean; /** soomgo(기본) · miso */ channel?: string; /** 사람이 맡아 응대 중인 방 — 직접 답하기 칸에 넣을 추천 답만 쓴다(자동 보내기·텔레그램 알림 없음) */ human?: boolean; /** 대화방 「이렇게 고쳐」 — 이번 답에만 적용하는 관리자 지시와 고치기 전 초안. 지시한 부분만 바꾸고 나머지는 유지하게 한다 */ revise?: { instruction: string; previous: string } }): Promise<MakeDraftResult> {
   const { tenantId, brandId, chatId } = args;
   const channel = args.channel === 'miso' ? 'miso' : 'soomgo';
   // 상담사 답 본보기를 고를 때 쓸 말 — 고객이 가장 최근에 한 말 세 마디
@@ -1348,6 +1361,9 @@ async function makeDraft(args: { tenantId: string; brandId: string; chatId: stri
   // 고객이 지금 숨고에 접속 중(최근 3분 안 확인) — 설정에서 켠 브랜드만 봇에게 알린다
   const online = brand.presence.tellBot && roomInfo?.customerOnline === true && roomInfo.customerCheckedAt && Date.now() - roomInfo.customerCheckedAt.getTime() < 3 * 60_000;
   const presenceNote = online ? '## 지금 상황\n- 고객이 지금 숨고 채팅에 접속해 있다(바로 읽을 가능성이 높다). 한 번에 끝내려 길게 쓰지 말고, 바로 답하기 쉬운 짧은 질문 하나로 대화를 이어 간다.' : '';
+  if (args.revise) {
+    systemNote = `${systemNote ? `${systemNote}\n` : ''}[시스템] 관리자가 방금 쓴 초안을 보고 이렇게 고치라고 했다(이번 답에만 적용): 「${args.revise.instruction}」\n고치기 전 초안:\n${args.revise.previous}\n지시한 부분만 바꾸고 나머지 내용·말투·줄바꿈은 그대로 둔다. 통째로 새로 쓰지 않는다. 첫 줄 태그([넘김: …] 등)가 있었으면 그대로 둔다.`;
+  }
   const out = await writeBotReply({ tenantId, brandId, model: settings.model, system, systemExtra: [setup.extra, [aftercareNote, requestNote, quoteNote, scheduleNote, callNote, extrasNote, presenceNote].filter(Boolean).join('\n\n') + crmNote + paybackNote].filter(Boolean).join('\n\n'), brand, context, customerMessage, systemNote });
   if ('error' in out) return { error: `답을 쓰지 못했어요 — ${out.error}` };
   const { forms, order, end } = out;
@@ -2755,6 +2771,48 @@ router.post('/rooms/:id/redraft', async (req, res) => {
     await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, user.userId, 'redraft', '');
     notifyBot(tenantId, 'rooms', [room]);
     res.json({ item: r.item, previous: old[0]?.draftText ?? null });
+  });
+});
+
+/** 대화방 「이렇게 고쳐」 — 지금 초안에 관리자 지시 한 줄을 얹어 다시 쓴다(이번 답에만, 설정은 건드리지 않음) */
+router.post('/rooms/:id/revise', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const user = userOf(req);
+  if (!(await canWorkRoom(user))) {
+    res.status(403).json({ error: '이 방을 다룰 권한이 없어요.' });
+    return;
+  }
+  const instruction = typeof req.body?.instruction === 'string' ? req.body.instruction.trim().slice(0, 400) : '';
+  const previous = typeof req.body?.previous === 'string' ? req.body.previous.trim().slice(0, 4000) : '';
+  if (!instruction) {
+    res.status(400).json({ error: '어떻게 고칠지 적어 주세요.' });
+    return;
+  }
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId } });
+  if (!room || !room.operatingCompanyId) {
+    res.status(404).json({ error: '대화를 찾을 수 없어요.' });
+    return;
+  }
+  const talk = displayTurns(room.messages, 80);
+  if (!talk.length || talk[talk.length - 1].from !== 'c') {
+    res.status(400).json({ error: '고객 말이 마지막일 때만 초안을 고쳐 쓸 수 있어요.' });
+    return;
+  }
+  await inRoomOrder(`${tenantId}:${room.channel === 'miso' ? 'miso' : 'soomgo'}:${room.chatId}`, async () => {
+    const old = await prisma.aiChatbotDraft.findMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, orderBy: { createdAt: 'desc' }, select: { id: true, draftText: true } });
+    const base = previous || old[0]?.draftText || '';
+    const r = await makeDraft({ tenantId, brandId: room.operatingCompanyId as string, chatId: room.chatId, rawMessages: room.messages, customerName: room.customerLabel && room.customerLabel !== '고객' ? room.customerLabel : null, force: true, channel: room.channel, human: true, revise: { instruction, previous: base } });
+    if (!('item' in r)) {
+      res.status(502).json({ error: 'error' in r ? r.error : '초안을 고쳐 쓰지 못했어요.' });
+      return;
+    }
+    if (old.length) {
+      await prisma.aiChatbotDraft.updateMany({ where: { id: { in: old.map((d) => d.id) }, tenantId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'revise', decidedById: user.userId ?? null, decidedAt: new Date() } });
+    }
+    await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, user.userId, 'revise', instruction.slice(0, 200));
+    notifyBot(tenantId, 'rooms');
+    res.json({ item: r.item, previous: base || null });
   });
 });
 

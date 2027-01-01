@@ -4,7 +4,6 @@ import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
-import { OnOffSwitch } from '../../../components/ui/OnOffSwitch';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebSendSteps, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
 import {
@@ -33,6 +32,8 @@ import { useAiBotRooms } from './useAiBotRooms';
 import { readBotRunner } from './botSeat';
 import { useSearchParams } from 'react-router-dom';
 import type { AiBotRunnerView } from '../../../api/aiChatbot';
+import { applyAiBotChanges, reviseAiBotRoom, teachAiBot } from '../../../api/aiChatbot';
+import { describeAiChatbotChange, type AiChatbotChange } from '@shared/aiChatbot';
 import { PhraseModal } from './AiBotPhrases';
 import { AiBotRoomQuote } from './AiBotRoomQuote';
 import { RemoveRoomButton, RoomEventLog, removeRoomFromList } from './AiBotEvents';
@@ -385,6 +386,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 }
 
 /** 우리가 보낸 글 위에 붙는 한 줄 — 누가, 어떻게 보냈는지 */
+/** 대화방 머리·초안 칸의 작은 테두리 단추 — 높이 30, 한 줄 */
+const HEAD_BTN = 'inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 function senderLabel(m: { by?: string | null; how?: string }, channel?: string): string {
   const who = m.by?.trim() || '직원';
   switch (m.how) {
@@ -684,6 +687,81 @@ export function RoomModal({
   /** 초안 다시 쓰기 — 가르친 것이 반영됐는지 보려고 지금 설정으로 새로 쓴다. 바로 전 초안은 아래에 견줘 볼 수 있게 남긴다 */
   const [redrafting, setRedrafting] = useState(false);
   const [prevDraft, setPrevDraft] = useState<string | null>(null);
+  /** 「이렇게 고쳐」 — 이번 답만 고쳐 쓰기. 끝에 「앞으로도·계속·항상」이 있으면 규칙으로 남기는 창까지 이어 간다 */
+  const [reviseText, setReviseText] = useState('');
+  const [revising, setRevising] = useState(false);
+  const [reviseCount, setReviseCount] = useState(0);
+  const [lastRevise, setLastRevise] = useState<{ instruction: string; before: string; after: string } | null>(null);
+  const [teach, setTeach] = useState<{ reply: string; changes: AiChatbotChange[]; on: boolean[] } | null>(null);
+  const [teachBusy, setTeachBusy] = useState(false);
+  const [teachAll, setTeachAll] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cb_aibot_teach_all') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const roomBrandId = room?.operatingCompanyId ?? ctx.brandId;
+  const otherBrandIds = Object.keys(ctx.brandNames ?? {}).filter((b) => b !== roomBrandId);
+  const lastCustomerText = room ? [...room.messages].reverse().find((m) => m.from === 'c')?.text ?? '' : '';
+  const revise = async () => {
+    const t = getToken();
+    const instruction = reviseText.trim();
+    if (!t || !room || !instruction || revising) return;
+    const standing = /(앞으로도|앞으로|계속|항상)\s*[.!~요]*\s*$/.test(instruction);
+    const before = text;
+    setRevising(true);
+    try {
+      const r = await reviseAiBotRoom(t, room.id, instruction, before);
+      setPrevDraft(r.previous ?? before);
+      setTouched(false);
+      setReviseText('');
+      setReviseCount((n) => n + 1);
+      const after = r.item.draftText;
+      setLastRevise({ instruction, before, after });
+      await load();
+      await onChanged();
+      if (standing && ctx.canEdit) await openTeach({ instruction, before, after });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '초안을 고쳐 쓰지 못했어요.');
+    } finally {
+      setRevising(false);
+    }
+  };
+  /** 「앞으로도 이렇게」 — 방금 지시와 전·후 초안을 말로 가르치기에 넘겨 변경 목록을 받는다 */
+  const openTeach = async (rv: { instruction: string; before: string; after: string }) => {
+    const t = getToken();
+    if (!t || !room || teachBusy) return;
+    setTeachBusy(true);
+    setTeach(null);
+    try {
+      const r = await teachAiBot(t, roomBrandId, [{ role: 'user', text: `방금 초안을 「${rv.instruction}」라고 고쳤어요. 앞으로 같은 상황에서는 이렇게 답하게 규칙으로 남겨 주세요.` }], { customerMessage: lastCustomerText, instruction: rv.instruction, before: rv.before, after: rv.after });
+      setTeach({ reply: r.reply, changes: r.changes, on: r.changes.map(() => true) });
+      if (!r.changes.length) toast.error(r.reply || '규칙으로 만들 것을 찾지 못했어요.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '규칙을 만들지 못했어요.');
+    } finally {
+      setTeachBusy(false);
+    }
+  };
+  /** 변경 목록을 저장하고, 지시 없이 초안을 다시 써서 같은 결과가 나오는지 바로 보여 준다 */
+  const applyTeach = async () => {
+    const t = getToken();
+    if (!t || !room || !teach || teachBusy) return;
+    const picked = teach.changes.filter((_, i) => teach.on[i]);
+    if (!picked.length) return;
+    setTeachBusy(true);
+    try {
+      await applyAiBotChanges(t, roomBrandId, picked, { source: '대화방에서 가르침', instruction: `${room.customerLabel} 방 — ${lastRevise?.instruction ?? ''}` }, teachAll && otherBrandIds.length ? otherBrandIds : undefined);
+      setTeach(null);
+      toast.success(`규칙으로 남겼어요${teachAll && otherBrandIds.length ? ' (모든 브랜드)' : ''}. 지시 없이 초안을 다시 써 볼게요.`);
+      await redraft();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '규칙을 저장하지 못했어요.');
+    } finally {
+      setTeachBusy(false);
+    }
+  };
   const redraft = async () => {
     const t = getToken();
     if (!t || !room || redrafting) return;
@@ -859,25 +937,59 @@ export function RoomModal({
                 <>
                   {canEdit ? (
                     <>
-                      <Button size="sm" disabled={busy} onClick={() => void hireRequest()}>
+                      <button type="button" className={HEAD_BTN} disabled={busy} onClick={() => void hireRequest()}>
                         고용 요청
-                      </Button>
-                      <Button size="sm" disabled={busy} onClick={() => setSchedOpen(true)}>
+                      </button>
+                      <button type="button" className={HEAD_BTN} disabled={busy} onClick={() => setSchedOpen(true)}>
                         일정 등록
-                      </Button>
+                      </button>
                     </>
                   ) : null}
-                  <Button size="sm" onClick={() => void openInSoomgo()}>
-                    숨고 채팅방 열기
-                  </Button>
+                  <button type="button" className={HEAD_BTN} onClick={() => void openInSoomgo()}>
+                    숨고에서 열기
+                  </button>
                 </>
               ) : null}
               {room.channel === 'miso' && isMisoWebExtensionReady() ? (
-                <Button size="sm" onClick={() => void openInMiso()}>
+                <button type="button" className={HEAD_BTN} onClick={() => void openInMiso()}>
                   미소에서 열기
-                </Button>
+                </button>
+              ) : null}
+              {canEdit ? (
+                <label className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-fluid-xs font-semibold ${room.humanTakeover ? 'bg-violet-100 text-violet-900' : 'bg-slate-100 text-slate-700'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
+                  <input
+                    type="checkbox"
+                    className="size-3.5"
+                    checked={room.humanTakeover}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const v = e.target.checked;
+                      void run(async (t) => {
+                        if (v) {
+                          if (!(await takeOver())) throw new Error('맡지 않았어요.');
+                        } else await patchAiBotRoom(t, room.id, { humanTakeover: false });
+                      }, v ? '이 방은 내가 맡았어요. 봇은 초안을 쓰지 않아요.' : '봇에게 돌려줬어요. 다시 봇이 초안을 써요.');
+                    }}
+                  />
+                  {room.humanTakeover && room.takeoverBy ? `${room.takeoverBy} 맡음` : '내가 맡기'}
+                </label>
               ) : null}
             </div>
+            {room.schedule && room.schedule.kind !== 'none' ? (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fluid-xs text-slate-700" aria-label="희망 날짜와 자리">
+                <span className="font-semibold text-slate-900">희망</span>
+                <span>
+                  {room.schedule.ymd ? `${Number(room.schedule.ymd.slice(5, 7))}/${Number(room.schedule.ymd.slice(8, 10))}` : `「${room.schedule.text ?? ''}」`}
+                  {room.schedule.slot ? ` ${room.schedule.slot === 'any' ? '아무 때나' : room.schedule.slot}` : ''}
+                </span>
+                {room.schedule.am != null && room.schedule.pm != null ? (
+                  <span className="text-slate-500">자리 오전 {room.schedule.am} · 오후 {room.schedule.pm}</span>
+                ) : null}
+                {room.schedule.state ? (
+                  <span className={`rounded-md px-1.5 py-0.5 text-fluid-2xs font-semibold ${room.schedule.state === '가능' ? 'bg-emerald-50 text-emerald-700' : room.schedule.state === '불가' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>{room.schedule.state}</span>
+                ) : null}
+              </p>
+            ) : null}
             {room.humanTakeover ? (
               <p className="rounded-xl bg-violet-100 px-3 py-2 text-fluid-xs font-bold text-violet-950">
                 {room.takeoverBy ? `${room.takeoverBy} 님이 접촉 중이에요` : '사람이 맡은 방이에요'} — 봇은 이 방에 초안을 쓰지 않아요.
@@ -930,91 +1042,177 @@ export function RoomModal({
                     보내기
                   </Button>
                 </form>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label htmlFor="aibot-room-reply" className={`text-fluid-xs font-bold ${pending ? 'text-amber-800' : 'text-slate-700'}`}>
-                    {pending ? (pending.handoffReason ? `사람이 답해야 해요 — ${pending.handoffReason}` : '봇이 쓴 초안 (고쳐서 보낼 수 있어요)') : '직접 답하기'}
-                  </label>
-                  {sending ? <span className="text-fluid-2xs text-blue-800">앞서 보낸 글을 보내는 중…</span> : null}
-                  {redrafting && !pending ? <span className="text-fluid-2xs text-amber-800">AI 초안 쓰는 중…</span> : null}
-                </div>
-                <textarea
-                  id="aibot-room-reply"
-                  // 초안이 길어도 끝까지 한눈에 보이게 글 길이에 맞춰 칸을 키운다
-                  rows={Math.min(16, Math.max(4, text.split('\n').reduce((n, line) => n + 1 + Math.floor(line.length / 34), 0)))}
-                  maxLength={2000}
-                  value={text}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                    setTouched(true);
-                  }}
-                  placeholder="고객에게 보낼 글"
-                  className={`w-full resize-none rounded-lg px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300 ${pending ? 'bg-amber-50 ring-1 ring-inset ring-amber-500' : 'bg-field'}`}
-                />
-                {prevDraft ? (
-                  <details className="rounded-xl bg-canvas px-3 py-2 text-fluid-xs text-slate-700">
-                    <summary className="cursor-pointer font-bold text-slate-700">다시 쓰기 전 초안 보기 (견줘 보기)</summary>
-                    <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-slate-600">{prevDraft}</p>
-                  </details>
-                ) : null}
-                {(pending?.forms ?? []).map((f) => (
-                  <p key={f.name} className="rounded-xl bg-blue-50 px-3 py-2 text-fluid-xs text-slate-800">
-                    <span className="font-bold text-blue-900">이어서 보낼 서식 「{f.name}」</span>
-                  </p>
-                ))}
-                <div className="flex flex-wrap items-center gap-2">
-                  {order ? (
-                    <Button variant="primary" disabled={busy} onClick={() => setOrderFor(order)}>
-                      발주서 확인하고 보내기
-                    </Button>
-                  ) : null}
-                  <Button variant={order ? 'secondary' : 'primary'} disabled={busy || (!text.trim() && !(pending?.forms ?? []).length)} onClick={() => void send()}>
-                    {order ? '발주서 없이 글만 보내기' : '보내기'}
-                  </Button>
-                  {pending ? (
-                    <Button
-                      variant="quiet"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async (t) => {
-                          await decideAiBotDraft(t, pending.id, 'dismiss');
-                          setText('');
-                        }, '초안을 버렸어요.')
-                      }
-                    >
-                      초안 버리기
-                    </Button>
-                  ) : null}
-                  {lastIsCustomer ? (
-                    <Button disabled={busy || redrafting} title="방금 가르친 것·바꾼 규칙으로 초안을 새로 써요. 고객에게는 나가지 않아요." onClick={() => void redraft()}>
-                      {redrafting ? '다시 쓰는 중…' : pending ? '초안 다시 쓰기' : '초안 쓰기'}
-                    </Button>
-                  ) : null}
-                  {hasExt && room.channel === 'soomgo' ? (
-                    <>
-                      <Button disabled={busy} onClick={() => setPhraseOpen(true)}>
-                        내 문구
-                      </Button>
-                      <Button disabled={busy} onClick={() => photoRef.current?.click()}>
-                        사진
-                      </Button>
-                      <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => void onPhotos(e.target.files)} />
-                    </>
-                  ) : null}
-                  <span className="flex-1" />
-                  <OnOffSwitch
-                    checked={room.humanTakeover}
-                    disabled={busy}
-                    label={room.humanTakeover && room.takeoverBy ? `${room.takeoverBy} 님이 맡음` : '이 방은 내가 맡기'}
-                    showState={false}
-                    onChange={(v) =>
-                      void run(async (t) => {
-                        if (v) {
-                          if (!(await takeOver())) throw new Error('맡지 않았어요.');
-                        } else await patchAiBotRoom(t, room.id, { humanTakeover: false });
-                      }, v ? '이 방은 내가 맡았어요. 봇은 초안을 쓰지 않아요.' : '봇에게 돌려줬어요. 다시 봇이 초안을 써요.')
-                    }
+                <div className={`flex flex-col gap-2 rounded-xl border p-3 ${pending ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-white'}`}>
+                  <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
+                    <span className={`inline-flex h-5 items-center rounded-md px-1.5 text-fluid-2xs font-bold ${pending ? 'bg-amber-500 text-white' : 'bg-slate-700 text-white'}`}>{pending ? '봇 초안' : '직접 답하기'}</span>
+                    {reviseCount > 0 ? <span className="inline-flex h-5 items-center rounded-md bg-indigo-100 px-1.5 text-fluid-2xs font-bold text-indigo-800">고쳐 씀 {reviseCount}회</span> : null}
+                    <label htmlFor="aibot-room-reply" className={`font-semibold ${pending ? 'text-amber-800' : 'text-slate-600'}`}>
+                      {pending ? (pending.handoffReason ? `사람이 답해야 해요 — ${pending.handoffReason}` : '고쳐서 보낼 수 있어요') : ''}
+                    </label>
+                    {sending ? <span className="text-fluid-2xs text-blue-800">앞서 보낸 글을 보내는 중…</span> : null}
+                    {redrafting && !pending ? <span className="text-fluid-2xs text-amber-800">AI 초안 쓰는 중…</span> : null}
+                    <span className="flex-1" />
+                    {lastRevise ? <span className="max-w-[40%] truncate text-fluid-2xs text-slate-500" title={lastRevise.instruction}>지시: 「{lastRevise.instruction}」</span> : null}
+                    {prevDraft ? (
+                      <button
+                        type="button"
+                        className="text-fluid-2xs font-semibold text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                        onClick={() => {
+                          setText(prevDraft);
+                          setTouched(true);
+                          setPrevDraft(null);
+                        }}
+                      >
+                        되돌리기
+                      </button>
+                    ) : null}
+                  </div>
+                  <textarea
+                    id="aibot-room-reply"
+                    // 초안이 길어도 끝까지 한눈에 보이게 글 길이에 맞춰 칸을 키운다
+                    rows={Math.min(16, Math.max(4, text.split('\n').reduce((n, line) => n + 1 + Math.floor(line.length / 34), 0)))}
+                    maxLength={2000}
+                    value={text}
+                    onChange={(e) => {
+                      setText(e.target.value);
+                      setTouched(true);
+                    }}
+                    placeholder="고객에게 보낼 글"
+                    className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300"
                   />
+                  {prevDraft ? (
+                    <details className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-1.5 text-fluid-xs text-slate-700">
+                      <summary className="cursor-pointer font-semibold text-slate-500">고치기 전 초안 보기</summary>
+                      <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-slate-600">{prevDraft}</p>
+                    </details>
+                  ) : null}
+                  {(pending?.forms ?? []).map((f) => (
+                    <p key={f.name} className="rounded-lg bg-blue-50 px-3 py-1.5 text-fluid-xs text-slate-800">
+                      <span className="font-bold text-blue-900">이어서 보낼 서식 「{f.name}」</span>
+                    </p>
+                  ))}
+                  {lastIsCustomer ? (
+                    <form
+                      className="flex items-center gap-1.5"
+                      autoComplete="off"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void revise();
+                      }}
+                    >
+                      <label htmlFor="aibot-room-revise" className="shrink-0 text-fluid-xs font-bold text-slate-700">
+                        이렇게 고쳐
+                      </label>
+                      <input
+                        id="aibot-room-revise"
+                        value={reviseText}
+                        disabled={revising || busy}
+                        onChange={(e) => setReviseText(e.target.value)}
+                        placeholder={ctx.canEdit ? '예: 더 짧게 · 금액 빼 · 끝에 「앞으로도」를 붙이면 규칙으로 남아요' : '예: 더 짧게 · 금액 빼고 날짜만 물어봐'}
+                        className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-fluid-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
+                      />
+                      <button type="submit" disabled={revising || busy || !reviseText.trim()} className="inline-flex h-8 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-3 text-fluid-xs font-bold text-slate-900 hover:bg-slate-50 disabled:opacity-50">
+                        {revising ? '고치는 중…' : '고쳐 쓰기'}
+                      </button>
+                      {ctx.canEdit && lastRevise ? (
+                        <button type="button" disabled={teachBusy || revising} onClick={() => void openTeach(lastRevise)} className="inline-flex h-8 shrink-0 items-center rounded-lg bg-indigo-600 px-3 text-fluid-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50" title="방금 지시를 봇 규칙으로 남겨요 — 다음 초안부터 적용">
+                          {teachBusy ? '정리 중…' : '앞으로도 이렇게'}
+                        </button>
+                      ) : null}
+                    </form>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {order ? (
+                      <Button size="sm" variant="primary" disabled={busy} onClick={() => setOrderFor(order)}>
+                        발주서 확인하고 보내기
+                      </Button>
+                    ) : null}
+                    <Button size="sm" variant={order ? 'secondary' : 'primary'} disabled={busy || (!text.trim() && !(pending?.forms ?? []).length)} onClick={() => void send()}>
+                      {order ? '발주서 없이 글만 보내기' : '보내기'}
+                    </Button>
+                    {hasExt && room.channel === 'soomgo' ? (
+                      <>
+                        <button type="button" className={HEAD_BTN} disabled={busy} onClick={() => setPhraseOpen(true)}>
+                          내 문구
+                        </button>
+                        <button type="button" className={HEAD_BTN} disabled={busy} onClick={() => photoRef.current?.click()}>
+                          사진
+                        </button>
+                        <input ref={photoRef} type="file" accept="image/*" multiple hidden onChange={(e) => void onPhotos(e.target.files)} />
+                      </>
+                    ) : null}
+                    <span className="flex-1" />
+                    {lastIsCustomer ? (
+                      <button type="button" disabled={busy || redrafting} title="방금 가르친 것·바꾼 규칙으로 초안을 새로 써요. 고객에게는 나가지 않아요." onClick={() => void redraft()} className="h-8 rounded-lg px-2 text-fluid-xs font-semibold text-slate-600 underline underline-offset-[3px] hover:text-slate-900 disabled:opacity-50">
+                        {redrafting ? '다시 쓰는 중…' : pending ? '초안 다시 쓰기' : '초안 쓰기'}
+                      </button>
+                    ) : null}
+                    {pending ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void run(async (t) => {
+                            await decideAiBotDraft(t, pending.id, 'dismiss');
+                            setText('');
+                          }, '초안을 버렸어요.')
+                        }
+                        className="h-8 rounded-lg px-2 text-fluid-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        버리기
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
+                {teach ? (
+                  <section aria-label="앞으로도 이렇게" className="flex flex-col gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-fluid-sm font-bold text-indigo-950">앞으로도 이렇게 — 봇 규칙으로 남기기</span>
+                      <span className="flex-1" />
+                      {otherBrandIds.length ? (
+                        <label className="inline-flex items-center gap-1.5 text-fluid-xs font-semibold text-indigo-900">
+                          <input
+                            type="checkbox"
+                            className="size-3.5"
+                            checked={teachAll}
+                            onChange={(e) => {
+                              setTeachAll(e.target.checked);
+                              try {
+                                localStorage.setItem('cb_aibot_teach_all', e.target.checked ? '1' : '0');
+                              } catch {
+                                /* 못 남겨도 그대로 */
+                              }
+                            }}
+                          />
+                          모든 브랜드에
+                        </label>
+                      ) : null}
+                    </div>
+                    {teach.reply ? <p className="text-fluid-xs leading-relaxed text-slate-600">{teach.reply}</p> : null}
+                    {teach.changes.length ? (
+                      <div className="flex flex-col gap-1.5">
+                        {teach.changes.map((c, i) => (
+                          <label key={i} className="flex items-start gap-2 rounded-lg border border-indigo-100 bg-white px-2.5 py-2 text-fluid-xs leading-relaxed text-slate-800">
+                            <input type="checkbox" className="mt-0.5 size-3.5" checked={teach.on[i]} onChange={(e) => setTeach((p) => (p ? { ...p, on: p.on.map((v, j) => (j === i ? e.target.checked : v)) } : p))} />
+                            <span>{describeAiChatbotChange(c, ctx.brand)}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {teach.changes.length ? (
+                        <button type="button" disabled={teachBusy || !teach.on.some(Boolean)} onClick={() => void applyTeach()} className="inline-flex h-8 items-center rounded-lg bg-indigo-600 px-3 text-fluid-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                          {teachBusy ? '저장 중…' : '적용하고 다시 쓰기'}
+                        </button>
+                      ) : null}
+                      <button type="button" disabled={teachBusy} onClick={() => setTeach(null)} className={HEAD_BTN}>
+                        안 남기기
+                      </button>
+                      <span className="flex-1" />
+                      <span className="text-fluid-2xs text-slate-500">가르친 것 목록에 「{room.customerLabel} 방에서」로 남아요</span>
+                    </div>
+                  </section>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1024,9 +1222,9 @@ export function RoomModal({
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-fluid-sm font-bold text-slate-900">{room.channel === 'miso' ? '고객 주문 정보' : '고객 요청서'}</h3>
                 {canEdit && hasExt && room.channel !== 'miso' ? (
-                  <Button size="sm" disabled={reqBusy} onClick={() => void loadRequest()}>
-                    {reqBusy ? '읽는 중…' : room.requestInfo ? '다시 불러오기' : '숨고에서 불러오기'}
-                  </Button>
+                  <button type="button" className={HEAD_BTN} disabled={reqBusy} onClick={() => void loadRequest()}>
+                    {reqBusy ? '읽는 중…' : room.requestInfo ? '다시 읽기' : '숨고에서 읽기'}
+                  </button>
                 ) : null}
               </div>
               {room.requestInfo ? (
@@ -1035,21 +1233,6 @@ export function RoomModal({
                 <p className="text-fluid-xs leading-relaxed text-slate-500">{room.channel === 'miso' ? '아직 읽어 온 주문 정보가 없어요. 미소 방을 읽을 때 평수·서비스·주소를 자동으로 가져와요.' : '아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.'}</p>
               )}
             </div>
-            {room.schedule && room.schedule.kind !== 'none' ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fluid-xs text-slate-700" aria-label="희망 날짜와 자리">
-                <span className="font-semibold text-slate-900">희망</span>
-                <span>
-                  {room.schedule.ymd ? `${Number(room.schedule.ymd.slice(5, 7))}/${Number(room.schedule.ymd.slice(8, 10))}` : `「${room.schedule.text ?? ''}」`}
-                  {room.schedule.slot ? ` ${room.schedule.slot === 'any' ? '아무 때나' : room.schedule.slot}` : ''}
-                </span>
-                {room.schedule.am != null && room.schedule.pm != null ? (
-                  <span className="text-slate-500">자리 오전 {room.schedule.am} · 오후 {room.schedule.pm}</span>
-                ) : null}
-                {room.schedule.state ? (
-                  <span className={`rounded-md px-1.5 py-0.5 text-fluid-2xs font-semibold ${room.schedule.state === '가능' ? 'bg-emerald-50 text-emerald-700' : room.schedule.state === '불가' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>{room.schedule.state}</span>
-                ) : null}
-              </p>
-            ) : null}
             {canEdit && ((hasExt && room.channel === 'soomgo') || (room.channel === 'miso' && isMisoWebExtensionReady())) ? (
               <AiBotRoomQuote
                 channelLabel={room.channel === 'miso' ? '미소' : '숨고'}

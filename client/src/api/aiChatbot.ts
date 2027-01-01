@@ -346,8 +346,14 @@ export async function tickAiBotRooms(token: string): Promise<{ ended: number; nu
 }
 
 /** 말로 가르치기 — AI 의 답과 「이렇게 바꿀게요」 목록 (저장은 화면에서 적용을 눌러야 된다) */
-export async function teachAiBot(token: string, operatingCompanyId: string, messages: { role: 'user' | 'assistant'; text: string }[]): Promise<{ reply: string; changes: AiChatbotChange[] }> {
-  return jsonOrThrow(await fetch(`${API}/teach`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId, messages }) }), '답을 받지 못했어요.');
+/** 대화방에서 「앞으로도 이렇게」로 넘길 때 같이 주는 상황 — 규칙이 너무 넓게 잡히지 않게 */
+export type AiBotTeachRoomContext = { customerMessage?: string; instruction: string; before?: string; after?: string };
+export async function teachAiBot(token: string, operatingCompanyId: string, messages: { role: 'user' | 'assistant'; text: string }[], roomContext?: AiBotTeachRoomContext): Promise<{ reply: string; changes: AiChatbotChange[] }> {
+  return jsonOrThrow(await fetch(`${API}/teach`, { method: 'POST', headers: auth(token), body: JSON.stringify({ operatingCompanyId, messages, roomContext }) }), '답을 받지 못했어요.');
+}
+/** 대화방 「이렇게 고쳐」 — 지금 초안에 지시 한 줄을 얹어 다시 쓴다(이번 답에만) */
+export async function reviseAiBotRoom(token: string, id: string, instruction: string, previous: string): Promise<{ item: AiBotDraft; previous: string | null }> {
+  return jsonOrThrow(await fetch(`${API}/rooms/${id}/revise`, { method: 'POST', headers: auth(token), body: JSON.stringify({ instruction, previous }) }), '초안을 고쳐 쓰지 못했어요.');
 }
 
 /** 브랜드별 미소 계정(비밀번호는 저장됐는지만) */
