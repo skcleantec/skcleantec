@@ -188,9 +188,10 @@ export function AdminQuotationsListPage() {
           <FilterBar
             period={(
               <>
-                <span className="shrink-0 text-fluid-2xs font-semibold text-slate-600">작성일</span>
+                <span className="shrink-0 max-lg:hidden text-fluid-2xs font-semibold text-slate-600">작성일</span>
                 <FilterSegment
                   label="작성일"
+                  mobileSelect
                   value={datePreset}
                   options={DATE_PRESET_OPTIONS}
                   onChange={(key) => patchParams({ datePreset: key, page: '1' })}

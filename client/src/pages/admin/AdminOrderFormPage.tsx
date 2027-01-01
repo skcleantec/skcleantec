@@ -1004,9 +1004,10 @@ export function AdminOrderFormPage() {
           <FilterBar
             period={(
               <>
-                <span className="shrink-0 text-fluid-2xs font-semibold text-slate-600">발급일</span>
+                <span className="shrink-0 max-lg:hidden text-fluid-2xs font-semibold text-slate-600">발급일</span>
                 <FilterSegment
                   label="발급일"
+                  mobileSelect
                   value={listDatePreset}
                   options={ORDER_LIST_DATE_PRESET_OPTIONS}
                   onChange={(preset) => setListDatePreset(preset)}

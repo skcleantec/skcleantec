@@ -45,12 +45,15 @@ export function FilterBar({
             </Button>
           ) : null}
         </div>
-        {search ? <div className="cb-filter-search min-w-[12rem] flex-1">{search}</div> : null}
-        {children || more ? (
-          <Button size="md" variant="secondary" className="lg:hidden" onClick={() => setSheetOpen(true)}>
-            필터{activeCount > 0 ? ` · ${activeCount}` : ''}
-          </Button>
-        ) : null}
+        {/* 모바일: 검색과 「필터」는 늘 같은 줄에 붙어 다닌다 */}
+        <div className="flex min-w-[11.5rem] flex-1 items-center gap-2 lg:contents">
+          {search ? <div className="cb-filter-search min-w-0 flex-1 lg:min-w-[12rem]">{search}</div> : null}
+          {children || more ? (
+            <Button size="md" variant="secondary" className="shrink-0 lg:hidden" onClick={() => setSheetOpen(true)}>
+              필터{activeCount > 0 ? ` · ${activeCount}` : ''}
+            </Button>
+          ) : null}
+        </div>
       </div>
       {more && moreOpen ? <div className="hidden flex-wrap items-center gap-2 lg:flex">{more}</div> : null}
       {chips}
@@ -88,14 +91,17 @@ export function FilterSegment<T extends string>({
   options,
   onChange,
   label,
+  mobileSelect = false,
 }: {
   value: T;
   options: ReadonlyArray<readonly [T, string]>;
   onChange: (value: T) => void;
   label?: string;
+  /** true 면 모바일(<lg)에서는 드롭다운 한 칸으로 줄여 검색과 같은 줄에 둔다 */
+  mobileSelect?: boolean;
 }) {
-  return (
-    <div role="group" aria-label={label} className="cb-filter-segment inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+  const segment = (
+    <div role="group" aria-label={label} className={`cb-filter-segment ${mobileSelect ? 'hidden lg:inline-flex' : 'inline-flex'} rounded-lg border border-slate-200 bg-white p-0.5`}>
       {options.map(([id, text]) => (
         <button
           key={id}
@@ -108,6 +114,25 @@ export function FilterSegment<T extends string>({
         </button>
       ))}
     </div>
+  );
+  if (!mobileSelect) return segment;
+  return (
+    <>
+      {segment}
+      <label className={`relative inline-flex shrink-0 items-center pl-3 pr-7 lg:hidden ${BOX} border-slate-200`}>
+        <select
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value as T)}
+          className="cursor-pointer appearance-none bg-transparent font-semibold text-slate-900 outline-none"
+        >
+          {options.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+        </select>
+        <svg className="pointer-events-none absolute right-2 h-4 w-4 text-slate-400" viewBox="0 0 20 20" fill="currentColor" aria-hidden>
+          <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+        </svg>
+      </label>
+    </>
   );
 }
 
