@@ -76,7 +76,7 @@ export function DarkHeaderNavScroll({
       {moreLeft ? (
         <div className="pointer-events-none absolute inset-y-0 left-0 z-30 flex items-center justify-start">
           <div
-            className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-slate-900 via-slate-900/95 to-transparent sm:w-14"
+            className="pointer-events-none absolute inset-y-0 left-0 w-12 brand-nav-fade-l bg-gradient-to-r from-slate-900 via-slate-900/95 to-transparent sm:w-14"
             aria-hidden
           />
           <button
@@ -93,7 +93,7 @@ export function DarkHeaderNavScroll({
       {moreRight ? (
         <div className="pointer-events-none absolute inset-y-0 right-0 z-30 flex items-center justify-end">
           <div
-            className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-slate-900 via-slate-900/90 to-transparent sm:w-14"
+            className="pointer-events-none absolute inset-y-0 right-0 w-12 brand-nav-fade-r bg-gradient-to-l from-slate-900 via-slate-900/90 to-transparent sm:w-14"
             aria-hidden
           />
           <button

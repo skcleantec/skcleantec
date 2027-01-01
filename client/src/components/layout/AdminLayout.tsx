@@ -1,3 +1,4 @@
+import { useBrandAdmin } from '../../hooks/useBrandAdmin';
 import { askEasyModeOnce } from '../../utils/easyMode';
 import {
   useState,
@@ -250,6 +251,7 @@ function AdminGnbItemContent({
 }
 
 export function AdminLayout() {
+  useBrandAdmin();
   const adminToken = useSyncExternalStore(subscribeAdminAuth, getToken, () => null);
   const [initialSession] = useState(readInitialAdminSession);
   const navigate = useNavigate();
@@ -942,7 +944,7 @@ export function AdminLayout() {
   return (
     <StaffAppUpdateProvider>
     <NavFavoritesProvider app="admin" tenantSlug={tenantSlug} userId={meUserId}>
-    <div className="relative min-h-0 h-dvh max-h-dvh bg-[#edf0f5] flex flex-col overflow-hidden font-sans antialiased">
+    <div className="relative min-h-0 h-dvh max-h-dvh bg-slate-50 flex flex-col overflow-hidden font-sans antialiased">
     {pushPrompt}
     <NoticeReminderPrompt
       token={adminToken}
@@ -968,15 +970,6 @@ export function AdminLayout() {
         )}
         onOpen={() => navigate('/admin/inquiries/deposits')}
       />
-      {/* 배경 그라데이션 오브 (요즘 트렌드 데코) */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 max-lg:bg-[#edf0f5]" aria-hidden="true">
-        {/* 좌상단 퍼플-인디고 조명 — lg 이상에서만 blur 오브 (모바일 GPU 부담) */}
-        <div className="hidden lg:block absolute -top-[20%] -left-[10%] w-[70%] h-[60%] rounded-full bg-gradient-to-br from-indigo-500/16 to-purple-500/10 blur-[100px] opacity-80" />
-        {/* 우하단 블루-스카이 조명 */}
-        <div className="hidden lg:block absolute -bottom-[20%] -right-[10%] w-[70%] h-[60%] rounded-full bg-gradient-to-br from-blue-500/16 to-sky-500/10 blur-[100px] opacity-80" />
-        {/* 상단 중앙 소프트 스포트라이트 */}
-        <div className="hidden lg:block absolute top-0 left-1/2 -translate-x-1/2 w-[95%] h-[350px] rounded-full bg-indigo-500/8 blur-[120px] opacity-80" />
-      </div>
       {reviewPaybackToast ? (
         <button
           type="button"
@@ -988,7 +981,7 @@ export function AdminLayout() {
           <span className="mt-1 block text-[11px] text-amber-800">탭하여 페이백/리뷰 목록 열기</span>
         </button>
       ) : null}
-      <div className="staff-top-safe shrink-0 relative z-20">
+      <div className="brand-top staff-top-safe shrink-0 relative z-20">
       {celebration != null && (
         <div
           className="grid shrink-0 transition-[grid-template-rows] duration-300 ease-out"
@@ -1465,7 +1458,7 @@ export function AdminLayout() {
                 openHelpCenterWindow('/help');
               }}
               title="고객센터 · 도움말 (새 창)"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white brand-head-link"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M4 5h16v11H8l-4 4z" />
@@ -1479,7 +1472,7 @@ export function AdminLayout() {
                 href="/m/quote"
                 target={isCbiseoStaffNativeApp() ? undefined : '_blank'}
                 title="모바일 CRM — 따로 열리는 창"
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-fluid-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white brand-head-link"
                 onClick={(e) => {
                   e.preventDefault();
                   if (shouldOverlayMobileCrm()) {

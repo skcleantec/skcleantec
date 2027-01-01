@@ -795,7 +795,7 @@ export function AdminOrderFormPage() {
           <div className="border-b border-slate-100 bg-slate-50 px-4 py-4 sm:px-6 sm:py-5">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <PageTitleWithFavorite label="발주서 발급">
-                <h2 className="text-fluid-xl font-extrabold text-slate-900">발주서 발급</h2>
+                <h2 className="brand-page-title text-fluid-xl font-extrabold text-slate-900">발주서 발급</h2>
               </PageTitleWithFavorite>
               <OrderIssueHelpTrigger className="shrink-0" onClick={() => setOrderIssueHelpOpen(true)} />
               <span className="ml-auto inline-flex shrink-0 items-center gap-1">
@@ -1004,9 +1004,10 @@ export function AdminOrderFormPage() {
           <FilterBar
             period={(
               <>
-                <span className="shrink-0 text-fluid-2xs font-semibold text-slate-600">발급일</span>
+                <span className="shrink-0 max-lg:hidden text-fluid-2xs font-semibold text-slate-600">발급일</span>
                 <FilterSegment
                   label="발급일"
+                  mobileSelect
                   value={listDatePreset}
                   options={ORDER_LIST_DATE_PRESET_OPTIONS}
                   onChange={(preset) => setListDatePreset(preset)}

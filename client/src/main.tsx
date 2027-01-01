@@ -1,6 +1,7 @@
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './styles/brandAdmin.css'
 import App from './App.tsx'
 import { RoutePageFallback } from './components/ui/RoutePageFallback'
 import { installCbiseoHardwareBack } from './utils/cbiseoNativeApp'

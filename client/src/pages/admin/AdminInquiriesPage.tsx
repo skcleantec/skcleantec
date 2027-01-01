@@ -39,6 +39,7 @@ import {
 import { InquiryDayRangeFields } from '../../components/admin/InquiryDayRangeFields';
 import { formatInquiryDaySpan, isInquiryYmd, normalizeInquiryDayRange } from '../../utils/inquiryDayRange';
 import { InquiryQuickPasteTriggerButton } from '../../components/inquiry/InquiryQuickPasteTriggerButton';
+import { InquiryRegisterMenu } from '../../components/inquiry/InquiryRegisterMenu';
 import { ScheduleQuickPasteModal } from '../../components/schedule/ScheduleQuickPasteModal';
 import { ScheduleInquiryDetailModal } from '../../components/admin/ScheduleInquiryDetailModal';
 import { InquiryCustomerCallButton } from '../../components/admin/InquiryCustomerCallButton';
@@ -345,6 +346,23 @@ function statusValueForPicker(item: Pick<InquiryItem, 'status' | 'happyCallCompl
   return item.status;
 }
 
+/** 상태 칩 네 가지 색 — 확인할 것 주황 · 진행 중 연파랑 · 배정·끝남 남색 · 멈춤 회색 (디자인 기준 v4) */
+const STATUS_CHIP_CHECK = 'bg-[#FFE9DD] text-[#8F2D05] hover:bg-[#FFDCC9]';
+const STATUS_CHIP_TONE_DEFAULT = 'bg-easy-pick2 text-easy-navy hover:bg-easy-pick';
+const STATUS_CHIP_DONE = 'bg-easy-navy text-white hover:bg-slate-800';
+const STATUS_CHIP_STOP = 'bg-slate-200 text-slate-700 hover:bg-slate-300';
+const STATUS_CHIP_TONE: Record<string, string> = {
+  PENDING: STATUS_CHIP_CHECK,
+  DEPOSIT_PENDING: STATUS_CHIP_CHECK,
+  ORDER_FORM_PENDING: STATUS_CHIP_CHECK,
+  ON_HOLD: STATUS_CHIP_CHECK,
+  CS_PROCESSING: STATUS_CHIP_CHECK,
+  ASSIGNED: STATUS_CHIP_DONE,
+  COMPLETED: STATUS_CHIP_DONE,
+  CANCELLED: STATUS_CHIP_STOP,
+  CANCEL_CONFIRMED: STATUS_CHIP_STOP,
+};
+
 function StatusQuickPicker({
   value,
   onChange,
@@ -357,7 +375,7 @@ function StatusQuickPicker({
   compact?: boolean;
 }) {
   const label = STATUS_LABELS[value] ?? value;
-  const icon = STATUS_ICON_MAP[value] ?? '🏷️';
+  const tone = STATUS_CHIP_TONE[value] ?? STATUS_CHIP_TONE_DEFAULT;
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -412,16 +430,15 @@ function StatusQuickPicker({
   }, [open]);
 
   const triggerClass = compact
-    ? 'px-1 py-1.5 text-fluid-2xs xl:text-fluid-xs'
-    : 'px-2.5 py-2 text-fluid-xs';
+    ? 'px-2 py-1 text-fluid-2xs xl:text-fluid-xs'
+    : 'px-3 py-1.5 text-fluid-xs';
 
   if (disabled) {
     return (
       <div
-        className={`flex w-full items-center justify-between rounded-lg border border-slate-200 bg-slate-50 text-slate-500 ${triggerClass}`}
+        className={`inline-flex max-w-full items-center rounded-full font-bold ${tone} ${triggerClass}`}
       >
         <span className="flex items-center gap-1 whitespace-nowrap">
-          <span aria-hidden>{icon}</span>
           <span className="whitespace-nowrap">{label}</span>
         </span>
       </div>
@@ -439,13 +456,10 @@ function StatusQuickPicker({
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        className={`flex w-full list-none cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10 ${triggerClass}`}
+        className={`inline-flex max-w-full list-none cursor-pointer items-center gap-1 rounded-full font-bold transition focus:outline-none focus:ring-2 focus:ring-slate-400 ${tone} ${triggerClass}`}
       >
-        <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-          <span aria-hidden>{icon}</span>
-          <span className="whitespace-nowrap font-medium">{label}</span>
-        </span>
-        <span aria-hidden className="text-slate-400">
+        <span className="min-w-0 truncate whitespace-nowrap">{label}</span>
+        <span aria-hidden>
           ▾
         </span>
       </button>
@@ -996,6 +1010,8 @@ export function AdminInquiriesPage() {
   const [teamLeaders, setTeamLeaders] = useState<UserItem[]>([]);
   const [listDisplay, setListDisplay] = useState<InquiryListDisplaySettings>(DEFAULT_INQUIRY_LIST_DISPLAY);
   const [listDisplayCanEdit, setListDisplayCanEdit] = useState(false);
+  /** 마케터별 접수 집계 펼침 — PC는 제목 옆 숫자, 모바일은 접힌 한 줄에서 연다 */
+  const [overviewOpen, setOverviewOpen] = useState(false);
   const [listDisplayOpen, setListDisplayOpen] = useState(false);
   const [listDisplaySaving, setListDisplaySaving] = useState(false);
   const listTableWidthRem = (hasInspectionModule ? 90 : 84) + 12;
@@ -3182,30 +3198,60 @@ export function AdminInquiriesPage() {
     inquiryActiveFilterChips.filter((c) => c.key !== 'marketerStats' && c.key !== 'collaborationStats').length +
     (dateBasis !== 'createdAt' ? 1 : 0);
 
+  const overviewSummaryText = marketerOverview ? (
+    <>
+      {marketerOverview.periodKind === 'range'
+        ? formatInquiryDaySpan(marketerOverview.periodFrom, marketerOverview.periodTo)
+        : formatMonthKeyLabel(marketerOverview.monthKey)}{' '}
+      전체 <b className="text-slate-900">{overviewTotals.total}</b> · 취소{' '}
+      <b className="text-[#8F2D05]">{overviewTotals.cancel}</b> · 실제 <b className="text-slate-900">{overviewTotals.actual}</b>
+    </>
+  ) : null;
+
   return (
-    <div className="min-w-0 space-y-2 lg:space-y-6">
+    <div className="min-w-0 space-y-2 lg:space-y-3">
       <div className="flex flex-col gap-1.5 lg:gap-2">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 basis-[14rem] items-center gap-1.5 lg:gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2 lg:flex-wrap">
+          <div className="flex min-w-0 flex-1 items-center lg:basis-[14rem] gap-1.5 lg:gap-2">
             <AdminInquiriesMobileInlineMenuButton />
             <PageTitleWithFavorite label="서비스접수">
               <h1 className="text-fluid-xl font-extrabold text-slate-900">서비스접수</h1>
             </PageTitleWithFavorite>
             <InquiryHelpTrigger className="shrink-0" onClick={() => setInquiryHelpOpen(true)} />
             <HelpTooltip
-              className="shrink-0"
-              text={`목록 상단 고정(날짜·상태 필터와 무관): ${INQUIRY_LIST_PIN_TIER_LABELS[0]}(분홍) · ${INQUIRY_LIST_PIN_TIER_LABELS[1]}(초록) · ${INQUIRY_LIST_PIN_TIER_LABELS[2]}(하늘) · ${INQUIRY_LIST_PIN_TIER_LABELS[3]}(노랑) 건은 줄 색으로 구분해 맨 위에 둡니다.`}
+              className="shrink-0 max-lg:hidden"
+              text={`목록 상단 고정(날짜·상태 필터와 무관): ${INQUIRY_LIST_PIN_TIER_LABELS[0]}(분홍) · ${INQUIRY_LIST_PIN_TIER_LABELS[1]}(초록) · ${INQUIRY_LIST_PIN_TIER_LABELS[2]}(하늘) · ${INQUIRY_LIST_PIN_TIER_LABELS[3]}(노랑) 건은 첫 칸(접수일) 색으로 구분해 맨 위에 둡니다.`}
             />
+            {marketerOverview ? (
+              <button
+                type="button"
+                aria-expanded={overviewOpen}
+                title="마케터별 접수 집계 펼치기·접기"
+                onClick={() => setOverviewOpen((v) => !v)}
+                className="hidden h-8 min-w-0 shrink items-center gap-1 truncate rounded-lg px-2 text-fluid-xs text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 lg:inline-flex"
+              >
+                <span className="truncate">{overviewSummaryText}</span>
+                <span aria-hidden>{overviewOpen ? '▴' : '▾'}</span>
+              </button>
+            ) : null}
           </div>
             {token && (
-              <div className="flex shrink-0 items-center justify-end gap-1.5 max-lg:w-full sm:gap-2">
+              <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
+                <InquiryRegisterMenu
+                  className="order-last lg:hidden"
+                  onAi={() => setQuickPasteOpen(true)}
+                  onManual={() => setCreateInquiryModalDate(kstTodayYmd())}
+                  onGeneral={openListIntakeModal}
+                />
                 <InquiryQuickPasteTriggerButton
                   size="responsive-compact"
+                  className="max-lg:hidden"
                   onClick={() => setQuickPasteOpen(true)}
                 />
                 <Button
                   size="md"
                   variant="secondary"
+                  className="max-lg:hidden"
                   onClick={() => setCreateInquiryModalDate(kstTodayYmd())}
                   title="수동접수 (스케줄 상세 폼)"
                 >
@@ -3215,6 +3261,7 @@ export function AdminInquiriesPage() {
                 <Button
                   size="md"
                   variant="primary"
+                  className="max-lg:hidden"
                   onClick={openListIntakeModal}
                   title="일반 워크플로우(부재/보류/입금)로 신규 등록"
                 >
@@ -3231,7 +3278,7 @@ export function AdminInquiriesPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M10.3 4.3c.4-1.7 2.9-1.7 3.4 0a1.7 1.7 0 002.6 1.1c1.5-.9 3.3.8 2.4 2.4a1.7 1.7 0 001 2.6c1.8.4 1.8 2.9 0 3.4a1.7 1.7 0 00-1 2.6c.9 1.5-.9 3.3-2.4 2.4a1.7 1.7 0 00-2.6 1c-.4 1.8-2.9 1.8-3.4 0a1.7 1.7 0 00-2.6-1c-1.5.9-3.3-.9-2.4-2.4a1.7 1.7 0 00-1-2.6c-1.8-.4-1.8-2.9 0-3.4a1.7 1.7 0 001-2.6c-.9-1.5.9-3.3 2.4-2.4a1.7 1.7 0 002.6-1.1z" />
                     <circle cx="12" cy="12" r="3" />
                   </svg>
-                  <span className="max-sm:hidden">설정</span>
+                  <span className="max-lg:hidden">설정</span>
                 </button>
               </div>
             )}
@@ -3242,6 +3289,7 @@ export function AdminInquiriesPage() {
               <>
                 <FilterSegment
                   label="기간"
+                  mobileSelect
                   value={datePreset}
                   options={INQUIRY_DATE_PRESET_OPTIONS}
                   onChange={(preset) => applyDatePreset(preset)}
@@ -3289,8 +3337,6 @@ export function AdminInquiriesPage() {
               <FilterSearch
                 value={searchInput}
                 placeholder="고객명·연락처·접수번호 검색"
-                manual
-                submitLabel="조회"
                 onSearch={(v) => {
                   setSearchInput(v);
                   applySearchQuery(v);
@@ -3335,14 +3381,27 @@ export function AdminInquiriesPage() {
               </>
             )}
             chips={(
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 lg:gap-2">
                 <ActiveFilters
                   items={inquiryActiveFilterChips}
                   onClearAll={inquiryActiveFilterChips.length > 1 ? () => inquiryActiveFilterChips.forEach((c) => c.onRemove()) : undefined}
                 />
-                <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end">
+                {marketerOverview || marketerOverviewError ? (
+                  <button
+                    type="button"
+                    aria-expanded={overviewOpen}
+                    title="마케터별 접수 집계 펼치기·접기"
+                    onClick={() => setOverviewOpen((v) => !v)}
+                    className="inline-flex min-h-9 min-w-0 flex-1 basis-0 items-center gap-1 text-left text-fluid-2xs text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 lg:hidden"
+                  >
+                    <span className="truncate">{overviewSummaryText ?? '마케터별 집계를 못 불러왔습니다'}</span>
+                    <span aria-hidden>{overviewOpen ? '▴' : '▾'}</span>
+                  </button>
+                ) : null}
+                <div className="ml-auto flex min-w-0 shrink-0 flex-wrap items-center justify-end">
                   <ListPaginationBar
                     mode="summary"
+                    shortOnMobile
                     page={listPage}
                     pageSize={listPageSize}
                     total={total}
@@ -3446,7 +3505,11 @@ export function AdminInquiriesPage() {
               ]}
             />
           </FilterBar>
-          <details className="overflow-hidden rounded-xl border border-slate-200 bg-white [&_summary::-webkit-details-marker]:hidden">
+          <details
+            open={overviewOpen}
+            onToggle={(e) => setOverviewOpen(e.currentTarget.open)}
+            className={`overflow-hidden rounded-xl border border-slate-200 bg-white [&_summary::-webkit-details-marker]:hidden ${overviewOpen ? '' : 'hidden'}`}
+          >
             <summary className="flex min-h-9 cursor-pointer select-none items-center gap-1 px-3 py-1.5 text-fluid-2xs hover:bg-slate-50">
               <span className="shrink-0 whitespace-nowrap font-medium text-slate-800">마케터별 접수 집계</span>
               {marketerOverview && (
@@ -3761,7 +3824,7 @@ export function AdminInquiriesPage() {
         </div>
       )}
 
-      <div className="min-w-0 overflow-x-hidden rounded-xl border border-slate-200/60 bg-white shadow-sm lg:rounded-2xl">
+      <div className="brand-board min-w-0 overflow-x-hidden rounded-xl border border-slate-200/60 bg-white shadow-sm lg:rounded-2xl">
         {shouldShowListBlockingLoading(loading, items.length) ? (
           <div className="p-8 text-center text-slate-500 text-fluid-sm">로딩 중...</div>
         ) : items.length === 0 ? (
@@ -4310,33 +4373,25 @@ export function AdminInquiriesPage() {
                       : ('none' as const);
                   const rowBg = pinStyle.isPinned
                     ? pinStyle.rowBg
-                    : hcTone === 'overdue'
-                      ? 'bg-red-50/60'
-                      : hcTone === 'pending'
-                        ? 'bg-amber-50/50'
-                        : '';
+                    : '';
                   const stickyBg = pinStyle.isPinned
                     ? pinStyle.stickyBg
                     : hcTone === 'overdue'
-                      ? 'bg-red-50/60'
+                      ? 'bg-red-50'
                       : hcTone === 'pending'
-                        ? 'bg-amber-50/50'
+                        ? 'bg-amber-50'
                         : pinStyle.stickyBg;
                   const stickyHover = pinStyle.isPinned
                     ? pinStyle.stickyHover
                     : hcTone === 'overdue'
-                      ? 'group-hover:bg-red-100/40'
+                      ? 'group-hover:bg-red-100'
                       : hcTone === 'pending'
-                        ? 'group-hover:bg-amber-100/45'
+                        ? 'group-hover:bg-amber-100'
                         : pinStyle.stickyHover;
                   const stickyR = pinStyle.stickyR;
                   const rowHover = pinStyle.isPinned
                     ? pinStyle.rowHover
-                    : hcTone === 'overdue'
-                      ? 'hover:bg-red-100/50'
-                      : hcTone === 'pending'
-                        ? 'hover:bg-amber-100/40'
-                        : pinStyle.rowHover;
+                    : pinStyle.rowHover;
                   const phoneLine = phoneListOneLine(item.customerPhone);
                   const regionRule = matchInquiryRegionRule(item.address, listDisplay.regionRules);
                   const regionRowCls = !pinStyle.isPinned && hcTone === 'none' ? regionRowBg(regionRule) : '';
@@ -4607,7 +4662,7 @@ export function AdminInquiriesPage() {
                         notes: (
                           <Fragment key="notes">
                             <td
-                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-100' : ''} ${pBorder}`}
+                              className={`min-w-0 px-0.5 py-0.5 align-middle text-center xl:px-1 ${notesHot ? 'bg-amber-50' : ''} ${pBorder}`}
                               title={
                                 inquiryListHasCustomerSpecialNotes(item)
                                   ? '고객 발주 특이사항 있음'
@@ -4650,7 +4705,7 @@ export function AdminInquiriesPage() {
                         leader: (
                           <Fragment key="leader">
                             <td
-                              className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-100' : ''} ${pBorder}`}
+                              className={`min-w-0 px-1 py-0.5 align-middle xl:px-1.5 ${leaderMissing ? 'bg-red-50' : ''} ${pBorder}`}
                               onClick={(e) => e.stopPropagation()}
                               title={leaderMissing ? '접수됐는데 팀장이 아직 없어요' : undefined}
                             >

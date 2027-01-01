@@ -38,7 +38,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-1.5 leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f4fb8] disabled:cursor-not-allowed disabled:opacity-45 disabled:pointer-events-none ${nowrap ? 'whitespace-nowrap' : ''} ${SIZE[size]} ${VARIANT[variant]} ${square} ${className}`}
+      className={`cb-btn cb-btn-${variant} cb-btn-${size} inline-flex items-center justify-center gap-1.5 leading-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f4fb8] disabled:cursor-not-allowed disabled:opacity-45 disabled:pointer-events-none ${nowrap ? 'whitespace-nowrap' : ''} ${SIZE[size]} ${VARIANT[variant]} ${square} ${className}`}
       {...rest}
     >
       {children}

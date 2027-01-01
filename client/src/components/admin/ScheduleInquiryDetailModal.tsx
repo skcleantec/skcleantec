@@ -2504,7 +2504,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
 
   const shellClassName = isPanel
     ? 'relative flex h-full min-h-0 max-h-[calc(100dvh-9rem)] flex-col rounded-xl border border-slate-200 bg-white shadow-sm'
-    : 'modal-mobile-fullscreen-panel relative z-10 flex max-w-2xl lg:max-w-[920px] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:h-auto sm:max-h-[min(92dvh,880px)] sm:flex-none sm:rounded-2xl';
+    : 'brand-sheet modal-mobile-fullscreen-panel relative z-10 flex max-w-2xl lg:max-w-[920px] w-full flex-col rounded-t-2xl bg-white shadow-xl sm:h-auto sm:max-h-[min(92dvh,880px)] sm:flex-none sm:rounded-2xl';
 
   const detailPanel = (
       <div
@@ -2513,7 +2513,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
         role={isPanel ? 'region' : undefined}
         aria-label={isPanel ? (isCreate ? '신규 접수' : '접수 수정') : undefined}
       >
-        <div className="relative shrink-0 border-b border-gray-100 px-4 pt-3 pb-2 sm:px-6 sm:pt-5 sm:pb-3">
+        <div className="brand-sheet-head relative shrink-0 border-b border-gray-100 px-4 pt-3 pb-2 sm:px-6 sm:pt-5 sm:pb-3">
           <ModalCloseButton onClick={onClose} />
           <div className="min-w-0 pr-12 sm:pr-12">
           <div className="mb-0 flex items-center gap-x-2 sm:mb-1">
@@ -3411,7 +3411,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
                 e.stopPropagation();
                 setDeleteConfirmOpen(true);
               }}
-              className="min-h-[44px] touch-manipulation rounded-[10px] border border-[#f3b8b1] bg-white px-4 py-2.5 text-fluid-sm font-semibold text-[#b42318] hover:bg-[#fdecea] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:opacity-50"
+              className="brand-danger min-h-[44px] touch-manipulation rounded-[10px] border border-[#f3b8b1] bg-white px-4 py-2.5 text-fluid-sm font-semibold text-[#b42318] hover:bg-[#fdecea] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:opacity-50"
             >
               삭제
             </button>
@@ -3424,7 +3424,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
               e.stopPropagation();
               void handleSave();
             }}
-            className="min-h-[44px] flex-1 touch-manipulation rounded-[10px] bg-[#111a2b] py-2.5 text-fluid-sm font-bold text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:opacity-50"
+            className="brand-primary min-h-[44px] flex-1 touch-manipulation rounded-[10px] bg-[#111a2b] py-1.5 text-fluid-sm font-bold text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:opacity-50"
           >
             {saving ? (isCreate ? '등록 중…' : '저장 중…') : isCreate ? '등록' : '저장'}
           </button>
@@ -3434,7 +3434,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
               e.stopPropagation();
               onClose();
             }}
-            className="min-h-[44px] touch-manipulation rounded-[10px] border border-[#dde3ea] bg-white px-4 py-2.5 text-fluid-sm font-semibold text-[#141b26] hover:bg-[#eef2f7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+            className="brand-secondary min-h-[44px] touch-manipulation rounded-[10px] border border-[#dde3ea] bg-white px-4 py-2.5 text-fluid-sm font-semibold text-[#141b26] hover:bg-[#eef2f7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
           >
             닫기
           </button>

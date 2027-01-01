@@ -1,0 +1,185 @@
+/*
+ * 청소비서 메인(관리자) 브랜드 모양 v4 — 「간판은 크게, 장부는 촘촘하게」
+ * 기준 문서: docs/design/brand-v4.md
+ * - html.brand-admin 은 관리자 화면(AdminLayout)이 떠 있을 때만 붙는다. 팀장·크루·플랫폼·간편·고객 화면은 영향 없음.
+ * - 회색(slate·gray)은 아래 변수 한 곳에서 정한다(tailwind.config.js 가 이 변수를 쓴다).
+ */
+:root {
+  --c-slate-50: 248 250 252;
+  --c-slate-100: 241 245 249;
+  --c-slate-200: 226 232 240;
+  --c-slate-300: 203 213 225;
+  --c-slate-400: 148 163 184;
+  --c-slate-500: 100 116 139;
+  --c-slate-600: 71 85 105;
+  --c-slate-700: 51 65 85;
+  --c-slate-800: 30 41 59;
+  --c-slate-900: 15 23 42;
+  --c-slate-950: 2 6 23;
+  --c-gray-50: 249 250 251;
+  --c-gray-100: 243 244 246;
+  --c-gray-200: 229 231 235;
+  --c-gray-300: 209 213 219;
+  --c-gray-400: 156 163 175;
+  --c-gray-500: 107 114 128;
+  --c-gray-600: 75 85 99;
+  --c-gray-700: 55 65 81;
+  --c-gray-800: 31 41 55;
+  --c-gray-900: 17 24 39;
+  --c-gray-950: 3 7 18;
+}
+html.brand-admin {
+  --c-slate-50: 243 248 253;
+  --c-slate-100: 232 241 250;
+  --c-slate-200: 207 224 242;
+  --c-slate-300: 169 196 226;
+  --c-slate-400: 131 151 184;
+  --c-slate-500: 86 102 136;
+  --c-slate-600: 68 85 122;
+  --c-slate-700: 43 61 104;
+  --c-slate-800: 20 41 92;
+  --c-slate-900: 4 25 74;
+  --c-slate-950: 2 13 43;
+  --c-gray-50: 243 248 253;
+  --c-gray-100: 232 241 250;
+  --c-gray-200: 207 224 242;
+  --c-gray-300: 169 196 226;
+  --c-gray-400: 131 151 184;
+  --c-gray-500: 86 102 136;
+  --c-gray-600: 68 85 122;
+  --c-gray-700: 43 61 104;
+  --c-gray-800: 20 41 92;
+  --c-gray-900: 4 25 74;
+  --c-gray-950: 2 13 43;
+}
+
+/* ── 위 메뉴줄 ── */
+html.brand-admin .brand-top { background: #058cf9; }
+html.brand-admin header.theme-dark-header {
+  background: #058cf9 !important; color: #04194a !important;
+  border-bottom: 2px solid #04194a !important; box-shadow: none; padding-top: 7px; padding-bottom: 7px;
+}
+html.brand-admin header.theme-dark-header nav a:not(.bg-slate-900):not(.bg-blue-600):not(.active) { color: #04194a !important; }
+html.brand-admin header.theme-dark-header nav a:not(.bg-slate-900):not(.bg-blue-600):not(.active):hover,
+html.brand-admin header.theme-dark-header .brand-head-link:hover { color: #04194a !important; background-color: rgba(255, 255, 255, 0.28) !important; }
+html.brand-admin header.theme-dark-header nav a.bg-blue-600,
+html.brand-admin header.theme-dark-header nav a.active {
+  background-color: #fff !important; color: #04194a !important; box-shadow: inset 0 0 0 2px #04194a;
+}
+html.brand-admin header.theme-dark-header .brand-head-link,
+html.brand-admin header.theme-dark-header .staff-profile-trigger,
+html.brand-admin header.theme-dark-header .staff-profile-trigger:hover { color: #04194a !important; }
+html.brand-admin header.theme-dark-header .staff-profile-trigger:hover { background-color: rgba(255, 255, 255, 0.28) !important; }
+html.brand-admin header.theme-dark-header nav [draggable] { color: rgba(4, 25, 74, 0.4); }
+html.brand-admin header.theme-dark-header nav .text-amber-200 { color: #04194a; }
+html.brand-admin header.theme-dark-header .admin-preview-links {
+  background-color: rgba(255, 255, 255, 0.3) !important; border-color: rgba(4, 25, 74, 0.45) !important; color: #04194a !important;
+}
+html.brand-admin header.theme-dark-header .admin-preview-links > button { color: #04194a !important; }
+html.brand-admin header.theme-dark-header .admin-preview-links > button:hover { background-color: rgba(255, 255, 255, 0.45) !important; }
+
+/* ── 화면 제목 — 간판 글씨, 화면마다 하나 ── */
+html.brand-admin .brand-page-title {
+  font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em; color: #04194a;
+  font-size: clamp(1.3125rem, 1.1rem + 0.8vw, 1.75rem); line-height: 1.25;
+}
+/* 제목 안의 작은 글자가 억지로 굵어지지 않게 */
+html.brand-admin .brand-page-title * { font-weight: 400; }
+
+/* ── 버튼 (components/ui/Button.tsx) ── */
+html.brand-admin .cb-btn-md, html.brand-admin .cb-btn-lg { border-radius: 10px; }
+html.brand-admin .cb-btn-primary.cb-btn-md, html.brand-admin .cb-btn-primary.cb-btn-lg,
+html.brand-admin .brand-primary {
+  background-color: #058cf9; color: #fff; border: 2px solid #04194a; border-radius: 10px;
+  font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em; text-shadow: 0 1px 0 #04194a, 1px 1px 0 #04194a; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+html.brand-admin .cb-btn-primary.cb-btn-md { font-size: 1.125rem; }
+html.brand-admin .cb-btn-primary.cb-btn-lg, html.brand-admin .brand-primary { font-size: 1.1875rem; }
+html.brand-admin .cb-btn-primary.cb-btn-md:hover, html.brand-admin .cb-btn-primary.cb-btn-lg:hover,
+html.brand-admin .brand-primary:hover { background-color: #0580e3; }
+html.brand-admin .cb-btn-primary.cb-btn-md:active, html.brand-admin .cb-btn-primary.cb-btn-lg:active,
+html.brand-admin .brand-primary:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #04194a; }
+/* 표 안의 작은 버튼과 검색칸 옆 「조회」는 입체로 만들지 않는다 */
+html.brand-admin .cb-btn-primary.cb-btn-sm, html.brand-admin form[role='search'] .cb-btn-primary.cb-btn-md {
+  background-color: #04194a; color: #fff; border: 1px solid #04194a; box-shadow: none; text-shadow: none;
+  font-family: inherit; font-weight: 700; letter-spacing: 0; transform: none;
+}
+html.brand-admin form[role='search'] .cb-btn-primary.cb-btn-md { font-size: 0.875rem; }
+html.brand-admin .cb-btn-secondary { border-color: #a9c4e2; color: #04194a; font-weight: 700; }
+html.brand-admin .cb-btn-secondary.cb-btn-md, html.brand-admin .cb-btn-secondary.cb-btn-lg,
+html.brand-admin .brand-secondary { border: 2px solid #04194a; border-radius: 10px; color: #04194a; font-weight: 700; }
+html.brand-admin .cb-btn-secondary:hover, html.brand-admin .brand-secondary:hover { background-color: #e3f1ff; }
+html.brand-admin .cb-btn-danger, html.brand-admin .brand-danger { border: 2px solid #b93a06; color: #a53305; font-weight: 700; border-radius: 10px; }
+html.brand-admin .cb-btn-danger:hover, html.brand-admin .brand-danger:hover { background-color: #ffe9dd; }
+html.brand-admin .cb-btn-quiet { color: #04194a; }
+
+/* AI 버튼 — 밝은 것은 보조 버튼, 진한 것은 주 버튼 모양 */
+html.brand-admin .cb-ai-light { border: 2px solid #04194a; border-radius: 10px; box-shadow: none; padding-top: 0; padding-bottom: 0; min-height: 36px; }
+html.brand-admin .cb-ai-light:hover { background-color: #e3f1ff; box-shadow: none; }
+html.brand-admin .cb-ai-light .cb-ai-label { background: none; color: #04194a; font-weight: 700; }
+html.brand-admin .cb-ai-dark {
+  background-color: #058cf9; border: 2px solid #04194a; border-radius: 10px; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
+  padding-top: 0; padding-bottom: 0; min-height: 36px; transition: transform 90ms ease, box-shadow 90ms ease;
+}
+html.brand-admin .cb-ai-dark:hover { background-color: #0580e3; }
+html.brand-admin .cb-ai-dark:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #04194a; }
+html.brand-admin .cb-ai-dark .cb-ai-mark { display: none; }
+html.brand-admin .cb-ai-dark .cb-ai-label {
+  background: none; color: #fff; font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em; line-height: 1.3;
+  font-size: 1.125rem; text-shadow: 0 1px 0 #04194a, 1px 1px 0 #04194a; overflow: visible;
+}
+
+/* ── 필터 줄 (components/ui/FilterBar.tsx) ── */
+html.brand-admin .cb-filterbar { border: 0; background: transparent; padding: 0; }
+html.brand-admin .cb-filter-box { border-color: #a9c4e2; border-radius: 10px; background-color: #fff; }
+html.brand-admin .cb-filter-box[data-active='true'] { border-color: #058cf9; background-color: #e3f1ff; box-shadow: inset 0 0 0 1px #058cf9; }
+html.brand-admin .cb-filter-segment { border-color: #a9c4e2; border-radius: 10px; }
+
+/* ── 표·달력 바깥 틀 — 굵은 테두리는 바깥에만 ── */
+html.brand-admin .brand-board { border: 2px solid #04194a; border-radius: 14px; box-shadow: none; }
+html.brand-admin [data-inq-list-table] thead tr, html.brand-admin [data-inq-list-table] thead th { background-color: #e3f1ff; color: #04194a; }
+html.brand-admin .brand-board .brand-weekday { background-color: #e3f1ff; }
+
+/* ── 큰 팝업 ── */
+html.brand-admin .brand-sheet { overflow: hidden; border: 2px solid #04194a; }
+html.brand-admin .brand-sheet-head { background: #e3f1ff; border-bottom: 2px solid #04194a; }
+
+/* ── 알림·확인 팝업 (components/ui/Toast.tsx) ── */
+html.brand-admin .cb-toast-overlay { background: rgba(4, 25, 74, 0.5); word-break: keep-all; }
+html.brand-admin .cb-toast-card {
+  isolation: isolate; overflow: hidden auto; max-height: 100%; padding: 16px 18px 20px; border: 2px solid #04194a;
+  border-radius: 16px; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a, 4px 4px 0 #04194a;
+}
+html.brand-admin .cb-toast-badge { width: 36px; height: 36px; border: 2px solid #04194a; background: #fff; --tw-ring-shadow: 0 0 #0000; }
+html.brand-admin .cb-toast-badge svg { width: 20px; height: 20px; }
+html.brand-admin .cb-toast-title {
+  position: relative; margin-top: 6px; padding-bottom: 14px; font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em;
+  font-size: 1.3125rem; line-height: 1.3; color: #fff; text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1px 1px #04194a, 2px 2px #04194a;
+}
+html.brand-admin .cb-toast-title::before { content: ''; position: absolute; z-index: -1; inset: -100vh -100vw 0; background: #058cf9; border-bottom: 2px solid #04194a; }
+html.brand-admin .cb-toast-close { color: #04194a; }
+html.brand-admin .cb-toast-body { margin-top: 14px; color: #44557a; font-weight: 500; }
+html.brand-admin .cb-toast-actions { margin-top: 16px; padding-right: 3px; gap: 10px; }
+html.brand-admin .cb-toast-secondary { border: 2px solid #04194a; border-radius: 10px; background: #fff; color: #04194a; font-weight: 700; }
+html.brand-admin .cb-toast-primary {
+  background: #058cf9; color: #fff; border: 2px solid #04194a; border-radius: 10px; font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400;
+  font-size: 1.125rem; letter-spacing: 0.03em; text-shadow: 0 1px 0 #04194a, 1px 1px 0 #04194a; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
+}
+html.brand-admin .cb-toast-primary:hover { background: #0580e3; }
+html.brand-admin .cb-toast-primary:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #04194a; }
+
+@media (prefers-reduced-motion: reduce) {
+  html.brand-admin .cb-btn, html.brand-admin .brand-primary, html.brand-admin .cb-ai-dark { transition: none; }
+}
+
+/* 필터를 한 줄에 — 고르는 칸이 가장 긴 항목만큼 넓어지지 않게 */
+@media (min-width: 1024px) {
+  html.brand-admin .cb-filterbar label.cb-filter-box[data-active] { max-width: 7.75rem; }
+  html.brand-admin .cb-filterbar .cb-filter-search { min-width: 10rem; }
+}
+/* 위 메뉴줄 오른쪽 끝 그늘·미리보기 글자 */
+html.brand-admin header.theme-dark-header .brand-nav-fade-l { background: linear-gradient(to right, #058cf9 40%, rgba(5, 140, 249, 0)); }
+html.brand-admin header.theme-dark-header .brand-nav-fade-r { background: linear-gradient(to left, #058cf9 40%, rgba(5, 140, 249, 0)); }
+html.brand-admin header.theme-dark-header .admin-preview-links > span { color: #04194a !important; }
+html.brand-admin header.theme-dark-header .brand-head-chip { color: #04194a !important; border-color: rgba(4, 25, 74, 0.45) !important; background-color: rgba(255, 255, 255, 0.3) !important; }

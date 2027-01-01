@@ -24,7 +24,7 @@ export function QuotationStatusBadge({ status }: { status: QuotationStatus | str
 }
 
 export const qUi = {
-  pageRoot: 'min-w-0 max-w-6xl mx-auto px-4 py-6 space-y-6',
+  pageRoot: 'w-full min-w-0 max-w-6xl mx-auto px-4 py-6 space-y-6',
   pageRootNarrow: 'min-w-0 max-w-4xl mx-auto px-4 py-6 space-y-6',
   breadcrumb: 'text-fluid-xs text-slate-500',
   breadcrumbLink: 'hover:text-slate-800 underline-offset-2 hover:underline',

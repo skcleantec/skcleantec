@@ -15,6 +15,8 @@ type ListPaginationBarProps<TPageSize extends number = number> = {
   mode?: 'full' | 'summary' | 'nav';
   className?: string;
   compact?: boolean;
+  /** 모바일(<lg)에서 「총 N건 · 30개」만 — 다른 것과 한 줄에 둘 때 */
+  shortOnMobile?: boolean;
 };
 
 function ListPaginationSummary<TPageSize extends number>({
@@ -25,6 +27,7 @@ function ListPaginationSummary<TPageSize extends number>({
   onPageSizeChange,
   pageSizeOptions = INQUIRY_LIST_PAGE_SIZE_OPTIONS,
   compact = false,
+  shortOnMobile = false,
 }: {
   total: number;
   pageSize: TPageSize;
@@ -33,6 +36,7 @@ function ListPaginationSummary<TPageSize extends number>({
   onPageSizeChange: (size: TPageSize) => void;
   pageSizeOptions?: readonly number[];
   compact?: boolean;
+  shortOnMobile?: boolean;
 }) {
   const textCls = compact ? 'text-fluid-2xs' : 'text-fluid-xs';
   const selectCls = compact
@@ -43,18 +47,18 @@ function ListPaginationSummary<TPageSize extends number>({
       <span>
         총 <span className="font-semibold tabular-nums text-gray-900">{total.toLocaleString('ko-KR')}</span>건
         {total > 0 ? (
-          <>
+          <span className={shortOnMobile ? 'max-lg:hidden' : undefined}>
             {' '}
             ·{' '}
             <span className="tabular-nums">
               {from.toLocaleString('ko-KR')}–{to.toLocaleString('ko-KR')}
             </span>
             번째
-          </>
+          </span>
         ) : null}
       </span>
       <label className="inline-flex items-center gap-1.5">
-        <span className="text-gray-500">페이지당</span>
+        <span className={`text-gray-500${shortOnMobile ? ' max-lg:hidden' : ''}`}>페이지당</span>
         <select
           value={pageSize}
           onChange={(e) => onPageSizeChange(parseInt(e.target.value, 10) as TPageSize)}
@@ -138,6 +142,7 @@ export function ListPaginationBar<TPageSize extends number = number>({
   mode = 'full',
   className = '',
   compact = false,
+  shortOnMobile = false,
 }: ListPaginationBarProps<TPageSize>) {
   const tp = totalPages(total, pageSize);
   const safePage = Math.min(Math.max(1, page), tp);
@@ -155,6 +160,7 @@ export function ListPaginationBar<TPageSize extends number = number>({
         onPageSizeChange={onPageSizeChange}
         pageSizeOptions={pageSizeOptions}
         compact={compact}
+        shortOnMobile={shortOnMobile}
       />
     );
   }
@@ -183,6 +189,7 @@ export function ListPaginationBar<TPageSize extends number = number>({
         onPageSizeChange={onPageSizeChange}
         pageSizeOptions={pageSizeOptions}
         compact={compact}
+        shortOnMobile={shortOnMobile}
       />
       <ListPaginationNav safePage={safePage} tp={tp} tokens={tokens} onPageChange={onPageChange} />
     </div>

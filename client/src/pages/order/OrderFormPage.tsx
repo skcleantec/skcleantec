@@ -4266,7 +4266,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                 type="button"
                 onClick={() => void handleCreateAndPrefill()}
                 disabled={prefillSaving}
-                className="w-full min-h-12 rounded-lg bg-gray-800 py-3 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+                className="brand-primary w-full min-h-12 rounded-lg bg-gray-800 py-3 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
               >
                 {prefillSaving ? '발급 중...' : '발급 및 링크 생성'}
               </button>
@@ -4315,7 +4315,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
               type="button"
               onClick={() => void handleCreateAndPrefill()}
               disabled={prefillSaving}
-              className="mt-2 w-full min-h-11 rounded-lg bg-gray-800 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 disabled:opacity-60"
+              className="brand-primary mt-2 w-full min-h-11 rounded-lg bg-gray-800 text-fluid-sm font-medium text-white hover:bg-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 disabled:opacity-60"
             >
               {prefillSaving ? '발급 중...' : '발급 및 링크 생성'}
             </button>
@@ -4373,7 +4373,7 @@ export function OrderFormPage({ editor }: { editor?: OrderFormEditorContext } = 
                type="button"
                onClick={() => void handleCreateAndPrefill()}
                disabled={prefillSaving}
-               className="min-h-12 w-full rounded-xl bg-gray-900 text-fluid-sm font-bold text-white hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 disabled:opacity-60"
+               className="brand-primary min-h-12 w-full rounded-xl bg-gray-900 text-fluid-sm font-bold text-white hover:bg-gray-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:ring-offset-2 disabled:opacity-60"
              >
                {prefillSaving ? '발급 중...' : '발급 및 링크 생성'}
              </button>

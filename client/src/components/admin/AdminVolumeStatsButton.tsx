@@ -37,7 +37,7 @@ export function AdminVolumeStatsButton({ adminToken }: { adminToken: string | nu
 
   return (
     <>
-      <button type="button" className={btnCls} onClick={load} title="앱 볼륨 용량·파일수 상태 확인">
+      <button type="button" className={`brand-head-chip ${btnCls}`} onClick={load} title="앱 볼륨 용량·파일수 상태 확인">
         볼륨 상태
       </button>
       {open

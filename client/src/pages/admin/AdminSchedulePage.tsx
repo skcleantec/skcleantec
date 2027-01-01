@@ -1882,7 +1882,7 @@ export function AdminSchedulePage() {
 
   return (
     <ScheduleListDisplayContext.Provider value={scheduleListDisplay}>
-    <div className="flex flex-col gap-2 lg:gap-5 min-w-0">
+    <div className="flex flex-col gap-2 lg:gap-3 min-w-0">
       <StaffWorkflowGuideBar surface="schedule" />
       <div className="flex flex-col gap-1 lg:flex-row lg:items-end lg:justify-between lg:gap-4">
         <div className="hidden lg:flex items-center gap-1.5 shrink-0">
@@ -2189,7 +2189,7 @@ export function AdminSchedulePage() {
           <div
             className={
               customCalendars.length > 0
-                ? 'overflow-hidden rounded-xl border border-slate-200 shadow-sm'
+                ? 'brand-board overflow-hidden rounded-xl border border-slate-200 shadow-sm'
                 : undefined
             }
           >
@@ -2255,7 +2255,7 @@ export function AdminSchedulePage() {
             ) : null}
             <div
               className={`bg-slate-200/90 p-px overflow-hidden max-lg:[touch-action:pan-y] ${
-                customCalendars.length > 0 ? '' : 'rounded-xl border border-slate-200 shadow-sm'
+                customCalendars.length > 0 ? '' : 'brand-board rounded-xl border border-slate-200 shadow-sm'
               } ${loading && items.length > 0 ? 'opacity-70 pointer-events-none' : ''}`}
             onTouchStart={onCalendarSwipeTouchStart}
             onTouchEnd={onCalendarSwipeTouchEnd}
@@ -2267,7 +2267,7 @@ export function AdminSchedulePage() {
               {WEEKDAYS.map((w, wi) => (
                 <div
                   key={w}
-                  className={`py-1.5 px-1 sm:py-2.5 sm:px-2.5 text-center text-calendar-xs font-semibold tracking-tight sm:tracking-wide bg-slate-100 min-w-0 ${
+                  className={`py-1.5 px-1 sm:py-2.5 sm:px-2.5 brand-weekday text-center text-calendar-xs font-semibold tracking-tight sm:tracking-wide bg-slate-100 min-w-0 ${
                     wi === 0 ? 'text-rose-600' : wi === 6 ? 'text-slate-600' : 'text-slate-600'
                   }`}
                 >
