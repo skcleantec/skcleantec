@@ -180,3 +180,4 @@ html.brand-admin .cb-toast-primary:active { transform: translate(2px, 2px); box-
 html.brand-admin header.theme-dark-header .brand-nav-fade-l { background: linear-gradient(to right, #058cf9 40%, rgba(5, 140, 249, 0)); }
 html.brand-admin header.theme-dark-header .brand-nav-fade-r { background: linear-gradient(to left, #058cf9 40%, rgba(5, 140, 249, 0)); }
 html.brand-admin header.theme-dark-header .admin-preview-links > span { color: #04194a !important; }
+html.brand-admin header.theme-dark-header .brand-head-chip { color: #04194a !important; border-color: rgba(4, 25, 74, 0.45) !important; background-color: rgba(255, 255, 255, 0.3) !important; }
