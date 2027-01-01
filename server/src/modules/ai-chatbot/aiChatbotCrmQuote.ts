@@ -272,6 +272,12 @@ async function resolveArea(tenantId: string, brandId: string | null, f: AiChatbo
       f.pyeong = asPyeong.pyeong;
       return;
     }
+    // 아파트 견적은 공급평 기준(표마왕 원칙) — ㎡ 표시 없이 「25평」「25」처럼 60 미만 숫자로 왔으면 공급 평수로 보고 되묻지 않는다(CRM의 「25~26평은 확인」 띠는 봇에는 쓰지 않음)
+    const sqmWritten = /㎡|m²|m\^?2|제곱|평방/i.test(raw);
+    if (r.customerValue != null && r.customerValue < 60 && !sqmWritten && r.reinterpreted !== 'sqm') {
+      f.pyeong = r.customerValue;
+      return;
+    }
     f.pyeong = null;
     f.areaReason = `「${raw}」 → ${r.candidates.map((c) => c.label).join(' 또는 ')} — 고객에게 공급·전용 확인 중`;
     f.areaNote = `고객이 적은 면적 「${raw}」은 ${r.candidates.map((c) => `${c.label}`).join(' 또는 ')}일 수 있어 금액을 내지 않았다. 어느 쪽인지 한 번만 여쭌다 — 고르기 쉽게 「적어 주신 ${r.customerValue != null ? r.customerValue : raw}이(가) 공급 평수인지, 전용 면적인지만 알려 주시면 바로 금액 안내드릴게요」처럼 묻고, 그 메시지에는 금액을 넣지 않는다. 고객이 답하면 그 기준으로 바로 금액을 안내한다.`;

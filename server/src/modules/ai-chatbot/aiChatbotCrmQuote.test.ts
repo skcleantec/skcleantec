@@ -102,3 +102,9 @@ test('「전용 주차」「공급 안 돼요」는 면적 답이 아니다 · �
   assert.equal(roomFactsFromText('soomgo', SOOMGO, ['아파트 방 3개예요']).complexName, null);
   assert.equal(roomFactsFromText('soomgo', SOOMGO, ['공작부영아파트 102동이에요']).complexName, '공작부영아파트');
 });
+
+test('아파트에 「25평」처럼 ㎡ 표시 없는 60 미만 숫자는 공급 평수로 보고 되묻지 않는다(읽기 단계)', () => {
+  const f = roomFactsFromText('soomgo', SOOMGO.replaceAll('84m^2', '25평'), []);
+  assert.equal(f.pyeong, 25);
+  assert.equal(f.areaRaw?.includes('25'), true);
+});
