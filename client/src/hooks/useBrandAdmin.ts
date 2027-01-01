@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 
 const FONT_ID = 'brand-display-font';
-const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap';
+const FONT_HREF = 'https://fonts.googleapis.com/css2?family=Do+Hyeon&display=swap';
 
 /** 관리자 화면에서만 브랜드 모양(styles/brandAdmin.css)을 켠다. 간판 글씨는 화면이 뜬 뒤 따로 받아 첫 화면을 막지 않는다. */
 export function useBrandAdmin(): void {

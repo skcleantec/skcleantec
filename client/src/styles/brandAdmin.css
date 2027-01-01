@@ -80,19 +80,21 @@ html.brand-admin header.theme-dark-header .admin-preview-links > button:hover { 
 
 /* ── 화면 제목 — 간판 글씨, 화면마다 하나 ── */
 html.brand-admin .brand-page-title {
-  font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em; color: #04194a;
-  font-size: clamp(1.25rem, 1.05rem + 0.8vw, 1.6875rem); line-height: 1.25;
+  font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em; color: #04194a;
+  font-size: clamp(1.3125rem, 1.1rem + 0.8vw, 1.75rem); line-height: 1.25;
 }
+/* 제목 안의 작은 글자가 억지로 굵어지지 않게 */
+html.brand-admin .brand-page-title * { font-weight: 400; }
 
 /* ── 버튼 (components/ui/Button.tsx) ── */
 html.brand-admin .cb-btn-md, html.brand-admin .cb-btn-lg { border-radius: 10px; }
 html.brand-admin .cb-btn-primary.cb-btn-md, html.brand-admin .cb-btn-primary.cb-btn-lg,
 html.brand-admin .brand-primary {
   background-color: #058cf9; color: #fff; border: 2px solid #04194a; border-radius: 10px;
-  font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em; text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1.5px 1.5px #04194a; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
+  font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em; text-shadow: 0 1px 0 #04194a, 1px 1px 0 #04194a; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
   transition: transform 90ms ease, box-shadow 90ms ease;
 }
-html.brand-admin .cb-btn-primary.cb-btn-md { font-size: 1.0625rem; }
+html.brand-admin .cb-btn-primary.cb-btn-md { font-size: 1.125rem; }
 html.brand-admin .cb-btn-primary.cb-btn-lg, html.brand-admin .brand-primary { font-size: 1.1875rem; }
 html.brand-admin .cb-btn-primary.cb-btn-md:hover, html.brand-admin .cb-btn-primary.cb-btn-lg:hover,
 html.brand-admin .brand-primary:hover { background-color: #0580e3; }
@@ -124,8 +126,8 @@ html.brand-admin .cb-ai-dark:hover { background-color: #0580e3; }
 html.brand-admin .cb-ai-dark:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #04194a; }
 html.brand-admin .cb-ai-dark .cb-ai-mark { display: none; }
 html.brand-admin .cb-ai-dark .cb-ai-label {
-  background: none; color: #fff; font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em; line-height: 1.3;
-  font-size: 1.0625rem; text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1.5px 1.5px #04194a; overflow: visible;
+  background: none; color: #fff; font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.03em; line-height: 1.3;
+  font-size: 1.125rem; text-shadow: 0 1px 0 #04194a, 1px 1px 0 #04194a; overflow: visible;
 }
 
 /* ── 필터 줄 (components/ui/FilterBar.tsx) ── */
@@ -152,8 +154,8 @@ html.brand-admin .cb-toast-card {
 html.brand-admin .cb-toast-badge { width: 36px; height: 36px; border: 2px solid #04194a; background: #fff; --tw-ring-shadow: 0 0 #0000; }
 html.brand-admin .cb-toast-badge svg { width: 20px; height: 20px; }
 html.brand-admin .cb-toast-title {
-  position: relative; margin-top: 6px; padding-bottom: 14px; font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em;
-  font-size: 1.3125rem; line-height: 1.3; color: #fff; text-shadow: -1.5px 0 #04194a, 1.5px 0 #04194a, 0 -1.5px #04194a, 0 1.5px #04194a, -1px -1px #04194a, 1px -1px #04194a, -1px 1px #04194a, 1px 1px #04194a, 2px 2px #04194a, 3px 3px #04194a;
+  position: relative; margin-top: 6px; padding-bottom: 14px; font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400; letter-spacing: 0.02em;
+  font-size: 1.3125rem; line-height: 1.3; color: #fff; text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1px 1px #04194a, 2px 2px #04194a;
 }
 html.brand-admin .cb-toast-title::before { content: ''; position: absolute; z-index: -1; inset: -100vh -100vw 0; background: #058cf9; border-bottom: 2px solid #04194a; }
 html.brand-admin .cb-toast-close { color: #04194a; }
@@ -161,8 +163,8 @@ html.brand-admin .cb-toast-body { margin-top: 14px; color: #44557a; font-weight:
 html.brand-admin .cb-toast-actions { margin-top: 16px; padding-right: 3px; gap: 10px; }
 html.brand-admin .cb-toast-secondary { border: 2px solid #04194a; border-radius: 10px; background: #fff; color: #04194a; font-weight: 700; }
 html.brand-admin .cb-toast-primary {
-  background: #058cf9; color: #fff; border: 2px solid #04194a; border-radius: 10px; font-family: 'Black Han Sans', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400;
-  font-size: 1.125rem; letter-spacing: 0.03em; text-shadow: -1px 0 #04194a, 1px 0 #04194a, 0 -1px #04194a, 0 1px #04194a, 1.5px 1.5px #04194a; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
+  background: #058cf9; color: #fff; border: 2px solid #04194a; border-radius: 10px; font-family: 'Do Hyeon', 'Pretendard Variable', Pretendard, sans-serif; font-weight: 400;
+  font-size: 1.125rem; letter-spacing: 0.03em; text-shadow: 0 1px 0 #04194a, 1px 1px 0 #04194a; box-shadow: 1px 1px 0 #04194a, 2px 2px 0 #04194a, 3px 3px 0 #04194a;
 }
 html.brand-admin .cb-toast-primary:hover { background: #0580e3; }
 html.brand-admin .cb-toast-primary:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #04194a; }
