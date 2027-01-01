@@ -104,13 +104,16 @@ export function slotFromText(text: string): WantedSlot | null {
   if (/아무때|상관없|편하신대로|다괜찮|언제든|아무시간/.test(t)) return 'any';
   if (/사이청소|사이시간|사이타임|오전오후사이|점심|12시|정오|사이로|사이에|사이가|사이도|사이는/.test(t)) return '사이';
   const hour = t.match(/(\d{1,2})시/);
+  const h = hour ? Number(hour[1]) : null;
+  // 「오후 1시」「1시」는 점심 직후 = 사이. 「오전」만 있고 시각이 없으면 오전
+  if (h != null && (h === 12 || h === 13 || (h === 1 && !/새벽/.test(t)))) return '사이';
   if (/오전|아침|새벽|오전중/.test(t) && !/오후/.test(t)) return '오전';
   if (/오후|저녁/.test(t) && !/오전/.test(t)) return '오후';
-  if (hour) {
-    const h = Number(hour[1]);
-    if (h === 12) return '사이';
-    if (h >= 1 && h < 12) return '오전';
-    if (h >= 13 && h <= 20) return '오후';
+  if (h != null) {
+    // 고객이 시각만 말하면 청소 시간대로 읽는다: 7~11시 오전, 2~6시는 오후(14~18시), 14~20시 오후
+    if (h >= 7 && h <= 11) return '오전';
+    if (h >= 2 && h <= 6) return '오후';
+    if (h >= 14 && h <= 20) return '오후';
   }
   return null;
 }

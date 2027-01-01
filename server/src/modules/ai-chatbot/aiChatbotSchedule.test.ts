@@ -26,6 +26,10 @@ test('시간대 읽기 — 오전·오후·사이·아무 때나', () => {
   assert.equal(slotFromText('점심쯤 가능할까요'), '사이');
   assert.equal(slotFromText('12시요'), '사이');
   assert.equal(slotFromText('9시요'), '오전');
+  assert.equal(slotFromText('2월 20일 1시쯤 부탁드립니다'), '사이');
+  assert.equal(slotFromText('오후 1시요'), '사이');
+  assert.equal(slotFromText('3시쯤 와 주세요'), '오후');
+  assert.equal(slotFromText('오전 10시'), '오전');
   assert.equal(slotFromText('아무 때나 괜찮아요'), 'any');
   assert.equal(slotFromText('평수는 34평'), null);
 });
