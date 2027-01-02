@@ -10,6 +10,7 @@ import { loadLastBys, loadRoomDigests, type LastBy } from './aiChatbotRoomDigest
 import { createTrailingCoalescer } from '../../lib/coalesceTrailing.js';
 import { encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
+import { markRoomFollowupsConsultDone } from '../telecrm/telecrmChatConsultDone.service.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -2548,7 +2549,39 @@ router.get('/rooms', async (req, res) => {
     isAdmin(userOf(req)),
     canWorkRoom(userOf(req)),
   ]);
-  res.type('application/json').send(`{"items":${items},"canEdit":${JSON.stringify(canEdit)},"canWork":${JSON.stringify(canWork)}}`);
+  // 내가 「닫기」한 방 — 목록 자체는 모두가 같이 쓰는 것이라 여기서 빼지 않고, 화면이 내 것만 가린다(닫은 뒤 고객이 새로 말하면 다시 보임)
+  const me = userOf(req).userId;
+  const hides = me
+    ? await prisma.aiChatbotRoomHide
+        .findMany({ where: { tenantId, userId: me, hiddenAt: { gte: new Date(Date.now() - 60 * 24 * 3600_000) } }, select: { roomId: true, hiddenAt: true }, take: 2000 })
+        .catch(() => [])
+    : [];
+  const hidden = Object.fromEntries(hides.map((h) => [h.roomId, h.hiddenAt.toISOString()]));
+  res.type('application/json').send(`{"items":${items},"canEdit":${JSON.stringify(canEdit)},"canWork":${JSON.stringify(canWork)},"hidden":${JSON.stringify(hidden)}}`);
+});
+
+/** 목록에서 「닫기」 — 나에게만 안 보인다(다른 직원 목록에는 그대로). 고객이 새로 말하면 내 목록에도 다시 나타난다 */
+router.post('/rooms/:id/hide', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const me = userOf(req);
+  if (!me.userId || !(await canWorkRoom(me))) {
+    res.status(403).json({ error: '이 방을 다룰 권한이 없어요.' });
+    return;
+  }
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId }, select: { id: true, channel: true, chatId: true, customerLabel: true, operatingCompanyId: true } });
+  if (!room) {
+    res.status(404).json({ error: '대화를 찾지 못했어요.' });
+    return;
+  }
+  const hiddenAt = new Date();
+  await prisma.aiChatbotRoomHide.upsert({
+    where: { roomId_userId: { roomId: room.id, userId: me.userId } },
+    create: { tenantId, roomId: room.id, userId: me.userId, hiddenAt },
+    update: { hiddenAt },
+  });
+  await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, me.userId, 'hide', '내 목록에서만 닫음');
+  res.json({ ok: true, hiddenAt: hiddenAt.toISOString() });
 });
 
 router.get('/rooms/:id', async (req, res) => {
@@ -2644,6 +2677,7 @@ router.patch('/rooms/:id', async (req, res) => {
   const end = req.body?.end === true;
   // done: 「상담 완료」 — 목록에서 빼되 이유를 따로 남긴다(고객이 다시 말을 걸면 되살아난다)
   const done = end && req.body?.done === true;
+  let crmDone = 0;
   // step: 마케터가 진행 단계(견적 0 · 예약 1 · 입금 2 · 발주서 3)를 직접 바꾼다
   const step = typeof req.body?.step === 'number' && Number.isInteger(req.body.step) && req.body.step >= 0 && req.body.step <= 3 ? (req.body.step as number) : undefined;
   const me = userOf(req);
@@ -2666,7 +2700,20 @@ router.patch('/rooms/:id', async (req, res) => {
   {
     const where = { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId };
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
-    if (done) await logRoomEvent(tenantId, where, me.userId, 'done', reason || '상담 완료');
+    if (done) {
+      // 그 고객의 CRM 부재·보류가 있으면 함께 상담완료로(없으면 만들지 않는다) — 숨고는 방 번호와 이름이 같은 기록만
+      if (room.operatingCompanyId && me.userId && (room.channel === 'soomgo' || room.channel === 'miso')) {
+        crmDone = await markRoomFollowupsConsultDone({
+          tenantId,
+          operatingCompanyId: room.operatingCompanyId,
+          actorUserId: me.userId,
+          platform: room.channel,
+          chatId: room.chatId,
+          customerLabel: room.customerLabel,
+        }).catch(() => 0);
+      }
+      await logRoomEvent(tenantId, where, me.userId, 'done', reason || (crmDone ? `상담 완료 · CRM 부재·보류 ${crmDone}건도 상담완료` : '상담 완료'));
+    }
     else if (end) await logRoomEvent(tenantId, where, me.userId, 'remove', reason || '목록에서 뺌');
     else if (step != null && step !== room.step) await logRoomEvent(tenantId, where, me.userId, 'step', `${['견적', '예약', '입금', '발주서'][step]} 단계로 (전에는 ${['견적', '예약', '입금', '발주서'][room.step] ?? room.step})`);
     else if (takeover === true) await logRoomEvent(tenantId, where, me.userId, 'takeover', req.body?.force === true ? `${room.takeoverByName || '다른 직원'} 님 대신 맡음` : req.body?.keepDraft === true ? '숨고·미소 방을 열며 맡음' : '');
@@ -2677,7 +2724,7 @@ router.patch('/rooms/:id', async (req, res) => {
     await prisma.aiChatbotDraft.updateMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'crm', decidedAt: new Date() } });
   }
   notifyBot(tenantId, 'rooms', [room]);
-  res.json({ ok: true });
+  res.json({ ok: true, crmDone });
 });
 
 /** 직접 답하기 — 봇을 돌리는 PC 가 대신 보낸다 */

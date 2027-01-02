@@ -22,3 +22,16 @@ export function ageRooms(list: AiBotRoomCard[], now: number): AiBotRoomCard[] {
   });
   return changed ? next : list;
 }
+
+/**
+ * 내가 「닫기」한 방인가 — 닫은 뒤 고객이 새로 말했으면(lastCustomerAt 이 더 나중) 다시 보인다.
+ * hidden: 방 id → 닫은 시각
+ */
+export function isRoomHiddenForMe(room: Pick<AiBotRoomCard, 'id' | 'lastCustomerAt'>, hidden: Readonly<Record<string, string>>): boolean {
+  const at = hidden[room.id];
+  if (!at) return false;
+  const closed = Date.parse(at);
+  if (!Number.isFinite(closed)) return false;
+  const spoke = room.lastCustomerAt ? Date.parse(room.lastCustomerAt) : 0;
+  return !(spoke > closed);
+}

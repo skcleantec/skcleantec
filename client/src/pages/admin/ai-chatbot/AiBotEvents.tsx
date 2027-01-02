@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
-import { fetchAiBotEvents, patchAiBotRoom, type AiBotRoomEvent } from '../../../api/aiChatbot';
+import { fetchAiBotEvents, hideAiBotRoom, patchAiBotRoom, type AiBotRoomEvent } from '../../../api/aiChatbot';
 import { CARD } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 
@@ -23,11 +23,13 @@ export const EVENT_LABEL: Record<string, string> = {
   call_done: '통화 완료',
   revise: '고쳐 쓰기',
   done: '상담 완료',
+  hide: '닫기(본인만)',
   step: '단계 바꿈',
 };
 const EVENT_TONE: Record<string, string> = {
   remove: 'bg-rose-100 text-rose-900',
   done: 'bg-emerald-100 text-emerald-900',
+  hide: 'bg-slate-200 text-slate-700',
   takeover: 'bg-violet-100 text-violet-900',
   release: 'bg-blue-100 text-blue-900',
   quote: 'bg-emerald-100 text-emerald-900',
@@ -63,19 +65,30 @@ export async function removeRoomFromList(roomId: string, customerLabel: string):
   }
 }
 
-/** 카드·줄 안의 「목록에서 빼기」(×) — 카드(단추) 안에 들어가므로 눌리는 글자로 */
+/**
+ * 카드·줄 안의 「닫기」(×) — 내 목록에서만 사라진다(다른 직원 목록에는 그대로). 고객이 새로 말하면 내 목록에도 다시 나타난다.
+ * 모두의 목록에서 내리는 것은 대화창의 「상담 완료」. 카드(단추) 안에 들어가므로 눌리는 글자로
+ */
 export function RemoveRoomButton({ roomId, customerLabel, onRemoved, compact }: { roomId: string; customerLabel: string; onRemoved?: () => void; compact?: boolean }) {
   const go = async (e: { stopPropagation: () => void; preventDefault: () => void }) => {
     e.stopPropagation();
     e.preventDefault();
-    if (await removeRoomFromList(roomId, customerLabel)) onRemoved?.();
+    const t = getToken();
+    if (!t) return;
+    try {
+      await hideAiBotRoom(t, roomId);
+      toast.success(`${customerLabel} 님 대화를 내 목록에서 닫았어요. 고객이 다시 말하면 다시 떠요.`);
+      onRemoved?.();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '닫지 못했어요.');
+    }
   };
   return (
     <span
       role="button"
       tabIndex={0}
-      aria-label={`${customerLabel} 님 대화 목록에서 빼기`}
-      title="목록에서 빼기"
+      aria-label={`${customerLabel} 님 대화 내 목록에서 닫기`}
+      title="닫기 — 내 목록에서만 사라져요"
       onClick={(e) => void go(e)}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && void go(e)}
       className={`inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${compact ? 'size-5 text-fluid-xs' : 'size-6 text-fluid-sm'}`}

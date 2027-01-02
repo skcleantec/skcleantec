@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AiBotRoomCard } from '../../../api/aiChatbot';
-import { ageRooms, mergeRooms } from './aiBotRoomList.logic';
+import { ageRooms, isRoomHiddenForMe, mergeRooms } from './aiBotRoomList.logic';
 
 const r = (chatId: string, x: Partial<AiBotRoomCard> = {}) => ({ id: chatId, channel: 'soomgo', chatId, state: 'turn', lastCustomerAt: null, lastOurAt: null, ...x }) as AiBotRoomCard;
 const ids = (l: AiBotRoomCard[]) => l.map((x) => `${x.channel[0]}${x.chatId}`).join(',');
@@ -19,4 +19,14 @@ test('답하고 10분이 지나면 고객 답 기다림', () => {
   assert.deepEqual([a.state, b.state, c.state, d.state], ['idle', 'marketer', 'wait', 'bot']);
   const same = [r('1')];
   assert.equal(ageRooms(same, now), same);
+});
+
+test('내가 닫은 방은 가리고, 닫은 뒤 고객이 새로 말하면 다시 보인다', () => {
+  const hidden = { a: '2027-01-02T01:00:00.000Z' };
+  assert.equal(isRoomHiddenForMe({ id: 'a', lastCustomerAt: '2027-01-02T00:50:00.000Z' }, hidden), true);
+  assert.equal(isRoomHiddenForMe({ id: 'a', lastCustomerAt: null }, hidden), true);
+  assert.equal(isRoomHiddenForMe({ id: 'a', lastCustomerAt: '2027-01-02T01:00:01.000Z' }, hidden), false);
+  // 닫지 않은 방 · 시각이 깨진 기록은 가리지 않는다
+  assert.equal(isRoomHiddenForMe({ id: 'b', lastCustomerAt: null }, hidden), false);
+  assert.equal(isRoomHiddenForMe({ id: 'a', lastCustomerAt: null }, { a: 'x' }), false);
 });

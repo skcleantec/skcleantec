@@ -7157,6 +7157,19 @@ model AiChatbotRoomEvent {
   @@map("ai_chatbot_room_events")
 }
 
+/// 상담봇 목록에서 「닫기」 — 그 직원에게만 안 보인다. 닫은 뒤 고객이 새로 말하면(lastCustomerAt > hiddenAt) 다시 보인다
+model AiChatbotRoomHide {
+  id        String   @id @default(uuid())
+  tenantId  String   @map("tenant_id")
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  hiddenAt  DateTime @default(now()) @map("hidden_at")
+
+  @@unique([roomId, userId])
+  @@index([tenantId, userId, hiddenAt])
+  @@map("ai_chatbot_room_hides")
+}
+
 model AiChatbotRoom {
   id                 String    @id @default(uuid())
   tenantId           String    @map("tenant_id")
