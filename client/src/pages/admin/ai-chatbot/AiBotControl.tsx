@@ -979,7 +979,7 @@ export function RoomModal({
                       aria-pressed={on}
                       title={canEdit ? `${name} 단계로 바꾸기` : `${name} 단계`}
                       onClick={() => {
-                        if (i !== room.step) void run((t) => patchAiBotRoom(t, room.id, { step: i }), `${name} 단계로 바꿨어요.`);
+                        if (i !== room.step) void run(async (t) => { await patchAiBotRoom(t, room.id, { step: i }); }, `${name} 단계로 바꿨어요.`);
                       }}
                       className={`inline-flex h-full items-center gap-1 px-2.5 text-fluid-2xs font-bold transition-colors disabled:cursor-default ${on ? 'bg-[#058cf9] text-slate-900 shadow-[inset_0_0_0_1.5px_#e3f1ff]' : passed ? 'bg-[#bfe0ff] text-slate-900' : 'bg-white text-slate-600 hover:bg-[#e3f1ff]'} ${i > 0 ? 'border-l-[1.5px] border-slate-900' : ''}`}
                     >
