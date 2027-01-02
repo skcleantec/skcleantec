@@ -10,6 +10,7 @@ import { loadLastBys, loadRoomDigests, type LastBy } from './aiChatbotRoomDigest
 import { createTrailingCoalescer } from '../../lib/coalesceTrailing.js';
 import { encryptTenantSecret } from '../../lib/tenantSecretCrypto.js';
 import { logRoomEvent } from './aiChatbotEvents.js';
+import { markRoomFollowupsConsultDone } from '../telecrm/telecrmChatConsultDone.service.js';
 import { broadcastJsonToStaff } from '../realtime/realtimeHub.js';
 import { notifyStaffAppFcmRefresh } from '../push/staffAppPushNotify.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -2579,7 +2580,10 @@ router.post('/rooms/:id/hide', async (req, res) => {
     create: { tenantId, roomId: room.id, userId: me.userId, hiddenAt },
     update: { hiddenAt },
   });
-  await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, me.userId, 'hide', '내 목록에서만 닫음');
+  // auto: 답을 보낸 뒤 자동으로 닫힌 것 — 보낸 일이 이미 기록에 남으므로 따로 적지 않는다
+  if (req.body?.auto !== true) {
+    await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, me.userId, 'hide', '내 목록에서만 닫음');
+  }
   res.json({ ok: true, hiddenAt: hiddenAt.toISOString() });
 });
 
@@ -2676,6 +2680,7 @@ router.patch('/rooms/:id', async (req, res) => {
   const end = req.body?.end === true;
   // done: 「상담 완료」 — 목록에서 빼되 이유를 따로 남긴다(고객이 다시 말을 걸면 되살아난다)
   const done = end && req.body?.done === true;
+  let crmDone = 0;
   // step: 마케터가 진행 단계(견적 0 · 예약 1 · 입금 2 · 발주서 3)를 직접 바꾼다
   const step = typeof req.body?.step === 'number' && Number.isInteger(req.body.step) && req.body.step >= 0 && req.body.step <= 3 ? (req.body.step as number) : undefined;
   const me = userOf(req);
@@ -2698,7 +2703,23 @@ router.patch('/rooms/:id', async (req, res) => {
   {
     const where = { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId };
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
-    if (done) await logRoomEvent(tenantId, where, me.userId, 'done', reason || '상담 완료');
+    if (done) {
+      // 그 고객의 CRM 부재·보류가 있으면 함께 상담완료로(없으면 만들지 않는다) — 숨고는 방 번호와 이름이 같은 기록, 없으면 대화창에 보이던 그 기록
+      if (room.operatingCompanyId && me.userId && (room.channel === 'soomgo' || room.channel === 'miso')) {
+        // 대화창에 「부재보류 · ○○」로 보이던 기록(동명이인·지역 불일치가 아닐 때만)
+        const shown = (await matchRoomsToCrm(tenantId, [room]).catch(() => null))?.get(room.id);
+        crmDone = await markRoomFollowupsConsultDone({
+          fallbackFollowupId: shown && shown.kind === 'followup' && !shown.weak ? shown.id : null,
+          tenantId,
+          operatingCompanyId: room.operatingCompanyId,
+          actorUserId: me.userId,
+          platform: room.channel,
+          chatId: room.chatId,
+          customerLabel: room.customerLabel,
+        }).catch(() => 0);
+      }
+      await logRoomEvent(tenantId, where, me.userId, 'done', reason || (crmDone ? `상담 완료 · CRM 부재·보류 ${crmDone}건도 상담완료` : '상담 완료'));
+    }
     else if (end) await logRoomEvent(tenantId, where, me.userId, 'remove', reason || '목록에서 뺌');
     else if (step != null && step !== room.step) await logRoomEvent(tenantId, where, me.userId, 'step', `${['견적', '예약', '입금', '발주서'][step]} 단계로 (전에는 ${['견적', '예약', '입금', '발주서'][room.step] ?? room.step})`);
     else if (takeover === true) await logRoomEvent(tenantId, where, me.userId, 'takeover', req.body?.force === true ? `${room.takeoverByName || '다른 직원'} 님 대신 맡음` : req.body?.keepDraft === true ? '숨고·미소 방을 열며 맡음' : '');
@@ -2709,7 +2730,7 @@ router.patch('/rooms/:id', async (req, res) => {
     await prisma.aiChatbotDraft.updateMany({ where: { tenantId, channel: room.channel, chatId: room.chatId, status: 'PENDING' }, data: { status: 'DISMISSED', decidedVia: 'crm', decidedAt: new Date() } });
   }
   notifyBot(tenantId, 'rooms', [room]);
-  res.json({ ok: true });
+  res.json({ ok: true, crmDone });
 });
 
 /** 직접 답하기 — 봇을 돌리는 PC 가 대신 보낸다 */

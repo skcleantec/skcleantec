@@ -1,7 +1,7 @@
 
 import { prisma } from '../../lib/prisma.js';
 import { appendFollowupLog } from '../order-followups/orderFollowups.service.js';
-import { soomgoNicknameKey } from './soomgoCustomerLookup.logic.js';
+import { soomgoNicknameKey, soomgoRoomNameMatches } from './soomgoCustomerLookup.logic.js';
 
 /**
  * 숨고·미소 채팅방 「상담완료」 — 그 방 고객의 부재·보류를 상담완료로 바꾼다(없으면 상담완료로 하나 만든다).
@@ -122,3 +122,55 @@ export function parseChatPlatform(raw: unknown): ChatPlatform | null {
   return raw === 'soomgo' || raw === 'miso' ? raw : null;
 }
 
+
+/**
+ * 상담봇 대화창 「상담완료」 — 그 방 고객의 부재·보류가 있으면 함께 상담완료로 바꾼다(없으면 새로 만들지 않는다).
+ * 숨고: 방 번호(sg:…)가 같고 이름(닉네임·고객명)도 같은 기록만. 미소: 고객번호가 같은 기록.
+ * 예약(입금 완료)·처리 완료 건은 건드리지 않는다. 바꾼 건수를 돌려준다.
+ */
+export async function markRoomFollowupsConsultDone(params: {
+  tenantId: string;
+  operatingCompanyId: string;
+  actorUserId: string;
+  platform: ChatPlatform;
+  chatId: string;
+  customerLabel: string;
+  /** 대화창에 보이던 부재·보류(이름·시기·지역으로 맞춘 것, 동명이인 아님) — 방 번호로 못 찾았을 때만 쓴다 */
+  fallbackFollowupId?: string | null;
+}): Promise<number> {
+  const digits = params.chatId.replace(/\D/g, '');
+  if (!/^\d{3,20}$/.test(digits)) return 0;
+  const scope = { tenantId: params.tenantId, operatingCompanyId: params.operatingCompanyId, status: { in: [...CHANGEABLE] } };
+  const found =
+    params.platform === 'miso'
+      ? await prisma.orderFollowup.findMany({
+          where: { ...scope, OR: [{ chatKey: `miso:${digits}` }, { nickname: digits }] },
+          select: { id: true, status: true, nickname: true, customerName: true },
+          take: 20,
+        })
+      : (
+          await prisma.orderFollowup.findMany({
+            where: { ...scope, chatKey: `sg:${digits}` },
+            select: { id: true, status: true, nickname: true, customerName: true },
+            take: 20,
+          })
+        ).filter((r) => soomgoRoomNameMatches(params.customerLabel, [r.nickname, r.customerName]));
+  // 방 번호가 붙지 않은 기록(예전 저장분)은 대화창에 「부재보류 · ○○」로 보이던 그 기록을 쓴다 — 아직 진행 중일 때만
+  if (found.length === 0 && params.fallbackFollowupId) {
+    const row = await prisma.orderFollowup.findFirst({
+      where: { ...scope, id: params.fallbackFollowupId },
+      select: { id: true, status: true, nickname: true, customerName: true },
+    });
+    if (row) found.push(row);
+  }
+  for (const r of found) {
+    await prisma.orderFollowup.update({ where: { id: r.id }, data: { status: 'CONSULT_DONE', handledById: params.actorUserId } });
+    await appendFollowupLog(prisma, {
+      followupId: r.id,
+      actorId: params.actorUserId,
+      action: 'STATUS',
+      detail: JSON.stringify({ from: r.status, to: 'CONSULT_DONE', note: '상담봇 대화창에서 상담완료로 정리했습니다.' }),
+    });
+  }
+  return found.length;
+}
