@@ -2674,6 +2674,10 @@ router.patch('/rooms/:id', async (req, res) => {
   }
   const takeover = typeof req.body?.humanTakeover === 'boolean' ? (req.body.humanTakeover as boolean) : undefined;
   const end = req.body?.end === true;
+  // done: 「상담 완료」 — 목록에서 빼되 이유를 따로 남긴다(고객이 다시 말을 걸면 되살아난다)
+  const done = end && req.body?.done === true;
+  // step: 마케터가 진행 단계(견적 0 · 예약 1 · 입금 2 · 발주서 3)를 직접 바꾼다
+  const step = typeof req.body?.step === 'number' && Number.isInteger(req.body.step) && req.body.step >= 0 && req.body.step <= 3 ? (req.body.step as number) : undefined;
   const me = userOf(req);
   // 다른 사람이 맡은 방을 가져오려면 force 로 한 번 더 확인받는다
   if (takeover === true && room.humanTakeover && room.takeoverById && room.takeoverById !== me.userId && req.body?.force !== true) {
@@ -2686,14 +2690,17 @@ router.patch('/rooms/:id', async (req, res) => {
     data: {
       ...(takeover === true ? { humanTakeover: true, takeoverById: me.userId ?? null, takeoverByName: meName || null, takeoverAt: new Date() } : {}),
       ...(takeover === false ? { humanTakeover: false, takeoverById: null, takeoverByName: null, takeoverAt: null } : {}),
-      ...(end ? { endedAt: new Date(), endedReason: 'staff' } : {}),
+      ...(end ? { endedAt: new Date(), endedReason: done ? 'done' : 'staff' } : {}),
+      ...(step != null ? { step } : {}),
     },
   });
   // 내가 맡거나 끝내면 기다리던 초안은 버린다
   {
     const where = { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId };
     const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 120) : '';
-    if (end) await logRoomEvent(tenantId, where, me.userId, 'remove', reason || '목록에서 뺌');
+    if (done) await logRoomEvent(tenantId, where, me.userId, 'done', reason || '상담 완료');
+    else if (end) await logRoomEvent(tenantId, where, me.userId, 'remove', reason || '목록에서 뺌');
+    else if (step != null && step !== room.step) await logRoomEvent(tenantId, where, me.userId, 'step', `${['견적', '예약', '입금', '발주서'][step]} 단계로 (전에는 ${['견적', '예약', '입금', '발주서'][room.step] ?? room.step})`);
     else if (takeover === true) await logRoomEvent(tenantId, where, me.userId, 'takeover', req.body?.force === true ? `${room.takeoverByName || '다른 직원'} 님 대신 맡음` : req.body?.keepDraft === true ? '숨고·미소 방을 열며 맡음' : '');
     else if (takeover === false) await logRoomEvent(tenantId, where, me.userId, 'release', '봇에게 돌려줌');
   }

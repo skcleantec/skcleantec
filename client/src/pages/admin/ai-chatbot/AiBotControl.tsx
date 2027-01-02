@@ -387,7 +387,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
 /** 우리가 보낸 글 위에 붙는 한 줄 — 누가, 어떻게 보냈는지 */
 /** 대화방 머리·초안 칸의 작은 테두리 단추 — 높이 30, 한 줄 */
-const HEAD_BTN = 'inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 text-fluid-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+const HEAD_BTN = 'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-fluid-2xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 function senderLabel(m: { by?: string | null; how?: string }, channel?: string): string {
   const who = m.by?.trim() || '직원';
   switch (m.how) {
@@ -881,6 +881,23 @@ export function RoomModal({
       setQuick('');
     }, '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
   };
+  /** 상담 완료 — 사유 없이 바로 목록에서 내린다(고객이 다시 말을 걸면 되살아난다) */
+  const finishRoom = async () => {
+    if (!room) return;
+    const t = getToken();
+    if (!t || busy) return;
+    setBusy(true);
+    try {
+      await patchAiBotRoom(t, room.id, { end: true, done: true });
+      toast.success(`${room.customerLabel} 님 상담을 완료했어요.`);
+      await onChanged();
+      onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '완료하지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const endRoom = async () => {
     if (!room) return;
     if (!(await removeRoomFromList(room.id, room.customerLabel))) return;
@@ -916,9 +933,7 @@ export function RoomModal({
                 </button>
               ) : null}
               <HiredTag hiredAt={room.hiredAt} />
-              <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} />
-              <span className="text-fluid-xs text-slate-500">{room.meta ?? ''}</span>
-              <CrmMatchTag crm={room.crm} />
+              <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} compact />
               <span className="flex-1" />
               {room.channel === 'soomgo' && (ctx.canWork ?? canEdit) ? (
                 <button
@@ -927,10 +942,10 @@ export function RoomModal({
                   aria-pressed={room.favorite === true}
                   title={room.favorite === true ? '숨고 즐겨찾기 끄기' : room.favorite === false ? '숨고 즐겨찾기 켜기' : '숨고 즐겨찾기(아직 모름) — 누르면 켜요'}
                   onClick={() => void toggleFavorite()}
-                  className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-fluid-xs font-bold ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 ${room.favorite ? 'bg-rose-50 text-rose-600 ring-rose-200' : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'}`}
+                  className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-fluid-2xs font-bold ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 ${room.favorite ? 'bg-rose-50 text-rose-600 ring-rose-200' : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'}`}
                 >
                   <span aria-hidden>{room.favorite ? '♥' : '♡'}</span>
-                  {favBusy ? '바꾸는 중…' : '즐겨찾기'}
+                  {favBusy ? '…' : '즐겨찾기'}
                 </button>
               ) : null}
               {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
@@ -956,7 +971,7 @@ export function RoomModal({
                 </button>
               ) : null}
               {canEdit ? (
-                <label className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-fluid-xs font-semibold ${room.humanTakeover ? 'bg-violet-100 text-violet-900' : 'bg-slate-100 text-slate-700'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
+                <label className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-fluid-2xs font-semibold ${room.humanTakeover ? 'bg-violet-100 text-violet-900' : 'bg-slate-100 text-slate-700'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
                   <input
                     type="checkbox"
                     className="size-3.5"
@@ -974,6 +989,42 @@ export function RoomModal({
                   {room.humanTakeover && room.takeoverBy ? `${room.takeoverBy} 맡음` : '내가 맡기'}
                 </label>
               ) : null}
+              {canEdit ? (
+                <>
+                  <button type="button" disabled={busy} onClick={() => void finishRoom()} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-emerald-600 px-2 text-fluid-2xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50" title="상담을 끝내고 목록에서 내려요. 고객이 다시 말을 걸면 다시 올라와요.">
+                    상담 완료
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void endRoom()} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md px-1.5 text-fluid-2xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50" title="사유를 적고 목록에서 빼요">
+                    빼기
+                  </button>
+                </>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="진행 단계">
+              <span role="group" aria-label="진행 단계 — 눌러서 바꾸기" className="inline-flex h-6 items-center overflow-hidden rounded-md ring-1 ring-inset ring-slate-200">
+                {STEPS.map((name, i) => {
+                  const on = i === room.step;
+                  const passed = i < room.step;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      disabled={busy || !canEdit}
+                      aria-pressed={on}
+                      title={canEdit ? `${name} 단계로 바꾸기` : `${name} 단계`}
+                      onClick={() => {
+                        if (i !== room.step) void run((t) => patchAiBotRoom(t, room.id, { step: i }), `${name} 단계로 바꿨어요.`);
+                      }}
+                      className={`inline-flex h-full items-center gap-1 px-2 text-fluid-2xs font-bold transition-colors disabled:cursor-default ${on ? 'bg-blue-700 text-white' : passed ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 hover:bg-slate-50'} ${i > 0 ? 'border-l border-slate-200' : ''}`}
+                    >
+                      {passed ? <span aria-hidden>✓</span> : null}
+                      {name}
+                    </button>
+                  );
+                })}
+              </span>
+              <span className="text-fluid-2xs text-slate-500">{room.meta ?? ''}</span>
+              <CrmMatchTag crm={room.crm} size="xs" />
             </div>
             {room.schedule && room.schedule.kind !== 'none' ? (
               <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fluid-xs text-slate-700" aria-label="희망 날짜와 자리">
@@ -1245,15 +1296,6 @@ export function RoomModal({
                 onSend={(steps, done, label) => (room.channel === 'miso' ? sendMisoSteps(steps, done, 'quote', label) : sendSteps(steps, done, 'quote', label))}
               />
             ) : null}
-            <div className="flex flex-col gap-2.5">
-              <h3 className="text-fluid-sm font-bold text-slate-900">진행 단계</h3>
-              {STEPS.map((name, i) => (
-                <div key={name} className="flex items-center gap-2.5">
-                  <span aria-hidden className={`size-3 shrink-0 rounded-full ${i < room.step ? 'bg-slate-900' : i === room.step ? 'bg-white ring-[3px] ring-inset ring-blue-700' : 'bg-slate-200'}`} />
-                  <span className={`text-fluid-xs ${i <= room.step ? 'font-bold text-slate-900' : 'text-slate-500'}`}>{name}</span>
-                </div>
-              ))}
-            </div>
             {order ? (
               <div className="flex flex-col gap-1.5">
                 <h3 className="text-fluid-sm font-bold text-slate-900">봇이 모은 내용</h3>
@@ -1271,13 +1313,6 @@ export function RoomModal({
                 1시간마다 한 번 여쭙고(지금까지 {room.nudges}번), 3시간 동안 답이 없으면 끝내요. 「생각해 볼게요」라고 하시면 「일단 채팅을 종료해도 될까요?」라고 여쭙고 답하신 대로 해요.
               </p>
             </div>
-            {canEdit ? (
-              <div className="mt-auto flex flex-wrap gap-2">
-                <Button disabled={busy} onClick={() => void endRoom()}>
-                  목록에서 빼기
-                </Button>
-              </div>
-            ) : null}
           </aside>
         </div>
       )}
