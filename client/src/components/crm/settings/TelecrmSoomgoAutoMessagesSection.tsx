@@ -18,6 +18,7 @@ import {
 import { invalidateSoomgoFollowupAutoConfigCache } from '../../../utils/soomgoFollowupAutoSend';
 import { TelecrmBrandSelect, useTelecrmAutoMessageBrandId } from './TelecrmBrandSelect';
 import { TelecrmSoomgoQuoteAutoMessageSection } from './TelecrmSoomgoQuoteAutoMessageSection';
+import { TelecrmSoomgoQuoteSetSection } from './TelecrmSoomgoQuoteSetSection';
 import { OnOffSwitch } from '../../ui/OnOffSwitch';
 
 type AutoDraft = SoomgoPresetDraft & { triggerKind: SoomgoIntakeAutoTriggerKind };
@@ -223,6 +224,7 @@ export function TelecrmSoomgoAutoMessagesSection() {
         onBrandIdChange={setBrandId}
         hideBrandSelector
       />
+      {brandId && brandId !== 'default' ? <TelecrmSoomgoQuoteSetSection brandId={brandId} /> : null}
     </div>
   );
 }

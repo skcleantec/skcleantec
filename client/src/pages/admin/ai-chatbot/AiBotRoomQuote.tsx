@@ -3,7 +3,7 @@ import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
 import { CrmQuoteLearningHintBanner, type CrmQuoteLearningContext } from '../../../components/crm/pricing/CrmQuoteLearningHintBanner';
-import { resolveTelecrmSoomgoQuoteAutoMessageForSend } from '../../../api/telecrmSoomgoMessagePresets';
+import { resolveTelecrmSoomgoQuoteAutoMessageForSend, resolveTelecrmSoomgoQuoteSetForSend } from '../../../api/telecrmSoomgoMessagePresets';
 import { applySoomgoQuotePlaceholdersToSteps } from '@shared/telecrmSoomgoQuotePlaceholders';
 import type { SoomgoMessageStep } from '@shared/soomgoMessagePresets';
 import { FIELD_INPUT } from './aiBotShared';
@@ -45,6 +45,22 @@ export function AiBotRoomQuote({
   const [amount, setAmount] = useState('');
   const [preview, setPreview] = useState<SoomgoMessageStep[] | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
+  // 「견적 세트」 뒤 문구 — 이 브랜드에 켜 둔 것이 있을 때만 단추를 보인다(예: SK클린텍)
+  const [setSteps, setSetSteps] = useState<SoomgoMessageStep[] | null>(null);
+  useEffect(() => {
+    const t = getToken();
+    if (!t || !brandId) {
+      setSetSteps(null);
+      return;
+    }
+    let alive = true;
+    resolveTelecrmSoomgoQuoteSetForSend(t, brandId)
+      .then((r) => alive && setSetSteps(r.item?.steps.length ? r.item.steps : null))
+      .catch(() => alive && setSetSteps(null));
+    return () => {
+      alive = false;
+    };
+  }, [brandId]);
 
   useEffect(() => {
     const p = (facts?.pyeong != null ? String(facts.pyeong) : '') || pyeongFromRequest(requestInfo) || pyeongFromRequest(meta);
@@ -73,8 +89,8 @@ export function AiBotRoomQuote({
   // 금액·평수가 바뀌면 미리보기는 다시 만들게 닫는다
   useEffect(() => setPreview(null), [total, pyeong]);
 
-  /** CRM 견적보내기 서식에 이 고객·금액을 채운 글 */
-  const build = async (): Promise<SoomgoMessageStep[] | null> => {
+  /** CRM 견적보내기 서식에 이 고객·금액을 채운 글. withSet 이면 뒤에 「견적 세트」 문구를 이어 붙인다 */
+  const build = async (withSet = false): Promise<SoomgoMessageStep[] | null> => {
     const t = getToken();
     if (!t || !(total > 0)) return null;
     const { item: preset } = await resolveTelecrmSoomgoQuoteAutoMessageForSend(t, brandId);
@@ -83,7 +99,9 @@ export function AiBotRoomQuote({
       return null;
     }
     const name = customerLabel && customerLabel !== '고객' ? customerLabel : '';
-    return applySoomgoQuotePlaceholdersToSteps(preset.steps, { customerName: name, nickname: name, quoteTotalWon: total, paybackWon: preset.paybackWon, pyeong });
+    const vars = { customerName: name, nickname: name, quoteTotalWon: total, paybackWon: preset.paybackWon, pyeong };
+    const head = applySoomgoQuotePlaceholdersToSteps(preset.steps, vars);
+    return withSet && setSteps ? [...head, ...applySoomgoQuotePlaceholdersToSteps(setSteps, vars)] : head;
   };
 
   const showPreview = async () => {
@@ -98,13 +116,19 @@ export function AiBotRoomQuote({
     }
   };
 
-  const send = async () => {
+  const send = async (withSet = false) => {
     try {
-      const steps = preview ?? (await build());
+      const steps = await build(withSet);
       if (!steps) return;
-      const ok = await confirmDialog({ title: `${won(total)} 견적을 보낼까요?`, body: `${customerLabel} 님 ${channelLabel} 채팅방으로 견적보내기 서식을 보내요. 보낼 글은 「미리보기」로 볼 수 있어요.`, confirmLabel: '견적보내기' });
+      const ok = await confirmDialog({
+        title: withSet ? `${won(total)} 견적 세트를 보낼까요?` : `${won(total)} 견적을 보낼까요?`,
+        body: withSet
+          ? `${customerLabel} 님 ${channelLabel} 채팅방으로 견적 서식 뒤에 세트 문구 ${setSteps?.length ?? 0}개를 이어서 보내요(메시지 ${steps.length}개).`
+          : `${customerLabel} 님 ${channelLabel} 채팅방으로 견적보내기 서식을 보내요. 보낼 글은 「미리보기」로 볼 수 있어요.`,
+        confirmLabel: withSet ? '견적 세트 보내기' : '견적보내기',
+      });
       if (!ok) return;
-      await onSend(steps, `${won(total)} 견적을 보냈어요.`, `${won(total)}${pyeong ? ` · ${pyeong}평` : ''}`);
+      await onSend(steps, withSet ? `${won(total)} 견적 세트를 보냈어요.` : `${won(total)} 견적을 보냈어요.`, `${withSet ? '세트 ' : ''}${won(total)}${pyeong ? ` · ${pyeong}평` : ''}`);
       setPreview(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '견적을 보내지 못했어요.');
@@ -147,6 +171,11 @@ export function AiBotRoomQuote({
         <Button size="sm" variant="primary" disabled={busy || !(total > 0)} onClick={() => void send()}>
           견적보내기
         </Button>
+        {setSteps ? (
+          <Button size="sm" variant="primary" disabled={busy || !(total > 0)} onClick={() => void send(true)} title={`견적 서식 + 세트 문구 ${setSteps.length}개를 이어서 보내요`}>
+            견적 세트
+          </Button>
+        ) : null}
       </div>
       {preview ? (
         <div aria-label="보낼 견적 미리보기" className="flex max-h-72 flex-col gap-1.5 overflow-y-auto rounded-xl bg-canvas p-2.5">

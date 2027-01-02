@@ -4,6 +4,7 @@ import type {
   SoomgoMessageStep,
   SoomgoAutoMessagePresetDto,
   SoomgoQuoteAutoMessagePresetDto,
+  SoomgoQuoteSetPresetDto,
   SoomgoCallAutoMessagePresetDto,
 } from '@shared/soomgoMessagePresets';
 import type { SoomgoIntakeAutoTriggerKind } from '@shared/soomgoMessagePresets';
@@ -222,6 +223,32 @@ export async function resolveTelecrmSoomgoQuoteAutoMessageForSend(
   };
   if (!res.ok) throw new Error(data.error ?? '견적보내기 서식을 불러올 수 없습니다.');
   return { item: data.item ?? null };
+}
+
+/** 「견적 세트」 뒤 문구(브랜드별) — 설정 화면용 */
+export async function fetchTelecrmSoomgoQuoteSet(token: string, operatingCompanyId: string): Promise<{ item: SoomgoQuoteSetPresetDto }> {
+  const q = new URLSearchParams({ operatingCompanyId });
+  const res = await fetch(`${API}/soomgo-message-presets/auto-messages/auto_quote_set?${q}`, { headers: authHeaders(token) });
+  const data = (await res.json()) as { error?: string; item?: SoomgoQuoteSetPresetDto };
+  if (!res.ok || !data.item) throw new Error(data.error ?? '견적 세트 설정을 불러올 수 없습니다.');
+  return { item: data.item };
+}
+
+/** 보낼 때 — 켜져 있고 문구가 있을 때만 item, 아니면 null(단추 숨김) */
+export async function resolveTelecrmSoomgoQuoteSetForSend(token: string, operatingCompanyId?: string | null): Promise<{ item: SoomgoQuoteSetPresetDto | null }> {
+  const q = new URLSearchParams();
+  if (operatingCompanyId) q.set('operatingCompanyId', operatingCompanyId);
+  const res = await fetch(`${API}/soomgo-message-presets/auto-messages/auto_quote_set/resolve?${q}`, { headers: authHeaders(token) });
+  const data = (await res.json()) as { error?: string; item?: SoomgoQuoteSetPresetDto | null };
+  if (!res.ok) throw new Error(data.error ?? '견적 세트 문구를 불러올 수 없습니다.');
+  return { item: data.item ?? null };
+}
+
+export async function updateTelecrmSoomgoQuoteSet(token: string, input: { steps: SoomgoMessageStep[]; isActive: boolean; operatingCompanyId: string }): Promise<SoomgoQuoteSetPresetDto> {
+  const res = await fetch(`${API}/soomgo-message-presets/auto-messages/auto_quote_set`, { method: 'PUT', headers: authHeaders(token), body: JSON.stringify(input) });
+  const data = (await res.json()) as SoomgoQuoteSetPresetDto & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? '견적 세트 저장 실패');
+  return data;
 }
 
 export async function updateTelecrmSoomgoQuoteAutoMessage(
