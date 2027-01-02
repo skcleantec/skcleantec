@@ -52,7 +52,7 @@ function agoShort(iso: string | null | undefined): string {
  * 고객 접속 표시 — 숨고 목록의 초록 점과 같은 뜻. 접속 중이면 초록 점 + 「접속 중」, 아니면 회색 「○분 전 접속」, 모르면 아무것도 없음.
  * 확인한 지 10분이 지난 「접속 중」은 믿지 않고 회색으로 보인다.
  */
-export function PresenceDot({ online, onlineAt, checkedAt, compact }: { online?: boolean | null; onlineAt?: string | null; checkedAt?: string | null; compact?: boolean }) {
+export function PresenceDot({ online, onlineAt, checkedAt, compact, dotOnly }: { /** 자리가 좁을 때 — 점만(시각은 마우스를 올리면) */ dotOnly?: boolean; online?: boolean | null; onlineAt?: string | null; checkedAt?: string | null; compact?: boolean }) {
   if (online == null && !onlineAt) return null;
   const fresh = checkedAt ? Date.now() - new Date(checkedAt).getTime() < 10 * 60_000 : false;
   const on = online === true && fresh;
@@ -62,7 +62,7 @@ export function PresenceDot({ online, onlineAt, checkedAt, compact }: { online?:
   return (
     <span data-cb-chip className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-fluid-2xs font-bold ${on ? 'text-emerald-700' : 'text-slate-400'}`} title={on ? '고객이 지금 숨고에 접속해 있어요' : `마지막 접속 ${since || '모름'}`}>
       <span aria-hidden className={`size-2 rounded-full ${on ? 'bg-emerald-500 ring-2 ring-emerald-200' : 'bg-slate-300'}`} />
-      {compact ? (on ? '접속' : since ? `${since}` : null) : label}
+      {dotOnly && !on ? null : compact ? (on ? '접속' : since ? `${since}` : null) : label}
     </span>
   );
 }

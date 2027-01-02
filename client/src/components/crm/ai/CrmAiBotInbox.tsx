@@ -328,9 +328,10 @@ function InboxList({
                     <StateChip cls={s.chip} label={s.label} short={AI_BOT_STATE_SHORT[r.state]} />
                     <CallWantedTag callWantedAt={r.callWantedAt} compact />
                     <HiredTag hiredAt={r.hiredAt} compact />
-                    <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact />
+                    {/* 좁은 줄: CRM 표시(접수·부재 등)가 있으면 접속 시각 글자는 빼고 점만 — 표시가 잘리지 않게 */}
+                    <PresenceDot online={r.online} onlineAt={r.onlineAt} checkedAt={r.onlineCheckedAt} compact dotOnly={Boolean(r.crm)} />
                     <span className="min-w-[3.5em] shrink-0 truncate whitespace-nowrap text-fluid-xs font-bold text-slate-900">{r.customerLabel}</span>
-                    <CrmMatchTag crm={r.crm} size="xs" />
+                    <CrmMatchTag crm={r.crm} size="xs" short />
                     <span className="min-w-1 flex-1" />
                     <span className="shrink-0 text-fluid-2xs tabular-nums text-slate-500">{ago(r.lastCustomerAt)}</span>
                     <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={onRemoved} compact />

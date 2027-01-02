@@ -71,7 +71,7 @@ export const CHANNEL: Record<string, { label: string; cls: string }> = {
 export const BRAND_TONES = ['bg-blue-700 text-white', 'bg-emerald-600 text-white', 'bg-rose-600 text-white', 'bg-orange-500 text-white', 'bg-slate-700 text-white'];
 
 /** 서비스접수·부재보류에서 찾은 같은 고객 이름표 — 누르면 그 접수(또는 부재보류)를 새 탭으로 연다 */
-export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | undefined; size?: 'sm' | 'xs' }) {
+export function CrmMatchTag({ crm, size = 'sm', short }: { crm: AiBotCrmMatch | null | undefined; size?: 'sm' | 'xs'; /** 좁은 목록 줄 — 상태 두세 글자만, 잘리지 않게(전체 내용은 마우스를 올리면) */ short?: boolean }) {
   if (!crm) return null;
   const href = crm.kind === 'inquiry' ? `/admin/inquiries?openInquiry=${encodeURIComponent(crm.id)}` : `/admin/crm?panel=followup&followupId=${encodeURIComponent(crm.id)}`;
   const where = crm.kind === 'inquiry' ? '서비스접수' : '부재·보류';
@@ -83,6 +83,7 @@ export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | 
       ? 'bg-emerald-100 text-emerald-900'
       : 'bg-sky-100 text-sky-900';
   const text = crm.ambiguous ? `⚠ ${where} ${crm.label} · 확인 필요` : crm.weak ? `비슷한 고객 · ${where} ${crm.label}` : `${crm.kind === 'inquiry' ? '' : '부재보류 · '}${crm.label}${crm.date ? ` ${crm.date.slice(5).replace('-', '/')}` : ''}`;
+  const shortText = `${crm.ambiguous ? '⚠ ' : crm.weak ? '비슷 ' : ''}${crm.label}`;
   // 카드(단추) 안에도 들어가므로 링크 대신 눌리는 글자로 — 누르면 카드가 열리지 않고 접수 화면이 새 탭으로 열린다
   const open = (e: { stopPropagation: () => void; preventDefault: () => void }) => {
     e.stopPropagation();
@@ -95,10 +96,10 @@ export function CrmMatchTag({ crm, size = 'sm' }: { crm: AiBotCrmMatch | null | 
       tabIndex={0}
       onClick={open}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && open(e)}
-      title={crm.ambiguous ? `이름이 같은 다른 고객이 ${crm.ambiguous}명 있어요 — 봇은 이 기록을 쓰지 않아요. ${where}에서 누구인지 확인해 보세요` : crm.weak ? `이름은 같지만 지역이 달라요 — ${where}에서 확인해 보세요` : `${where}에서 찾은 같은 고객 — 눌러서 열기`}
-      className={`inline-block cursor-pointer truncate whitespace-nowrap rounded-lg px-1.5 py-0.5 font-bold leading-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${size === 'xs' ? 'max-w-[55%] shrink text-fluid-2xs' : 'shrink-0 text-fluid-xs'} ${tone}`}
+      title={(short ? `${text}\n` : '') + (crm.ambiguous ? `이름이 같은 다른 고객이 ${crm.ambiguous}명 있어요 — 봇은 이 기록을 쓰지 않아요. ${where}에서 누구인지 확인해 보세요` : crm.weak ? `이름은 같지만 지역이 달라요 — ${where}에서 확인해 보세요` : `${where}에서 찾은 같은 고객 — 눌러서 열기`)}
+      className={`inline-block cursor-pointer truncate whitespace-nowrap rounded-lg px-1.5 py-0.5 font-bold leading-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${short ? 'shrink-0 text-fluid-2xs' : size === 'xs' ? 'max-w-[55%] shrink text-fluid-2xs' : 'shrink-0 text-fluid-xs'} ${tone}`}
     >
-      {text}
+      {short ? shortText : text}
     </span>
   );
 }
