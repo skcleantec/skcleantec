@@ -16,6 +16,8 @@ import type { AiBotRunner } from '../../../pages/admin/ai-chatbot/useAiBotRunner
 
 /** 사람이 봐야 하는 상태 — 단추 숫자와 알림은 이것만 */
 const NEEDS: AiBotRoomState[] = ['wait', 'turn'];
+/** 고객이 마지막으로 말했고 우리가 아직 답하지 않은 방 */
+const customerSpokeLast = (r: AiBotRoomCard) => Boolean(r.lastCustomerAt) && Date.parse(r.lastCustomerAt!) > (r.lastOurAt ? Date.parse(r.lastOurAt) : 0);
 const STATE: Record<AiBotRoomState, { label: string; chip: string }> = {
   wait: { label: '확인 기다림', chip: 'bg-amber-100 text-amber-900' },
   turn: { label: '답할 차례', chip: 'bg-rose-100 text-rose-900' },
@@ -102,7 +104,11 @@ function useAiBotInbox(filter: InboxFilter, notify: boolean) {
 
   // 플랫폼·브랜드 필터(기억해 둔 것) — 숫자·알림·목록이 모두 이 필터를 따른다
   const mine = useMemo(() => rooms.filter((r) => (filter.channel === 'all' || r.channel === filter.channel) && (filter.brand === 'all' || r.operatingCompanyId === filter.brand)), [rooms, filter.channel, filter.brand]);
-  const needs = useMemo(() => mine.filter((r) => NEEDS.includes(r.state)), [mine]);
+  // 사람이 볼 것 — 봇이 넘긴 방·답할 차례 방 + 내가 맡은 방 가운데 고객이 마지막으로 말한 방(내가 답해야 하는 방)
+  const needs = useMemo(
+    () => mine.filter((r) => NEEDS.includes(r.state) || (r.state === 'human' && Boolean(me) && r.takeoverById === me && customerSpokeLast(r))),
+    [mine, me],
+  );
   // 통화를 원하는 방(마케터가 전화해야 함) — 단추에 빨간 전화 표시
   const calls = useMemo(() => mine.filter((r) => Boolean(r.callWantedAt)), [mine]);
   // 내가 맡은 방(내 접촉 중)

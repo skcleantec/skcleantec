@@ -2580,7 +2580,10 @@ router.post('/rooms/:id/hide', async (req, res) => {
     create: { tenantId, roomId: room.id, userId: me.userId, hiddenAt },
     update: { hiddenAt },
   });
-  await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, me.userId, 'hide', '내 목록에서만 닫음');
+  // auto: 답을 보낸 뒤 자동으로 닫힌 것 — 보낸 일이 이미 기록에 남으므로 따로 적지 않는다
+  if (req.body?.auto !== true) {
+    await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, me.userId, 'hide', '내 목록에서만 닫음');
+  }
   res.json({ ok: true, hiddenAt: hiddenAt.toISOString() });
 });
 

@@ -336,8 +336,8 @@ export async function patchAiBotRoom(token: string, id: string, body: { humanTak
   return jsonOrThrow(res, '바꾸지 못했어요.');
 }
 /** 목록에서 「닫기」 — 나에게만 안 보인다. 고객이 새로 말하면 다시 나타난다 */
-export async function hideAiBotRoom(token: string, id: string): Promise<void> {
-  await jsonOrThrow(await fetch(`${API}/rooms/${id}/hide`, { method: 'POST', headers: auth(token) }), '닫지 못했어요.');
+export async function hideAiBotRoom(token: string, id: string, opts?: { /** 답을 보낸 뒤 자동으로 닫는 것(작업 기록에 따로 남기지 않는다) */ auto?: boolean }): Promise<void> {
+  await jsonOrThrow(await fetch(`${API}/rooms/${id}/hide`, { method: 'POST', headers: auth(token), body: JSON.stringify({ auto: opts?.auto === true }) }), '닫지 못했어요.');
 }
 export async function sayInAiBotRoom(token: string, id: string, text: string): Promise<void> {
   await jsonOrThrow(await fetch(`${API}/rooms/${id}/say`, { method: 'POST', headers: auth(token), body: JSON.stringify({ text }) }), '보내지 못했어요.');

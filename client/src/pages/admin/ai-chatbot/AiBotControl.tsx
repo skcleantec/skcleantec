@@ -14,6 +14,7 @@ import {
   patchAiBotRoom,
   AiBotRoomTakenError,
   reportAiBotRoomSent,
+  hideAiBotRoom,
   sayInAiBotRoom,
   type AiBotDraft,
   type AiBotRoomDetail,
@@ -485,6 +486,14 @@ export function RoomModal({
     }
   }, [pending?.id, pending?.draftText, touched]);
   /** 숨고 창으로 바로 보낸다(문구 묶음·사진). 봇이 도는 중이면 끝나길 기다렸다 보낸다 */
+  /**
+   * CRM 상담봇 목록에서 연 방(claimOnOpen)은 마케터가 답을 보내면 그 마케터 목록에서 자동으로 내린다.
+   * 고객이 다시 말하면 다시 뜬다. 관제에서는 하지 않는다(관리자는 전체 흐름을 본다).
+   */
+  const hideAfterReply = async (t: string) => {
+    if (!claimOnOpen || !room) return;
+    await hideAiBotRoom(t, room.id, { auto: true }).catch(() => undefined);
+  };
   const sendSteps = async (steps: SoomgoMessageStep[], done: string, kind: 'phrase' | 'photo' | 'quote' = 'phrase', label?: string) => {
     const t = getToken();
     if (!room || !t || busy || !steps.length) return;
@@ -504,6 +513,7 @@ export function RoomModal({
         kind,
         label,
       ).catch(() => undefined);
+      await hideAfterReply(t);
       toast.success(done);
       await load();
       await onChanged();
@@ -535,6 +545,7 @@ export function RoomModal({
         kind,
         label,
       ).catch(() => undefined);
+      await hideAfterReply(t);
       toast.success(done);
       await load();
       await onChanged();
@@ -870,8 +881,16 @@ export function RoomModal({
   };
   const send = () => {
     const body = text.trim();
-    if (pending && (body || pending.forms?.length)) return run((t) => decideAiBotDraft(t, pending.id, 'send', body), '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
-    if (body && room) return run((t) => sayInAiBotRoom(t, room.id, body), '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
+    if (pending && (body || pending.forms?.length))
+      return run(async (t) => {
+        await decideAiBotDraft(t, pending.id, 'send', body);
+        await hideAfterReply(t);
+      }, '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
+    if (body && room)
+      return run(async (t) => {
+        await sayInAiBotRoom(t, room.id, body);
+        await hideAfterReply(t);
+      }, '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
     return undefined;
   };
   /** 한 줄 채팅 — 초안과 상관없이 마케터가 바로 써서 보낸다 */
@@ -881,6 +900,7 @@ export function RoomModal({
     if (!body || !room) return undefined;
     return run(async (t) => {
       await sayInAiBotRoom(t, room.id, body);
+      await hideAfterReply(t);
       setQuick('');
     }, '보내기로 했어요. 봇을 돌리는 PC 가 곧 보내요.');
   };
@@ -1376,7 +1396,10 @@ export function RoomModal({
           onIssued={async () => {
             const d = orderFor;
             setOrderFor(null);
-            await run((t) => decideAiBotDraft(t, d.id, 'send', text.trim() || undefined), '발주서를 보냈고, 답도 보내기로 했어요.');
+            await run(async (t) => {
+              await decideAiBotDraft(t, d.id, 'send', text.trim() || undefined);
+              await hideAfterReply(t);
+            }, '발주서를 보냈고, 답도 보내기로 했어요.');
           }}
         />
       ) : null}
