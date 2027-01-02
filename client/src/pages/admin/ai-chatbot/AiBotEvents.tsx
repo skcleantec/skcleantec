@@ -76,8 +76,8 @@ export function RemoveRoomButton({ roomId, customerLabel, onRemoved, compact }: 
     const t = getToken();
     if (!t) return;
     try {
+      // 확인 창 없이 바로 닫는다(여러 방을 연달아 닫기 좋게) — 고객이 다시 말하면 다시 뜬다
       await hideAiBotRoom(t, roomId);
-      toast.success(`${customerLabel} 님 대화를 내 목록에서 닫았어요. 고객이 다시 말하면 다시 떠요.`);
       onRemoved?.();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '닫지 못했어요.');
