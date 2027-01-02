@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchAiBotRooms, type AiBotRoomCard } from '../../../api/aiChatbot';
 import { getToken } from '../../../stores/auth';
-import { ageRooms, mergeRooms } from './aiBotRoomList.logic';
+import { ageRooms, isRoomHiddenForMe, mergeRooms } from './aiBotRoomList.logic';
 import { useAiBotLive } from './useAiBotLive';
 
 /** 알림이 잇달아 오면 모아서 한 번에 읽는다 */
@@ -17,8 +17,10 @@ const TICK_MS = 30_000;
  * 전체를 다시 읽는 때: 실시간 연결이 (다시) 붙었을 때 · 어느 방인지 모르는 알림 · 창을 오랜만에 다시 볼 때 · 5분마다.
  * 실시간 연결이 끊겨 있으면 30초마다 전체를 읽는다(예전 방식).
  */
-export function useAiBotRooms(enabled: boolean, onError?: (message: string) => void) {
-  const [rooms, setRooms] = useState<AiBotRoomCard[]>([]);
+export function useAiBotRooms(enabled: boolean, onError?: (message: string) => void, opts?: { /** 내가 「닫기」한 방도 그대로 보여 준다(전체 숫자를 세는 화면) */ keepHidden?: boolean }) {
+  const [allRooms, setRooms] = useState<AiBotRoomCard[]>([]);
+  /** 내가 「닫기」한 방 → 닫은 시각 */
+  const [hidden, setHidden] = useState<Record<string, string>>({});
   const [loaded, setLoaded] = useState(false);
   const pending = useRef<{ all: boolean; chats: Set<string> }>({ all: false, chats: new Set() });
   const running = useRef<Promise<void> | null>(null);
@@ -45,6 +47,7 @@ export function useAiBotRooms(enabled: boolean, onError?: (message: string) => v
         try {
           const r = await fetchAiBotRooms(t, all ? undefined : asked);
           if (!alive.current) return;
+          if (r.hidden) setHidden(r.hidden);
           if (all) {
             lastFull.current = Date.now();
             setRooms(r.items);
@@ -110,6 +113,9 @@ export function useAiBotRooms(enabled: boolean, onError?: (message: string) => v
     };
   }, [enabled, reload]);
   useEffect(() => () => void (alive.current = false), []);
+
+  const keepHidden = opts?.keepHidden === true;
+  const rooms = useMemo(() => (keepHidden ? allRooms : allRooms.filter((r) => !isRoomHiddenForMe(r, hidden))), [allRooms, hidden, keepHidden]);
 
   return { rooms, loaded, reload };
 }

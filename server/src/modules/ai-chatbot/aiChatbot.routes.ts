@@ -2548,7 +2548,39 @@ router.get('/rooms', async (req, res) => {
     isAdmin(userOf(req)),
     canWorkRoom(userOf(req)),
   ]);
-  res.type('application/json').send(`{"items":${items},"canEdit":${JSON.stringify(canEdit)},"canWork":${JSON.stringify(canWork)}}`);
+  // 내가 「닫기」한 방 — 목록 자체는 모두가 같이 쓰는 것이라 여기서 빼지 않고, 화면이 내 것만 가린다(닫은 뒤 고객이 새로 말하면 다시 보임)
+  const me = userOf(req).userId;
+  const hides = me
+    ? await prisma.aiChatbotRoomHide
+        .findMany({ where: { tenantId, userId: me, hiddenAt: { gte: new Date(Date.now() - 60 * 24 * 3600_000) } }, select: { roomId: true, hiddenAt: true }, take: 2000 })
+        .catch(() => [])
+    : [];
+  const hidden = Object.fromEntries(hides.map((h) => [h.roomId, h.hiddenAt.toISOString()]));
+  res.type('application/json').send(`{"items":${items},"canEdit":${JSON.stringify(canEdit)},"canWork":${JSON.stringify(canWork)},"hidden":${JSON.stringify(hidden)}}`);
+});
+
+/** 목록에서 「닫기」 — 나에게만 안 보인다(다른 직원 목록에는 그대로). 고객이 새로 말하면 내 목록에도 다시 나타난다 */
+router.post('/rooms/:id/hide', async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const me = userOf(req);
+  if (!me.userId || !(await canWorkRoom(me))) {
+    res.status(403).json({ error: '이 방을 다룰 권한이 없어요.' });
+    return;
+  }
+  const room = await prisma.aiChatbotRoom.findFirst({ where: { id: req.params.id, tenantId }, select: { id: true, channel: true, chatId: true, customerLabel: true, operatingCompanyId: true } });
+  if (!room) {
+    res.status(404).json({ error: '대화를 찾지 못했어요.' });
+    return;
+  }
+  const hiddenAt = new Date();
+  await prisma.aiChatbotRoomHide.upsert({
+    where: { roomId_userId: { roomId: room.id, userId: me.userId } },
+    create: { tenantId, roomId: room.id, userId: me.userId, hiddenAt },
+    update: { hiddenAt },
+  });
+  await logRoomEvent(tenantId, { roomId: room.id, channel: room.channel, chatId: room.chatId, customerLabel: room.customerLabel, operatingCompanyId: room.operatingCompanyId }, me.userId, 'hide', '내 목록에서만 닫음');
+  res.json({ ok: true, hiddenAt: hiddenAt.toISOString() });
 });
 
 router.get('/rooms/:id', async (req, res) => {

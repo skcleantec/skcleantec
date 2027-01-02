@@ -41,7 +41,7 @@ export function AiBotDashboard({
   ];
 
   const [failed, setFailed] = useState(false);
-  const list = useAiBotRooms(true, () => setFailed(true));
+  const list = useAiBotRooms(true, () => setFailed(true), { keepHidden: true });
   const rooms = list.loaded ? list.rooms : failed ? [] : null;
   const mine = (rooms ?? []).filter((r) => !r.operatingCompanyId || r.operatingCompanyId === ctx.brandId);
   const nState = (st: AiBotRoomCard['state']) => mine.filter((r) => r.state === st).length;

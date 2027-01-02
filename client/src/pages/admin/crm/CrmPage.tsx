@@ -3963,7 +3963,7 @@ export function CrmPage() {
                     미소 연동
                   </button>
                 ) : null}
-                {!isMobileApp ? <CrmAiBotInbox brandId={activeOperatingCompanyId ?? null} brandName={workBrandActive?.displayName ?? null} /> : null}
+                {!isMobileApp ? <CrmAiBotInbox brandId={activeOperatingCompanyId ?? null} brandName={workBrandActive?.displayName ?? null} linkedChannel={misoBarOpen ? 'miso' : soomgoBarOpen ? 'soomgo' : null} /> : null}
                 {canFollowupEdit ? (
                   <button
                     type="button"

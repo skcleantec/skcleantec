@@ -46,7 +46,18 @@ function whoLine(r: AiBotRoomCard): string {
 const NOOP_RUNNER: AiBotRunner = { running: false, setRunning: () => undefined, runLog: '', health: null, hold: (fn) => fn() };
 
 /** 상담봇 대화 목록 데이터 — CRM 단추·새 창이 같이 쓴다 */
-type InboxFilter = { channel: string; brand: string };
+/** base: 이 필터가 어느 CRM 상태(연동한 플랫폼|작업 브랜드)에서 자동으로 맞춰진 것인지 — 상태가 바뀌면 다시 기본으로 맞춘다 */
+type InboxFilter = { channel: string; brand: string; base?: string };
+type LinkedChannel = 'soomgo' | 'miso' | null;
+/**
+ * 기본 필터 — 숨고를 연동했으면 숨고, 미소를 연동했으면 미소, 브랜드는 지금 작업 브랜드.
+ * 마케터가 직접 바꾼 필터는 연동·작업 브랜드가 바뀔 때까지 그대로 둔다.
+ */
+export function inboxFilterForCrm(cur: InboxFilter, linked: LinkedChannel, brandId: string | null): InboxFilter {
+  const base = `${linked ?? '-'}|${brandId ?? '-'}`;
+  if (cur.base === base) return cur;
+  return { channel: linked ?? 'all', brand: brandId ?? 'all', base };
+}
 const FILTER_KEY = 'cb_aibot_f_crm';
 const FILTER_ALL: InboxFilter = { channel: 'all', brand: 'all' };
 
@@ -397,9 +408,14 @@ function openAiBotWindow(brandId: string | null, brandName: string | null) {
  * 숫자는 사람이 볼 대화(확인 기다림·답할 차례), 새로 생기면 알림. 누르면 대화 창이 열리고,
  * 그 창에서 숨고·미소 방을 열면 그 방은 이 마케터가 맡은 것으로 바뀐다(봇이 끼어들지 않게).
  */
-export function CrmAiBotInbox({ brandId, brandName }: { brandId: string | null; brandName: string | null }) {
+export function CrmAiBotInbox({ brandId, brandName, linkedChannel = null }: { brandId: string | null; brandName: string | null; /** CRM 에서 지금 연동한 플랫폼(숨고 연동·미소 연동) */ linkedChannel?: LinkedChannel }) {
   const [personalOn, setPersonalOn] = useState(true);
   const [filter, setFilter] = usePersistentState<InboxFilter>(FILTER_KEY, FILTER_ALL);
+  // 기본 필터: 연동한 플랫폼 + 작업 브랜드 — 연동·브랜드가 바뀔 때만 다시 맞춘다(직접 고른 필터는 그때까지 유지)
+  useEffect(() => {
+    const next = inboxFilterForCrm(filter, linkedChannel, brandId);
+    if (next !== filter) setFilter(next);
+  }, [filter, linkedChannel, brandId, setFilter]);
   const { enabled, allowed, me, brands, mine, needs, calls, myContacts, reload, notice, clearNotice } = useAiBotInbox(filter, personalOn);
   const [open, setOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);

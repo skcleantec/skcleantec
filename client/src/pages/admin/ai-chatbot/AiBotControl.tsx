@@ -378,7 +378,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
           })}
         </section>
       )}
-      <p className="text-fluid-2xs text-slate-500">끝난 대화(우리 업체 고용 · 다른 고수 고용 · 3시간 동안 답 없음 · 고객이 끝내자고 함)와 「목록에서 빼기」(✕)한 대화는 여기서 사라져요. 누가 뺐는지는 「작업 기록」에 남아요.</p>
+      <p className="text-fluid-2xs text-slate-500">끝난 대화(우리 업체 고용 · 다른 고수 고용 · 3시간 동안 답 없음 · 고객이 끝내자고 함)와 대화창에서 「목록에서 빼기」한 대화는 모두의 목록에서 사라져요. 줄의 ✕(닫기)는 내 목록에서만 닫고, 고객이 다시 말하면 다시 떠요. 누가 했는지는 「작업 기록」에 남아요.</p>
 
       {openId ? <RoomModal id={openId} ctx={ctx} runner={runner} brandTag={brandTag} onClose={() => setOpenId(null)} onChanged={reload} /> : null}
     </div>
