@@ -324,7 +324,7 @@ export class AiBotRoomTakenError extends Error {
     this.takenBy = takenBy;
   }
 }
-export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; force?: boolean; keepDraft?: boolean; reason?: string }): Promise<void> {
+export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; done?: boolean; step?: number; force?: boolean; keepDraft?: boolean; reason?: string }): Promise<void> {
   const res = await fetch(`${API}/rooms/${id}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify(body) });
   if (res.status === 409) {
     const j = (await res.json().catch(() => ({}))) as { error?: string; takenBy?: string | null };

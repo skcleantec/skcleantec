@@ -22,9 +22,12 @@ export const EVENT_LABEL: Record<string, string> = {
   favorite: '즐겨찾기',
   call_done: '통화 완료',
   revise: '고쳐 쓰기',
+  done: '상담 완료',
+  step: '단계 바꿈',
 };
 const EVENT_TONE: Record<string, string> = {
   remove: 'bg-rose-100 text-rose-900',
+  done: 'bg-emerald-100 text-emerald-900',
   takeover: 'bg-violet-100 text-violet-900',
   release: 'bg-blue-100 text-blue-900',
   quote: 'bg-emerald-100 text-emerald-900',
