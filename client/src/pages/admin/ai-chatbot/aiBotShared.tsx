@@ -276,7 +276,7 @@ export function StageLegend() {
 }
 
 /** 대화 한 줄 — 글과 사진. 사진이 있으면 「[사진 N장]」 글 대신 작은 그림을 보여 준다(누르면 크게) */
-export function TurnBubble({ text, images, mine, clip = 800 }: { text: string; images?: string[]; mine: boolean; clip?: number }) {
+export function TurnBubble({ text, images, mine, clip = 800, brand }: { text: string; images?: string[]; mine: boolean; clip?: number; /** 청소비서 v4 — 우리 풍선 연파랑, 고객 풍선 흰색+남색 테두리 */ brand?: boolean }) {
   const pics = images ?? [];
   const [full, setFull] = useState(false);
   // 예전에 읽은 대화에는 숨고의 「전체보기」 글자가 끝에 남아 있다 — 누를 수 없는 글자라 지운다
@@ -285,10 +285,10 @@ export function TurnBubble({ text, images, mine, clip = 800 }: { text: string; i
   return (
     <>
       {body ? (
-        <p className={`whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${mine ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
+        <p className={`whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-fluid-xs leading-relaxed ${brand ? (mine ? 'border-[1.5px] border-[#bfe0ff] bg-[#e3f1ff] text-slate-900' : 'border-[1.5px] border-[#c7d7ea] bg-white text-slate-900') : mine ? 'bg-slate-900 text-white' : 'bg-white text-slate-900'}`}>
           {long && !full ? `${body.slice(0, clip)}…` : body}
           {long ? (
-            <button type="button" onClick={() => setFull((v) => !v)} className={`ml-1 font-bold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${mine ? 'text-slate-200' : 'text-blue-800'}`}>
+            <button type="button" onClick={() => setFull((v) => !v)} className={`ml-1 font-bold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${mine && !brand ? 'text-slate-200' : 'text-blue-800'}`}>
               {full ? '접기' : '전체보기'}
             </button>
           ) : null}
