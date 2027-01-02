@@ -471,6 +471,10 @@ export async function buildScheduleStats(tenantId: string, range: { startYmd: st
       availableAfternoonMemberNames: string[];
       availableMorningLeaderIds: string[];
       availableAfternoonLeaderIds: string[];
+      /** 휴무·근무 팀장 id — 추가 캘린더에서 담당 팀장만 골라 보여 줄 때 사용 */
+      offLeaderIds: string[];
+      morningWorkingLeaderIds: string[];
+      afternoonWorkingLeaderIds: string[];
       /** 오전 슬롯 소진 건수(일반 오전 + 사이청소→오전 확정) */
       morningOccupied: number;
       /** 오후 슬롯 소진 건수 */
@@ -678,6 +682,9 @@ export async function buildScheduleStats(tenantId: string, range: { startYmd: st
       availableAfternoonMemberNames,
       availableMorningLeaderIds: availableMorningLeaders.map((t) => t.id),
       availableAfternoonLeaderIds: availableAfternoonLeaders.map((t) => t.id),
+      offLeaderIds: dayOffList.map((o) => o.teamLeaderId),
+      morningWorkingLeaderIds: morningWorkingLeaders.map((t) => t.id),
+      afternoonWorkingLeaderIds: afternoonWorkingLeaders.map((t) => t.id),
       morningOccupied,
       afternoonOccupied,
       sideCleaningOrderCount,

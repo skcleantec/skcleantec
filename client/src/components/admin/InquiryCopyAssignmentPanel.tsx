@@ -2,12 +2,13 @@ import { formatAssignableUserLabel, type UserItem } from '../../api/users';
 import type { TeamMemberItem } from '../../api/teams';
 import { SOLO_LEADER_CREW_LABEL, toggleSoloTeamLeaderId } from '../../utils/inquiryNoCrewMembers';
 import type { LeaderCrewSet } from '../../utils/leaderCrewSets';
-import { InquiryLeaderCrewSetsEditor } from './inquiry-edit/InquiryLeaderCrewSetsEditor';
+import { InquiryLeaderCrewSetsEditor, type LeaderPickScope } from './inquiry-edit/InquiryLeaderCrewSetsEditor';
 
 export function InquiryCopyAssignmentPanel({
   leaderCrewSets,
   onLeaderCrewSetsChange,
   leaderOptionsForRow,
+  leaderScope,
   teamLeaderBlocked,
   teamLeaderBlockedMessage,
   resolvedExternalLeadId,
@@ -27,6 +28,7 @@ export function InquiryCopyAssignmentPanel({
   leaderCrewSets: LeaderCrewSet[];
   onLeaderCrewSetsChange: (sets: LeaderCrewSet[]) => void;
   leaderOptionsForRow: (rowIndex: number) => UserItem[];
+  leaderScope?: LeaderPickScope;
   teamLeaderBlocked: boolean;
   teamLeaderBlockedMessage?: string;
   resolvedExternalLeadId: string;
@@ -85,6 +87,7 @@ export function InquiryCopyAssignmentPanel({
           sets={leaderCrewSets}
           onSetsChange={onLeaderCrewSetsChange}
           leaderOptionsForRow={leaderOptionsForRow}
+          leaderScope={leaderScope}
           teamLeaderBlocked={teamLeaderBlocked}
           crewPickOptions={crewPickOptions}
           occupiedCrewNamesByDate={occupiedCrewNamesByDate}

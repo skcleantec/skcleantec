@@ -13,7 +13,18 @@ import {
 } from '../../../utils/leaderCrewSets';
 import { inqEditInput } from './inquiryEditFormClasses';
 
+/** 「담당 팀장」 목록을 이 지역 팀장으로 좁히는 기준 */
+export type LeaderPickScope = {
+  /** null = 좁히지 않음 */
+  ids: ReadonlySet<string> | null;
+  showOthers: boolean;
+  onShowOthersChange: (next: boolean) => void;
+};
+
+const SHOW_OTHERS_VALUE = '__show_other_leaders__';
+
 type Props = {
+  leaderScope?: LeaderPickScope;
   sets: LeaderCrewSet[];
   onSetsChange: (sets: LeaderCrewSet[]) => void;
   leaderOptionsForRow: (setIndex: number) => UserItem[];
@@ -40,6 +51,30 @@ function allCrewNamesExceptSlot(sets: LeaderCrewSet[], setIdx: number, slotIdx: 
   return disabled;
 }
 
+function renderLeaderOptions(options: UserItem[], selectedId: string, scope: LeaderPickScope | undefined) {
+  const option = (tl: UserItem) => (
+    <option key={tl.id} value={tl.id}>
+      {formatAssignableUserLabel(tl)}
+    </option>
+  );
+  const ids = scope?.ids;
+  if (!scope || !ids) return options.map(option);
+  // 이미 고른 팀장과 관리자 본인(미리보기)은 지역과 상관없이 항상 보인다
+  const inScope = options.filter((t) => ids.has(t.id) || t.id === selectedId || t.role !== 'TEAM_LEADER');
+  const others = options.filter((t) => !inScope.includes(t));
+  return (
+    <>
+      {inScope.length > 0 ? inScope.map(option) : <option disabled>이 시간에 비어 있는 담당 팀장이 없어요</option>}
+      {others.length > 0 && scope.showOthers ? <optgroup label="다른 지역 팀장">{others.map(option)}</optgroup> : null}
+      {others.length > 0 ? (
+        <option value={SHOW_OTHERS_VALUE}>
+          {scope.showOthers ? '다른 지역 팀장 숨기기' : `다른 지역 팀장도 보기 (${others.length}명)`}
+        </option>
+      ) : null}
+    </>
+  );
+}
+
 export function InquiryLeaderCrewSetsEditor({
   sets,
   onSetsChange,
@@ -53,6 +88,7 @@ export function InquiryLeaderCrewSetsEditor({
   onLeaderSwap,
   onCrewSwap,
   compact = false,
+  leaderScope,
 }: Props) {
   const updateSet = (setIdx: number, patch: Partial<LeaderCrewSet>) => {
     onSetsChange(
@@ -105,6 +141,10 @@ export function InquiryLeaderCrewSetsEditor({
               disabled={teamLeaderBlocked}
               onChange={(e) => {
                 const v = e.target.value;
+                if (v === SHOW_OTHERS_VALUE) {
+                  leaderScope?.onShowOthersChange(!leaderScope.showOthers);
+                  return;
+                }
                 const prevId = set.teamLeaderId.trim();
                 let next = { ...set, teamLeaderId: v };
                 if (prevId && prevId !== v.trim()) {
@@ -116,11 +156,7 @@ export function InquiryLeaderCrewSetsEditor({
               wrapperClassName="min-w-0 flex-1"
             >
               <option value="">선택 안 함</option>
-              {leaderOptionsForRow(setIdx).map((tl) => (
-                <option key={tl.id} value={tl.id}>
-                  {formatAssignableUserLabel(tl)}
-                </option>
-              ))}
+              {renderLeaderOptions(leaderOptionsForRow(setIdx), set.teamLeaderId, leaderScope)}
             </SelectWithChevron>
             <label
               className={
