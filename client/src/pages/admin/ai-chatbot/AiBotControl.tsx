@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
+import { AnchoredMenu } from '../../../components/ui/AnchoredMenu';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebSendSteps, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
@@ -387,6 +388,8 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
 /** 우리가 보낸 글 위에 붙는 한 줄 — 누가, 어떻게 보냈는지 */
 /** 대화방 머리·초안 칸의 작은 테두리 단추 — 높이 30, 한 줄 */
+const MENU_ITEM = 'block w-full min-h-8 rounded-md px-2 text-left text-fluid-xs text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50';
+const MENU_DANGER = 'block w-full min-h-8 rounded-md px-2 text-left text-fluid-xs font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:pointer-events-none disabled:opacity-50';
 const HEAD_BTN = 'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-fluid-2xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
 function senderLabel(m: { by?: string | null; how?: string }, channel?: string): string {
   const who = m.by?.trim() || '직원';
@@ -917,7 +920,7 @@ export function RoomModal({
       ) : (
         <div className="flex flex-col gap-4 py-1 lg:flex-row">
           <div className="flex min-w-0 flex-[3] flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
               {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
               {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
               <CallWantedTag callWantedAt={room.callWantedAt} />
@@ -926,7 +929,7 @@ export function RoomModal({
                   type="button"
                   disabled={busy}
                   onClick={() => void callDone()}
-                  className="inline-flex h-6 items-center rounded-lg bg-rose-50 px-2 text-fluid-2xs font-bold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 disabled:opacity-50"
+                  className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-rose-50 px-2 text-fluid-2xs font-bold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 disabled:opacity-50"
                   title="마케터가 전화한 뒤 누르면 전화 표시가 내려가요"
                 >
                   통화 완료
@@ -934,44 +937,9 @@ export function RoomModal({
               ) : null}
               <HiredTag hiredAt={room.hiredAt} />
               <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} compact />
-              <span className="flex-1" />
-              {room.channel === 'soomgo' && (ctx.canWork ?? canEdit) ? (
-                <button
-                  type="button"
-                  disabled={favBusy}
-                  aria-pressed={room.favorite === true}
-                  title={room.favorite === true ? '숨고 즐겨찾기 끄기' : room.favorite === false ? '숨고 즐겨찾기 켜기' : '숨고 즐겨찾기(아직 모름) — 누르면 켜요'}
-                  onClick={() => void toggleFavorite()}
-                  className={`inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-fluid-2xs font-bold ring-1 ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:opacity-50 ${room.favorite ? 'bg-rose-50 text-rose-600 ring-rose-200' : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'}`}
-                >
-                  <span aria-hidden>{room.favorite ? '♥' : '♡'}</span>
-                  {favBusy ? '…' : '즐겨찾기'}
-                </button>
-              ) : null}
-              {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
-                <>
-                  {canEdit ? (
-                    <>
-                      <button type="button" className={HEAD_BTN} disabled={busy} onClick={() => void hireRequest()}>
-                        고용 요청
-                      </button>
-                      <button type="button" className={HEAD_BTN} disabled={busy} onClick={() => setSchedOpen(true)}>
-                        일정 등록
-                      </button>
-                    </>
-                  ) : null}
-                  <button type="button" className={HEAD_BTN} onClick={() => void openInSoomgo()}>
-                    숨고에서 열기
-                  </button>
-                </>
-              ) : null}
-              {room.channel === 'miso' && isMisoWebExtensionReady() ? (
-                <button type="button" className={HEAD_BTN} onClick={() => void openInMiso()}>
-                  미소에서 열기
-                </button>
-              ) : null}
+              <span className="min-w-0 flex-1" />
               {canEdit ? (
-                <label className={`inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-fluid-2xs font-semibold ${room.humanTakeover ? 'bg-violet-100 text-violet-900' : 'bg-slate-100 text-slate-700'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
+                <label className={`inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 text-fluid-2xs font-semibold ${room.humanTakeover ? 'bg-violet-100 text-violet-900' : 'bg-slate-100 text-slate-700'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
                   <input
                     type="checkbox"
                     className="size-3.5"
@@ -990,18 +958,44 @@ export function RoomModal({
                 </label>
               ) : null}
               {canEdit ? (
-                <>
-                  <button type="button" disabled={busy} onClick={() => void finishRoom()} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-emerald-600 px-2 text-fluid-2xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50" title="상담을 끝내고 목록에서 내려요. 고객이 다시 말을 걸면 다시 올라와요.">
-                    상담 완료
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => void endRoom()} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md px-1.5 text-fluid-2xs font-semibold text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50" title="사유를 적고 목록에서 빼요">
-                    빼기
-                  </button>
-                </>
+                <button type="button" disabled={busy} onClick={() => void finishRoom()} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-emerald-600 px-2 text-fluid-2xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50" title="상담을 끝내고 목록에서 내려요. 고객이 다시 말을 걸면 다시 올라와요.">
+                  상담 완료
+                </button>
               ) : null}
+              <AnchoredMenu label="더 보기" size="sm">
+                {(close) => (
+                  <>
+                    {room.channel === 'soomgo' && (ctx.canWork ?? canEdit) ? (
+                      <button type="button" className={MENU_ITEM} disabled={favBusy} onClick={() => { close(); void toggleFavorite(); }}>
+                        {room.favorite ? '♥ 숨고 즐겨찾기 끄기' : '♡ 숨고 즐겨찾기 켜기'}
+                      </button>
+                    ) : null}
+                    {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
+                      <>
+                        {canEdit ? (
+                          <>
+                            <button type="button" className={MENU_ITEM} disabled={busy} onClick={() => { close(); void hireRequest(); }}>고용 요청</button>
+                            <button type="button" className={MENU_ITEM} disabled={busy} onClick={() => { close(); setSchedOpen(true); }}>일정 등록</button>
+                          </>
+                        ) : null}
+                        <button type="button" className={MENU_ITEM} onClick={() => { close(); void openInSoomgo(); }}>숨고에서 열기</button>
+                      </>
+                    ) : null}
+                    {room.channel === 'miso' && isMisoWebExtensionReady() ? (
+                      <button type="button" className={MENU_ITEM} onClick={() => { close(); void openInMiso(); }}>미소에서 열기</button>
+                    ) : null}
+                    {canEdit ? (
+                      <>
+                        <div className="my-1 border-t border-slate-200" />
+                        <button type="button" className={MENU_DANGER} disabled={busy} onClick={() => { close(); void endRoom(); }}>사유 적고 목록에서 빼기</button>
+                      </>
+                    ) : null}
+                  </>
+                )}
+              </AnchoredMenu>
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1" aria-label="진행 단계">
-              <span role="group" aria-label="진행 단계 — 눌러서 바꾸기" className="inline-flex h-6 items-center overflow-hidden rounded-md ring-1 ring-inset ring-slate-200">
+            <div className="flex flex-nowrap items-center gap-x-2.5 overflow-hidden" aria-label="진행 단계">
+              <span role="group" aria-label="진행 단계 — 눌러서 바꾸기" className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-md ring-1 ring-inset ring-slate-200">
                 {STEPS.map((name, i) => {
                   const on = i === room.step;
                   const passed = i < room.step;
@@ -1023,7 +1017,7 @@ export function RoomModal({
                   );
                 })}
               </span>
-              <span className="text-fluid-2xs text-slate-500">{room.meta ?? ''}</span>
+              <span className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-500" title={room.meta ?? ''}>{room.meta ?? ''}</span>
               <CrmMatchTag crm={room.crm} size="xs" />
             </div>
             {room.schedule && room.schedule.kind !== 'none' ? (
@@ -1046,7 +1040,7 @@ export function RoomModal({
                 {room.takeoverBy ? `${room.takeoverBy} 님이 접촉 중이에요` : '사람이 맡은 방이에요'} — 봇은 이 방에 초안을 쓰지 않아요.
               </p>
             ) : null}
-            <div className="flex h-[340px] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
+            <div className="flex h-[clamp(220px,38vh,340px)] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
               {room.messages.map((m, i) => {
                 const when = m.ts ?? (m.at ? new Date(m.at).getTime() : undefined);
                 const prevWhen = i > 0 ? (room.messages[i - 1].ts ?? (room.messages[i - 1].at ? new Date(room.messages[i - 1].at as string).getTime() : undefined)) : undefined;
@@ -1055,7 +1049,11 @@ export function RoomModal({
                   <Fragment key={i}>
                     {dayLine ? <span className="self-center rounded-full bg-slate-200/70 px-3 py-0.5 text-fluid-2xs text-slate-600">{dayLine}</span> : null}
                     <div className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
-                      {m.from === 'p' ? <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m, room.channel)}</span> : null}
+                      {m.from === 'p' ? (
+                        <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m, room.channel)}</span>
+                      ) : i === 0 || room.messages[i - 1].from !== 'c' ? (
+                        <span className="text-fluid-2xs font-bold text-sky-700">{room.customerLabel}</span>
+                      ) : null}
                       <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} />
                       {when != null ? <span className="text-[10px] text-slate-400">{turnTimeLabel(when)}</span> : null}
                     </div>
