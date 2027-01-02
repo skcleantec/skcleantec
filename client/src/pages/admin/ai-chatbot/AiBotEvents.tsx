@@ -24,6 +24,7 @@ export const EVENT_LABEL: Record<string, string> = {
   call_done: '통화 완료',
   revise: '고쳐 쓰기',
   done: '상담 완료',
+  reopen: '다시 올림',
   step: '단계 바꿈',
 };
 const EVENT_TONE: Record<string, string> = {
