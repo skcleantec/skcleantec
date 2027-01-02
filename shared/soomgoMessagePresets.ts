@@ -35,13 +35,18 @@ export type SoomgoQuoteAutoTriggerKind = 'auto_quote';
 /** CRM 통화 버튼 — 마케터 개인·브랜드별 숨고 채팅 자동 안내 */
 export type SoomgoCallAutoTriggerKind = 'auto_call';
 
+/** 「견적 세트」 — 견적보내기 서식 뒤에 이어 보내는 브랜드별 문구(예: SK 2가지 약속 · 7가지 서비스). 켠 브랜드에만 단추가 보인다 */
+export type SoomgoQuoteSetTriggerKind = 'auto_quote_set';
+
 export type SoomgoAutoTriggerKind =
   | SoomgoIntakeAutoTriggerKind
   | SoomgoQuoteAutoTriggerKind
-  | SoomgoCallAutoTriggerKind;
+  | SoomgoCallAutoTriggerKind
+  | SoomgoQuoteSetTriggerKind;
 
 export const SOOMGO_QUOTE_AUTO_TRIGGER_KIND: SoomgoQuoteAutoTriggerKind = 'auto_quote';
 export const SOOMGO_CALL_AUTO_TRIGGER_KIND: SoomgoCallAutoTriggerKind = 'auto_call';
+export const SOOMGO_QUOTE_SET_TRIGGER_KIND: SoomgoQuoteSetTriggerKind = 'auto_quote_set';
 
 export const SOOMGO_INTAKE_AUTO_TRIGGER_KINDS: SoomgoIntakeAutoTriggerKind[] = [
   'auto_requested',
@@ -59,6 +64,7 @@ export const SOOMGO_ALL_AUTO_TRIGGER_KINDS: SoomgoAutoTriggerKind[] = [
   ...SOOMGO_INTAKE_AUTO_TRIGGER_KINDS,
   SOOMGO_QUOTE_AUTO_TRIGGER_KIND,
   SOOMGO_CALL_AUTO_TRIGGER_KIND,
+  SOOMGO_QUOTE_SET_TRIGGER_KIND,
 ];
 
 export const SOOMGO_INTAKE_AUTO_TRIGGER_LABELS: Record<SoomgoIntakeAutoTriggerKind, string> = {
@@ -75,6 +81,7 @@ export const SOOMGO_AUTO_TRIGGER_LABELS: Record<SoomgoIntakeAutoTriggerKind, str
 
 export const SOOMGO_QUOTE_AUTO_TRIGGER_LABEL = '견적보내기';
 export const SOOMGO_CALL_AUTO_TRIGGER_LABEL = '통화 시';
+export const SOOMGO_QUOTE_SET_TRIGGER_LABEL = '견적 세트';
 
 /** CRM 처리 구분 → 자동 트리거 (1:1) */
 export const SOOMGO_AUTO_TRIGGER_BY_INTAKE: Record<string, SoomgoAutoTriggerKind> = {
@@ -95,7 +102,8 @@ export function isSoomgoAutoTriggerKind(value: unknown): value is SoomgoAutoTrig
     typeof value === 'string' &&
     ((SOOMGO_INTAKE_AUTO_TRIGGER_KINDS as string[]).includes(value) ||
       value === SOOMGO_QUOTE_AUTO_TRIGGER_KIND ||
-      value === SOOMGO_CALL_AUTO_TRIGGER_KIND)
+      value === SOOMGO_CALL_AUTO_TRIGGER_KIND ||
+      value === SOOMGO_QUOTE_SET_TRIGGER_KIND)
   );
 }
 
@@ -125,6 +133,16 @@ export type SoomgoQuoteAutoMessagePresetDto = {
   steps: SoomgoMessageStep[];
   isActive: boolean;
   paybackWon: number | null;
+  operatingCompanyId: string | null;
+};
+
+/** 견적 세트 뒤 문구(브랜드별) */
+export type SoomgoQuoteSetPresetDto = {
+  triggerKind: SoomgoQuoteSetTriggerKind;
+  id: string | null;
+  label: string;
+  steps: SoomgoMessageStep[];
+  isActive: boolean;
   operatingCompanyId: string | null;
 };
 

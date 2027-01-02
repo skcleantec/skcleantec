@@ -67,13 +67,18 @@ export type SoomgoQuoteAutoTriggerKind = 'auto_quote';
 
 export type SoomgoCallAutoTriggerKind = 'auto_call';
 
+/** 「견적 세트」 — 견적보내기 서식 뒤에 이어 보내는 브랜드별 문구 */
+export type SoomgoQuoteSetTriggerKind = 'auto_quote_set';
+
 export type SoomgoAutoTriggerKind =
   | SoomgoIntakeAutoTriggerKind
   | SoomgoQuoteAutoTriggerKind
-  | SoomgoCallAutoTriggerKind;
+  | SoomgoCallAutoTriggerKind
+  | SoomgoQuoteSetTriggerKind;
 
 export const SOOMGO_QUOTE_AUTO_TRIGGER_KIND: SoomgoQuoteAutoTriggerKind = 'auto_quote';
 export const SOOMGO_CALL_AUTO_TRIGGER_KIND: SoomgoCallAutoTriggerKind = 'auto_call';
+export const SOOMGO_QUOTE_SET_TRIGGER_KIND: SoomgoQuoteSetTriggerKind = 'auto_quote_set';
 
 export const SOOMGO_INTAKE_AUTO_TRIGGER_KINDS: SoomgoIntakeAutoTriggerKind[] = [
   'auto_requested',
@@ -90,6 +95,7 @@ export const SOOMGO_ALL_AUTO_TRIGGER_KINDS: SoomgoAutoTriggerKind[] = [
   ...SOOMGO_INTAKE_AUTO_TRIGGER_KINDS,
   SOOMGO_QUOTE_AUTO_TRIGGER_KIND,
   SOOMGO_CALL_AUTO_TRIGGER_KIND,
+  SOOMGO_QUOTE_SET_TRIGGER_KIND,
 ];
 
 export const SOOMGO_AUTO_TRIGGER_LABELS: Record<SoomgoIntakeAutoTriggerKind, string> = {
@@ -108,7 +114,8 @@ export function isSoomgoAutoTriggerKind(value: unknown): value is SoomgoAutoTrig
     typeof value === 'string' &&
     ((SOOMGO_INTAKE_AUTO_TRIGGER_KINDS as string[]).includes(value) ||
       value === SOOMGO_QUOTE_AUTO_TRIGGER_KIND ||
-      value === SOOMGO_CALL_AUTO_TRIGGER_KIND)
+      value === SOOMGO_CALL_AUTO_TRIGGER_KIND ||
+      value === SOOMGO_QUOTE_SET_TRIGGER_KIND)
   );
 }
 

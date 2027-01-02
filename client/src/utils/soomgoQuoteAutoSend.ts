@@ -1,5 +1,5 @@
 import { applySoomgoQuotePlaceholdersToSteps } from '@shared/telecrmSoomgoQuotePlaceholders';
-import { resolveTelecrmSoomgoQuoteAutoMessageForSend } from '../api/telecrmSoomgoMessagePresets';
+import { resolveTelecrmSoomgoQuoteAutoMessageForSend, resolveTelecrmSoomgoQuoteSetForSend } from '../api/telecrmSoomgoMessagePresets';
 import type { SoomgoBridgeStatus } from '@shared/soomgoBridge';
 import { sendSoomgoBridgeSequence } from '../api/soomgoBridge';
 import { confirmDialog } from '../components/ui/Toast';
@@ -13,7 +13,7 @@ import {
 
 export type SoomgoQuoteAutoSendResult =
   | { sent: true }
-  | { sent: false; reason: 'disabled' | 'empty' | 'no_quote' | 'cancelled' | 'other_customer' }
+  | { sent: false; reason: 'disabled' | 'empty' | 'no_quote' | 'no_set' | 'cancelled' | 'other_customer' }
   | { sent: false; reason: 'bridge' | 'error'; message: string };
 
 /** CRM 견적보내기 — 설정된 숨고 서식으로 채팅 전송 */
@@ -32,6 +32,8 @@ export async function sendSoomgoQuoteAutoMessage(
     bridgeStatus?: SoomgoBridgeStatus | null;
     /** 숨고에서 가져올 때 열려 있던 채팅방 — 다른 고객 방에 잘못 보내지 않도록 비교 */
     expectedChatId?: string | null;
+    /** 「견적 세트」 — 서식 뒤에 브랜드의 세트 문구(예: 2가지 약속·7가지 서비스)를 이어 보낸다 */
+    withSet?: boolean;
   },
 ): Promise<SoomgoQuoteAutoSendResult> {
   if (params.quoteTotalWon == null || !Number.isFinite(params.quoteTotalWon)) {
@@ -46,7 +48,7 @@ export async function sendSoomgoQuoteAutoMessage(
     if (!preset?.isActive) return { sent: false, reason: 'disabled' };
     if (!preset.steps.length) return { sent: false, reason: 'empty' };
 
-    const steps = applySoomgoQuotePlaceholdersToSteps(preset.steps, {
+    const vars = {
       customerName: params.customerName,
       nickname: params.nickname,
       quoteTotalWon: params.quoteTotalWon,
@@ -54,8 +56,14 @@ export async function sendSoomgoQuoteAutoMessage(
       pyeong: params.pyeong,
       baseWon: params.baseWon,
       extraWorks: params.extraWorks,
-    });
+    };
+    let steps = applySoomgoQuotePlaceholdersToSteps(preset.steps, vars);
     if (!steps.length) return { sent: false, reason: 'empty' };
+    if (params.withSet) {
+      const { item: set } = await resolveTelecrmSoomgoQuoteSetForSend(token, params.operatingCompanyId);
+      if (!set?.steps.length) return { sent: false, reason: 'no_set' };
+      steps = [...steps, ...applySoomgoQuotePlaceholdersToSteps(set.steps, vars)];
+    }
 
     const status = await resolveSoomgoSendStatus(params.bridgeStatus);
     const blocked = soomgoSendPreflightMessage(status);
@@ -93,6 +101,7 @@ export function noticeForSoomgoQuoteAutoSend(result: SoomgoQuoteAutoSendResult):
     return '견적보내기 서식이 비어 있습니다. 설정에서 메시지를 추가해 주세요.';
   }
   if (result.reason === 'no_quote') return '합계 견적이 없습니다. 항목을 추가한 뒤 다시 시도해 주세요.';
+  if (result.reason === 'no_set') return '이 브랜드에 「견적 세트」 문구가 꺼져 있거나 없습니다. 설정 → 숨고 프리셋 → 자동메시지에서 넣어 주세요.';
   if (result.reason === 'other_customer') {
     return `${SOOMGO_SEND_OTHER_CUSTOMER} 이 고객 채팅방을 연 뒤 다시 눌러 주세요.`;
   }

@@ -154,7 +154,7 @@ import {
 import type { MisoExtractPayload, MisoSendStep } from '@shared/misoBridge';
 import { applySoomgoQuotePlaceholdersToSteps } from '@shared/telecrmSoomgoQuotePlaceholders';
 import { checkSoomgoRequest, soomgoCheckBannerLines } from '@shared/soomgoRequestCheck';
-import { resolveTelecrmSoomgoQuoteAutoMessageForSend } from '../../../api/telecrmSoomgoMessagePresets';
+import { resolveTelecrmSoomgoQuoteAutoMessageForSend, resolveTelecrmSoomgoQuoteSetForSend } from '../../../api/telecrmSoomgoMessagePresets';
 import { BRIDGE_INQUIRY_LEAD_SOURCE_LABEL } from '@shared/inquiryLeadSourceDefaults';
 import { useCrmConsultationQuote } from '../../../hooks/useCrmConsultationQuote';
 import { telecrmQuotePayloadHasContent } from '@shared/telecrmConsultationQuote';
@@ -3089,7 +3089,24 @@ export function CrmPage() {
     }
   }, [finalizeQuoteHold, handleIntakeSaved, contactPhone, safePhone, showDispatchNotice]);
 
-  const handleSendSoomgoQuote = useCallback(async () => {
+  // 「견적 세트」 문구가 켜진 브랜드인지 — 켜져 있을 때만 단추를 보인다(예: SK클린텍)
+  const [soomgoQuoteSetOn, setSoomgoQuoteSetOn] = useState(false);
+  useEffect(() => {
+    const t = getToken();
+    if (!t || !activeOperatingCompanyId) {
+      setSoomgoQuoteSetOn(false);
+      return;
+    }
+    let alive = true;
+    resolveTelecrmSoomgoQuoteSetForSend(t, activeOperatingCompanyId)
+      .then((r) => alive && setSoomgoQuoteSetOn(Boolean(r.item?.steps.length)))
+      .catch(() => alive && setSoomgoQuoteSetOn(false));
+    return () => {
+      alive = false;
+    };
+  }, [activeOperatingCompanyId]);
+
+  const handleSendSoomgoQuote = useCallback(async (withSet = false) => {
     const t = getToken();
     if (!t) return;
     const form = formSnapshotRef.current;
@@ -3153,6 +3170,7 @@ export function CrmPage() {
         pyeong,
         bridgeStatus: soomgoStatus,
         expectedChatId: lastIntakeChatIdRef.current,
+        withSet,
       });
       const notice = noticeForSoomgoQuoteAutoSend(result);
       if (notice) showDispatchNotice(notice);
@@ -4359,6 +4377,7 @@ export function CrmPage() {
               }
               canSendSoomgoQuote={Boolean(activeOperatingCompanyId)}
               onSendSoomgoQuote={() => void handleSendSoomgoQuote()}
+              onSendSoomgoQuoteSet={soomgoQuoteSetOn && !misoWebMode ? () => void handleSendSoomgoQuote(true) : undefined}
               soomgoQuoteSending={soomgoQuoteSending}
               pricingResetKey={pricingResetKey}
               learningContext={{

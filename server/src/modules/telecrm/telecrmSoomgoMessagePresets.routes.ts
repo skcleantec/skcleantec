@@ -18,6 +18,7 @@ import {
   resolveTelecrmSoomgoQuoteAutoMessageForSend,
   upsertTelecrmSoomgoQuoteAutoMessage,
 } from './telecrmSoomgoQuoteAutoMessage.service.js';
+import { getTelecrmSoomgoQuoteSet, resolveTelecrmSoomgoQuoteSetForSend, upsertTelecrmSoomgoQuoteSet } from './telecrmSoomgoQuoteSet.service.js';
 import {
   getTelecrmSoomgoCallAutoMessage,
   resolveTelecrmSoomgoCallAutoMessageForSend,
@@ -129,6 +130,56 @@ router.get('/auto-messages/resolve', requireStaffPermission('crm.view', 'crm.set
       res.status(400).json({ error: '브랜드를 찾을 수 없습니다.' });
       return;
     }
+    throw e;
+  }
+});
+
+function brandErrorToRes(e: unknown, res: { status: (n: number) => { json: (b: unknown) => void } }): boolean {
+  if (e instanceof Error && e.message === 'BRAND_REQUIRED') {
+    res.status(400).json({ error: '브랜드를 선택한 뒤 다시 해 주세요.' });
+    return true;
+  }
+  if (e instanceof Error && e.message === 'INVALID_BRAND') {
+    res.status(400).json({ error: '브랜드를 찾을 수 없습니다.' });
+    return true;
+  }
+  if (e instanceof Error && e.message === 'STEPS_REQUIRED') {
+    res.status(400).json({ error: '켜려면 문구를 1개 이상 넣어 주세요.' });
+    return true;
+  }
+  return false;
+}
+
+// 「견적 세트」 뒤 문구 — 브랜드별 (견적보내기 서식 뒤에 이어 보낼 것)
+router.get('/auto-messages/auto_quote_set/resolve', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    const operatingCompanyId = req.query.operatingCompanyId == null || req.query.operatingCompanyId === '' ? null : String(req.query.operatingCompanyId);
+    res.json({ item: await resolveTelecrmSoomgoQuoteSetForSend(tenantId, operatingCompanyId) });
+  } catch (e) {
+    if (brandErrorToRes(e, res)) return;
+    throw e;
+  }
+});
+router.get('/auto-messages/auto_quote_set', requireStaffPermission('crm.view', 'crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  try {
+    res.json(await getTelecrmSoomgoQuoteSet(tenantId, req.query.operatingCompanyId));
+  } catch (e) {
+    if (brandErrorToRes(e, res)) return;
+    throw e;
+  }
+});
+router.put('/auto-messages/auto_quote_set', requireStaffPermission('crm.settings'), async (req, res) => {
+  const tenantId = requireTelecrmTenant(req, res);
+  if (!tenantId) return;
+  const { steps, isActive, operatingCompanyId } = req.body as { steps?: unknown; isActive?: boolean; operatingCompanyId?: string | null };
+  try {
+    res.json(await upsertTelecrmSoomgoQuoteSet(tenantId, operatingCompanyId ?? null, { steps, isActive: isActive === true }));
+  } catch (e) {
+    if (brandErrorToRes(e, res)) return;
     throw e;
   }
 });

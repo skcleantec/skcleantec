@@ -181,6 +181,7 @@ export function CrmPricingPanel({
   onOpenSettings,
   canSendSoomgoQuote = false,
   onSendSoomgoQuote,
+  onSendSoomgoQuoteSet,
   soomgoQuoteSending = false,
   pricingResetKey = 0,
   compact = false,
@@ -215,6 +216,8 @@ export function CrmPricingPanel({
   onOpenSettings?: () => void;
   canSendSoomgoQuote?: boolean;
   onSendSoomgoQuote?: () => void;
+  /** 「견적 세트」 — 이 브랜드에 세트 문구가 켜져 있을 때만 단추를 보인다 */
+  onSendSoomgoQuoteSet?: () => void;
   soomgoQuoteSending?: boolean;
   pricingResetKey?: number;
   compact?: boolean;
@@ -938,6 +941,17 @@ export function CrmPricingPanel({
                   title="설정된 견적보내기 서식으로 숨고 채팅 전송"
                 >
                   {soomgoQuoteSending ? '전송 중…' : '견적보내기'}
+                </button>
+              ) : null}
+              {canSendSoomgoQuote && onSendSoomgoQuoteSet ? (
+                <button
+                  type="button"
+                  onClick={onSendSoomgoQuoteSet}
+                  disabled={soomgoQuoteSending || (grandTotal == null && quoteLines.length === 0 && estimatedBase == null)}
+                  className="inline-flex h-7 items-center whitespace-nowrap rounded-lg border border-sky-600 bg-white px-2.5 text-fluid-2xs font-semibold text-sky-700 enabled:hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:saturate-50"
+                  title="견적 서식 뒤에 이 브랜드의 세트 문구(2가지 약속·7가지 서비스 등)를 이어서 전송"
+                >
+                  견적 세트
                 </button>
               ) : null}
               {canFinalizeHold && onFinalizeHold ? (
