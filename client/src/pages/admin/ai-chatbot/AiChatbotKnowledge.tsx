@@ -279,7 +279,28 @@ export function KnowledgeTab({
   );
 }
 
-export function Modal({ title, onClose, children, footer, narrow }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; narrow?: boolean }) {
+export function Modal({
+  title,
+  onClose,
+  children,
+  footer,
+  narrow,
+  wide,
+  brand,
+  head,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  narrow?: boolean;
+  /** 대화방처럼 넓게(1232px) */
+  wide?: boolean;
+  /** 청소비서 v4 — 남색 테두리 + 연파랑 머리 + 간판 글씨 제목 */
+  brand?: boolean;
+  /** 머리줄에 제목 옆으로 더 보일 것(칩·단추) */
+  head?: React.ReactNode;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -290,11 +311,12 @@ export function Modal({ title, onClose, children, footer, narrow }: { title: str
       className="modal-mobile-safe-overlay fixed inset-0 z-[900] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-[92dvh] w-full ${narrow ? 'max-w-xl' : 'max-w-3xl'} flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl`}>
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
-          <p className="min-w-0 truncate text-fluid-sm font-semibold text-slate-900">{title}</p>
-          <button type="button" onClick={onClose} aria-label="닫기" className="inline-flex size-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100">
-            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`flex max-h-[92dvh] w-full ${narrow ? 'max-w-xl' : wide ? 'max-w-[1232px]' : 'max-w-3xl'} flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl sm:rounded-2xl ${brand ? 'brand-sheet' : ''}`}>
+        <div className={`flex shrink-0 items-center gap-2 border-b border-slate-200 px-4 ${brand ? 'brand-sheet-head py-2' : 'justify-between py-3'}`}>
+          <p className={brand ? 'brand-page-title shrink-0 !text-[1.25rem] leading-none' : 'min-w-0 truncate text-fluid-sm font-semibold text-slate-900'}>{title}</p>
+          {head ? <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">{head}</div> : brand ? <span className="flex-1" /> : null}
+          <button type="button" onClick={onClose} aria-label="닫기" className={`inline-flex shrink-0 items-center justify-center ${brand ? 'size-7 rounded-md border-[1.5px] border-slate-900 bg-white text-slate-900 hover:bg-white/60' : 'size-9 rounded-full text-slate-500 hover:bg-slate-100'}`}>
+            <svg viewBox="0 0 24 24" className={brand ? 'size-4' : 'size-5'} fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
               <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
             </svg>
           </button>

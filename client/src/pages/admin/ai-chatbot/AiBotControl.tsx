@@ -3,7 +3,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { getToken } from '../../../stores/auth';
 import { toast, confirmDialog } from '../../../components/ui/Toast';
 import { Button } from '../../../components/ui/Button';
-import { AnchoredMenu } from '../../../components/ui/AnchoredMenu';
 import { SegmentedControl } from '../../../components/ui/SegmentedControl';
 import { soomgoExtRequest, soomgoExtensionVersion } from '../../../api/soomgoExtension';
 import { isMisoWebExtensionReady, misoWebOpenRoom, misoWebPlace, misoWebSendSteps, misoWebShow, misoWebStatus } from '../../../api/misoWeb';
@@ -388,9 +387,10 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
 /** 우리가 보낸 글 위에 붙는 한 줄 — 누가, 어떻게 보냈는지 */
 /** 대화방 머리·초안 칸의 작은 테두리 단추 — 높이 30, 한 줄 */
-const MENU_ITEM = 'block w-full min-h-8 rounded-md px-2 text-left text-fluid-xs text-slate-800 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 disabled:pointer-events-none disabled:opacity-50';
-const MENU_DANGER = 'block w-full min-h-8 rounded-md px-2 text-left text-fluid-xs font-medium text-rose-700 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 disabled:pointer-events-none disabled:opacity-50';
-const HEAD_BTN = 'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-slate-200 bg-white px-2 text-fluid-2xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50';
+const XS_NAVY = 'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border-[1.5px] border-slate-900 bg-slate-900 px-2.5 text-fluid-2xs font-bold text-white hover:bg-[#0c2a6b] disabled:opacity-50';
+const XS_WARN = 'inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border-[1.5px] border-[#8f2d05] bg-white px-2 text-fluid-2xs font-bold text-[#8f2d05] hover:bg-[#ffe9dd] disabled:opacity-50';
+const SEG = 'h-full min-w-0 flex-1 truncate px-2 text-center text-fluid-2xs font-bold hover:bg-[#e3f1ff] disabled:opacity-50';
+const HEAD_BTN = 'inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-[7px] border-[1.5px] border-slate-900 bg-white px-2.5 text-fluid-xs font-bold text-slate-900 hover:bg-[#e3f1ff] disabled:opacity-50';
 function senderLabel(m: { by?: string | null; how?: string }, channel?: string): string {
   const who = m.by?.trim() || '직원';
   switch (m.how) {
@@ -914,88 +914,60 @@ export function RoomModal({
   const order = pending?.action?.type === 'orderform' ? pending : null;
 
   return (
-    <Modal title={room ? `${room.customerLabel} 님과의 대화` : '대화'} onClose={onClose}>
+    <Modal
+      title={room ? `${room.customerLabel} 님과의 대화` : '대화'}
+      onClose={onClose}
+      wide
+      brand
+      head={
+        room ? (
+          <>
+            {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
+            {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
+            <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} compact />
+            <CallWantedTag callWantedAt={room.callWantedAt} />
+            {room.callWantedAt && (ctx.canWork ?? canEdit) ? (
+              <button type="button" disabled={busy} onClick={() => void callDone()} className={XS_WARN} title="마케터가 전화한 뒤 누르면 전화 표시가 내려가요">
+                통화 완료
+              </button>
+            ) : null}
+            <HiredTag hiredAt={room.hiredAt} />
+            <span className="min-w-0 flex-1" />
+            {canEdit ? (
+              <label className={`inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border-[1.5px] px-2 text-fluid-2xs font-bold ${room.humanTakeover ? 'border-slate-900 bg-[#bfe0ff] text-slate-900' : 'border-slate-900 bg-white text-slate-900 hover:bg-[#e3f1ff]'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
+                <input
+                  type="checkbox"
+                  className="size-3.5 accent-[#058cf9]"
+                  checked={room.humanTakeover}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const v = e.target.checked;
+                    void run(async (t) => {
+                      if (v) {
+                        if (!(await takeOver())) throw new Error('맡지 않았어요.');
+                      } else await patchAiBotRoom(t, room.id, { humanTakeover: false });
+                    }, v ? '이 방은 내가 맡았어요. 봇은 초안을 쓰지 않아요.' : '봇에게 돌려줬어요. 다시 봇이 초안을 써요.');
+                  }}
+                />
+                {room.humanTakeover && room.takeoverBy ? `${room.takeoverBy} 맡음` : '내가 맡기'}
+              </label>
+            ) : null}
+            {canEdit ? (
+              <button type="button" disabled={busy} onClick={() => void finishRoom()} className={XS_NAVY} title="상담을 끝내고 목록에서 내려요. 고객이 다시 말을 걸면 다시 올라와요.">
+                상담 완료
+              </button>
+            ) : null}
+          </>
+        ) : null
+      }
+    >
       {!room ? (
         <p className="py-10 text-center text-fluid-sm text-slate-400">불러오는 중…</p>
       ) : (
         <div className="flex flex-col gap-4 py-1 lg:flex-row">
-          <div className="flex min-w-0 flex-[3] flex-col gap-3">
-            <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
-              {ch ? <Tag cls={ch.cls}>{ch.label}</Tag> : null}
-              {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
-              <CallWantedTag callWantedAt={room.callWantedAt} />
-              {room.callWantedAt && (ctx.canWork ?? canEdit) ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void callDone()}
-                  className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-rose-50 px-2 text-fluid-2xs font-bold text-rose-700 ring-1 ring-inset ring-rose-200 hover:bg-rose-100 disabled:opacity-50"
-                  title="마케터가 전화한 뒤 누르면 전화 표시가 내려가요"
-                >
-                  통화 완료
-                </button>
-              ) : null}
-              <HiredTag hiredAt={room.hiredAt} />
-              <PresenceDot online={room.online} onlineAt={room.onlineAt} checkedAt={room.onlineCheckedAt} compact />
-              <span className="min-w-0 flex-1" />
-              {canEdit ? (
-                <label className={`inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 text-fluid-2xs font-semibold ${room.humanTakeover ? 'bg-violet-100 text-violet-900' : 'bg-slate-100 text-slate-700'}`} title={room.humanTakeover ? '봇에게 돌려주면 다시 봇이 초안을 써요' : '내가 맡으면 봇은 이 방에 초안을 쓰지 않아요'}>
-                  <input
-                    type="checkbox"
-                    className="size-3.5"
-                    checked={room.humanTakeover}
-                    disabled={busy}
-                    onChange={(e) => {
-                      const v = e.target.checked;
-                      void run(async (t) => {
-                        if (v) {
-                          if (!(await takeOver())) throw new Error('맡지 않았어요.');
-                        } else await patchAiBotRoom(t, room.id, { humanTakeover: false });
-                      }, v ? '이 방은 내가 맡았어요. 봇은 초안을 쓰지 않아요.' : '봇에게 돌려줬어요. 다시 봇이 초안을 써요.');
-                    }}
-                  />
-                  {room.humanTakeover && room.takeoverBy ? `${room.takeoverBy} 맡음` : '내가 맡기'}
-                </label>
-              ) : null}
-              {canEdit ? (
-                <button type="button" disabled={busy} onClick={() => void finishRoom()} className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-emerald-600 px-2 text-fluid-2xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50" title="상담을 끝내고 목록에서 내려요. 고객이 다시 말을 걸면 다시 올라와요.">
-                  상담 완료
-                </button>
-              ) : null}
-              <AnchoredMenu label="더 보기" size="sm">
-                {(close) => (
-                  <>
-                    {room.channel === 'soomgo' && (ctx.canWork ?? canEdit) ? (
-                      <button type="button" className={MENU_ITEM} disabled={favBusy} onClick={() => { close(); void toggleFavorite(); }}>
-                        {room.favorite ? '♥ 숨고 즐겨찾기 끄기' : '♡ 숨고 즐겨찾기 켜기'}
-                      </button>
-                    ) : null}
-                    {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
-                      <>
-                        {canEdit ? (
-                          <>
-                            <button type="button" className={MENU_ITEM} disabled={busy} onClick={() => { close(); void hireRequest(); }}>고용 요청</button>
-                            <button type="button" className={MENU_ITEM} disabled={busy} onClick={() => { close(); setSchedOpen(true); }}>일정 등록</button>
-                          </>
-                        ) : null}
-                        <button type="button" className={MENU_ITEM} onClick={() => { close(); void openInSoomgo(); }}>숨고에서 열기</button>
-                      </>
-                    ) : null}
-                    {room.channel === 'miso' && isMisoWebExtensionReady() ? (
-                      <button type="button" className={MENU_ITEM} onClick={() => { close(); void openInMiso(); }}>미소에서 열기</button>
-                    ) : null}
-                    {canEdit ? (
-                      <>
-                        <div className="my-1 border-t border-slate-200" />
-                        <button type="button" className={MENU_DANGER} disabled={busy} onClick={() => { close(); void endRoom(); }}>사유 적고 목록에서 빼기</button>
-                      </>
-                    ) : null}
-                  </>
-                )}
-              </AnchoredMenu>
-            </div>
+          <div className="flex min-w-0 flex-[3] flex-col gap-2.5">
             <div className="flex flex-nowrap items-center gap-x-2.5 overflow-hidden" aria-label="진행 단계">
-              <span role="group" aria-label="진행 단계 — 눌러서 바꾸기" className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-md ring-1 ring-inset ring-slate-200">
+              <span role="group" aria-label="진행 단계 — 눌러서 바꾸기" className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-md border-[1.5px] border-slate-900">
                 {STEPS.map((name, i) => {
                   const on = i === room.step;
                   const passed = i < room.step;
@@ -1007,9 +979,9 @@ export function RoomModal({
                       aria-pressed={on}
                       title={canEdit ? `${name} 단계로 바꾸기` : `${name} 단계`}
                       onClick={() => {
-                        if (i !== room.step) void run(async (t) => void (await patchAiBotRoom(t, room.id, { step: i })), `${name} 단계로 바꿨어요.`);
+                        if (i !== room.step) void run((t) => patchAiBotRoom(t, room.id, { step: i }), `${name} 단계로 바꿨어요.`);
                       }}
-                      className={`inline-flex h-full items-center gap-1 px-2 text-fluid-2xs font-bold transition-colors disabled:cursor-default ${on ? 'bg-blue-700 text-white' : passed ? 'bg-slate-900 text-white' : 'bg-white text-slate-500 hover:bg-slate-50'} ${i > 0 ? 'border-l border-slate-200' : ''}`}
+                      className={`inline-flex h-full items-center gap-1 px-2.5 text-fluid-2xs font-bold transition-colors disabled:cursor-default ${on ? 'bg-[#058cf9] text-slate-900 shadow-[inset_0_0_0_1.5px_#e3f1ff]' : passed ? 'bg-[#bfe0ff] text-slate-900' : 'bg-white text-slate-600 hover:bg-[#e3f1ff]'} ${i > 0 ? 'border-l-[1.5px] border-slate-900' : ''}`}
                     >
                       {passed ? <span aria-hidden>✓</span> : null}
                       {name}
@@ -1017,45 +989,80 @@ export function RoomModal({
                   );
                 })}
               </span>
-              <span className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-500" title={room.meta ?? ''}>{room.meta ?? ''}</span>
+              <span className="min-w-0 flex-1 truncate text-fluid-2xs text-slate-600" title={room.meta ?? ''}>{room.meta ?? ''}</span>
               <CrmMatchTag crm={room.crm} size="xs" />
-            </div>
-            {room.schedule && room.schedule.kind !== 'none' ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fluid-xs text-slate-700" aria-label="희망 날짜와 자리">
-                <span className="font-semibold text-slate-900">희망</span>
-                <span>
-                  {room.schedule.ymd ? `${Number(room.schedule.ymd.slice(5, 7))}/${Number(room.schedule.ymd.slice(8, 10))}` : `「${room.schedule.text ?? ''}」`}
+              {room.schedule && room.schedule.kind !== 'none' ? (
+                <span
+                  className={`inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-md px-1.5 text-fluid-2xs font-bold ${room.schedule.state === '가능' ? 'bg-[#e3f1ff] text-slate-900' : room.schedule.state === '불가' ? 'bg-[#ffe9dd] text-[#8f2d05]' : 'bg-[#ffe9dd] text-[#8f2d05]'}`}
+                  title={`희망 날짜와 자리${room.schedule.state ? ` — ${room.schedule.state}` : ''}`}
+                >
+                  희망 {room.schedule.ymd ? `${Number(room.schedule.ymd.slice(5, 7))}/${Number(room.schedule.ymd.slice(8, 10))}` : `「${room.schedule.text ?? ''}」`}
                   {room.schedule.slot ? ` ${room.schedule.slot === 'any' ? '아무 때나' : room.schedule.slot}` : ''}
+                  {room.schedule.am != null && room.schedule.pm != null ? ` · 자리 오전 ${room.schedule.am} 오후 ${room.schedule.pm}` : ''}
+                  {room.schedule.state ? ` · ${room.schedule.state}` : ''}
                 </span>
-                {room.schedule.am != null && room.schedule.pm != null ? (
-                  <span className="text-slate-500">자리 오전 {room.schedule.am} · 오후 {room.schedule.pm}</span>
-                ) : null}
-                {room.schedule.state ? (
-                  <span className={`rounded-md px-1.5 py-0.5 text-fluid-2xs font-semibold ${room.schedule.state === '가능' ? 'bg-emerald-50 text-emerald-700' : room.schedule.state === '불가' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-800'}`}>{room.schedule.state}</span>
-                ) : null}
-              </p>
-            ) : null}
+              ) : null}
+            </div>
             {room.humanTakeover ? (
-              <p className="rounded-xl bg-violet-100 px-3 py-2 text-fluid-xs font-bold text-violet-950">
+              <p className="rounded-lg bg-[#e3f1ff] px-3 py-1.5 text-fluid-xs font-bold text-slate-900">
                 {room.takeoverBy ? `${room.takeoverBy} 님이 접촉 중이에요` : '사람이 맡은 방이에요'} — 봇은 이 방에 초안을 쓰지 않아요.
               </p>
             ) : null}
-            <div className="flex h-[clamp(220px,38vh,340px)] flex-col gap-2 overflow-y-auto rounded-xl bg-canvas p-3">
+            {(room.channel === 'soomgo' && (ctx.canWork ?? canEdit)) || (room.channel === 'miso' && isMisoWebExtensionReady()) || canEdit ? (
+              <div className="flex h-6 items-center gap-1.5" aria-label="숨고·미소 동작">
+                {room.channel === 'soomgo' && (ctx.canWork ?? canEdit) ? (
+                  <button
+                    type="button"
+                    disabled={favBusy}
+                    aria-pressed={room.favorite === true}
+                    title={room.favorite === true ? '숨고 즐겨찾기 끄기' : room.favorite === false ? '숨고 즐겨찾기 켜기' : '숨고 즐겨찾기(아직 모름) — 누르면 켜요'}
+                    onClick={() => void toggleFavorite()}
+                    className="inline-flex h-6 w-7 shrink-0 items-center justify-center rounded-md border-[1.5px] border-slate-900 bg-white text-[#b93a06] hover:bg-[#ffe9dd] disabled:opacity-50"
+                  >
+                    <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill={room.favorite ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round">
+                      <path d="M12 20.5s-7.5-4.6-9.3-9.2C1.5 8.2 3.6 4.5 7.2 4.5c2 0 3.6 1.1 4.8 2.7 1.2-1.6 2.8-2.7 4.8-2.7 3.6 0 5.7 3.7 4.5 6.8-1.8 4.6-9.3 9.2-9.3 9.2z" />
+                    </svg>
+                  </button>
+                ) : null}
+                <span role="group" className="flex h-6 min-w-0 flex-1 overflow-hidden rounded-md border-[1.5px] border-slate-900 bg-white text-fluid-2xs font-bold text-slate-900">
+                  {room.channel === 'soomgo' && soomgoExtensionVersion() ? (
+                    <>
+                      {canEdit ? (
+                        <>
+                          <button type="button" className={SEG} disabled={busy} onClick={() => void hireRequest()}>고용 요청</button>
+                          <button type="button" className={`${SEG} border-l-[1.5px] border-slate-900`} disabled={busy} onClick={() => setSchedOpen(true)}>일정 등록</button>
+                        </>
+                      ) : null}
+                      <button type="button" className={`${SEG} ${canEdit ? 'border-l-[1.5px] border-slate-900' : ''}`} onClick={() => void openInSoomgo()}>숨고에서 열기</button>
+                    </>
+                  ) : null}
+                  {room.channel === 'miso' && isMisoWebExtensionReady() ? (
+                    <button type="button" className={SEG} onClick={() => void openInMiso()}>미소에서 열기</button>
+                  ) : null}
+                  {canEdit ? (
+                    <button type="button" className={`${SEG} bg-[#ffe9dd] text-[#8f2d05] hover:bg-[#ffdcc8] ${(room.channel === 'soomgo' && soomgoExtensionVersion()) || (room.channel === 'miso' && isMisoWebExtensionReady()) ? 'border-l-[1.5px] border-slate-900' : ''}`} disabled={busy} onClick={() => void endRoom()} title="사유를 적고 목록에서 빼요">
+                      사유 적고 빼기
+                    </button>
+                  ) : null}
+                </span>
+              </div>
+            ) : null}
+            <div className="flex h-[clamp(220px,38vh,340px)] flex-col gap-2 overflow-y-auto rounded-xl border-[1.5px] border-[#c7d7ea] bg-[#f3f8fd] p-3">
               {room.messages.map((m, i) => {
                 const when = m.ts ?? (m.at ? new Date(m.at).getTime() : undefined);
                 const prevWhen = i > 0 ? (room.messages[i - 1].ts ?? (room.messages[i - 1].at ? new Date(room.messages[i - 1].at as string).getTime() : undefined)) : undefined;
                 const dayLine = when != null && !sameTurnDay(when, prevWhen) ? turnDayLabel(when) : null;
                 return (
                   <Fragment key={i}>
-                    {dayLine ? <span className="self-center rounded-full bg-slate-200/70 px-3 py-0.5 text-fluid-2xs text-slate-600">{dayLine}</span> : null}
+                    {dayLine ? <span className="self-center rounded-full bg-[#e3f1ff] px-3 py-0.5 text-fluid-2xs text-slate-600">{dayLine}</span> : null}
                     <div className={`flex max-w-[84%] flex-col gap-0.5 ${m.from === 'p' ? 'items-end self-end' : 'items-start self-start'}`}>
                       {m.from === 'p' ? (
-                        <span className={`text-fluid-2xs ${m.how ? 'font-bold text-slate-600' : 'text-slate-400'}`}>{senderLabel(m, room.channel)}</span>
+                        <span className={`text-fluid-2xs font-bold ${m.how ? 'text-slate-900' : 'text-slate-600'}`}>{senderLabel(m, room.channel)}</span>
                       ) : i === 0 || room.messages[i - 1].from !== 'c' ? (
-                        <span className="text-fluid-2xs font-bold text-sky-700">{room.customerLabel}</span>
+                        <span className="text-fluid-2xs font-bold text-[#058cf9]">{room.customerLabel}</span>
                       ) : null}
-                      <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} />
-                      {when != null ? <span className="text-[10px] text-slate-400">{turnTimeLabel(when)}</span> : null}
+                      <TurnBubble text={m.text} images={m.images} mine={m.from === 'p'} clip={600} brand />
+                      {when != null ? <span className="text-[10px] text-slate-600">{turnTimeLabel(when)}</span> : null}
                     </div>
                   </Fragment>
                 );
@@ -1085,17 +1092,17 @@ export function RoomModal({
                     value={quick}
                     onChange={(e) => setQuick(e.target.value)}
                     placeholder="바로 보낼 말 한 줄 (Enter로 보내기)"
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-fluid-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none"
+                    className="h-8 min-w-0 flex-1 rounded-lg border-[1.5px] border-[#c7d7ea] bg-white px-3 text-fluid-sm text-slate-900 placeholder:text-slate-400 focus:border-[#058cf9] focus:outline-none"
                   />
-                  <Button size="sm" variant="primary" type="submit" disabled={busy || !quick.trim()}>
+                  <Button size="sm" variant="secondary" type="submit" disabled={busy || !quick.trim()}>
                     보내기
                   </Button>
                 </form>
-                <div className={`flex flex-col gap-2 rounded-xl border p-3 ${pending ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200 bg-white'}`}>
+                <div className={`flex flex-col gap-2 rounded-xl border-[1.5px] p-3 ${pending ? 'border-[#8f2d05] bg-[#ffe9dd]' : 'border-[#c7d7ea] bg-white'}`}>
                   <div className="flex flex-wrap items-center gap-2 text-fluid-xs">
-                    <span className={`inline-flex h-5 items-center rounded-md px-1.5 text-fluid-2xs font-bold ${pending ? 'bg-amber-500 text-white' : 'bg-slate-700 text-white'}`}>{pending ? '봇 초안' : '직접 답하기'}</span>
-                    {reviseCount > 0 ? <span className="inline-flex h-5 items-center rounded-md bg-indigo-100 px-1.5 text-fluid-2xs font-bold text-indigo-800">고쳐 씀 {reviseCount}회</span> : null}
-                    <label htmlFor="aibot-room-reply" className={`font-semibold ${pending ? 'text-amber-800' : 'text-slate-600'}`}>
+                    <span className={`inline-flex h-5 items-center rounded-md px-1.5 text-fluid-2xs font-bold ${pending ? 'bg-[#8f2d05] text-white' : 'bg-slate-900 text-white'}`}>{pending ? '봇 초안' : '직접 답하기'}</span>
+                    {reviseCount > 0 ? <span className="inline-flex h-5 items-center rounded-md bg-[#e3f1ff] px-1.5 text-fluid-2xs font-bold text-slate-900">고쳐 씀 {reviseCount}회</span> : null}
+                    <label htmlFor="aibot-room-reply" className={`font-bold ${pending ? 'text-[#8f2d05]' : 'text-slate-600'}`}>
                       {pending ? (pending.handoffReason ? `사람이 답해야 해요 — ${pending.handoffReason}` : '고쳐서 보낼 수 있어요') : ''}
                     </label>
                     {sending ? <span className="text-fluid-2xs text-blue-800">앞서 보낸 글을 보내는 중…</span> : null}
@@ -1127,7 +1134,7 @@ export function RoomModal({
                       setTouched(true);
                     }}
                     placeholder="고객에게 보낼 글"
-                    className="w-full resize-none rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                    className="w-full resize-none rounded-lg border-[1.5px] border-[#c7d7ea] bg-white px-3 py-2.5 text-fluid-sm leading-relaxed text-slate-900 focus:border-[#058cf9] focus:outline-none"
                   />
                   {prevDraft ? (
                     <details className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-1.5 text-fluid-xs text-slate-700">
@@ -1136,8 +1143,8 @@ export function RoomModal({
                     </details>
                   ) : null}
                   {(pending?.forms ?? []).map((f) => (
-                    <p key={f.name} className="rounded-lg bg-blue-50 px-3 py-1.5 text-fluid-xs text-slate-800">
-                      <span className="font-bold text-blue-900">이어서 보낼 서식 「{f.name}」</span>
+                    <p key={f.name} className="rounded-lg bg-[#e3f1ff] px-3 py-1.5 text-fluid-xs text-slate-900">
+                      <span className="font-bold text-slate-900">이어서 보낼 서식 「{f.name}」</span>
                     </p>
                   ))}
                   {lastIsCustomer ? (
@@ -1158,13 +1165,13 @@ export function RoomModal({
                         disabled={revising || busy}
                         onChange={(e) => setReviseText(e.target.value)}
                         placeholder={ctx.canEdit ? '예: 더 짧게 · 금액 빼 · 끝에 「앞으로도」를 붙이면 규칙으로 남아요' : '예: 더 짧게 · 금액 빼고 날짜만 물어봐'}
-                        className="h-8 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-fluid-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
+                        className="h-8 min-w-0 flex-1 rounded-lg border-[1.5px] border-[#c7d7ea] bg-white px-2.5 text-fluid-sm text-slate-900 placeholder:text-slate-400 focus:border-[#058cf9] focus:outline-none"
                       />
-                      <button type="submit" disabled={revising || busy || !reviseText.trim()} className="inline-flex h-8 shrink-0 items-center rounded-lg border border-slate-300 bg-white px-3 text-fluid-xs font-bold text-slate-900 hover:bg-slate-50 disabled:opacity-50">
+                      <button type="submit" disabled={revising || busy || !reviseText.trim()} className="inline-flex h-8 shrink-0 items-center rounded-lg border-[1.5px] border-slate-900 bg-white px-3 text-fluid-xs font-bold text-slate-900 hover:bg-[#e3f1ff] disabled:opacity-50">
                         {revising ? '고치는 중…' : '고쳐 쓰기'}
                       </button>
                       {ctx.canEdit && lastRevise ? (
-                        <button type="button" disabled={teachBusy || revising} onClick={() => void openTeach(lastRevise)} className="inline-flex h-8 shrink-0 items-center rounded-lg bg-indigo-600 px-3 text-fluid-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50" title="방금 지시를 봇 규칙으로 남겨요 — 다음 초안부터 적용">
+                        <button type="button" disabled={teachBusy || revising} onClick={() => void openTeach(lastRevise)} className="inline-flex h-8 shrink-0 items-center rounded-lg border-[1.5px] border-slate-900 bg-slate-900 px-3 text-fluid-xs font-bold text-white hover:bg-[#0c2a6b] disabled:opacity-50" title="방금 지시를 봇 규칙으로 남겨요 — 다음 초안부터 적용">
                           {teachBusy ? '정리 중…' : '앞으로도 이렇게'}
                         </button>
                       ) : null}
@@ -1172,11 +1179,11 @@ export function RoomModal({
                   ) : null}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {order ? (
-                      <Button size="sm" variant="primary" disabled={busy} onClick={() => setOrderFor(order)}>
+                      <Button variant="primary" disabled={busy} onClick={() => setOrderFor(order)}>
                         발주서 확인하고 보내기
                       </Button>
                     ) : null}
-                    <Button size="sm" variant={order ? 'secondary' : 'primary'} disabled={busy || (!text.trim() && !(pending?.forms ?? []).length)} onClick={() => void send()}>
+                    <Button size={order ? 'sm' : 'md'} variant={order ? 'secondary' : 'primary'} disabled={busy || (!text.trim() && !(pending?.forms ?? []).length)} onClick={() => void send()}>
                       {order ? '발주서 없이 글만 보내기' : '보내기'}
                     </Button>
                     {hasExt && room.channel === 'soomgo' ? (
@@ -1206,7 +1213,7 @@ export function RoomModal({
                             setText('');
                           }, '초안을 버렸어요.')
                         }
-                        className="h-8 rounded-lg px-2 text-fluid-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        className="h-7 rounded-[7px] border-[1.5px] border-[#b93a06] bg-white px-2.5 text-fluid-xs font-bold text-[#a53305] hover:bg-[#ffe9dd] disabled:opacity-50"
                       >
                         버리기
                       </button>
@@ -1214,12 +1221,12 @@ export function RoomModal({
                   </div>
                 </div>
                 {teach ? (
-                  <section aria-label="앞으로도 이렇게" className="flex flex-col gap-2 rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+                  <section aria-label="앞으로도 이렇게" className="flex flex-col gap-2 rounded-xl border-[1.5px] border-slate-900 bg-[#e3f1ff] p-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-fluid-sm font-bold text-indigo-950">앞으로도 이렇게 — 봇 규칙으로 남기기</span>
+                      <span className="text-fluid-sm font-bold text-slate-900">앞으로도 이렇게 — 봇 규칙으로 남기기</span>
                       <span className="flex-1" />
                       {otherBrandIds.length ? (
-                        <label className="inline-flex items-center gap-1.5 text-fluid-xs font-semibold text-indigo-900">
+                        <label className="inline-flex items-center gap-1.5 text-fluid-xs font-semibold text-slate-900">
                           <input
                             type="checkbox"
                             className="size-3.5"
@@ -1241,7 +1248,7 @@ export function RoomModal({
                     {teach.changes.length ? (
                       <div className="flex flex-col gap-1.5">
                         {teach.changes.map((c, i) => (
-                          <label key={i} className="flex items-start gap-2 rounded-lg border border-indigo-100 bg-white px-2.5 py-2 text-fluid-xs leading-relaxed text-slate-800">
+                          <label key={i} className="flex items-start gap-2 rounded-lg border-[1.5px] border-[#c7d7ea] bg-white px-2.5 py-2 text-fluid-xs leading-relaxed text-slate-900">
                             <input type="checkbox" className="mt-0.5 size-3.5" checked={teach.on[i]} onChange={(e) => setTeach((p) => (p ? { ...p, on: p.on.map((v, j) => (j === i ? e.target.checked : v)) } : p))} />
                             <span>{describeAiChatbotChange(c, ctx.brand)}</span>
                           </label>
@@ -1250,7 +1257,7 @@ export function RoomModal({
                     ) : null}
                     <div className="flex flex-wrap items-center gap-1.5">
                       {teach.changes.length ? (
-                        <button type="button" disabled={teachBusy || !teach.on.some(Boolean)} onClick={() => void applyTeach()} className="inline-flex h-8 items-center rounded-lg bg-indigo-600 px-3 text-fluid-xs font-bold text-white hover:bg-indigo-700 disabled:opacity-50">
+                        <button type="button" disabled={teachBusy || !teach.on.some(Boolean)} onClick={() => void applyTeach()} className="inline-flex h-8 items-center rounded-lg border-[1.5px] border-slate-900 bg-[#058cf9] px-3 text-fluid-xs font-bold text-white hover:bg-[#0580e3] disabled:opacity-50">
                           {teachBusy ? '저장 중…' : '적용하고 다시 쓰기'}
                         </button>
                       ) : null}
@@ -1277,7 +1284,7 @@ export function RoomModal({
                 ) : null}
               </div>
               {room.requestInfo ? (
-                <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-canvas px-3 py-2 text-fluid-xs leading-relaxed text-slate-800">{room.requestInfo}</p>
+                <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[#f3f8fd] px-3 py-2 text-fluid-xs leading-relaxed text-slate-900">{room.requestInfo}</p>
               ) : (
                 <p className="text-fluid-xs leading-relaxed text-slate-500">{room.channel === 'miso' ? '아직 읽어 온 주문 정보가 없어요. 미소 방을 읽을 때 평수·서비스·주소를 자동으로 가져와요.' : '아직 읽어 온 요청서가 없어요. 새 고객 말이 올 때 한 번 자동으로 읽고, 위 버튼으로 지금 불러올 수도 있어요.'}</p>
               )}
