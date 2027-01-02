@@ -37,6 +37,7 @@ import { movedCalendarOfInquiry } from '../../utils/customCalendarMatch';
 import { ScheduleCustomCalendarPinSection } from './ScheduleCustomCalendarPinSection';
 import type { UserCustomCalendarItem } from '../../api/userCustomCalendars';
 import type { ServiceZoneItem } from '../../api/serviceZones';
+import { resolveAssignableLeaderScope } from '../../utils/calendarLeaderScope';
 import {
   isNearbyAssignmentViaPin,
   matchingServiceZonesForAddress,
@@ -593,6 +594,10 @@ export type ScheduleInquiryDetailModalProps =
       currentUserCanDeleteInquiry?: boolean;
       marketerOptions?: UserItem[];
       meUser?: { id: string; role: string; name: string; email?: string } | null;
+      serviceZones?: ServiceZoneItem[];
+      activeServiceZoneId?: string | null;
+      calendarLeaderIds?: readonly string[];
+      calendarName?: string | null;
       onClose: () => void;
       onSaved: () => void;
       presentation?: 'modal' | 'panel';
@@ -1431,6 +1436,38 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
             pinnedServiceZoneId,
           }),
     [movedCalendar, activeServiceZoneId, manualAssignmentZoneId, pinnedServiceZoneId],
+  );
+  /** 「담당 팀장」 목록 — 이 지역 팀장만 먼저, 나머지는 「다른 지역 팀장도 보기」로 */
+  const [showOtherLeaders, setShowOtherLeaders] = useState(false);
+  const leaderScopeIds = useMemo(
+    () =>
+      resolveAssignableLeaderScope({
+        calendarLeaderIds,
+        activeServiceZoneId,
+        manualZoneId: manualAssignmentZoneId.trim(),
+        manualZonePicked: matchingServiceZones.length > 1,
+        pinnedZoneId: pinnedServiceZoneId,
+        matchingZoneIds: matchingServiceZones.map((z) => z.id),
+        item: item ?? null,
+        address: editForm.address,
+        calendars: customCalendars ?? [],
+        leaders: assignableTeamLeaders,
+      }),
+    [
+      calendarLeaderIds,
+      activeServiceZoneId,
+      manualAssignmentZoneId,
+      matchingServiceZones,
+      pinnedServiceZoneId,
+      item,
+      editForm.address,
+      customCalendars,
+      assignableTeamLeaders,
+    ],
+  );
+  const leaderScope = useMemo(
+    () => ({ ids: leaderScopeIds, showOthers: showOtherLeaders, onShowOthersChange: setShowOtherLeaders }),
+    [leaderScopeIds, showOtherLeaders],
   );
   /** 담당 팀장 캘린더에서 담당 밖 팀장을 고른 경우 — 이름 목록(경고용) */
   const outsideCalendarLeaderNames = useMemo(() => {
@@ -3261,6 +3298,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
           onLeaderSwap={() => setLeaderSwapModalOpen(true)}
           onCrewSwap={() => setCrewSwapModalOpen(true)}
           leaderOptionsForRow={leaderOptionsForRow}
+          leaderScope={leaderScope}
           crewPickOptions={crewPickOptions}
           occupiedCrewNamesByDate={occupiedCrewNamesByDate}
           crewSpacingByMemberName={crewSpacingByMemberName}
@@ -3501,6 +3539,7 @@ export function ScheduleInquiryDetailModal(props: ScheduleInquiryDetailModalProp
                 setEditForm((p) => applyLeaderCrewSetsToEditForm(p, sets))
               }
               leaderOptionsForRow={leaderOptionsForRow}
+              leaderScope={leaderScope}
               teamLeaderBlocked={teamLeaderZoneBlock.blocked}
               teamLeaderBlockedMessage={teamLeaderZoneBlock.message}
               resolvedExternalLeadId={resolvedExternalLeadId}

@@ -15,9 +15,12 @@ type Props = {
   token: string;
   onClose: () => void;
   onSaved: () => void;
+  /** 추가 캘린더에서 열면 담당 팀장만 보인다. 저장은 전원 그대로 보낸다(빼면 다른 팀장 설정이 지워짐) */
+  leaderScope?: ReadonlySet<string> | null;
+  leaderScopeName?: string | null;
 };
 
-export function ScheduleDayAvailabilityModal({ open, date, token, onClose, onSaved }: Props) {
+export function ScheduleDayAvailabilityModal({ open, date, token, onClose, onSaved, leaderScope = null, leaderScopeName = null }: Props) {
   const [leaders, setLeaders] = useState<DayAvailabilityLeaderRow[]>([]);
   const [members, setMembers] = useState<DayAvailabilityMemberRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -47,8 +50,9 @@ export function ScheduleDayAvailabilityModal({ open, date, token, onClose, onSav
     if (open && date) void load();
   }, [open, date, load]);
 
-  const morningCount = leaders.filter((l) => l.morningAvailable).length;
-  const afternoonCount = leaders.filter((l) => l.afternoonAvailable).length;
+  const shownLeaders = leaderScope ? leaders.filter((l) => leaderScope.has(l.id)) : leaders;
+  const morningCount = shownLeaders.filter((l) => l.morningAvailable).length;
+  const afternoonCount = shownLeaders.filter((l) => l.afternoonAvailable).length;
   const crewCount = members.filter((m) => m.available).length;
 
   const openNoteEditor = (kind: 'leader' | 'member', id: string) => {
@@ -106,7 +110,7 @@ export function ScheduleDayAvailabilityModal({ open, date, token, onClose, onSav
 
   const handleReset = async () => {
     if (!token || !date) return;
-    if (!window.confirm('이 날짜의 수동 가용 설정을 모두 지우고, 휴무일 등 시스템 기본으로 되돌릴까요?')) {
+    if (!window.confirm('이 날짜의 수동 가용 설정을 (다른 지역 팀장까지) 모두 지우고, 휴무일 등 시스템 기본으로 되돌릴까요?')) {
       return;
     }
     setSaving(true);
@@ -146,7 +150,10 @@ export function ScheduleDayAvailabilityModal({ open, date, token, onClose, onSav
             <h2 id="avail-modal-title" className="text-lg font-semibold text-gray-900">
               가용 인원 설정
             </h2>
-            <p className="text-xs text-gray-500 mt-0.5 tabular-nums">{date}</p>
+            <p className="text-xs text-gray-500 mt-0.5 tabular-nums">
+              {date}
+              {leaderScope && leaderScopeName ? ` · 팀장은 ${leaderScopeName} 담당만` : ''}
+            </p>
             <div className="mt-2 flex flex-wrap gap-2 text-xs text-gray-700">
               <span className="px-2 py-1 rounded border border-amber-200 bg-amber-50">
                 오전 팀장 {morningCount}명
@@ -190,7 +197,7 @@ export function ScheduleDayAvailabilityModal({ open, date, token, onClose, onSav
                       </tr>
                     </thead>
                     <tbody>
-                      {leaders.map((l) => (
+                      {shownLeaders.map((l) => (
                         <tr key={l.id} className="border-t border-gray-100">
                           <td className="py-2 px-2">
                             <button

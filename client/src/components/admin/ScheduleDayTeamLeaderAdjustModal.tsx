@@ -17,6 +17,9 @@ type Props = {
   token: string;
   stats: ScheduleStatsByDate | undefined;
   onSaved: () => void;
+  /** 추가 캘린더에서 열면 담당 팀장만 보인다. 저장은 전원 그대로 보낸다 */
+  leaderScope?: ReadonlySet<string> | null;
+  leaderScopeName?: string | null;
 };
 
 export function ScheduleDayTeamLeaderAdjustModal({
@@ -26,6 +29,8 @@ export function ScheduleDayTeamLeaderAdjustModal({
   token,
   stats,
   onSaved,
+  leaderScope = null,
+  leaderScopeName = null,
 }: Props) {
   const [leaders, setLeaders] = useState<TeamLeaderDayOffRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -51,8 +56,9 @@ export function ScheduleDayTeamLeaderAdjustModal({
     if (open && dateYmd) void load();
   }, [open, dateYmd, load]);
 
-  const offCount = leaders.filter((l) => l.dayOff).length;
-  const workingCount = leaders.length - offCount;
+  const shownLeaders = leaderScope ? leaders.filter((l) => leaderScope.has(l.id)) : leaders;
+  const offCount = shownLeaders.filter((l) => l.dayOff).length;
+  const workingCount = shownLeaders.length - offCount;
 
   const handleSave = async () => {
     if (!token || !dateYmd) return;
@@ -90,7 +96,9 @@ export function ScheduleDayTeamLeaderAdjustModal({
             <h2 id="schedule-team-leader-adjust-title" className="text-fluid-sm font-semibold text-gray-900">
               팀장조정
             </h2>
-            <p className="text-fluid-2xs text-gray-500 mt-0.5 tabular-nums">{formatDateCompactWithWeekday(dateYmd)}</p>
+            <p className="text-fluid-2xs text-gray-500 mt-0.5 tabular-nums">{formatDateCompactWithWeekday(dateYmd)}
+              {leaderScope && leaderScopeName ? ` · ${leaderScopeName} 담당 팀장만` : ''}
+            </p>
           </div>
           <ModalCloseButton onClick={() => !saving && onClose()} />
         </div>
@@ -123,7 +131,7 @@ export function ScheduleDayTeamLeaderAdjustModal({
         <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4">
           {loading ? (
             <p className="text-sm text-gray-500 py-8 text-center">불러오는 중…</p>
-          ) : leaders.length === 0 ? (
+          ) : shownLeaders.length === 0 ? (
             <p className="text-sm text-gray-500 py-8 text-center">해당일 근무 대상 팀장이 없습니다.</p>
           ) : (
             <div className="overflow-x-auto border border-gray-200 rounded-lg">
@@ -135,7 +143,7 @@ export function ScheduleDayTeamLeaderAdjustModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {leaders.map((l) => (
+                  {shownLeaders.map((l) => (
                     <tr key={l.id} className="border-t border-gray-100">
                       <td className="py-2 px-2 text-center text-gray-900">{l.name}</td>
                       <td className="py-2 px-2 text-center">
@@ -158,7 +166,7 @@ export function ScheduleDayTeamLeaderAdjustModal({
               </table>
             </div>
           )}
-          {!loading && leaders.length > 0 ? (
+          {!loading && shownLeaders.length > 0 ? (
             <p className="mt-2 text-fluid-2xs text-gray-500 tabular-nums">
               근무 {workingCount}명 · 휴무 {offCount}명
             </p>

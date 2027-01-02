@@ -15,6 +15,7 @@ import {
 import {
   applyLeaderCrewSetsToEditForm,
   InquiryLeaderCrewSetsEditor,
+  type LeaderPickScope,
 } from './InquiryLeaderCrewSetsEditor';
 import { AdminScheduleDetailSection } from './AdminScheduleDetailSection';
 import { INQUIRY_EDIT_STATUS_LABELS } from './inquiryEditConstants';
@@ -66,6 +67,7 @@ export type InquiryEditStatusSectionProps = {
   onLeaderSwap: () => void;
   onCrewSwap: () => void;
   leaderOptionsForRow: (idx: number) => AssignableUser[];
+  leaderScope?: LeaderPickScope;
   crewPickOptions: TeamMemberItem[];
   occupiedCrewNamesByDate: Set<string>;
   crewSpacingByMemberName: Record<string, number | null>;
@@ -102,6 +104,7 @@ export function InquiryEditStatusSection({
   onLeaderSwap,
   onCrewSwap,
   leaderOptionsForRow,
+  leaderScope,
   crewPickOptions,
   occupiedCrewNamesByDate,
   crewSpacingByMemberName,
@@ -302,6 +305,7 @@ export function InquiryEditStatusSection({
               sets={editForm.leaderCrewSets}
               onSetsChange={(sets) => setEditForm((p) => applyLeaderCrewSetsToEditForm(p, sets))}
               leaderOptionsForRow={leaderOptionsForRow}
+              leaderScope={leaderScope}
               teamLeaderBlocked={teamLeaderZoneBlock.blocked}
               crewPickOptions={crewPickOptions}
               occupiedCrewNamesByDate={occupiedCrewNamesByDate}

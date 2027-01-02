@@ -36,6 +36,7 @@ import { NoDepositIcon } from '../../components/ui/NoDepositIcon';
 import { ExtraWorkAmountIcon } from '../../components/ui/ExtraWorkAmountIcon';
 import type { CustomCalendarCreateFocus } from '../../components/admin/CustomCalendarCreateModal';
 import { computeRegionalDaySlotStats } from '../../utils/regionalSlotStats';
+import { leaderIdsOfCalendar, scopeDayStatsToLeaders } from '../../utils/calendarLeaderScope';
 import { isActiveScheduleItem, inquiryBelongsOnRegionalCalendar } from '../../utils/scheduleSlotOccupancy';
 import { customCalendarColorTokens } from '../../constants/customCalendarColors';
 import { ConfirmPasswordModal } from '../../components/admin/ConfirmPasswordModal';
@@ -1437,17 +1438,7 @@ export function AdminSchedulePage() {
 
   /** 캘린더에 직접 고른 담당 팀장(있으면 권역보다 우선) */
   const calendarLeaderIdsOf = useCallback(
-    (cal: UserCustomCalendarItem | null) => {
-      const ids = new Set(cal?.leaderIds ?? []);
-      // 담당 그룹 — 그룹 팀장을 자동으로 넣는다(팀장 수정에서 그룹 인원이 바뀌면 따라감)
-      const zoneIds = new Set(cal?.leaderZoneIds ?? []);
-      if (zoneIds.size > 0) {
-        for (const t of teamLeadersWithZones) {
-          if (t.serviceZones?.some((z) => zoneIds.has(z.id))) ids.add(t.id);
-        }
-      }
-      return ids;
-    },
+    (cal: UserCustomCalendarItem | null) => leaderIdsOfCalendar(cal, teamLeadersWithZones),
     [teamLeadersWithZones],
   );
   const activeCalendarLeaderIds = useMemo(
@@ -1627,6 +1618,32 @@ export function AdminSchedulePage() {
     }
     return map;
   }, [activeServiceZoneId, activeCalendarLeaderIds, activeRegionCalendar, zoneLeaderIds, byDate, stats]);
+
+  /** 날짜 상세 — 담당 팀장이 정해진 지역 캘린더에서는 그 팀장만 */
+  const dayLeaderScope = activeRegionCalendar && zoneLeaderIds.size > 0 ? zoneLeaderIds : null;
+  const selectedDayStats = useMemo(() => {
+    const raw = selectedDate ? stats[selectedDate] : undefined;
+    if (!raw || !selectedDate || !dayLeaderScope) return raw;
+    return scopeDayStatsToLeaders(
+      raw,
+      dayLeaderScope,
+      new Map(teamLeadersWithZones.map((t) => [t.id, t.name])),
+      regionalSlotStatsByDate?.get(selectedDate),
+    );
+  }, [selectedDate, stats, dayLeaderScope, teamLeadersWithZones, regionalSlotStatsByDate]);
+  /** 인원·슬롯 상세 표 — 이 캘린더 접수 + 담당 팀장이 다른 지역에서 맡은 일(비어 있음으로 잘못 보이지 않게) */
+  const selectedDayBoardItems = (() => {
+    if (!selectedDate) return [];
+    const own = byDate[selectedDate] ?? [];
+    if (!dayLeaderScope) return own;
+    const seen = new Set(own.map((i) => i.id));
+    return [
+      ...own,
+      ...(itemsByDate[selectedDate] ?? []).filter(
+        (i) => !seen.has(i.id) && (i.assignments ?? []).some((a) => dayLeaderScope.has(a.teamLeader.id)),
+      ),
+    ];
+  })();
 
   /** 이번 달 전체(캘린더 필터 무관) — 팀장별 예약일당 슬롯별 배정 건수(회색 강조 UI) */
   const leaderMorningAssignmentCountsByDate = useMemo(
@@ -2775,8 +2792,7 @@ export function AdminSchedulePage() {
                   </span>
                   {activeServiceZoneName ? (
                     <span className="block mt-1 text-rose-800/90">
-                      ({activeServiceZoneName} 권역 기준 · 전체 오전 {stats[selectedDate].assignableMorning ?? 0} ·
-                      오후 {stats[selectedDate].assignableAfternoonSlot ?? 0})
+                      ({activeServiceZoneName} 권역 기준)
                     </span>
                   ) : null}
                   접수 예약일·배정을 조정해 주세요.
@@ -2784,29 +2800,29 @@ export function AdminSchedulePage() {
               ) : null}
 
               {/* 요약: 휴무·근무가능·오전·후 소진 (항상 표시) */}
-              {stats[selectedDate] && (
+              {selectedDayStats && (
                 <div className="mb-3 p-3 bg-slate-50 rounded-lg border border-slate-100 text-fluid-sm">
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <div>
                       <span className="text-slate-500">휴무</span>
-                      <span className="ml-1 font-medium">{stats[selectedDate].offCount}인</span>
-                      {stats[selectedDate].offNames.length > 0 && (
+                      <span className="ml-1 font-medium">{selectedDayStats.offCount}인</span>
+                      {selectedDayStats.offNames.length > 0 && (
                         <span className="ml-1 text-slate-600">
-                          ({stats[selectedDate].offNames.join(', ')})
+                          ({selectedDayStats.offNames.join(', ')})
                         </span>
                       )}
                     </div>
                     <div>
                       <span className="text-slate-500">근무가능</span>
-                      <span className="ml-1 font-medium">{stats[selectedDate].workingCount}명</span>
+                      <span className="ml-1 font-medium">{selectedDayStats.workingCount}명</span>
                     </div>
                     <div>
                       <span className="text-slate-500">오전 소진</span>
-                      <span className="ml-1 font-medium">{stats[selectedDate].morningOccupied ?? 0}건</span>
+                      <span className="ml-1 font-medium">{selectedDayStats.morningOccupied ?? 0}건</span>
                     </div>
                     <div>
                       <span className="text-slate-500">오후 소진</span>
-                      <span className="ml-1 font-medium">{stats[selectedDate].afternoonOccupied ?? 0}건</span>
+                      <span className="ml-1 font-medium">{selectedDayStats.afternoonOccupied ?? 0}건</span>
                     </div>
                   </div>
                   {selectedDate && (asCsByDate[selectedDate]?.length ?? 0) > 0 ? (
@@ -2820,41 +2836,41 @@ export function AdminSchedulePage() {
                 </div>
               )}
 
-              {stats[selectedDate] && (
+              {selectedDayStats && (
                 <details className="mb-3 rounded-lg border border-slate-200 bg-white overflow-hidden shadow-sm [&_summary::-webkit-details-marker]:hidden">
                   <summary className="flex items-center justify-between gap-2 px-3 py-2.5 text-fluid-sm font-medium text-slate-800 cursor-pointer list-none hover:bg-slate-50 active:bg-slate-100 min-h-[44px] touch-manipulation">
                     <span>인원·슬롯 상세</span>
                     <ChevronDownIcon className="w-4 h-4 text-slate-500 shrink-0 opacity-80" aria-hidden />
                   </summary>
                   <div className="px-3 pb-3 pt-0 border-t border-slate-100 bg-slate-50/90 text-fluid-sm space-y-2">
-                    {(stats[selectedDate].sideCleaningOrderCount ?? 0) > 0 && (
+                    {(selectedDayStats.sideCleaningOrderCount ?? 0) > 0 && (
                       <div>
                         <span className="text-slate-500">사이청소 미배정</span>
                         <span className="ml-1 font-medium text-violet-800">
-                          {stats[selectedDate].sideCleaningOrderCount}건
+                          {selectedDayStats.sideCleaningOrderCount}건
                         </span>
-                        {(stats[selectedDate].sideCleaningUnconfirmedCount ?? 0) > 0 && (
+                        {(selectedDayStats.sideCleaningUnconfirmedCount ?? 0) > 0 && (
                           <span className="ml-2 text-amber-800">
-                            (일정 미확정 {stats[selectedDate].sideCleaningUnconfirmedCount}건)
+                            (일정 미확정 {selectedDayStats.sideCleaningUnconfirmedCount}건)
                           </span>
                         )}
                       </div>
                     )}
-                    {(stats[selectedDate].coordinationOrderCount ?? 0) > 0 && (
+                    {(selectedDayStats.coordinationOrderCount ?? 0) > 0 && (
                       <div>
                         <span className="text-slate-500">조율 미배정</span>
                         <span className="ml-1 font-medium text-teal-800 motion-safe:animate-pulse">
-                          {stats[selectedDate].coordinationOrderCount}건
+                          {selectedDayStats.coordinationOrderCount}건
                         </span>
-                        {(stats[selectedDate].coordinationUnconfirmedCount ?? 0) > 0 && (
+                        {(selectedDayStats.coordinationUnconfirmedCount ?? 0) > 0 && (
                           <span className="ml-2 text-teal-900">
-                            (일정 미확정 {stats[selectedDate].coordinationUnconfirmedCount}건)
+                            (일정 미확정 {selectedDayStats.coordinationUnconfirmedCount}건)
                           </span>
                         )}
                       </div>
                     )}
                     {(() => {
-                      const s = stats[selectedDate];
+                      const s = selectedDayStats;
                       const regional = regionalSlotStatsByDate?.get(selectedDate);
                       const am = regional?.assignableMorning ?? s.assignableMorning ?? 0;
                       const aa = regional?.assignableAfternoonSlot ?? s.assignableAfternoonSlot ?? 0;
@@ -2874,11 +2890,6 @@ export function AdminSchedulePage() {
                           >
                             오전 {am} · 오후 {aa} · 합(TO) {sum}
                           </span>
-                          {regional ? (
-                            <span className="block text-fluid-xs text-slate-500 mt-1 tabular-nums">
-                              전체 기준 오전 {s.assignableMorning ?? 0} · 오후 {s.assignableAfternoonSlot ?? 0}
-                            </span>
-                          ) : null}
                           {(am < 0 || aa < 0) ? (
                             <span className="block text-fluid-xs text-rose-800 mt-1 font-medium">
                               마이너스는 팀장 슬롯이 소진을 넘긴 상태입니다. 일정 조정을 검토해 주세요.
@@ -2893,8 +2904,8 @@ export function AdminSchedulePage() {
                     })()}
                     <div className="border-t border-slate-200/90 pt-2">
                       <ScheduleSlotLeaderBoard
-                        stats={stats[selectedDate]}
-                        items={(byDate[selectedDate] ?? []).filter((i) => i.status !== 'CANCELLED' && i.status !== 'ON_HOLD' && inquiryCountsAsOwnTeamAssignment(i))}
+                        stats={selectedDayStats}
+                        items={selectedDayBoardItems.filter((i) => i.status !== 'CANCELLED' && i.status !== 'ON_HOLD' && inquiryCountsAsOwnTeamAssignment(i))}
                         onOpen={(it) => pickListItem('detail', it)}
                       />
                     </div>
@@ -4067,6 +4078,10 @@ export function AdminSchedulePage() {
           currentUserCanDeleteInquiry={canDeleteInquiry}
           marketerOptions={marketers}
           meUser={meUser}
+          serviceZones={serviceZones}
+          activeServiceZoneId={activeServiceZoneId}
+          calendarLeaderIds={activeCalendarLeaderIds.size > 0 ? Array.from(activeCalendarLeaderIds) : undefined}
+          calendarName={activeCalendarLeaderIds.size > 0 ? activeRegionCalendar?.name ?? null : null}
           onClose={() => setCreateInquiryModalDate(null)}
           onSaved={() => {
             setCreateInquiryModalDate(null);
@@ -4166,7 +4181,9 @@ export function AdminSchedulePage() {
           onClose={() => setTeamLeaderAdjustOpen(false)}
           dateYmd={selectedDate}
           token={token}
-          stats={stats[selectedDate]}
+          stats={selectedDayStats}
+          leaderScope={dayLeaderScope}
+          leaderScopeName={activeRegionCalendar?.name ?? null}
           onSaved={() => void fetchMonthData(false)}
         />
       )}
@@ -4176,6 +4193,8 @@ export function AdminSchedulePage() {
           open={availabilityModalOpen}
           date={selectedDate}
           token={token}
+          leaderScope={dayLeaderScope}
+          leaderScopeName={activeRegionCalendar?.name ?? null}
           onClose={() => setAvailabilityModalOpen(false)}
           onSaved={() => void fetchMonthData(false)}
         />

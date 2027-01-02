@@ -40,8 +40,8 @@ export function buildInquiryEditAssignmentHints(input: {
       id: 'pin-zone',
       label: input.nearbyAssignmentViaPin ? `근접·수동: ${zone}` : `캘린더: ${zone}`,
       detail: input.nearbyAssignmentViaPin
-        ? `주소 권역과 달리 「${zone}」 캘린더로 지정되어 해당 권역 팀장만 선택할 수 있습니다.`
-        : `「${zone}」 권역 팀장만 배정할 수 있습니다.`,
+        ? `주소 권역과 달리 「${zone}」 캘린더로 지정되어 해당 권역 팀장만 먼저 보입니다.`
+        : `「${zone}」 권역 팀장만 먼저 보입니다.`,
       tone: 'violet',
     });
   }
@@ -50,7 +50,7 @@ export function buildInquiryEditAssignmentHints(input: {
     hints.push({
       id: 'active-zone',
       label: `권역: ${input.activeServiceZoneName}`,
-      detail: `${input.activeServiceZoneName} 캘린더 — 이 권역 담당 팀장만 배정할 수 있습니다.`,
+      detail: `${input.activeServiceZoneName} 캘린더 — 이 권역 담당 팀장만 먼저 보입니다.`,
       tone: 'teal',
     });
   }

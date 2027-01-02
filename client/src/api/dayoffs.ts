@@ -63,6 +63,10 @@ export interface ScheduleStatsByDate {
   availableMorningLeaderIds?: string[];
   /** 해당일 오후 슬롯에 배정 가능한 팀장 id */
   availableAfternoonLeaderIds?: string[];
+  /** 휴무·근무 팀장 id — 추가 캘린더에서 담당 팀장만 골라 볼 때 */
+  offLeaderIds?: string[];
+  morningWorkingLeaderIds?: string[];
+  afternoonWorkingLeaderIds?: string[];
   /** 오전 슬롯 소진 건수 */
   morningOccupied?: number;
   /** 오후 슬롯 소진 건수 */
