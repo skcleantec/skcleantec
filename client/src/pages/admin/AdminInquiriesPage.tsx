@@ -3200,10 +3200,7 @@ export function AdminInquiriesPage() {
 
   const overviewSummaryText = marketerOverview ? (
     <>
-      {marketerOverview.periodKind === 'range'
-        ? formatInquiryDaySpan(marketerOverview.periodFrom, marketerOverview.periodTo)
-        : formatMonthKeyLabel(marketerOverview.monthKey)}{' '}
-      전체 <b className="text-slate-900">{overviewTotals.total}</b> · 취소{' '}
+      <span className="font-semibold text-slate-900">마케터별</span> · 전체 <b className="text-slate-900">{overviewTotals.total}</b> · 취소{' '}
       <b className="text-[#8F2D05]">{overviewTotals.cancel}</b> · 실제 <b className="text-slate-900">{overviewTotals.actual}</b>
     </>
   ) : null;
@@ -3222,18 +3219,6 @@ export function AdminInquiriesPage() {
               className="shrink-0 max-lg:hidden"
               text={`목록 상단 고정(날짜·상태 필터와 무관): ${INQUIRY_LIST_PIN_TIER_LABELS[0]}(분홍) · ${INQUIRY_LIST_PIN_TIER_LABELS[1]}(초록) · ${INQUIRY_LIST_PIN_TIER_LABELS[2]}(하늘) · ${INQUIRY_LIST_PIN_TIER_LABELS[3]}(노랑) 건은 줄 색으로 구분해 맨 위에 둡니다.`}
             />
-            {marketerOverview ? (
-              <button
-                type="button"
-                aria-expanded={overviewOpen}
-                title="마케터별 접수 집계 펼치기·접기"
-                onClick={() => setOverviewOpen((v) => !v)}
-                className="hidden h-8 min-w-0 shrink items-center gap-1 truncate rounded-lg px-2 text-fluid-xs text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 lg:inline-flex"
-              >
-                <span className="truncate">{overviewSummaryText}</span>
-                <span aria-hidden>{overviewOpen ? '▴' : '▾'}</span>
-              </button>
-            ) : null}
           </div>
             {token && (
               <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
@@ -3508,7 +3493,7 @@ export function AdminInquiriesPage() {
           <details
             open={overviewOpen}
             onToggle={(e) => setOverviewOpen(e.currentTarget.open)}
-            className={`overflow-hidden rounded-xl border border-slate-200 bg-white [&_summary::-webkit-details-marker]:hidden ${overviewOpen ? '' : 'hidden'}`}
+            className={`overflow-hidden rounded-xl border border-slate-200 bg-white [&_summary::-webkit-details-marker]:hidden ${overviewOpen ? '' : 'max-lg:hidden'}`}
           >
             <summary className="flex min-h-9 cursor-pointer select-none items-center gap-1 px-3 py-1.5 text-fluid-2xs hover:bg-slate-50">
               <span className="shrink-0 whitespace-nowrap font-medium text-slate-800">마케터별 접수 집계</span>
