@@ -135,6 +135,8 @@ export async function markRoomFollowupsConsultDone(params: {
   platform: ChatPlatform;
   chatId: string;
   customerLabel: string;
+  /** 대화창에 보이던 부재·보류(이름·시기·지역으로 맞춘 것, 동명이인 아님) — 방 번호로 못 찾았을 때만 쓴다 */
+  fallbackFollowupId?: string | null;
 }): Promise<number> {
   const digits = params.chatId.replace(/\D/g, '');
   if (!/^\d{3,20}$/.test(digits)) return 0;
@@ -153,6 +155,14 @@ export async function markRoomFollowupsConsultDone(params: {
             take: 20,
           })
         ).filter((r) => soomgoRoomNameMatches(params.customerLabel, [r.nickname, r.customerName]));
+  // 방 번호가 붙지 않은 기록(예전 저장분)은 대화창에 「부재보류 · ○○」로 보이던 그 기록을 쓴다 — 아직 진행 중일 때만
+  if (found.length === 0 && params.fallbackFollowupId) {
+    const row = await prisma.orderFollowup.findFirst({
+      where: { ...scope, id: params.fallbackFollowupId },
+      select: { id: true, status: true, nickname: true, customerName: true },
+    });
+    if (row) found.push(row);
+  }
   for (const r of found) {
     await prisma.orderFollowup.update({ where: { id: r.id }, data: { status: 'CONSULT_DONE', handledById: params.actorUserId } });
     await appendFollowupLog(prisma, {

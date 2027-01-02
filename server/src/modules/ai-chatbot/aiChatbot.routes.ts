@@ -2703,7 +2703,10 @@ router.patch('/rooms/:id', async (req, res) => {
     if (done) {
       // 그 고객의 CRM 부재·보류가 있으면 함께 상담완료로(없으면 만들지 않는다) — 숨고는 방 번호와 이름이 같은 기록만
       if (room.operatingCompanyId && me.userId && (room.channel === 'soomgo' || room.channel === 'miso')) {
+        // 대화창에 「부재보류 · ○○」로 보이던 기록(동명이인·지역 불일치가 아닐 때만)
+        const shown = (await matchRoomsToCrm(tenantId, [room]).catch(() => null))?.get(room.id);
         crmDone = await markRoomFollowupsConsultDone({
+          fallbackFollowupId: shown && shown.kind === 'followup' && !shown.weak ? shown.id : null,
           tenantId,
           operatingCompanyId: room.operatingCompanyId,
           actorUserId: me.userId,
