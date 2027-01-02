@@ -261,6 +261,9 @@ export type AiBotRoomCard = {
   takeoverAt: string | null;
   /** 고객이 우리를 고용한 때 — 있으면 사후관리 방 */
   hiredAt?: string | null;
+  /** 닫힌 방(타업체 고용 필터)일 때만 */
+  endedAt?: string | null;
+  endedReason?: string | null;
   /** 고객이 통화를 원해 마케터에게 넘긴 때 — 관제 맨 위 전화 표시(「통화 완료」로 비움) */
   callWantedAt?: string | null;
   /** 숨고 즐겨찾기(하트) — null 모름 */
@@ -301,6 +304,7 @@ export type AiBotRoomDetail = {
   lastOurAt: string | null;
   nudges: number;
   endedAt: string | null;
+  endedReason?: string | null;
   hiredAt?: string | null;
   /** 고객이 통화를 원해 마케터에게 넘긴 때 — 관제 맨 위 전화 표시(「통화 완료」로 비움) */
   callWantedAt?: string | null;
@@ -313,8 +317,14 @@ export type AiBotRoomDetail = {
 export async function fetchAiBotRooms(
   token: string,
   chats?: readonly string[],
+  /** 'hired_other' — 타업체 고용으로 닫힌 방(최근 60일)만 */
+  ended?: 'hired_other',
 ): Promise<{ items: AiBotRoomCard[]; canEdit: boolean; canWork?: boolean; /** 내가 「닫기」한 방 → 닫은 시각 */ hidden?: Record<string, string> }> {
-  return jsonOrThrow(await fetch(`${API}/rooms${chats?.length ? `?chats=${encodeURIComponent(chats.join(','))}` : ''}`, { headers: auth(token) }), '대화 목록을 불러오지 못했어요.');
+  const q = new URLSearchParams();
+  if (chats?.length) q.set('chats', chats.join(','));
+  if (ended) q.set('ended', ended);
+  const qs = q.toString();
+  return jsonOrThrow(await fetch(`${API}/rooms${qs ? `?${qs}` : ''}`, { headers: auth(token) }), '대화 목록을 불러오지 못했어요.');
 }
 export async function fetchAiBotRoom(token: string, id: string): Promise<{ room: AiBotRoomDetail; drafts: AiBotDraft[] }> {
   return jsonOrThrow(await fetch(`${API}/rooms/${id}`, { headers: auth(token) }), '대화를 불러오지 못했어요.');
@@ -327,7 +337,7 @@ export class AiBotRoomTakenError extends Error {
     this.takenBy = takenBy;
   }
 }
-export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; done?: boolean; step?: number; force?: boolean; keepDraft?: boolean; reason?: string }): Promise<{ crmDone?: number }> {
+export async function patchAiBotRoom(token: string, id: string, body: { humanTakeover?: boolean; end?: boolean; done?: boolean; reopen?: boolean; step?: number; force?: boolean; keepDraft?: boolean; reason?: string }): Promise<{ crmDone?: number }> {
   const res = await fetch(`${API}/rooms/${id}`, { method: 'PATCH', headers: auth(token), body: JSON.stringify(body) });
   if (res.status === 409) {
     const j = (await res.json().catch(() => ({}))) as { error?: string; takenBy?: string | null };

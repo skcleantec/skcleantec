@@ -17,6 +17,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { loadTelecrmCustomerLinks } from '../telecrm/telecrmCustomerLinks.service.js';
 import { crmQuoteForRoom, roomFactsResolved } from './aiChatbotCrmQuote.js';
 import { scheduleCheckForRoom } from './aiChatbotSchedule.js';
+import { readLostToOther } from './aiChatbotLostRead.js';
 import { draftAreaTeaching, normalizeAreaRuleSpec } from '../telecrm/telecrmAreaResolve.js';
 import { createTelecrmAreaRule } from '../telecrm/telecrmAreaResolve.service.js';
 import { telecrmPublicLinkOrigin } from '../telecrm/telecrmCustomerLinks.logic.js';
@@ -1976,7 +1977,9 @@ async function syncRoom(req: Request, res: Response, tenantId: string): Promise<
   // 「내 고용」: 처음 보이면 방을 닫고(hiredAt 기록), 그 뒤 고객이 다시 말을 걸면 되살려 사후관리 지침으로 답한다
   const hiredMe = req.body?.hiredMe === true;
   const firstHire = hiredMe && !existing?.hiredAt;
-  const ended = firstHire ? 'hired_me' : !hiredMe && req.body?.hiredOther === true ? 'hired_other' : null;
+  // 고객이 「다른 업체로 정했다」고 말하면(숨고 고용 표시가 없어도) 타업체 고용으로 닫는다 — 관제 「타업체 고용」 필터에서만 보인다
+  const lostByText = newCustomer && !hiredMe && readLostToOther(masked[masked.length - 1]?.text);
+  const ended = firstHire ? 'hired_me' : !hiredMe && (req.body?.hiredOther === true || lostByText) ? 'hired_other' : null;
   // 고객이 말한 적 없는 방(우리 견적·자동 안내만 있는 방)은 관제에 올리지 않는다
   if (!existing && lastFrom !== 'c') {
     res.json({ roomId: null, ended, draft: 'not_customer' });
@@ -2479,8 +2482,10 @@ function parseRoomKeys(raw: unknown): RoomKey[] | null {
   return keys;
 }
 /** only 를 주면 그 방들만(끝난 방은 빠진다) — 한 줄 한 줄은 전체를 읽을 때와 똑같이 만든다 */
-async function buildRoomListJson(tenantId: string, only: RoomKey[] | null = null): Promise<string> {
-  const rooms = await prisma.aiChatbotRoom.findMany({ where: { tenantId, endedAt: null, ...(only ? { OR: only } : {}) }, orderBy: { updatedAt: 'desc' }, take: 200, omit: { messages: true } });
+async function buildRoomListJson(tenantId: string, only: RoomKey[] | null = null, ended: 'hired_other' | null = null): Promise<string> {
+  // ended=hired_other: 타업체 고용으로 닫힌 방(최근 60일)만 — 관제 「타업체 고용」 필터
+  const where = ended ? { tenantId, endedReason: ended, endedAt: { gte: new Date(Date.now() - 60 * 24 * 3600_000) } } : { tenantId, endedAt: null, ...(only ? { OR: only } : {}) };
+  const rooms = await prisma.aiChatbotRoom.findMany({ where, orderBy: { updatedAt: 'desc' }, take: 200, omit: { messages: true } });
   const [drafts, digestOf] = await Promise.all([
     prisma.aiChatbotDraft.findMany({
       where: { tenantId, status: { in: ['PENDING', 'APPROVED'] }, chatId: { in: rooms.map((r) => r.chatId) } },
@@ -2542,10 +2547,11 @@ router.get('/rooms', async (req, res) => {
   if (!tenantId) return;
   // ?chats=soomgo:123,miso:45 — 바뀌었다고 알려 준 방만 읽는다
   const only = parseRoomKeys(req.query.chats);
+  const ended = req.query.ended === 'hired_other' ? 'hired_other' : null;
   // 관제·CRM이 목록을 볼 때도 초안 없는 방을 미리 채운다(봇 근무 시간 밖이라 한 바퀴가 안 돌 때도)
-  void catchUpDrafts(tenantId).catch(() => 0);
+  if (!ended) void catchUpDrafts(tenantId).catch(() => 0);
   const [items, canEdit, canWork] = await Promise.all([
-    coalesceRoomList(`${tenantId}|${only ? only.map((k) => `${k.channel}:${k.chatId}`).sort().join(',') : ''}`, () => buildRoomListJson(tenantId, only)),
+    coalesceRoomList(`${tenantId}|${ended ?? ''}|${only ? only.map((k) => `${k.channel}:${k.chatId}`).sort().join(',') : ''}`, () => buildRoomListJson(tenantId, ended ? null : only, ended)),
     isAdmin(userOf(req)),
     canWorkRoom(userOf(req)),
   ]);
@@ -2614,7 +2620,7 @@ router.get('/rooms/:id', async (req, res) => {
   const schedule = sc ? { kind: sc.wanted.kind, ymd: sc.wanted.ymd, text: sc.wanted.text, slot: sc.wanted.slot, am: sc.to?.am ?? null, pm: sc.to?.pm ?? null, state: sc.state } : null;
   res.json({
     room: { id: r.id, operatingCompanyId: r.operatingCompanyId, channel: r.channel, chatId: r.chatId, customerLabel: r.customerLabel, meta: r.meta, requestInfo: r.requestInfo ?? null, crm: crm ?? null,
-      quoteFacts, schedule, callWantedAt: r.callWantedAt, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
+      quoteFacts, schedule, callWantedAt: r.callWantedAt, step: crm?.step != null ? Math.max(r.step, crm.step) : r.step, humanTakeover: r.humanTakeover, takeoverBy: r.humanTakeover ? (r.takeoverByName ?? null) : null, messages, lastCustomerAt: r.lastCustomerAt, lastOurAt: r.lastOurAt, nudges: r.nudges, endedAt: r.endedAt, endedReason: r.endedReason, hiredAt: r.hiredAt, favorite: r.favorite, online: r.customerOnline, onlineAt: r.customerOnlineAt, onlineCheckedAt: r.customerCheckedAt },
     drafts,
   });
 });

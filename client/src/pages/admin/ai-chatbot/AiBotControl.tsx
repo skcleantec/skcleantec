@@ -11,6 +11,8 @@ import {
   setAiBotRoomFavorite,
   decideAiBotDraft,
   fetchAiBotRoom,
+  fetchAiBotRooms,
+  type AiBotRoomCard,
   patchAiBotRoom,
   AiBotRoomTakenError,
   reportAiBotRoomSent,
@@ -27,7 +29,7 @@ import {
 } from '../../../api/aiChatbot';
 import { Modal } from './AiChatbotKnowledge';
 import { OrderModal } from './AiBotDrafts';
-import { AI_BOT_STATE_SHORT, CARD, CallWantedTag, FavoriteHeart, HiredTag, PresenceDot, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
+import { AI_BOT_STATE_SHORT, CARD, CallWantedTag, FavoriteHeart, HiredTag, LostTag, PresenceDot, StateChip, TurnBubble, usePersistentState, type AiBotCtx } from './aiBotShared';
 import { useAiBotLive } from './useAiBotLive';
 import { useAiBotRooms } from './useAiBotRooms';
 import { readBotRunner } from './botSeat';
@@ -159,11 +161,29 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
     };
   }, [ctx.brandId]);
   // 상태·플랫폼·브랜드 필터 — 이 컴퓨터에 기억해서 다른 방·메뉴에 다녀와도 바꿀 때까지 그대로
-  const [saved, setSaved] = usePersistentState<{ state: AiBotRoomState | 'all' | 'hired'; channel: string; brand: string }>('cb_aibot_f_control', { state: 'all', channel: 'all', brand: 'all' });
+  const [saved, setSaved] = usePersistentState<{ state: AiBotRoomState | 'all' | 'hired' | 'lost'; channel: string; brand: string }>('cb_aibot_f_control', { state: 'all', channel: 'all', brand: 'all' });
   const filter = saved.state;
   const channel = saved.channel;
   const brandFilter = saved.brand !== 'all' && !brands.some((b) => b.id === saved.brand) ? 'all' : saved.brand;
-  const setFilter = (v: AiBotRoomState | 'all' | 'hired') => setSaved({ ...saved, state: v });
+  const setFilter = (v: AiBotRoomState | 'all' | 'hired' | 'lost') => setSaved({ ...saved, state: v });
+  // 「타업체 고용」 — 고객이 다른 업체로 정했다고 말했거나 숨고에 다른 고수 고용 표시가 뜬 방. 목록에서 내려가고 이 필터에서만 보인다(최근 60일)
+  const [lost, setLost] = useState<AiBotRoomCard[]>([]);
+  useEffect(() => {
+    let gone = false;
+    const read = () => {
+      const t = getToken();
+      if (!t) return;
+      fetchAiBotRooms(t, undefined, 'hired_other')
+        .then((r) => !gone && setLost(r.items))
+        .catch(() => undefined);
+    };
+    read();
+    const id = window.setInterval(read, 60_000);
+    return () => {
+      gone = true;
+      window.clearInterval(id);
+    };
+  }, [filter]);
   const setChannel = (v: string) => setSaved({ ...saved, channel: v });
   const setBrandFilter = (v: string) => setSaved({ ...saved, brand: v });
   const [openId, setOpenId] = useState<string | null>(null);
@@ -191,18 +211,23 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
   };
 
   const scoped = useMemo(() => rooms.filter((r) => (channel === 'all' || r.channel === channel) && (brandFilter === 'all' || r.operatingCompanyId === brandFilter)), [rooms, channel, brandFilter]);
+  const lostScoped = useMemo(() => lost.filter((r) => (channel === 'all' || r.channel === channel) && (brandFilter === 'all' || r.operatingCompanyId === brandFilter)).sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? '')), [lost, channel, brandFilter]);
   const order: AiBotRoomState[] = ['wait', 'turn', 'human', 'marketer', 'bot', 'idle'];
   // 같은 무리 안에서는 새 고객 글이 온 방이 위 — CRM 상담봇 목록과 같은 기준(고객 글 시각, 없으면 우리 글 시각)
   const newest = (r: (typeof rooms)[number]) => r.lastCustomerAt ?? r.lastOurAt ?? '';
   // 통화를 원하는 방이 가장 위, 그다음 사람이 손볼 방(확인 기다림·답할 차례), 그 안에서는 새 고객 글 순
   const urgent = (r: (typeof rooms)[number]) => (r.callWantedAt ? 0 : r.state === 'wait' || r.state === 'turn' ? 1 : 2);
-  const shown = scoped
-    .filter((r) => filter === 'all' || (filter === 'hired' ? Boolean(r.hiredAt) : r.state === filter))
-    .sort((a, b) => urgent(a) - urgent(b) || newest(b).localeCompare(newest(a)));
-  const counts: [AiBotRoomState | 'all' | 'hired', string, string][] = [
+  const shown =
+    filter === 'lost'
+      ? lostScoped
+      : scoped
+          .filter((r) => filter === 'all' || (filter === 'hired' ? Boolean(r.hiredAt) : r.state === filter))
+          .sort((a, b) => urgent(a) - urgent(b) || newest(b).localeCompare(newest(a)));
+  const counts: [AiBotRoomState | 'all' | 'hired' | 'lost', string, string][] = [
     ['all', '전체', 'bg-slate-900'],
     ...order.map((k) => [k, STATE[k].label, STATE[k].dot] as [AiBotRoomState, string, string]),
     ['hired', '사후관리(내 고용)', 'bg-emerald-600'],
+    ['lost', '타업체 고용', 'bg-slate-400'],
   ];
   const ext = soomgoExtensionVersion();
   // 수집 상태 한 줄(점 + 글자)
@@ -280,7 +305,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
 
       {running && health ? <HealthBar health={health} onBackToList={() => void soomgoExtRequest('backToList', null, 30000)} /> : null}
 
-      <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-8">
+      <section aria-label="상태별 개수" className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-9">
         {counts.map(([k, label, dot]) => (
           <button
             key={k}
@@ -293,7 +318,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
               <span aria-hidden className={`size-2 rounded-full ${dot}`} />
               {label}
             </span>
-            <span className="text-fluid-2xl font-bold tabular-nums text-slate-900">{k === 'all' ? scoped.length : k === 'hired' ? scoped.filter((r) => r.hiredAt).length : scoped.filter((r) => r.state === k).length}</span>
+            <span className="text-fluid-2xl font-bold tabular-nums text-slate-900">{k === 'all' ? scoped.length : k === 'hired' ? scoped.filter((r) => r.hiredAt).length : k === 'lost' ? lostScoped.length : scoped.filter((r) => r.state === k).length}</span>
           </button>
         ))}
       </section>
@@ -335,6 +360,7 @@ export function AiBotControl({ ctx, brands, runner, onPending }: { ctx: AiBotCtx
                   <span className="min-w-2 flex-1" />
                   <CallWantedTag callWantedAt={r.callWantedAt} />
                   <HiredTag hiredAt={r.hiredAt} />
+                  <LostTag endedReason={r.endedReason} endedAt={r.endedAt} />
                   <Tag cls={ch.cls}>{ch.label}</Tag>
                   {bt ? <Tag cls={bt.cls}>{bt.name}</Tag> : null}
                   {ctx.canWork ?? canEdit ? <RemoveRoomButton roomId={r.id} customerLabel={r.customerLabel} onRemoved={() => void reload()} /> : null}
@@ -1024,6 +1050,16 @@ export function RoomModal({
                 </span>
               ) : null}
             </div>
+            {room.endedAt ? (
+              <p className="flex items-center gap-2 rounded-lg bg-[#ffe9dd] px-3 py-1.5 text-fluid-xs font-bold text-[#8f2d05]">
+                <span className="min-w-0 flex-1">{room.endedReason === 'hired_other' ? '타업체 고용으로 닫힌 방이에요' : room.endedReason === 'hired_me' ? '고용으로 닫힌 방이에요' : '닫힌 방이에요'} — 목록에는 안 보이고, 고객이 다시 말을 걸면 올라와요.</span>
+                {canEdit ? (
+                  <button type="button" disabled={busy} onClick={() => void run(async (t) => { await patchAiBotRoom(t, room.id, { reopen: true }); }, '목록에 다시 올렸어요.')} className={XS_WARN}>
+                    다시 올리기
+                  </button>
+                ) : null}
+              </p>
+            ) : null}
             {room.humanTakeover ? (
               <p className="rounded-lg bg-[#e3f1ff] px-3 py-1.5 text-fluid-xs font-bold text-slate-900">
                 {room.takeoverBy ? `${room.takeoverBy} 님이 접촉 중이에요` : '사람이 맡은 방이에요'} — 봇은 이 방에 초안을 쓰지 않아요.

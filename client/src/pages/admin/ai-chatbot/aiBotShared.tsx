@@ -87,6 +87,16 @@ export function HiredTag({ hiredAt, compact }: { hiredAt?: string | null; compac
     </span>
   );
 }
+/** 타업체 고용으로 닫힌 방 표시(관제 「타업체 고용」 필터에서) */
+export function LostTag({ endedReason, endedAt }: { endedReason?: string | null; endedAt?: string | null }) {
+  if (endedReason !== 'hired_other') return null;
+  const d = endedAt ? new Date(endedAt) : null;
+  return (
+    <span data-cb-chip className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded-lg bg-slate-500 px-1.5 text-fluid-2xs font-bold text-white" title="고객이 다른 업체로 정했다고 했거나 숨고에 다른 고수 고용 표시가 뜬 방 — 목록에서 내려가 있어요">
+      타업체 고용{d && !Number.isNaN(d.getTime()) ? ` · ${d.getMonth() + 1}/${d.getDate()}` : ''}
+    </span>
+  );
+}
 /** 숨고 즐겨찾기 하트(보기만) */
 export function FavoriteHeart({ favorite }: { favorite?: boolean | null }) {
   if (!favorite) return null;
